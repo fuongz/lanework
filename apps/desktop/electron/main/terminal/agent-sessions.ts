@@ -10,7 +10,7 @@
 // drive it under plain Node against a fake home folder.
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { mentionsAsNames } from "../../../shared/conversation";
+import { mentionsAsNames, splitSummary } from "../../../shared/conversation";
 import {
   type AgentCard,
   type AgentSession,
@@ -98,6 +98,11 @@ export function typed(text: unknown): string | null {
       orchestrate ? `/orchestrate ${request}` : mentionsAsNames(request),
     );
   }
+  // A follow-up's title (BE-06): a conductor's `sessions_start` with a
+  // summary opens the session with it. Taken for a CLI tag, the session had
+  // no title, so its row was never read in and it read as idle all along.
+  const summed = splitSummary(clean);
+  if (summed) return tidy(mentionsAsNames(summed.summary));
   if (clean.startsWith("<")) return null;
   return tidy(mentionsAsNames(clean));
 }
