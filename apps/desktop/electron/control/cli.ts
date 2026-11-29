@@ -52,7 +52,12 @@ export const CONTROL_SELF_ENV = "LANEWORK_CONTROL_SELF";
 const ACTION_HELP: Record<ControlAction, string> = {
   list: `  list      {}
             The run, every task with its status and latest result, and the
-            agent/model ids delegate may name (run.choices).`,
+            agent/model ids delegate may name (run.choices). "quota" holds
+            one short line per choice, such as "claude:claude-opus-5-5 5h 93%,
+            week 41%, near limit": its account's usage, and whether a window
+            is at 90% or more; prefer a choice with room for heavy work. A
+            task with "limited":true stopped on its usage limit; "resumeAt"
+            is when it lifts.`,
   delegate: `  delegate  {"title":"Short title","prompt":"Self-contained instructions",
              "files":["src/feature"],"agent":"claude"|"codex",
              "model":"<id from list>","effort":"low|medium|high|xhigh|max",
@@ -92,14 +97,23 @@ const ACTION_HELP: Record<ControlAction, string> = {
   message: `  message   {"taskId":"...","text":"...","summary":"A few words"}
             Give a stopped worker another turn in its own scope; it keeps its
             session, worktree and history. "summary" works as in steer.`,
-  retry: `  retry     {"taskId":"...","text":"...","files":["src/feature"]}
+  retry: `  retry     {"taskId":"...","text":"...","files":["src/feature"],
+             "agent":"claude"|"codex"|"opencode","model":"<id from list>"}
             Retry a stopped worker with corrected write scopes. Use it only
             when the extra files are really needed. Scopes beyond what the
-            user approved wait for them, as with delegate.`,
+            user approved wait for them, as with delegate. "agent" and
+            "model" (optional, one of run.choices) move the task to another
+            CLI or model, for one that hit its usage limit: a new worker
+            continues in the same worktree, told what the old one left.`,
   cancel: `  cancel    {"taskId":"..."}
             Cancel a task, running or still queued.`,
   review: `  review    {"taskId":"..."}
             Accept a completed task's result.`,
+  adopt: `  adopt     {"taskId":"...","note":"How it was merged"}
+            Mark a task done when you merged its work by hand: it ends
+            accepted without merging its worktree, and counts as reviewed
+            for finish. A live worker is stopped first. "note" (optional, at
+            most 500 characters) is kept on the task.`,
   finish: `  finish    {}
             End the run, once every task is accepted or cancelled.`,
 };

@@ -391,6 +391,40 @@ export interface UsageLimitsDeps {
   file?: string;
 }
 
+/** A conversation a usage limit stopped, as {@link onLimitStop} tells it. */
+export interface LimitStop {
+  agent: ConversationAgent;
+  project: string;
+  conversation: string;
+  /** When the limit resets, epoch ms; null when unknown. */
+  resetsAt: number | null;
+}
+
+const stopListeners = new Set<(stop: LimitStop) => void>();
+
+/**
+ * Hear of every conversation a usage limit stops: the one whose turn hit it,
+ * and every running one under it (BE-02/D3a, an orchestration worker).
+ *
+ * NOTE: Only told; what the limits do with the stop is unchanged. A listener
+ * that throws is logged and never stops the others.
+ *
+ * @returns Stops listening.
+ */
+export function onLimitStop(listener: (stop: LimitStop) => void): () => void {
+  stopListeners.add(listener);
+  return () => stopListeners.delete(listener);
+}
+
+function tellStop(stop: LimitStop): void {
+  for (const listener of stopListeners)
+    try {
+      listener(stop);
+    } catch (error) {
+      console.error("A usage limit listener failed", error);
+    }
+}
+
 /** A conversation stopped by a limit, and its continue timer. */
 interface Stopped {
   agent: ConversationAgent;
@@ -699,12 +733,35 @@ export function createUsageLimits(deps: UsageLimitsDeps) {
     for (const item of stopped.values())
       if (item.agent === agent && item.scope === scope) arm(item);
     tell();
+    const hitHere = [
+      ...(outcome.conversation
+        ? [{ project: outcome.project, conversation: outcome.conversation }]
+        : []),
+      ...running,
+    ];
+    const known = limitResetOf(agent, scope);
+    for (const turn of hitHere)
+      tellStop({
+        agent,
+        project: turn.project,
+        conversation: turn.conversation,
+        resetsAt: known,
+      });
     // As the Stop button: the CLI ends the turn; its process stays.
     await Promise.all(
       running.map((turn) =>
         deps.stop(turn.project, turn.conversation).catch(() => undefined),
       ),
     );
+  }
+
+  /** When the limit of `agent` and `scope` resets, epoch ms; null unknown. */
+  function limitResetOf(
+    agent: ConversationAgent,
+    scope: string | null,
+  ): number | null {
+    const iso = limits.get(limitKeyOf(agent, scope))?.limit.resetsAt;
+    return iso ? Date.parse(iso) : null;
   }
 
   /** Take back what the file kept from before the last quit. */

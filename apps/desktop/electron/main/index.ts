@@ -14,8 +14,11 @@ import {
 } from "../../shared/conductor-sessions";
 import { type AppInfo, channels, isThemeSource } from "../../shared/desktop";
 import {
+  adoptNote,
   type ControlServer,
   contextPath,
+  controlAgent,
+  controlModel,
   ID_PATTERN,
   type JevMainHandlers,
   jevChannels,
@@ -192,6 +195,32 @@ function registerOrchestration(
       ipcId(args[1], "runId"),
       ipcId(args[2], "taskId"),
     );
+  });
+  // BE-02: adopt a task merged by hand, retry one on another model, and keep
+  // the run's auto-resume choice.
+  handle(orchestrationChannels.adoptTask, devUrl, (args) => {
+    arity(args, 4);
+    const project = ipcSlug(args[0]);
+    const runId = ipcId(args[1], "runId");
+    const taskId = ipcId(args[2], "taskId");
+    const note = adoptNote(args[3]);
+    return runs.adoptTask(project, runId, taskId, note);
+  });
+  handle(orchestrationChannels.retryTaskOn, devUrl, (args) => {
+    arity(args, 5);
+    const project = ipcSlug(args[0]);
+    const runId = ipcId(args[1], "runId");
+    const taskId = ipcId(args[2], "taskId");
+    const agent = controlAgent(args[3]);
+    const model = controlModel(args[4], "model", agent);
+    return runs.retryTaskOn(project, runId, taskId, agent, model);
+  });
+  handle(orchestrationChannels.setAutoResume, devUrl, (args) => {
+    arity(args, 3);
+    const project = ipcSlug(args[0]);
+    const runId = ipcId(args[1], "runId");
+    if (typeof args[2] !== "boolean") throw new Error("on must be a boolean");
+    return runs.setAutoResume(project, runId, args[2]);
   });
   handle(jevChannels.get, devUrl, (args) => {
     arity(args, 0);

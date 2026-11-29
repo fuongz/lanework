@@ -58,6 +58,8 @@ export const NEEDS_INPUT_MAX = 4_000;
 export const TITLE_MAX = 160;
 /** The longest a worker's instructions, or a steer/message, may be. */
 export const PROMPT_MAX = 30_000;
+/** The longest note `adopt` keeps on a task (BE-02/D4). */
+export const ADOPT_NOTE_MAX = 500;
 /** The longest a request id may be. */
 export const REQUEST_ID_MAX = 128;
 
@@ -127,11 +129,28 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 export const TIERS = ["light", "standard", "heavy"] as const;
 export type Tier = (typeof TIERS)[number];
 
+/** One usage window of an agent's account, as its usage reader saw it. */
+export interface ChoiceUsage {
+  /** The window's length: 300 for the 5-hour one, 10080 for the week. */
+  windowMinutes: number;
+  /** How much of it is used, 0-100. */
+  usedPercent: number;
+  /** When it resets, epoch ms; null when the reader did not say. */
+  resetsAt: number | null;
+}
+
 /** A model a worker may run on: the CLI, the model id, and its label. */
 export interface WorkerChoice {
   agent: ConversationAgent;
   model: string;
   label: string;
+  /**
+   * Its account's usage windows (BE-02); null or absent when unknown, and in
+   * runs saved before it was kept.
+   */
+  usage?: ChoiceUsage[] | null;
+  /** A window is close to its cap (BE-02); absent reads as false. */
+  nearLimit?: boolean;
 }
 
 /**
@@ -183,8 +202,21 @@ export interface OrchestrationTask {
   /** Task ids that must be accepted before this one starts. */
   dependsOn: string[];
   status: TaskStatus;
-  /** The lead reviewed and took its result (`review`). */
+  /** The lead reviewed and took its result (`review`), or adopted it. */
   accepted: boolean;
+  /**
+   * The lead's note when it adopted the task (`adopt`, BE-02/D4): it merged
+   * the work by hand, so its worktree was never merged. Null when it was not
+   * adopted, and in runs saved before it was kept.
+   */
+  adoptedNote: string | null;
+  /**
+   * Its worker stopped on a usage limit of its account (BE-02); false in
+   * runs saved before it was kept.
+   */
+  limited: boolean;
+  /** When that limit lifts, epoch ms; null when unknown or not limited. */
+  resumeAt: number | null;
   /** The worker's last answer; empty until it has one. */
   result: string;
   error: string | null;
@@ -241,6 +273,11 @@ export interface OrchestrationRun {
   choices: WorkerChoice[];
   /** Whether Jev's `model-tier` point is asked when `delegate` names no model. */
   jev: boolean;
+  /**
+   * The user asked for its limited workers to continue by themselves once
+   * their limit lifts (BE-02). False in runs saved before it was kept.
+   */
+  autoResume: boolean;
   /**
    * The {@link TeamLead} preset the run was approved with, by id; null when
    * it ran without one (FE-88). Not to be confused with `lead`, the lead's
@@ -416,6 +453,7 @@ export const CONTROL_ACTIONS = [
   "retry",
   "cancel",
   "review",
+  "adopt",
   "finish",
 ] as const;
 export type ControlAction = (typeof CONTROL_ACTIONS)[number];
@@ -473,12 +511,28 @@ export interface ControlInputs {
   steer: { taskId: string; text: string; summary?: string };
   /** Another turn for a stopped worker, in its own scope and worktree. */
   message: { taskId: string; text: string; summary?: string };
-  /** Retry a stopped worker with corrected write scopes. */
-  retry: { taskId: string; text: string; files: string[] };
+  /**
+   * Retry a stopped worker with corrected write scopes. With `agent` or
+   * `model` (BE-02/D2), a new worker on that choice takes over the same
+   * worktree; the same agent and model is a plain retry.
+   */
+  retry: {
+    taskId: string;
+    text: string;
+    files: string[];
+    agent?: ConversationAgent;
+    model?: string;
+  };
   /** Cancel a running or queued task. */
   cancel: { taskId: string };
   /** Accept a completed task's result. */
   review: { taskId: string };
+  /**
+   * The lead merged the task's work by hand (BE-02/D4): it ends accepted,
+   * its worktree never merged, with the lead's note. A live worker is
+   * stopped first.
+   */
+  adopt: { taskId: string; note?: string };
   /** End the run, once every task is accepted or cancelled. */
   finish: Record<string, never>;
 }
@@ -502,6 +556,7 @@ export interface ControlResults {
   retry: { task: OrchestrationTask };
   cancel: { task: OrchestrationTask };
   review: { task: OrchestrationTask };
+  adopt: { task: OrchestrationTask };
   finish: { run: OrchestrationRun };
 }
 
@@ -687,6 +742,22 @@ function idList(value: unknown, label: string): string[] {
   return [...new Set(value.map((entry) => id(entry, `Each of ${label}`)))];
 }
 
+/**
+ * An `adopt` note (BE-02/D4): at most {@link ADOPT_NOTE_MAX} characters,
+ * trimmed; absent or blank, none.
+ *
+ * @throws {ControlInputError} On a value that is not a string, or too long.
+ */
+export function adoptNote(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string")
+    fail("note must be a string: how the work was merged");
+  const note = value.trim();
+  if (note.length > ADOPT_NOTE_MAX)
+    fail(`note is longer than ${ADOPT_NOTE_MAX} characters`);
+  return note || null;
+}
+
 function answers(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     fail("answers must be an object of question text to answer");
@@ -801,12 +872,18 @@ const SCHEMAS: {
     }),
   },
   retry: {
-    fields: ["taskId", "text", "files"],
-    parse: (input) => ({
-      taskId: id(input.taskId, "taskId"),
-      text: text(input.text, "text", PROMPT_MAX),
-      files: scopes(input.files),
-    }),
+    fields: ["taskId", "text", "files", "agent", "model"],
+    parse: (input) => {
+      const out: ControlInputs["retry"] = {
+        taskId: id(input.taskId, "taskId"),
+        text: text(input.text, "text", PROMPT_MAX),
+        files: scopes(input.files),
+      };
+      if (input.agent !== undefined) out.agent = agent(input.agent);
+      if (input.model !== undefined)
+        out.model = model(input.model, "model", out.agent ?? null);
+      return out;
+    },
   },
   cancel: {
     fields: ["taskId"],
@@ -816,12 +893,25 @@ const SCHEMAS: {
     fields: ["taskId"],
     parse: (input) => ({ taskId: id(input.taskId, "taskId") }),
   },
+  adopt: {
+    fields: ["taskId", "note"],
+    parse: (input) => {
+      const note = adoptNote(input.note);
+      return {
+        taskId: id(input.taskId, "taskId"),
+        ...(note ? { note } : {}),
+      };
+    },
+  },
   finish: { fields: [], parse: () => ({}) },
 };
 
-// The checks a conductor's `sessions.*` actions share (conductor-sessions.ts).
+// The checks a conductor's `sessions.*` actions share (conductor-sessions.ts),
+// and the page's adopt and retry calls (`main/index.ts`).
 export {
+  agent as controlAgent,
   effort as controlEffort,
+  model as controlModel,
   requestId as controlRequestId,
   strictObject as controlObject,
   text as controlText,
@@ -1752,6 +1842,12 @@ export const orchestrationChannels = {
   stop: "orchestration:stop",
   /** The user cancels one task from the run's panel. */
   cancelTask: "orchestration:cancel-task",
+  /** The user marks a task merged by hand, as `adopt` does (BE-02/D4). */
+  adoptTask: "orchestration:adopt-task",
+  /** The user retries a task on another agent and model (BE-02/D2). */
+  retryTaskOn: "orchestration:retry-task-on",
+  /** The user turns a run's auto-resume on or off (BE-02). */
+  setAutoResume: "orchestration:set-auto-resume",
   /** The user approves the wider write scopes a queued task waits on (D11). */
   approveScope: "orchestration:approve-scope",
   /** What a stopped run left behind in git (FE-100/O2). */
@@ -1845,6 +1941,30 @@ export interface DesktopOrchestrationApi {
     runId: string,
     taskId: string,
   ) => Promise<OrchestrationRun>;
+  /** End a task as merged by hand, with an optional note (BE-02/D4). */
+  adoptTask: (
+    project: string,
+    runId: string,
+    taskId: string,
+    note?: string,
+  ) => Promise<OrchestrationRun>;
+  /**
+   * Continue a stopped task in its worktree on `agent` and `model`, one of
+   * the run's choices (BE-02/D2).
+   */
+  retryTaskOn: (
+    project: string,
+    runId: string,
+    taskId: string,
+    agent: ConversationAgent,
+    model: string,
+  ) => Promise<OrchestrationRun>;
+  /** Store whether limited workers continue by themselves (BE-02). */
+  setAutoResume: (
+    project: string,
+    runId: string,
+    on: boolean,
+  ) => Promise<OrchestrationRun>;
   leftovers: (project: string, runId: string) => Promise<RunLeftovers>;
   cleanUp: (project: string, runId: string) => Promise<OrchestrationRun>;
   onChange: (listener: (event: OrchestrationEvent) => void) => () => void;
@@ -1924,6 +2044,30 @@ export interface OrchestrationMainHandlers {
     project: string,
     runId: string,
     taskId: string,
+  ) => Promise<OrchestrationRun>;
+  /**
+   * The user adopts `taskId` (BE-02/D4), as the lead's `adopt` does; `note`
+   * went through {@link adoptNote}.
+   */
+  adoptTask: (
+    project: string,
+    runId: string,
+    taskId: string,
+    note: string | null,
+  ) => Promise<OrchestrationRun>;
+  /** The user retries `taskId` on `agent` and `model` (BE-02/D2). */
+  retryTaskOn: (
+    project: string,
+    runId: string,
+    taskId: string,
+    agent: ConversationAgent,
+    model: string,
+  ) => Promise<OrchestrationRun>;
+  /** Store the run's auto-resume choice (BE-02). */
+  setAutoResume: (
+    project: string,
+    runId: string,
+    on: boolean,
   ) => Promise<OrchestrationRun>;
   /**
    * What a stopped run left behind (FE-100/O2); refused for a run that is

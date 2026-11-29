@@ -27,6 +27,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmod,
+  link,
   mkdir,
   mkdtemp,
   readdir,
@@ -38,8 +39,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
+  AUTO_CONTINUE_TEXT,
   allModels,
   type ComposerSettings,
   type ConversationAgent,
@@ -88,10 +90,17 @@ import {
 } from "../../../shared/orchestration";
 import { redact } from "../../hook/redact";
 import type { Outgoing } from "../conversation/queue";
+import { type LimitStop, onLimitStop } from "../conversation/usage-limits";
 import { JUDGE_TIMEOUT_MS } from "../jev/judge";
+import { appHomeDir } from "../paths";
 import { recordAutoAllow, subjectOf, verdictFor } from "../permissions/gate";
 import type { PermissionSubject } from "../permissions/matcher";
 import { type Watch, watchPath } from "../watch";
+import {
+  deriveControlToken,
+  newControlSecret,
+  parseControlSecret,
+} from "./control-token";
 import type { EngineResult, EngineTarget, EngineWrite } from "./engine-tap";
 import {
   checkoutTop,
@@ -117,6 +126,16 @@ import {
   visibleText,
   workerTurn,
 } from "./prompts";
+import {
+  agentUsage,
+  type QuotaCandidate,
+  quotaLines,
+  quotaPick,
+  resumeDelay,
+  resumeDue,
+  usageNow,
+  withQuota,
+} from "./quota";
 import {
   checkWrite,
   inScopes,
@@ -205,6 +224,50 @@ export interface RuntimeDeps {
     /** The owner's label, when it is another instance. */
     heldBy: () => string | null;
   };
+  /**
+   * The 0600 file holding the secret control tokens derive from (BE-02/D5).
+   * Absent: {@link CONTROL_SECRET_FILE} under the app home.
+   */
+  controlSecretFile?: string;
+}
+
+/** The control secret's file under the app home (BE-02/D5). */
+const CONTROL_SECRET_FILE = join("orchestration", "control-token.key");
+
+/**
+ * The per-install control secret kept at `file`, made on first use.
+ *
+ * NOTE: A new secret is written beside the file and linked into place, so
+ * two instances starting at once (the installed app and a dev build) never
+ * overwrite each other: the first one's wins and both read it. A file that
+ * does not hold a secret is replaced, which changes only the tokens of runs
+ * still open.
+ */
+async function controlSecretAt(file: string): Promise<Buffer> {
+  const kept = await readFile(file, "utf8").then(
+    parseControlSecret,
+    () => null,
+  );
+  if (kept) return kept;
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+  await writeFile(temp, `${newControlSecret()}\n`, { mode: 0o600 });
+  try {
+    await chmod(temp, 0o600);
+    try {
+      await link(temp, file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const raced = await readFile(file, "utf8").then(parseControlSecret);
+      if (raced) return raced;
+      await rename(temp, file);
+    }
+  } finally {
+    await rm(temp, { force: true }).catch(() => {});
+  }
+  const made = parseControlSecret(await readFile(file, "utf8"));
+  if (!made) throw new Error(`${file} does not hold a control secret.`);
+  return made;
 }
 
 /** A refusal the lead reads and acts on; retrying the same call cannot help. */
@@ -247,6 +310,12 @@ interface TaskPrivate {
   lastText: string;
   /** The CLI said the turn it just ended failed, and how (FE-90/D3). */
   turnError?: string | null;
+  /**
+   * A usage limit stopped its running turn (BE-02/D3a), and when that limit
+   * resets (epoch ms, null unknown): the turn's end marks the task limited.
+   * Null when none did; never saved.
+   */
+  limitHit?: { resetsAt: number | null } | null;
   /**
    * Its review conflicted: the next dispatch moves its work onto the main
    * checkout's current files first (FE-90/D4).
@@ -337,6 +406,7 @@ const privateOf = (): TaskPrivate => ({
   seen: false,
   lastText: "",
   turnError: null,
+  limitHit: null,
   move: false,
   inputs: [],
 });
@@ -460,6 +530,26 @@ function inputField(input: string, name: string): string | null {
   }
 }
 
+/** What a retry from the run's panel says when the user gives no text. */
+const PANEL_RETRY_TEXT =
+  "The user retried this task from the run's panel. Pick up where the work stands and finish the task.";
+
+/**
+ * The turn a task's new worker starts with when it moves to another agent or
+ * model (BE-02/D2), after the task's own prompt: the earlier work is in the
+ * checkout it inherits, and the last thing the old worker said.
+ */
+function handoverTurn(
+  from: { agent: ConversationAgent; model: string },
+  last: string,
+  text: string,
+): string {
+  const said = last.trim();
+  return `You take over this task from an earlier worker (${from.agent}, ${from.model}) that stopped before it was done. Its work so far is already in your checkout, uncommitted: run \`git status\` and \`git diff\` first to see what it changed, then continue from there instead of starting over.
+${said ? `\nThe last thing it said:\n${cut(said, 4_000)}\n` : ""}
+${text}`;
+}
+
 /** Blocked for a write outside its scope: the user decides what next. */
 const SCOPE_BLOCK = /outside its scope/;
 
@@ -539,6 +629,8 @@ export class Orchestrator {
   private tokens = new Map<string, string>();
   /** Run id → its live token. */
   private tokenOf = new Map<string, string>();
+  /** The per-install secret tokens derive from; null until read (D5). */
+  private controlSecret: Buffer | null = null;
   private chains = new Map<string, Promise<unknown>>();
   private saves = new Map<string, Promise<void>>();
   /** Runs with a save queued that has not started: the next one joins it. */
@@ -574,8 +666,13 @@ export class Orchestrator {
   /** Runs with a pump due because another run let go of files (O4). */
   private nudged = new Set<string>();
   private jev: JevMainHandlers | null = null;
+  /** `<run>\0<task>` → its auto-resume timer (BE-02/D3a); in memory only. */
+  private resumeTimers = new Map<string, NodeJS.Timeout>();
 
-  constructor(private readonly deps: RuntimeDeps) {}
+  constructor(private readonly deps: RuntimeDeps) {
+    // NOTE: Never let go: one orchestrator lives as long as main does.
+    onLimitStop((stop) => this.limitStopped(stop));
+  }
 
   setJev(handlers: JevMainHandlers | null): void {
     this.jev = handlers;
@@ -595,6 +692,7 @@ export class Orchestrator {
 
   private async loadAll(): Promise<void> {
     await this.deps.ownership?.ready;
+    await this.readControlSecret();
     const drives = this.drives();
     const dir = join(this.deps.dataDir, "runs");
     const names = await readdir(dir).catch(() => [] as string[]);
@@ -607,6 +705,7 @@ export class Orchestrator {
       // (FE-138).
       if (drives) this.recover(record);
       this.place(record);
+      if (drives) this.armResume(record);
     }
     if (!drives) this.follow();
   }
@@ -632,6 +731,15 @@ export class Orchestrator {
         record.run.report = checkRunReport(record.run.report);
       if (record.run.leadGuard !== undefined)
         record.run.leadGuard = checkLeadGuardEvent(record.run.leadGuard);
+      // Fields BE-02 added, absent in runs saved before it.
+      record.run.autoResume = record.run.autoResume === true;
+      for (const task of record.run.tasks) {
+        task.adoptedNote =
+          typeof task.adoptedNote === "string" ? task.adoptedNote : null;
+        task.limited = task.limited === true;
+        task.resumeAt =
+          typeof task.resumeAt === "number" ? task.resumeAt : null;
+      }
       return record;
     } catch {
       // A file we cannot read is left for a person to look at.
@@ -639,9 +747,16 @@ export class Orchestrator {
     }
   }
 
-  /** Keep `record`, and know its workers' folders. */
+  /**
+   * Keep `record`, know its workers' folders, and honour its lead's token
+   * while it is open (BE-02/D5): a run read from disk active or paused
+   * answers its lead at once, not only after Resume.
+   */
   private place(record: RunRecord): void {
     this.records.set(record.run.id, record);
+    if (record.run.status === "active" || record.run.status === "paused")
+      this.mint(record);
+    else this.revoke(record.run.id);
     for (const task of record.run.tasks) {
       const own = record.tasks[task.id];
       if (!own) continue;
@@ -721,6 +836,7 @@ export class Orchestrator {
     this.watcher = null;
     for (const record of this.records.values()) {
       this.recover(record);
+      this.armResume(record);
       this.tellPage(record);
     }
   }
@@ -848,9 +964,30 @@ export class Orchestrator {
 
   // ── Tokens ──
 
+  /**
+   * Read, or make, the secret tokens derive from (BE-02/D5). A secret that
+   * cannot be read or written leaves tokens random, as before D5: they then
+   * hold until the app quits.
+   */
+  private async readControlSecret(): Promise<void> {
+    const file =
+      this.deps.controlSecretFile ?? join(appHomeDir(), CONTROL_SECRET_FILE);
+    try {
+      this.controlSecret = await controlSecretAt(file);
+    } catch (error) {
+      console.error("Unable to read the orchestration control secret", error);
+    }
+  }
+
+  /**
+   * Honour the lead's token for `record`'s run. The token is derived from
+   * the run id (BE-02/D5), so it is the same across turns and restarts.
+   */
   private mint(record: RunRecord): void {
     if (this.tokenOf.has(record.run.id)) return;
-    const token = randomBytes(32).toString("hex");
+    const token = this.controlSecret
+      ? deriveControlToken(this.controlSecret, record.run.id)
+      : randomBytes(32).toString("hex");
     this.tokenOf.set(record.run.id, token);
     this.tokens.set(hash(token), record.run.id);
   }
@@ -1289,6 +1426,8 @@ export class Orchestrator {
     model: string;
     effort: Effort | null;
     tier: Tier | null;
+    /** Why quota moved the tier's pick, or kept it (D6); null otherwise. */
+    reason: string | null;
   }> {
     const { run } = record;
     const choices = run.choices;
@@ -1310,8 +1449,12 @@ export class Orchestrator {
         model: choice.model,
         effort: input.effort ?? null,
         tier: null,
+        reason: null,
       };
     }
+    const now = Date.now();
+    const history = usageNow();
+    const usage = (agent: ConversationAgent) => agentUsage(history, agent, now);
     let tier: Tier = "standard";
     if (run.jev) {
       const request: JudgeRequest = {
@@ -1347,24 +1490,64 @@ export class Orchestrator {
       const pool = input.agent
         ? lead.workers.filter((worker) => worker.agent === input.agent)
         : lead.workers;
-      const worker =
-        pool.find((entry) => entry.tier === tier) ??
-        pool.find((entry) => entry.tier === "standard") ??
-        pool[0];
-      if (!worker)
+      const pickIn = (workers: typeof pool) =>
+        workers.find((entry) => entry.tier === tier) ??
+        workers.find((entry) => entry.tier === "standard") ??
+        workers[0];
+      const first = pickIn(pool);
+      if (!first)
         refuse(
           `No ${input.agent} model is allowed in this run. Allowed: ${allowed()}`,
         );
+      // An agent the lead named is kept whatever its quota.
+      const { pick: worker, reason } = input.agent
+        ? { pick: first, reason: null }
+        : quotaPick(
+            tier,
+            first,
+            [...new Set(pool.map((entry) => entry.agent))].flatMap(
+              (other) =>
+                pickIn(pool.filter((entry) => entry.agent === other)) ?? [],
+            ),
+            usage,
+          );
       return {
         agent: worker.agent,
         model: worker.model,
         effort: input.effort ?? TIER_EFFORT[worker.tier ?? tier],
         tier,
+        reason,
       };
     }
     const model = (await this.tiers(run.leadAgent))[tier];
     let agent = model.agent;
     let id = model.model;
+    let reason: string | null = null;
+    if (!input.agent) {
+      // A near-limit agent's tier model gives way to another agent's
+      // comparable one with room (D6): the model it stands for at this
+      // tier, else the one its CLI prefers.
+      const alternatives: QuotaCandidate[] = [];
+      for (const other of new Set(choices.map((entry) => entry.agent))) {
+        if (other === agent) continue;
+        const own = defaultTiers(other)[tier];
+        const comparable =
+          own.agent === other &&
+          choices.some(
+            (entry) => entry.agent === other && entry.model === own.model,
+          )
+            ? own
+            : preferredChoice(choices, other);
+        if (comparable)
+          alternatives.push({ agent: other, model: comparable.model });
+      }
+      const picked = quotaPick(tier, { agent, model: id }, alternatives, usage);
+      if (picked.pick.agent !== agent) {
+        agent = picked.pick.agent;
+        id = picked.pick.model;
+      }
+      reason = picked.reason;
+    }
     if (input.agent && input.agent !== agent) {
       const first = preferredChoice(choices, input.agent);
       if (!first)
@@ -1383,6 +1566,7 @@ export class Orchestrator {
       model: id,
       effort: input.effort ?? model.effort ?? null,
       tier,
+      reason,
     };
   }
 
@@ -1481,7 +1665,15 @@ export class Orchestrator {
       for (const task of run.tasks) {
         if (task.status !== "queued") continue;
         if (this.waitingFor(record, task) !== null) continue;
-        this.patch(record, task, { status: "running", error: null });
+        // Running again: whatever limit stopped it is over (BE-02/D3a).
+        this.own(record, task).limitHit = null;
+        this.patch(record, task, {
+          status: "running",
+          error: null,
+          limited: false,
+          resumeAt: null,
+        });
+        this.disarm(record.run.id, task.id);
         const key = `${run.id}\0${task.id}`;
         const started = this.dispatch(record, task).finally(() => {
           if (this.dispatching.get(key) === started)
@@ -1765,7 +1957,11 @@ export class Orchestrator {
     // A Claude turn that ended on an error leaves its engine idle (D3).
     const failed = error ?? own.turnError ?? null;
     own.turnError = null;
-    if (failed) {
+    const hit = own.limitHit;
+    own.limitHit = null;
+    if (hit) {
+      this.markLimited(record, task, hit.resetsAt, failed, result);
+    } else if (failed) {
       this.patch(record, task, {
         status: "failed",
         error: failed,
@@ -2337,7 +2533,163 @@ export class Orchestrator {
     }
   }
 
+  // ── Usage limits (BE-02/D3a) ──
+
+  /**
+   * A usage limit stopped a conversation: when it is a worker's, its task is
+   * limited. A turn still running is marked when it ends; one that already
+   * ended on the limit's error (the limit was read after it) is marked now.
+   */
+  private limitStopped(stop: LimitStop): void {
+    if (!this.drives()) return;
+    for (const record of this.records.values()) {
+      if (record.run.project !== stop.project) continue;
+      const task = record.run.tasks.find(
+        (entry) =>
+          entry.conversation === stop.conversation &&
+          entry.agent === stop.agent,
+      );
+      if (!task) continue;
+      void this.serial(record.run.id, async () => {
+        if (task.accepted) return;
+        if (task.status === "running") {
+          this.own(record, task).limitHit = { resetsAt: stop.resetsAt };
+          return;
+        }
+        // NOTE: Only a failed turn can be the one that hit the limit: one
+        // the limit's Stop ends is still running when this is told.
+        if (task.status !== "failed") return;
+        if (task.limited && task.resumeAt === stop.resetsAt) return;
+        this.markLimited(record, task, stop.resetsAt, task.error, task.result);
+        this.note(record, task.id);
+      }).catch((error: unknown) =>
+        console.error("Orchestration usage limit failed", error),
+      );
+    }
+  }
+
+  /**
+   * Settle `task` as stopped by its account's usage limit, resetting at
+   * `resetsAt` (null unknown), and arm its auto-resume when the run asks.
+   *
+   * @param said What the CLI said of the failure, when it said anything.
+   */
+  private markLimited(
+    record: RunRecord,
+    task: OrchestrationTask,
+    resetsAt: number | null,
+    said: string | null,
+    result: string,
+  ): void {
+    const when = resetsAt ? ` until ${new Date(resetsAt).toISOString()}` : "";
+    const next =
+      record.run.autoResume && resetsAt
+        ? "It continues by itself once the limit lifts."
+        : "Retry it once the limit lifts, or retry it on another agent.";
+    const text = `Stopped by its ${task.agent} account's usage limit${when}. ${next}`;
+    this.patch(record, task, {
+      status: "failed",
+      error:
+        said && !said.startsWith("Stopped by its ")
+          ? cut(`${text} The CLI said: ${said}`, 900)
+          : text,
+      result,
+      needsInput: null,
+      limited: true,
+      resumeAt: resetsAt,
+    });
+    this.armTask(record, task);
+  }
+
+  /** Arm, or clear, the auto-resume of every task of `record`'s run. */
+  private armResume(record: RunRecord): void {
+    for (const task of record.run.tasks) this.armTask(record, task);
+  }
+
+  /**
+   * Arm `task`'s auto-resume (D3a) when its run asks for it, this instance
+   * drives the run, and its limit's reset is known; clear it otherwise.
+   */
+  private armTask(record: RunRecord, task: OrchestrationTask): void {
+    const { run } = record;
+    this.disarm(run.id, task.id);
+    if (!run.autoResume || !this.drives()) return;
+    if (run.status === "finished" || run.status === "stopped") return;
+    if (!task.limited || task.accepted) return;
+    const wait = resumeDelay(task.resumeAt, Date.now());
+    if (wait === null) return;
+    const key = `${run.id}\0${task.id}`;
+    const timer = setTimeout(() => {
+      if (this.resumeTimers.get(key) === timer) this.resumeTimers.delete(key);
+      void this.autoResume(run.id, task.id).catch((error: unknown) =>
+        console.error("Unable to resume a limited worker", error),
+      );
+    }, wait);
+    timer.unref?.();
+    this.resumeTimers.set(key, timer);
+  }
+
+  private disarm(runId: string, taskId: string): void {
+    const key = `${runId}\0${taskId}`;
+    clearTimeout(this.resumeTimers.get(key));
+    this.resumeTimers.delete(key);
+  }
+
+  /** Drop every auto-resume timer of a run: it ended. */
+  private clearResume(runId: string): void {
+    for (const [key, timer] of [...this.resumeTimers])
+      if (key.startsWith(`${runId}\0`)) {
+        clearTimeout(timer);
+        this.resumeTimers.delete(key);
+      }
+  }
+
+  /**
+   * A limited task's reset came: retry it on its own agent and model, as
+   * `retry` does, in its own conversation and worktree.
+   *
+   * NOTE: A run paused or stopped by then is left alone: the user is in
+   * charge. A limit still in force stops the turn again, and the task is
+   * limited again with the new reset.
+   */
+  private async autoResume(runId: string, taskId: string): Promise<void> {
+    const record = this.records.get(runId);
+    if (!record || !this.drives()) return;
+    const resumed = await this.serial(runId, async () => {
+      const { run } = record;
+      if (!run.autoResume || run.status !== "active") return false;
+      const task = run.tasks.find((entry) => entry.id === taskId);
+      if (!task?.limited || task.resumeAt === null) return false;
+      if (!resumeDue(task.resumeAt, Date.now())) {
+        // A reset further off than one timer: armed again for the rest.
+        this.armTask(record, task);
+        return false;
+      }
+      try {
+        this.checkRetryable(record, task);
+      } catch {
+        return false;
+      }
+      this.requeue(record, task, {
+        text: AUTO_CONTINUE_TEXT,
+        files: null,
+        choice: null,
+      });
+      this.note(record, task.id);
+      return true;
+    });
+    if (resumed) this.pump(record);
+  }
+
   // ── Views ──
+
+  /**
+   * The run's choices with their account's usage now (BE-02/D6), from the
+   * readings Lanework already keeps; nothing is asked of a provider.
+   */
+  private choicesNow(record: RunRecord): WorkerChoice[] {
+    return withQuota(record.run.choices, usageNow(), Date.now());
+  }
 
   private view(
     record: RunRecord,
@@ -2345,6 +2697,7 @@ export class Orchestrator {
   ): OrchestrationRun {
     return {
       ...record.run,
+      choices: this.choicesNow(record),
       tasks: record.run.tasks.map((task) =>
         this.taskView(record, task, task.id === full),
       ),
@@ -2392,6 +2745,7 @@ export class Orchestrator {
   private shown(record: RunRecord): OrchestrationRun {
     return {
       ...record.run,
+      choices: this.choicesNow(record),
       drivenBy: this.drives()
         ? null
         : (this.deps.ownership?.heldBy() ?? "another Lanework"),
@@ -2506,6 +2860,8 @@ export class Orchestrator {
               (model) =>
                 model.agent === worker.agent && model.id === worker.model,
             )?.label ?? worker.model,
+          usage: null,
+          nearLimit: false,
         }))
       : allModels()
           .filter((model) => !model.legacy)
@@ -2513,6 +2869,8 @@ export class Orchestrator {
             agent: model.agent,
             model: model.id,
             label: model.label,
+            usage: null,
+            nearLimit: false,
           }));
     let jev = false;
     if (this.jev)
@@ -2535,6 +2893,7 @@ export class Orchestrator {
         : proposal.maxWorkers,
       choices,
       jev,
+      autoResume: false,
       tasks: [],
       createdAt: now,
       updatedAt: now,
@@ -2569,11 +2928,12 @@ export class Orchestrator {
     proposed: ProposedTask,
     now: number,
   ): Promise<OrchestrationTask> {
-    const placed = await this.placement(record, proposed).catch(
-      (error: unknown) => {
-        throw new Error(`Task ${proposed.id}: ${messageOf(error)}`);
-      },
-    );
+    const { reason: _reason, ...placed } = await this.placement(
+      record,
+      proposed,
+    ).catch((error: unknown) => {
+      throw new Error(`Task ${proposed.id}: ${messageOf(error)}`);
+    });
     record.tasks[proposed.id] = privateOf();
     return {
       id: proposed.id,
@@ -2584,6 +2944,9 @@ export class Orchestrator {
       dependsOn: proposed.dependsOn,
       status: "queued",
       accepted: false,
+      adoptedNote: null,
+      limited: false,
+      resumeAt: null,
       result: "",
       error: null,
       needsInput: null,
@@ -2831,6 +3194,75 @@ export class Orchestrator {
     return this.shown(record);
   }
 
+  /** A run that ended takes no change from the page. */
+  private refuseEnded(record: RunRecord): void {
+    const { status } = record.run;
+    if (status !== "active" && status !== "paused")
+      throw new Error(`This run is ${status}.`);
+  }
+
+  /** The user adopts a task from the run's panel, as `adopt` does (D4). */
+  async adoptTask(
+    project: string,
+    runId: string,
+    taskId: string,
+    note: string | null,
+  ): Promise<OrchestrationRun> {
+    const record = await this.recordIn(project, runId);
+    this.refuseFollower();
+    await this.serial(runId, async () => {
+      this.refuseEnded(record);
+      await this.adopt(record, this.task(record, taskId), note);
+    });
+    this.pump(record);
+    return this.shown(record);
+  }
+
+  /**
+   * The user retries a task on `agent` and `model` from the run's panel
+   * (BE-02/D2), as `retry` with them does, with no text of its own.
+   */
+  async retryTaskOn(
+    project: string,
+    runId: string,
+    taskId: string,
+    agent: ConversationAgent,
+    model: string,
+  ): Promise<OrchestrationRun> {
+    const record = await this.recordIn(project, runId);
+    this.refuseFollower();
+    await this.serial(runId, async () => {
+      this.refuseEnded(record);
+      const task = this.task(record, taskId);
+      this.checkRetryable(record, task);
+      this.requeue(record, task, {
+        text: PANEL_RETRY_TEXT,
+        files: null,
+        choice: this.retryChoice(record, task, agent, model),
+      });
+      this.note(record, task.id);
+    });
+    this.pump(record);
+    return this.shown(record);
+  }
+
+  /** Store whether the run's limited workers continue by themselves. */
+  async setAutoResume(
+    project: string,
+    runId: string,
+    on: boolean,
+  ): Promise<OrchestrationRun> {
+    const record = await this.recordIn(project, runId);
+    this.refuseFollower();
+    await this.serial(runId, async () => {
+      if (record.run.autoResume === on) return;
+      record.run.autoResume = on;
+      this.touch(record);
+      this.armResume(record);
+    });
+    return this.shown(record);
+  }
+
   /** Stop every running worker, leaving each `status`. */
   private async stopWorkers(
     record: RunRecord,
@@ -2870,6 +3302,7 @@ export class Orchestrator {
    * that cannot be written must not hold up or fail the run.
    */
   private ended(record: RunRecord): void {
+    this.clearResume(record.run.id);
     const hook = this.deps.runEnded;
     if (!hook) return;
     const { run } = record;
@@ -2962,7 +3395,10 @@ export class Orchestrator {
         record,
         run.tasks.map((task) => task.id),
       );
-      return { run: this.view(record) };
+      const view = this.view(record);
+      // One short line per choice: its usage, and whether it is near its
+      // limit (BE-02/D6).
+      return { run: view, quota: quotaLines(view.choices) };
     }
     if (call.action === "get") {
       const task = this.task(record, call.input.taskId);
@@ -3149,50 +3585,28 @@ export class Orchestrator {
         );
         return { task: this.taskView(record, task, false) };
       }
-      case "message":
+      case "message": {
+        const task = this.task(record, call.input.taskId);
+        this.checkRetryable(record, task);
+        this.requeue(record, task, {
+          text: withSummary(call.input.summary, call.input.text),
+          files: null,
+          choice: null,
+        });
+        return { task: this.taskView(record, task, false) };
+      }
       case "retry": {
         const task = this.task(record, call.input.taskId);
-        if (task.accepted)
-          refuse(
-            `${task.id} was already reviewed and merged. Delegate a new task for more work.`,
-          );
-        if (
-          !["completed", "failed", "blocked", "interrupted"].includes(
-            task.status,
-          )
-        )
-          refuse(
-            `${task.id} is ${task.status}. ${task.status === "running" ? "Use steer, or wait for it to stop." : "Only a stopped worker takes another turn."}`,
-          );
-        const started = run.tasks.find(
-          (other) =>
-            other.dependsOn.includes(task.id) &&
-            other.status !== "queued" &&
-            other.status !== "cancelled",
-        );
-        if (started)
-          refuse(
-            `${started.id} depends on ${task.id} and already started; delegate a separate fix instead.`,
-          );
-        const own = this.own(record, task);
-        own.turn = withSummary(
-          "summary" in call.input ? call.input.summary : undefined,
-          call.input.text,
-        );
-        // New scopes beyond what the user approved wait for them (D11).
-        const wider =
-          call.action === "retry" ? this.widened(record, call.input.files) : [];
-        this.patch(record, task, {
-          status: "queued",
-          error: null,
-          result: "",
-          needsInput: null,
-          ...(call.action === "retry"
-            ? {
-                files: call.input.files,
-                scopeApproval: wider.length ? wider : null,
-              }
-            : {}),
+        this.checkRetryable(record, task);
+        this.requeue(record, task, {
+          text: call.input.text,
+          files: call.input.files,
+          choice: this.retryChoice(
+            record,
+            task,
+            call.input.agent,
+            call.input.model,
+          ),
         });
         return { task: this.taskView(record, task, false) };
       }
@@ -3203,6 +3617,11 @@ export class Orchestrator {
       }
       case "review":
         return this.review(record, this.task(record, call.input.taskId));
+      case "adopt": {
+        const task = this.task(record, call.input.taskId);
+        await this.adopt(record, task, call.input.note ?? null);
+        return { task: this.taskView(record, task, false) };
+      }
       case "finish": {
         const open = run.tasks.filter(
           (task) => !task.accepted && task.status !== "cancelled",
@@ -3229,6 +3648,176 @@ export class Orchestrator {
     );
   }
 
+  /**
+   * Refuse another turn for `task` unless its worker stopped and nothing
+   * built on it yet: accepted, still live or queued, or a dependent already
+   * started.
+   *
+   * NOTE: A worker its usage limit stopped (BE-02) is taken: its own turn
+   * that hit the limit ended on an error, so it is `failed` (`onResult`
+   * keeps the CLI's words as `turnError`); one the limit's Stop ended
+   * mid-turn is `completed` with what it had said; one the app quit or a
+   * pause stopped is `interrupted`.
+   */
+  private checkRetryable(record: RunRecord, task: OrchestrationTask): void {
+    if (task.accepted)
+      refuse(
+        `${task.id} was already reviewed and merged. Delegate a new task for more work.`,
+      );
+    if (
+      !["completed", "failed", "blocked", "interrupted"].includes(task.status)
+    )
+      refuse(
+        `${task.id} is ${task.status}. ${task.status === "running" ? "Use steer, or wait for it to stop." : "Only a stopped worker takes another turn."}`,
+      );
+    const started = this.startedDependent(record, task);
+    if (started)
+      refuse(
+        `${started.id} depends on ${task.id} and already started; delegate a separate fix instead.`,
+      );
+  }
+
+  /** A task that depends on `task` and has started, if any. */
+  private startedDependent(
+    record: RunRecord,
+    task: OrchestrationTask,
+  ): OrchestrationTask | undefined {
+    return record.run.tasks.find(
+      (other) =>
+        other.dependsOn.includes(task.id) &&
+        other.status !== "queued" &&
+        other.status !== "cancelled",
+    );
+  }
+
+  /**
+   * The agent and model a retry moves `task` to (BE-02/D2), one of the run's
+   * choices as `delegate` takes them; null when it names none, or the ones
+   * the task already runs on.
+   */
+  private retryChoice(
+    record: RunRecord,
+    task: OrchestrationTask,
+    agent: ConversationAgent | undefined,
+    model: string | undefined,
+  ): { agent: ConversationAgent; model: string } | null {
+    if (!agent && !model) return null;
+    const { choices } = record.run;
+    const choice = model
+      ? choices.find(
+          (entry) => entry.model === model && (!agent || entry.agent === agent),
+        )
+      : preferredChoice(choices, agent as ConversationAgent);
+    if (!choice)
+      refuse(
+        `${model ? `Model "${model}"${agent ? ` on ${agent}` : ""}` : `No ${agent} model`} is not allowed in this run. Allowed: ${choices.map((entry) => `${entry.agent}:${entry.model}`).join(", ")}`,
+      );
+    if (choice.agent === task.agent && choice.model === task.model) return null;
+    return { agent: choice.agent, model: choice.model };
+  }
+
+  /**
+   * Queue `task` again with `text` as its next turn, checked by
+   * {@link checkRetryable}.
+   *
+   * @param files Its new write scopes (`retry`); null keeps them. Scopes
+   *   beyond what the user approved wait for them (D11).
+   * @param choice Another agent and model (BE-02/D2): a new conversation on
+   *   it takes over the same worktree, told what the old worker left. The
+   *   old conversation is closed; its transcript stays where it was filed.
+   */
+  private requeue(
+    record: RunRecord,
+    task: OrchestrationTask,
+    next: {
+      text: string;
+      files: string[] | null;
+      choice: { agent: ConversationAgent; model: string } | null;
+    },
+  ): void {
+    const own = this.own(record, task);
+    const { choice } = next;
+    const patch: Partial<OrchestrationTask> = {
+      status: "queued",
+      error: null,
+      result: "",
+      needsInput: null,
+      limited: false,
+      resumeAt: null,
+    };
+    if (next.files) {
+      const wider = this.widened(record, next.files);
+      patch.files = next.files;
+      patch.scopeApproval = wider.length ? wider : null;
+    }
+    if (choice) {
+      own.turn = handoverTurn(
+        task,
+        task.result.trim() ? task.result : (task.error ?? own.lastText),
+        next.text,
+      );
+      const old = task.conversation;
+      if (old)
+        void this.deps
+          .engines()
+          ?.close(record.run.project, old)
+          .catch(() => {});
+      Object.assign(patch, {
+        agent: choice.agent,
+        model: choice.model,
+        tier: null,
+        conversation: null,
+      });
+    } else own.turn = next.text;
+    this.patch(record, task, patch);
+  }
+
+  /**
+   * End `task` as accepted without merging its worktree (BE-02/D4): the lead
+   * merged its work by hand. A live worker is stopped first; the worktree is
+   * removed with the others when the run finishes.
+   *
+   * NOTE: The task is settled before its worker is stopped, so the end of
+   * that turn finds it no longer running (or cancelling) and leaves it.
+   */
+  private async adopt(
+    record: RunRecord,
+    task: OrchestrationTask,
+    note: string | null,
+  ): Promise<void> {
+    if (task.accepted) refuse(`${task.id} was already reviewed and accepted.`);
+    if (task.status === "queued") {
+      const started = this.startedDependent(record, task);
+      if (started)
+        refuse(
+          `${started.id} depends on ${task.id} and already started; ${task.id} cannot be adopted.`,
+        );
+    }
+    // A worker still being started is let finish first (D1), so its CLI is
+    // stopped below.
+    await this.dispatched(record, [task]);
+    const own = this.own(record, task);
+    const live = ACTIVE.has(task.status);
+    this.denyAll(record, task, own, "The lead adopted this task's work.");
+    own.turn = null;
+    own.move = false;
+    this.patch(record, task, {
+      status: "completed",
+      accepted: true,
+      adoptedNote: note,
+      error: null,
+      needsInput: null,
+      scopeApproval: null,
+      limited: false,
+      resumeAt: null,
+    });
+    if (live && task.conversation)
+      await this.engines()
+        .stop(record.run.project, task.conversation)
+        .catch(() => {});
+    this.note(record, task.id);
+  }
+
   private async delegate(
     record: RunRecord,
     input: DelegateInput,
@@ -3242,7 +3831,7 @@ export class Orchestrator {
       if (dependency.status === "cancelled")
         refuse(`dependsOn names "${id}", which was cancelled.`);
     }
-    const placed = await this.placement(record, input);
+    const { reason, ...placed } = await this.placement(record, input);
     // Scopes beyond what the user approved wait for them (FE-89/D11).
     const wider = this.widened(record, input.files);
     let n = run.tasks.length + 1;
@@ -3257,6 +3846,9 @@ export class Orchestrator {
       dependsOn: input.dependsOn ?? [],
       status: "queued",
       accepted: false,
+      adoptedNote: null,
+      limited: false,
+      resumeAt: null,
       result: "",
       error: null,
       needsInput: null,
@@ -3269,7 +3861,13 @@ export class Orchestrator {
     record.tasks[task.id] = privateOf();
     run.tasks.push(task);
     this.touch(record, [task.id]);
-    return { taskId: task.id, task: this.taskView(record, task, false) };
+    // NOTE: Why quota moved the tier's pick (D6) is told to the lead with
+    // the answer; the task itself keeps only where it runs.
+    return {
+      taskId: task.id,
+      task: this.taskView(record, task, false),
+      ...(reason ? { note: reason } : {}),
+    };
   }
 
   private async cancel(

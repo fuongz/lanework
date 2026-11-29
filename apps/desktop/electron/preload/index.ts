@@ -450,8 +450,9 @@ const harness: DesktopHarnessApi = {
  *
  * NOTE: The lead's CLI talks to main's control server, not to this. The page
  * only reads runs and asks for what the user does: approve, pause, resume,
- * stop, cancel a task, approve a task's wider write scope, clean up a
- * stopped run. Every call names a project slug and ids.
+ * stop, cancel, adopt or retry a task on another model, approve a task's
+ * wider write scope, turn auto-resume on or off, clean up a stopped run.
+ * Every call names a project slug and ids.
  */
 const orchestration: DesktopOrchestrationApi = {
   runs: (project) => ipcRenderer.invoke(orchestrationChannels.runs, project),
@@ -479,6 +480,27 @@ const orchestration: DesktopOrchestrationApi = {
       runId,
       taskId,
     ),
+  // NOTE: Always four arguments: main checks the count, and a note left out
+  // goes as null.
+  adoptTask: (project, runId, taskId, note) =>
+    ipcRenderer.invoke(
+      orchestrationChannels.adoptTask,
+      project,
+      runId,
+      taskId,
+      note ?? null,
+    ),
+  retryTaskOn: (project, runId, taskId, agent, model) =>
+    ipcRenderer.invoke(
+      orchestrationChannels.retryTaskOn,
+      project,
+      runId,
+      taskId,
+      agent,
+      model,
+    ),
+  setAutoResume: (project, runId, on) =>
+    ipcRenderer.invoke(orchestrationChannels.setAutoResume, project, runId, on),
   leftovers: (project, runId) =>
     ipcRenderer.invoke(orchestrationChannels.leftovers, project, runId),
   cleanUp: (project, runId) =>

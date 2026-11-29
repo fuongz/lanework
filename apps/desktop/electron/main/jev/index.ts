@@ -9,6 +9,8 @@ import type {
 } from "../../../shared/orchestration";
 import { jevChannels } from "../../../shared/orchestration";
 import { broadcast } from "../ipc";
+import { setUsageSource } from "../orchestration/quota";
+import { usageHistoryNow } from "../terminal/usage-history";
 import { JudgeError, judgeFor } from "./judge";
 import {
   appendLog,
@@ -32,6 +34,11 @@ import {
 //
 // NOTE: The API key lives in `store.ts` and is read per call. It is never
 // broadcast, returned, logged, or put in any process's env.
+
+// NOTE: The run engine reads no Electron module, so the usage readings its
+// choices and Jev's tier pick weigh (BE-02/D6) are handed in here, where
+// main loads Jev. Only what Lanework already recorded is read: no request.
+setUsageSource(usageHistoryNow);
 
 async function state(): Promise<JevState> {
   const config = await readConfig();

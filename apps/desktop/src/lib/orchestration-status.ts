@@ -1,10 +1,13 @@
 // How a worker's status reads wherever it is drawn (FE-87): its label and its
 // colour, the same in the lead's run panel and in the rail.
 import type {
+  ChoiceUsage,
   OrchestrationRun,
   OrchestrationTask,
   TaskStatus,
+  WorkerChoice,
 } from "#/../shared/orchestration";
+import { SETTLED_STATUSES } from "#/../shared/orchestration";
 
 export const TASK_LABELS: Record<TaskStatus, string> = {
   queued: "Queued",
@@ -142,4 +145,66 @@ export function runOverall(run: OrchestrationRun): {
   if (run.status === "finished")
     return { label: "Finished", tone: "neutral", live: false };
   return { label: "Queued", tone: "neutral", live: run.status === "active" };
+}
+
+/** A stopped task the user may end as accepted: its work was merged by hand. */
+export const canAdopt = (task: OrchestrationTask): boolean =>
+  !task.accepted && SETTLED_STATUSES.includes(task.status);
+
+/** A task that stopped on a usage limit or failed may continue elsewhere. */
+export const canRetryOn = (task: OrchestrationTask): boolean =>
+  !task.accepted &&
+  SETTLED_STATUSES.includes(task.status) &&
+  (task.limited || task.status === "failed");
+
+/** A usage window's length as words: "5 h", "7 days". */
+function windowText(minutes: number): string {
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return days === 1 ? "24 h" : `${days} days`;
+  }
+  if (minutes % 60 === 0) return `${minutes / 60} h`;
+  return `${minutes} min`;
+}
+
+/**
+ * A choice's quota in one phrase, from its fullest window: "82% of 5 h used".
+ * Null when its account's usage is unknown.
+ */
+export function usageHint(choice: WorkerChoice): string | null {
+  const windows: ChoiceUsage[] = choice.usage ?? [];
+  if (windows.length === 0) return null;
+  const fullest = windows.reduce((a, b) =>
+    b.usedPercent > a.usedPercent ? b : a,
+  );
+  return `${Math.round(fullest.usedPercent)}% of ${windowText(fullest.windowMinutes)} used`;
+}
+
+/**
+ * The models a stopped task may continue on: the run's choices other than the
+ * one it ran on, its own agent's models first, then the other agents'.
+ */
+export function retryChoices(
+  choices: readonly WorkerChoice[],
+  task: OrchestrationTask,
+): { same: WorkerChoice[]; other: WorkerChoice[] } {
+  const rest = choices.filter(
+    (choice) => !(choice.agent === task.agent && choice.model === task.model),
+  );
+  return {
+    same: rest.filter((choice) => choice.agent === task.agent),
+    other: rest.filter((choice) => choice.agent !== task.agent),
+  };
+}
+
+/** When a limit lifts, in the user's locale: "2:20 PM", or with the day. */
+export function resumeTimeText(at: number, now: number = Date.now()): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return date.toDateString() === new Date(now).toDateString()
+    ? time
+    : `${date.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
 }

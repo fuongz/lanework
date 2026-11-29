@@ -196,6 +196,12 @@ export const orchestrationMain: OrchestrationMainHandlers & {
   stop: (project, runId) => orchestrator().stop(project, runId),
   cancelTask: (project, runId, taskId) =>
     orchestrator().cancelTask(project, runId, taskId),
+  adoptTask: (project, runId, taskId, note) =>
+    orchestrator().adoptTask(project, runId, taskId, note),
+  retryTaskOn: (project, runId, taskId, agent, model) =>
+    orchestrator().retryTaskOn(project, runId, taskId, agent, model),
+  setAutoResume: (project, runId, on) =>
+    orchestrator().setAutoResume(project, runId, on),
   approveScope: (project, runId, taskId) =>
     orchestrator().approveScope(project, runId, taskId),
   leftovers: (project, runId) => orchestrator().leftovers(project, runId),

@@ -3,9 +3,11 @@ import {
   ArrowRight01Icon,
   ArrowUpRight01Icon,
   Cancel01Icon,
+  CheckmarkCircle02Icon,
   Delete02Icon,
   Folder01Icon,
   PlayIcon,
+  RefreshIcon,
   Target02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -27,6 +29,7 @@ import type {
   RunLeftovers,
   RunStatus,
   TaskStatus,
+  WorkerChoice,
 } from "#/../shared/orchestration";
 import { durationText } from "#/components/shared/agents/facts";
 import { FileBadge } from "#/components/shared/common/markdown-body";
@@ -62,17 +65,32 @@ import {
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "#/components/ui/dropdown-menu";
+import { Switch } from "#/components/ui/switch";
+import { Textarea } from "#/components/ui/textarea";
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
+  canAdopt,
+  canRetryOn,
+  resumeTimeText,
+  retryChoices,
   runOverall,
   shownStatus,
   TONE_TEXT,
   taskHint,
   taskLabel,
+  usageHint,
 } from "#/lib/orchestration-status";
 import { cn } from "#/lib/utils";
 import { useProposalEdits } from "./orchestration-panel.store";
@@ -385,6 +403,90 @@ function ScopeBadge({ slug, scope }: { slug: string; scope: string }) {
 }
 
 /**
+ * "Retry on…" (BE-02/D2): the run's choices, the task's own agent's other
+ * models first, then the other agents'. Each row says how much of its
+ * account's quota is used, and tags one close to its cap.
+ */
+function RetryMenu({
+  task,
+  choices,
+  busy,
+  working,
+  onPick,
+}: {
+  task: OrchestrationTask;
+  choices: WorkerChoice[];
+  busy: boolean;
+  working: boolean;
+  onPick: (choice: WorkerChoice) => void;
+}) {
+  const { same, other } = retryChoices(choices, task);
+  if (same.length + other.length === 0) return null;
+  const rows = (list: WorkerChoice[]) =>
+    list.map((choice) => {
+      const hint = usageHint(choice);
+      return (
+        <DropdownMenuItem
+          key={`${choice.agent}/${choice.model}`}
+          onClick={() => onPick(choice)}
+          className="flex-col items-start gap-0.5"
+        >
+          <span className="flex items-center gap-1.5">
+            <TerminalKindIcon kind={choice.agent} className="size-3.5" />
+            {choice.label}
+            {choice.nearLimit && (
+              <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[11px] font-normal">
+                near limit
+              </span>
+            )}
+          </span>
+          {hint && (
+            <span className="text-muted-foreground text-[11px] tabular-nums">
+              {hint}
+            </span>
+          )}
+        </DropdownMenuItem>
+      );
+    });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={`Retry ${task.title} on another model`}
+            disabled={busy}
+          >
+            <HugeiconsIcon
+              icon={RefreshIcon}
+              strokeWidth={2}
+              data-icon="inline-start"
+              aria-hidden="true"
+            />
+            {working ? "Retrying…" : "Retry on…"}
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="start" className="w-max min-w-44 max-w-72">
+        {same.length > 0 && (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Same agent</DropdownMenuLabel>
+            {rows(same)}
+          </DropdownMenuGroup>
+        )}
+        {other.length > 0 && (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Other agents</DropdownMenuLabel>
+            {rows(other)}
+          </DropdownMenuGroup>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
  * One worker of the run (FE-137): a checklist row that opens and folds, its
  * status as a square, its id in a column of its own so every title starts at
  * the same x, and its facts and actions hooked under the square. A worker
@@ -404,6 +506,9 @@ function WorkerRow({
   onOpen,
   onCancel,
   onAllow,
+  retry,
+  onAdopt,
+  autoResume,
 }: {
   slug: string;
   id: string;
@@ -419,6 +524,15 @@ function WorkerRow({
   onOpen: (() => void) | null;
   onCancel: (() => void) | null;
   onAllow: (() => void) | null;
+  /** Continue on another model (BE-02/D2); null when it may not. */
+  retry: {
+    choices: WorkerChoice[];
+    onPick: (choice: WorkerChoice) => void;
+  } | null;
+  /** Ask to mark it done by hand (BE-02/D4); null when it may not. */
+  onAdopt: (() => void) | null;
+  /** The run's automatic resume at a limit's reset (BE-02/D3a). */
+  autoResume: { on: boolean; onChange: (on: boolean) => void } | null;
 }) {
   const attention = Boolean(task.needsInput || task.error || wider);
   const [chosen, setChosen] = useState<boolean | null>(null);
@@ -430,6 +544,10 @@ function WorkerRow({
       task.needsInput ||
       wider ||
       task.error ||
+      task.limited ||
+      task.adoptedNote ||
+      retry ||
+      onAdopt ||
       onCancel,
   );
   const open = hasBody && (chosen ?? attention);
@@ -536,9 +654,61 @@ function WorkerRow({
           </span>
         )}
         {task.error && <WorkerError id={`${id}-error`} error={task.error} />}
+        {task.limited && (
+          <p className="text-tone-amber text-[11px]">
+            {task.resumeAt
+              ? `Resume at ${resumeTimeText(task.resumeAt)}`
+              : "Limit reached"}
+          </p>
+        )}
+        {task.limited && task.resumeAt && autoResume && (
+          <div className="flex w-fit items-center gap-2 text-[12px]">
+            <Switch
+              id={`${id}-auto`}
+              size="sm"
+              checked={autoResume.on}
+              disabled={busy !== null}
+              onCheckedChange={autoResume.onChange}
+            />
+            <label htmlFor={`${id}-auto`}>Resume automatically at reset</label>
+          </div>
+        )}
+        {task.adoptedNote && (
+          <p className="text-muted-foreground text-[11px] break-words whitespace-pre-wrap select-text">
+            Marked done by hand: {task.adoptedNote}
+          </p>
+        )}
         {/* Open chat is the row's hover action now. */}
-        {(onAllow || onCancel) && (
+        {(onAllow || onCancel || retry || onAdopt) && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {retry && (
+              <RetryMenu
+                task={task}
+                choices={retry.choices}
+                busy={busy !== null}
+                working={busy === `retry:${task.id}`}
+                onPick={retry.onPick}
+              />
+            )}
+            {onAdopt && (
+              <Tip label="Use this when you merged its work by hand">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Mark ${task.title} done`}
+                  disabled={busy !== null}
+                  onClick={onAdopt}
+                >
+                  <HugeiconsIcon
+                    icon={CheckmarkCircle02Icon}
+                    strokeWidth={2}
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                  {busy === `adopt:${task.id}` ? "Marking done…" : "Mark done"}
+                </Button>
+              </Tip>
+            )}
             {onAllow && wider && (
               <Tip label="Allow these write scopes, then the worker starts">
                 <Button
@@ -614,6 +784,9 @@ export function RunPanel({
   const [error, setError] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const [confirmClean, setConfirmClean] = useState(false);
+  /** The task the Mark done dialog asks about, and the note typed for it. */
+  const [adopting, setAdopting] = useState<OrchestrationTask | null>(null);
+  const [adoptNote, setAdoptNote] = useState("");
   /** What the stopped run left, read when the cleanup dialog opens. */
   const [left, setLeft] = useState<RunLeftovers | null>(null);
   const [leftError, setLeftError] = useState<string | null>(null);
@@ -765,6 +938,47 @@ export function RunPanel({
                 )
             : null
         }
+        retry={
+          live && surface && canRetryOn(task) && run.choices.length > 0
+            ? {
+                choices: run.choices,
+                onPick: (choice) =>
+                  void act(
+                    `retry:${task.id}`,
+                    () =>
+                      surface.retryTaskOn(
+                        project,
+                        run.id,
+                        task.id,
+                        choice.agent,
+                        choice.model,
+                      ),
+                    "Could not retry the worker.",
+                  ),
+              }
+            : null
+        }
+        onAdopt={
+          live && surface && canAdopt(task)
+            ? () => {
+                setAdoptNote("");
+                setAdopting(task);
+              }
+            : null
+        }
+        autoResume={
+          live && surface
+            ? {
+                on: run.autoResume,
+                onChange: (on) =>
+                  void act(
+                    "autoresume",
+                    () => surface.setAutoResume(project, run.id, on),
+                    "Could not change automatic resume.",
+                  ),
+              }
+            : null
+        }
         onAllow={
           wider && surface
             ? () =>
@@ -892,17 +1106,18 @@ export function RunPanel({
                 </Button>
               </Tip>
             )}
-            {live && surface && run.status === "active" && (
-              <Tip label="Stop the run">
+            {live && surface && (
+              <Tip label="Stop the run for good">
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={busy !== null}
                   onClick={() => setConfirmStop(true)}
+                  aria-label="Stop run"
                   className="text-destructive hover:text-destructive"
                 >
                   <StopGlyph data-icon="inline-start" />
-                  {busy === "stop" ? "Stopping…" : "Stop"}
+                  {busy === "stop" ? "Stopping…" : "Stop run"}
                 </Button>
               </Tip>
             )}
@@ -1019,8 +1234,9 @@ export function RunPanel({
                 {queued > 0
                   ? `, and ${queued} queued ${queued === 1 ? "worker never starts" : "workers never start"}.`
                   : "."}{" "}
-                The lead's turn stops too. A stopped run cannot be resumed; to
-                hold it for a while, pause it instead.
+                The lead's turn stops too. Their worktrees are kept so you can
+                review the work, and the run ends as stopped. A stopped run
+                cannot be resumed; to hold it for a while, pause it instead.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1043,6 +1259,60 @@ export function RunPanel({
                 }}
               >
                 {busy === "stop" ? "Stopping…" : "Stop run"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+
+      {surface && (
+        <AlertDialog
+          open={adopting !== null}
+          onOpenChange={(open) => {
+            if (!open) setAdopting(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Mark {adopting?.title ?? "this worker"} done?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Use this when you merged its work by hand. It ends as accepted
+                without merging its worktree.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <Textarea
+              aria-label="Note, optional"
+              placeholder="Note (optional)"
+              value={adoptNote}
+              onChange={(event) => setAdoptNote(event.target.value)}
+              rows={3}
+            />
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={busy?.startsWith("adopt:")}>
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={busy !== null}
+                onClick={async () => {
+                  if (!adopting) return;
+                  const note = adoptNote.trim();
+                  await act(
+                    `adopt:${adopting.id}`,
+                    () =>
+                      surface.adoptTask(
+                        project,
+                        run.id,
+                        adopting.id,
+                        note || undefined,
+                      ),
+                    "Could not mark the worker done.",
+                  );
+                  setAdopting(null);
+                }}
+              >
+                {busy?.startsWith("adopt:") ? "Marking done…" : "Mark done"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

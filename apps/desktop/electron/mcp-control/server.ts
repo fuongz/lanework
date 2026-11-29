@@ -22,12 +22,17 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlToolContract,
-  controlTool,
   controlToolsFor,
+  type ToolContract,
   toolInputSchema,
 } from "@lanework/contracts";
 import { isSessionAction, SESSIONS_ENV } from "../../shared/conductor-sessions";
-import { CONTROL_ENV } from "../../shared/orchestration";
+import {
+  ADOPT_NOTE_MAX,
+  CONTROL_ENV,
+  type ControlAction,
+  WORKER_AGENTS,
+} from "../../shared/orchestration";
 import { type ControlCall, requestControl } from "../control/client";
 import { checkShape, InvalidParams } from "../mcp-local/schema";
 
@@ -55,6 +60,94 @@ const INSTRUCTIONS_ROUTINE =
   "lanework-control reaches the Lanework app that runs this routine: near the end of the run, call schedule_next once with when it should run next (minutes, and a short reason), or schedule_stop when the work it watches is done. thread_read reads back the turns a handoff left out.";
 const INSTRUCTIONS_NONE =
   "lanework-control is unavailable here: only a conversation the Lanework app started has its credentials, so this server offers no tools.";
+
+/**
+ * A tool as this server serves it: a contract's, or one the app serves ahead
+ * of `@lanework/contracts` (BE-02), whose action only the app knows yet.
+ */
+type ServedTool = Omit<ControlToolContract, "name" | "action"> &
+  ToolContract & { action: ControlToolContract["action"] | ControlAction };
+
+/**
+ * `run_retry` as the app takes it since BE-02/D2: the contract's, with the
+ * optional `agent` and `model` a task moves to.
+ *
+ * NOTE: Served here until `@lanework/contracts` carries them (its tools
+ * mirror the app's parsers, which stay the judge). Literals: they sit in the
+ * agent's cached prompt prefix.
+ */
+function servedRetry(contract: ControlToolContract): ServedTool {
+  return {
+    ...contract,
+    description:
+      "Retry a stopped worker with corrected write scopes. Use it only when the extra files are really needed. Scopes beyond what the user approved wait for them, as with run_delegate. agent and model (optional, one of run_list's choices) move the task to another CLI or model, for one that hit its usage limit: a new worker continues in the same worktree, told what the old one left.",
+    properties: {
+      ...contract.properties,
+      agent: { type: "string", enum: WORKER_AGENTS },
+      model: {
+        type: "string",
+        description: "A model id from run_list; provider/model for opencode",
+      },
+    },
+  };
+}
+
+/**
+ * `run_list` as the app answers it since BE-02/D6: the contract's, saying
+ * each choice carries its account's usage and one `quota` line.
+ *
+ * NOTE: Served here until `@lanework/contracts` says so. A literal: it sits
+ * in the agent's cached prompt prefix.
+ */
+function servedList(contract: ControlToolContract): ServedTool {
+  return {
+    ...contract,
+    description:
+      "The run, every task with its status and latest result, and the agent/model ids run_delegate may name (run.choices). quota holds one short line per choice: its account's usage windows and whether it is near its limit (90% or more); prefer a choice with room for heavy work. A task with limited true stopped on its usage limit; resumeAt is when it lifts.",
+  };
+}
+
+/** `adopt` (BE-02/D4), served here until `@lanework/contracts` has it. */
+const RUN_ADOPT: ServedTool = {
+  name: "run_adopt",
+  action: "adopt",
+  role: "lead",
+  description:
+    "Mark a task done when you merged its work by hand: it ends accepted without merging its worktree, and counts as reviewed for run_finish. A live worker is stopped first.",
+  readOnly: false,
+  properties: {
+    taskId: {
+      type: "string",
+      description: "A taskId from run_list: 1-64 letters, digits, - or _",
+    },
+    note: {
+      type: "string",
+      maxLength: ADOPT_NOTE_MAX,
+      description: `How the work was merged, at most ${ADOPT_NOTE_MAX} characters`,
+    },
+  },
+  required: ["taskId"],
+};
+
+/** The tools `roles` get: the contract's, with the app's BE-02 ones. */
+function servedTools(
+  roles: Parameters<typeof controlToolsFor>[0],
+): ServedTool[] {
+  const tools: ServedTool[] = [];
+  const contract = controlToolsFor(roles);
+  const adopted = contract.some((tool) => tool.name === RUN_ADOPT.name);
+  for (const tool of contract) {
+    tools.push(
+      tool.name === "run_retry"
+        ? servedRetry(tool)
+        : tool.name === "run_list"
+          ? servedList(tool)
+          : tool,
+    );
+    if (tool.name === "run_review" && !adopted) tools.push(RUN_ADOPT);
+  }
+  return tools;
+}
 
 /** The env this server reads; the app sets it on the conversation. */
 export interface ControlEnv {
@@ -157,13 +250,13 @@ export interface ControlSessionOptions {
 /** One server session. Transport-free, so a test can drive it directly. */
 export class ControlMcpSession {
   readonly #env: ControlEnv;
-  readonly #tools: ControlToolContract[];
+  readonly #tools: ServedTool[];
   readonly #request: typeof requestControl;
 
   constructor(options: ControlSessionOptions = {}) {
     this.#env = controlEnvOf(options.env ?? process.env);
     const roles = controlRolesOf(this.#env);
-    this.#tools = roles ? controlToolsFor(roles) : [];
+    this.#tools = roles ? servedTools(roles) : [];
     this.#request = options.request ?? requestControl;
   }
 
@@ -253,10 +346,9 @@ export class ControlMcpSession {
 
   #call(params: Record<string, unknown>): Promise<unknown> | unknown {
     const name = String(params.name);
-    const tool = controlTool(name);
     // A tool this conversation was not given is as unknown as a typo.
-    if (!tool || !this.#tools.includes(tool))
-      throw new RpcError(INVALID_PARAMS, `unknown tool ${name}`);
+    const tool = this.#tools.find((entry) => entry.name === name);
+    if (!tool) throw new RpcError(INVALID_PARAMS, `unknown tool ${name}`);
     let input: Record<string, unknown>;
     try {
       input = checkShape(tool, params.arguments);
