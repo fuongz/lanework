@@ -1,6 +1,6 @@
-// Stages ripgrep for fs-kit (FE-149): copies the pinned @vscode/ripgrep
-// binary into `dist/electron/bin/rg-<arch>`, where
-// `electron/main/fs-kit/rg.ts` finds it. `electron-builder.yml` already
+// Stages ripgrep for the Sessions search (FE-149): copies the pinned
+// @vscode/ripgrep binary into `dist/electron/bin/rg-<arch>`, where
+// `electron/main/transcripts/rg.ts` finds it. `electron-builder.yml` already
 // unpacks `dist/electron/bin/**` (the dictation helper lives there too), so an
 // app spawns it from outside the asar archive.
 //

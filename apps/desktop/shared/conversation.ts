@@ -985,6 +985,12 @@ export const PASTE_MAX = 5 * 1024 * 1024;
 /** What `/` and `@` offer in the composer. */
 export type SuggestionKind = "command" | "file";
 
+/** How a `suggest` call is asked (FE-159). */
+export interface SuggestOptions {
+  /** A keystroke's query: it aborts this window's previous one. */
+  supersede?: boolean;
+}
+
 /** What an `@` suggestion is (FE-93/D2). */
 export type ReferenceKind = "file" | "folder";
 
@@ -2425,13 +2431,15 @@ export interface DesktopConversationApi {
   opencodeModels: () => Promise<AgentModel[]>;
   /**
    * `agent` picks whose `/` commands are listed (FE-105/D3); none is
-   * Claude's.
+   * Claude's. `opts.supersede` (FE-159) marks a query typed as the person
+   * types: it aborts the window's previous one, which answers empty.
    */
   suggest: (
     project: string,
     kind: SuggestionKind,
     query: string,
     agent?: ConversationAgent | null,
+    opts?: SuggestOptions,
   ) => Promise<Suggestion[]>;
   linkPreview: (url: string) => Promise<LinkPreview>;
   /**

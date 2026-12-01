@@ -3,27 +3,34 @@
 // index; main resolves the path, as `repo-search.ts` does, so a search never
 // reaches a folder the project does not link.
 //
-// NOTE: The search itself is `../kit/structural.ts` (FE-152); agents search
-// through the released lwk (FE-161), which has its own implementation.
-import { ipcMain, type WebContents } from "electron";
+// The search itself is lwk's `search_structural` (FE-160), the engine
+// agents search with, through `./lwk-search.ts`.
+import { STRUCTURAL_LANGS } from "@lanework/contracts";
+import { ipcMain } from "electron";
 import {
   type FileMatch,
   fsSearchChannels,
   type SearchStructuralOptions,
 } from "../../shared/fs-search";
-import { STRUCTURAL_LANGS, searchStructuralIn } from "../kit/structural";
-import { FsSearchTimeoutError } from "./fs-kit";
 import { assertTrustedSender } from "./ipc";
 import { arity, int, oneOf, slug } from "./ipc-args";
+import {
+  isCancelled,
+  latestPerWindow,
+  matchesIn,
+  searchError,
+} from "./lwk-search";
 import { folderAt } from "./repo-search";
 
 /** The longest pattern taken, in characters. */
 const PATTERN_MAX = 1_000;
+/** The most files a search returns (lwk's `limit` at its max). */
+const FILES_MAX = 200;
+/** The most matching lines a search returns, over all files. */
+const LINES_MAX = 2_000;
 
-/** Each window's search in flight, by its web contents' id. */
-const running = new Map<number, AbortController>();
-/** The windows whose teardown already aborts their search. */
-const watched = new WeakSet<WebContents>();
+/** Each window's search in flight. */
+const lane = latestPerWindow();
 
 /**
  * The options from the renderer, checked.
@@ -52,29 +59,9 @@ function patternOf(value: unknown): string {
 }
 
 /**
- * Start `sender`'s search, aborting the one it started before.
- *
- * A window's search also aborts when the window goes away.
- */
-function begin(sender: WebContents): AbortController {
-  const id = sender.id;
-  running.get(id)?.abort();
-  if (!watched.has(sender)) {
-    watched.add(sender);
-    sender.once("destroyed", () => {
-      running.get(id)?.abort();
-      running.delete(id);
-    });
-  }
-  const controller = new AbortController();
-  running.set(id, controller);
-  return controller;
-}
-
-/**
  * Register `fsSearch:structural`: `(slug, folder, pattern, opts)`, where
  * `folder` is the index of the project's linked folder (null for the
- * primary one), answered with `FileMatch[]`.
+ * primary one), answered with `FileMatch[]` from lwk's `search_structural`.
  *
  * One search per window, as `fsSearch:text` does: a new pattern aborts the
  * one before it, which resolves as an empty list.
@@ -100,25 +87,30 @@ export function registerStructuralSearch(devUrl: string | undefined): void {
             );
       const pattern = patternOf(rawPattern);
       const opts = optionsOf(rawOpts);
-      const controller = begin(event.sender);
+      const controller = lane.begin(event.sender);
       try {
         if (!pattern.trim()) return [];
         const root = await folderAt(key, index);
         if (controller.signal.aborted) return [];
-        return await searchStructuralIn(root, pattern, {
-          ...opts,
-          signal: controller.signal,
-        });
+        return await matchesIn(
+          "search_structural",
+          root,
+          {
+            pattern,
+            ...(opts.lang ? { lang: opts.lang } : {}),
+            limit: FILES_MAX,
+            max_lines: LINES_MAX,
+          },
+          controller.signal,
+        );
       } catch (error) {
-        if (controller.signal.aborted) return [];
-        if (error instanceof FsSearchTimeoutError)
-          throw new Error(
-            "The search took too long. Try a pattern with a name in it.",
-          );
-        throw error;
+        if (isCancelled(error, controller.signal)) return [];
+        throw searchError(
+          error,
+          "The search took too long. Try a pattern with a name in it.",
+        );
       } finally {
-        if (running.get(event.sender.id) === controller)
-          running.delete(event.sender.id);
+        lane.end(event.sender, controller);
       }
     },
   );

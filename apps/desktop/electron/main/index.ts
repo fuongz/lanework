@@ -66,7 +66,6 @@ import {
 } from "./conversation/conductor-stop";
 import { savedLwkMode } from "./conversation/power";
 import { registerDictation } from "./dictation";
-import { registerFileFinder } from "./file-finder";
 import { readLinkedOpenPulls, registerGit } from "./git";
 import { loginPath } from "./git/login-path";
 import { registerHandoff } from "./handoff";
@@ -111,7 +110,7 @@ import {
 import { readFolders } from "./projects/store";
 import { registerAppProtocol } from "./protocol";
 import { registerReadiness } from "./readiness";
-import { registerRepoSearch } from "./repo-search";
+import { registerFileSearch, registerRepoSearch } from "./repo-search";
 import { registerRoutines, stopRoutines } from "./routines";
 import { appOrigin, isTrustedUrl } from "./security";
 import { registerStorage } from "./storage";
@@ -639,8 +638,9 @@ app
     // FE-149: ⌘⇧F in a project's folder, and across the transcripts.
     registerRepoSearch(devUrl);
     registerSessionSearch(devUrl);
-    // FE-151: fuzzy file finding (fff) and structural search (ast-grep).
-    registerFileFinder(devUrl);
+    // FE-151: ⌘P's file finding and structural search, on lwk (FE-159,
+    // FE-160) as ⌘⇧F's text search is.
+    registerFileSearch(devUrl);
     registerStructuralSearch(devUrl);
     // FE-152: the kit's tools for `lwk` and the lanework-kit MCP server, on
     // a 0600 unix socket in the app home. FE-161: every call goes through

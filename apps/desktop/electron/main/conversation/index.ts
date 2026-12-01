@@ -99,6 +99,7 @@ import { agentHome as agentHomeAt } from "../agent-home";
 import { connectorInventory } from "../connectors/inventory";
 import { belowMinimumNow } from "../harness/minimums";
 import { broadcast, handle, hearInMain, sendTo, windowContents } from "../ipc";
+import { latestPerWindow } from "../lwk-search";
 import { setLwkMode } from "../lwk-serve";
 import { notify } from "../notifications";
 import {
@@ -3742,14 +3743,17 @@ export function registerConversation(
     },
   );
 
+  // FE-159: the composer's typing asks per keystroke; each one aborts the
+  // window's `@` query before it. Lookups of known tokens never do.
+  const suggestLane = latestPerWindow();
   handle(
     conversationChannels.suggest,
     devUrl,
-    async (args): Promise<Suggestion[]> => {
-      if (args.length !== 3 && args.length !== 4)
+    async (args, sender): Promise<Suggestion[]> => {
+      if (args.length < 3 || args.length > 5)
         throw new Error("A project, a kind and a query are required");
       const project = key(args[0], "project");
-      const [, kind, query, agent = null] = args;
+      const [, kind, query, agent = null, opts = null] = args;
       if (typeof query !== "string" || query.length > 200)
         throw new Error("A valid query is required");
       if (
@@ -3764,7 +3768,21 @@ export function registerConversation(
           await commandsOf(project, agent ?? undefined),
           query,
         );
-      if (kind === "file") return suggestFiles(await folderOf(project), query);
+      const supersede =
+        opts !== null &&
+        typeof opts === "object" &&
+        (opts as Record<string, unknown>).supersede === true;
+      if (kind === "file") {
+        if (!supersede) return suggestFiles(await folderOf(project), query);
+        const controller = suggestLane.begin(sender);
+        try {
+          const folder = await folderOf(project);
+          if (controller.signal.aborted) return [];
+          return await suggestFiles(folder, query, controller.signal);
+        } finally {
+          suggestLane.end(sender, controller);
+        }
+      }
       throw new Error("Unknown kind");
     },
   );

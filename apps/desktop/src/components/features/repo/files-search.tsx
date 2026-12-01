@@ -8,8 +8,8 @@
 //   answers the superseded one with `[]`, so only the newest answer is drawn
 //   (a sequence number, not the query text: the same text with another toggle
 //   is another search).
-// - FE-151: a third toggle, Structural, sends the query to ast-grep in main
-//   as a pattern instead (`useEffect($A, [])`). Case and regex mean nothing
+// - FE-151: a third toggle, Structural, sends the query to lwk's
+//   `search_structural` in main (FE-160) as an ast-grep pattern instead (`useEffect($A, [])`). Case and regex mean nothing
 //   to a pattern, so their toggles are off while it is on.
 import {
   Alert02Icon,

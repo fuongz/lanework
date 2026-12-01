@@ -1,11 +1,13 @@
 // ⌘P in Repository › Files (FE-66/D8): a file by name, fuzzily.
 //
-// - Main finds the files (FE-151): fff's index of the folder, honouring
+// - Main finds the files (FE-151): lwk's `find_files` (FE-159), honouring
 //   `.gitignore`, so `node_modules` never answers a query with a thousand
-//   copies of `index.js`. Scoring the whole list here cost a frame per
-//   keystroke on a big repository; main answers in a few milliseconds.
-// - Asked per keystroke, after {@link DEBOUNCE_MS}; an answer to a query
-//   since replaced is dropped, so the latest one wins.
+//   copies of `index.js`, and ranking uncommitted and recently committed
+//   files first. Scoring the whole list here cost a frame per keystroke on a
+//   big repository; main answers in a few milliseconds.
+// - Asked per keystroke, after {@link DEBOUNCE_MS}; main aborts the query
+//   before it, and an answer to a query since replaced is dropped, so the
+//   latest one wins.
 // - With no query, the first files of the tree's list, as before.
 // - Ranked by main, not by cmdk (`shouldFilter={false}`).
 import { useEffect, useMemo, useState } from "react";

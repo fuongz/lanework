@@ -1,8 +1,8 @@
 // What `/` and `@` offer in the composer (FE-62/D8): slash commands and
 // skills, or files in the project's folder, fuzzy-matched. A conversation
 // on OpenCode is offered OpenCode's, read from its config folders, no
-// OpenCode service needed (FE-105/D3). Files come from fff's index when it
-// is ready (FE-151). Nothing here imports Electron.
+// OpenCode service needed (FE-105/D3). Files come from lwk's `find_files`
+// with git signals (FE-159). Nothing here imports Electron.
 import { constants } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -14,17 +14,16 @@ import {
   type Suggestion,
 } from "../../../shared/conversation";
 import type { FileHit } from "../../../shared/fs-search";
-import { findEntries } from "../file-finder/finder";
-import { listFiles } from "../fs-kit";
 import { gitReadOut } from "../git/runner";
 import { readsAllowed } from "../git/trust-gate";
 import { codexHome } from "../handoff/codex";
+import { findFilesIn, listFilesIn } from "../lwk-search";
 
 /** The most suggestions one query returns. */
 const LIMIT = 50;
 /** The most files taken from git's list. */
 const FILES_MAX = 50_000;
-/** The most files fs-kit lists, when git cannot list the folder's. */
+/** The most files lwk lists, when git cannot list the folder's. */
 const WALK_MAX = 20_000;
 /** How long a folder's file list is reused. */
 const CACHE_MS = 10_000;
@@ -97,7 +96,7 @@ function fuzzyScore(text: string, query: string): number | null {
 
 /**
  * The best `limit` of `files` for `query`, best first: what `fsSearch:files`
- * answers when fff cannot (FE-151).
+ * answers when lwk cannot (FE-159).
  */
 export function rankFiles(
   files: readonly string[],
@@ -365,7 +364,7 @@ export function rankCommands(all: Suggestion[], query: string): Suggestion[] {
  * The folder's tracked and untracked, non-ignored files, as git lists them.
  *
  * Through the runner's read flags (FE-77/D1). An automatic read (D6): a
- * folder whose git config the user has not trusted is listed by fs-kit
+ * folder whose git config the user has not trusted is listed by lwk
  * instead.
  *
  * @returns null when git cannot list them: not a repo, git failed, or the
@@ -386,20 +385,11 @@ async function gitFiles(folder: string): Promise<string[] | null> {
 }
 
 /**
- * The folder's files when git cannot list them (FE-149): fs-kit's `rg
- * --files`, which honours `.gitignore`, or its fdir walk when rg cannot run.
- * Dotfiles are kept, as git's list keeps tracked ones; `.git/` never is.
+ * The folder's files when git cannot list them: lwk's `list_files`, which
+ * honours `.gitignore` (FE-159). Empty when lwk cannot answer.
  */
-async function walkFiles(folder: string): Promise<string[]> {
-  try {
-    const { files } = await listFiles(folder, {
-      hidden: true,
-      maxFiles: WALK_MAX,
-    });
-    return files;
-  } catch {
-    return [];
-  }
+function walkFiles(folder: string): Promise<string[]> {
+  return listFilesIn(folder, WALK_MAX);
 }
 
 /** The last file lists, by folder; at most 16 are kept. */
@@ -408,7 +398,7 @@ const fileCache = new Map<string, { at: number; files: Promise<string[]> }>();
 /**
  * The folder's files, relative to it.
  *
- * Git's list, else fs-kit's; reused for {@link CACHE_MS}.
+ * Git's list, else lwk's; reused for {@link CACHE_MS}.
  */
 export function projectFiles(folder: string): Promise<string[]> {
   const cached = fileCache.get(folder);
@@ -453,23 +443,60 @@ function fileSuggestion(path: string, kind: "file" | "folder"): Suggestion {
   };
 }
 
+/** The most folders offered ahead of lwk's files. */
+const FOLDERS_MAX = 3;
+
+/**
+ * The folders of `hits` (their parents, all the way up) whose own name
+ * holds the query's last segment, best first, at most {@link FOLDERS_MAX}.
+ *
+ * NOTE: lwk's `find_files` answers files only; `@` also offers folders
+ * (FE-93/D2), and a folder that matters holds a file that matched.
+ */
+function hitFolders(hits: readonly FileHit[], query: string): string[] {
+  const trimmed = query.replace(/\/+$/, "");
+  const segment = trimmed.slice(trimmed.lastIndexOf("/") + 1).toLowerCase();
+  if (!segment) return [];
+  const scored = new Map<string, number>();
+  for (const hit of hits) {
+    for (let dir = dirname(hit.path); dir !== "."; dir = dirname(dir)) {
+      if (scored.has(dir)) continue;
+      const name = basename(dir).toLowerCase();
+      const score = name.includes(segment) ? fuzzyScore(dir, trimmed) : null;
+      scored.set(dir, score ?? Number.NEGATIVE_INFINITY);
+    }
+  }
+  return [...scored]
+    .filter(([, score]) => score !== Number.NEGATIVE_INFINITY)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, FOLDERS_MAX)
+    .map(([dir]) => dir);
+}
+
 /**
  * The project's files and folders that match `query`: `@path`, and a
  * folder as `@path/` (FE-93/D2).
  *
- * fff's index answers when it is ready (FE-151); until then, the folder's
- * file list is ranked here.
+ * lwk's `find_files` answers, git signals on (FE-159), with the folders of
+ * its files that match ahead of them. With no query, or when lwk cannot
+ * answer, the folder's file list is ranked here. `signal` aborts a query a
+ * newer keystroke replaced; it then answers an empty list.
  */
 export async function suggestFiles(
   folder: string,
   query: string,
+  signal?: AbortSignal,
 ): Promise<Suggestion[]> {
   const clean = query.replace(/^@/, "");
-  const found = await findEntries(folder, clean, LIMIT);
-  if (found)
-    return found.map((hit) =>
-      fileSuggestion(hit.path.replace(/\/$/, ""), hit.kind),
+  const found = await findFilesIn(folder, clean, { limit: LIMIT, signal });
+  if (found) {
+    const folders = hitFolders(found, clean).map((dir) =>
+      fileSuggestion(dir, "folder"),
     );
+    const files = found.map((hit) => fileSuggestion(hit.path, "file"));
+    return [...folders, ...files].slice(0, LIMIT);
+  }
+  if (signal?.aborted) return [];
   const files = await projectFiles(folder);
   const items: Suggestion[] = [
     ...foldersOf(files).map((dir) => fileSuggestion(dir, "folder")),

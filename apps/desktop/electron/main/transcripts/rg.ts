@@ -1,7 +1,9 @@
-// Where the bundled ripgrep is, and running it with a limit (FE-149).
+// Where the bundled ripgrep is, and running it with a limit (FE-149), for
+// the Sessions search (`./search.ts`): its transcripts need rg's flags
+// (regex, case, per-file caps) that lwk's `search_sessions` does not take.
+// The app's file searches run on lwk (FE-159, FE-160).
 //
-// Nothing in fs-kit imports Electron: the offline MCP server, which runs
-// under ELECTRON_RUN_AS_NODE, imports it too.
+// NOTE: No Electron import: `./search.ts` stays usable outside main.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";

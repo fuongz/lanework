@@ -21,7 +21,6 @@ import {
 } from "../../../shared/fs-search";
 import { isAgentSessionId } from "../../../shared/terminal";
 import { claudeDir, codexHome, readText } from "../agent-home";
-import { FsSearchTimeoutError, runRg } from "../fs-kit";
 import {
   claudeImagePrompt,
   claudePrompt,
@@ -43,6 +42,7 @@ import {
   readRange,
   tidy,
 } from "./jsonl";
+import { FsSearchTimeoutError, runRg } from "./rg";
 
 /** Sessions returned when the caller names no limit. */
 export const SESSION_LIMIT = KIT_TOOL_LIMITS.search_sessions.default;

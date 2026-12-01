@@ -1,17 +1,26 @@
-// ⌘⇧F: content search in one of a project's linked folders (FE-149), with
-// the bundled ripgrep through fs-kit. The page names a project and a folder
-// index; main resolves the path, so a search never reaches a folder the
-// project does not link.
+// ⌘⇧F: content search in one of a project's linked folders (FE-149), and
+// ⌘P: a file in it by name (FE-151). Both run on lwk (FE-159, FE-160)
+// through `./lwk-search.ts`. The page names a project and a folder index;
+// main resolves the path, so a search never reaches a folder the project
+// does not link.
 import { stat } from "node:fs/promises";
-import { ipcMain, type WebContents } from "electron";
+import { ipcMain } from "electron";
 import {
+  type FileHit,
   type FileMatch,
   fsSearchChannels,
   type SearchTextOptions,
 } from "../../shared/fs-search";
-import { FsSearchTimeoutError, searchText } from "./fs-kit";
+import { projectFiles, rankFiles } from "./conversation/suggest";
 import { assertTrustedSender } from "./ipc";
 import { arity, int, slug } from "./ipc-args";
+import {
+  findFilesIn,
+  isCancelled,
+  latestPerWindow,
+  matchesIn,
+  searchError,
+} from "./lwk-search";
 import { knownProject } from "./projects/session";
 import { readFolders } from "./projects/store";
 
@@ -21,11 +30,19 @@ const QUERY_MAX = 1_000;
 const GLOBS_MAX = 50;
 /** The longest glob taken, in characters. */
 const GLOB_MAX = 500;
+/** The most files a text search returns (lwk's `limit` at its max). */
+const TEXT_FILES_MAX = 200;
+/** The most matching lines a text search returns, over all files. */
+const TEXT_LINES_MAX = 2_000;
+/** The files ⌘P returns when the page names no limit. */
+const FILES_LIMIT_DEFAULT = 50;
+/** The most files ⌘P returns: `find_files`' own cap. */
+const FILES_LIMIT_MAX = 200;
 
-/** Each window's search in flight, by its web contents' id. */
-const running = new Map<number, AbortController>();
-/** The windows whose teardown already aborts their search. */
-const watched = new WeakSet<WebContents>();
+/** ⌘⇧F's text search in flight, per window. */
+const textLane = latestPerWindow();
+/** ⌘P's query in flight, per window. */
+const filesLane = latestPerWindow();
 
 /**
  * Folder `index` of the project `key`, as this machine linked it.
@@ -85,30 +102,17 @@ function queryOf(value: unknown): string {
   return value;
 }
 
-/**
- * Start `sender`'s search, aborting the one it started before.
- *
- * A window's search also aborts when the window goes away.
- */
-function begin(sender: WebContents): AbortController {
-  const id = sender.id;
-  running.get(id)?.abort();
-  if (!watched.has(sender)) {
-    watched.add(sender);
-    sender.once("destroyed", () => {
-      running.get(id)?.abort();
-      running.delete(id);
-    });
-  }
-  const controller = new AbortController();
-  running.set(id, controller);
-  return controller;
+/** A folder index from the page: null is the primary folder. */
+function folderIndexOf(value: unknown): number {
+  return value === null
+    ? 0
+    : int(value, 0, 255, "That is not one of this project's folders.");
 }
 
 /**
  * Register `fsSearch:text`: `(slug, folder, query, opts)`, where `folder`
  * is the index of the project's linked folder (null for the primary one),
- * as `worktree.files` takes it.
+ * as `worktree.files` takes it. lwk's `search_text` answers.
  *
  * One search per window: a new query aborts the one before it, which
  * resolves as an empty list. The page only shows the latest query's answer,
@@ -125,36 +129,75 @@ export function registerRepoSearch(devUrl: string | undefined): void {
       if (!assertTrustedSender(event, devUrl)) return undefined;
       const [rawSlug, rawFolder, rawQuery, rawOpts] = arity(args, 4);
       const key = slug(rawSlug, "A project is required.");
-      const index =
-        rawFolder === null
-          ? 0
-          : int(
-              rawFolder,
-              0,
-              255,
-              "That is not one of this project's folders.",
-            );
+      const index = folderIndexOf(rawFolder);
       const query = queryOf(rawQuery);
       const opts = optionsOf(rawOpts);
-      const controller = begin(event.sender);
+      const controller = textLane.begin(event.sender);
       try {
         if (!query) return [];
         const root = await folderAt(key, index);
         if (controller.signal.aborted) return [];
-        return await searchText(root, query, {
-          ...opts,
+        return await matchesIn(
+          "search_text",
+          root,
+          {
+            query,
+            regex: opts.regex === true,
+            case_sensitive: opts.caseSensitive === true,
+            ...(opts.globs?.length ? { globs: opts.globs } : {}),
+            limit: TEXT_FILES_MAX,
+            max_lines: TEXT_LINES_MAX,
+          },
+          controller.signal,
+        );
+      } catch (error) {
+        if (isCancelled(error, controller.signal)) return [];
+        throw searchError(
+          error,
+          "The search took too long. Try a longer query or a file filter.",
+        );
+      } finally {
+        textLane.end(event.sender, controller);
+      }
+    },
+  );
+}
+
+/**
+ * Register `fsSearch:files` (⌘P): `(slug, folder, query, limit)`, answered
+ * with `FileHit[]`, best first. `folder` is as in `fsSearch:text`, and
+ * `limit` null for {@link FILES_LIMIT_DEFAULT}.
+ *
+ * lwk's `find_files` answers, with git signals on (FE-159). Each keystroke
+ * aborts the window's query before it, which resolves as an empty list.
+ * When lwk cannot answer, the folder's own file list is ranked here.
+ */
+export function registerFileSearch(devUrl: string | undefined): void {
+  ipcMain.handle(
+    fsSearchChannels.files,
+    async (event, ...args: unknown[]): Promise<FileHit[] | undefined> => {
+      if (!assertTrustedSender(event, devUrl)) return undefined;
+      const [rawSlug, rawFolder, rawQuery, rawLimit] = arity(args, 4);
+      const key = slug(rawSlug, "A project is required.");
+      const index = folderIndexOf(rawFolder);
+      const query = queryOf(rawQuery);
+      const limit =
+        rawLimit === null
+          ? FILES_LIMIT_DEFAULT
+          : int(rawLimit, 1, FILES_LIMIT_MAX, "That is not a number of files.");
+      const controller = filesLane.begin(event.sender);
+      try {
+        const root = await folderAt(key, index);
+        if (controller.signal.aborted) return [];
+        const found = await findFilesIn(root, query, {
+          limit,
           signal: controller.signal,
         });
-      } catch (error) {
+        if (found) return found;
         if (controller.signal.aborted) return [];
-        if (error instanceof FsSearchTimeoutError)
-          throw new Error(
-            "The search took too long. Try a longer query or a file filter.",
-          );
-        throw error;
+        return rankFiles(await projectFiles(root), query, limit);
       } finally {
-        if (running.get(event.sender.id) === controller)
-          running.delete(event.sender.id);
+        filesLane.end(event.sender, controller);
       }
     },
   );

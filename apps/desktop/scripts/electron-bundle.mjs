@@ -22,22 +22,14 @@ import { fileURLToPath } from "node:url";
 /**
  * FE-151: the natives main loads unbundled through `electron/main/native/`.
  * `stageNativePackages` copies each with its runtime dependencies.
+ *
+ * NOTE: fff and ast-grep left with FE-159/FE-160: the app's file and
+ * structural searches run on lwk.
  */
 export const NATIVE_PACKAGES = [
-  // Fuzzy file finder; a Rust dylib opened through ffi-rs.
-  "@ff-labs/fff-node",
   // File watching (FSEvents on macOS).
   "@parcel/watcher",
-  // Structural search. ts/tsx/js/jsx/css/html are built in; the rest are
-  // tree-sitter parsers it loads as dynamic languages.
-  "@ast-grep/napi",
-  "@ast-grep/lang-go",
-  "@ast-grep/lang-json",
-  "@ast-grep/lang-python",
-  "@ast-grep/lang-rust",
 ];
-
-const NATIVE_EXTERNALS = [...NATIVE_PACKAGES, "ffi-rs"];
 
 export const electronBuildOptions = {
   entryPoints: {
@@ -71,11 +63,11 @@ export const electronBuildOptions = {
   // `spawn-helper` are found relative to its own files, which bundling would
   // move. `stageNativeModules` puts it next to the bundle instead.
   //
-  // FE-151: neither do the coding-search natives. `electron/main/native/`
+  // FE-151: neither do the natives. `electron/main/native/`
   // requires them at run time from `dist/electron/node_modules`, where
   // `stageNativePackages` copies them; listing them here keeps a stray static
   // import from pulling one into a bundle.
-  external: ["electron", "@lydell/node-pty", ...NATIVE_EXTERNALS],
+  external: ["electron", "@lydell/node-pty", ...NATIVE_PACKAGES],
   outdir: "dist/electron",
   outExtension: { ".js": ".cjs" },
   sourcemap: true,
@@ -142,7 +134,7 @@ export async function stageNativeModules(outdir = "dist/electron") {
     recursive: true,
     dereference: true,
   });
-  // FE-151: the coding-search natives, staged the same way.
+  // FE-151: the natives, staged the same way.
   await pruneNativePackages(outdir, await stageNativePackages(outdir));
 }
 
@@ -161,14 +153,8 @@ function keepFile(packageDir, path) {
   if (rel === "") return true;
   if (rel === "src" || rel.startsWith("src/")) return false;
   if (/\.(map|d\.ts|d\.mts|d\.cts|cc|hh|gyp|flow)$/.test(rel)) return false;
-  // @ast-grep/lang-*: tree-sitter prebuilds for every OS; keep this one's.
-  const prebuild = rel.match(/^prebuilds\/prebuild-([A-Za-z]+)-/);
-  if (prebuild) return prebuild[1] === PREBUILD_OS[process.platform];
   return true;
 }
-
-/** @ast-grep/setup-lang's names for the OS a prebuild is for. */
-const PREBUILD_OS = { darwin: "macOS", linux: "Linux", win32: "Windows" };
 
 /**
  * `name`'s folder as Node would find it from `fromDir`, through symlinks.

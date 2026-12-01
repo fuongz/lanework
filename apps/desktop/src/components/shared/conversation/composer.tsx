@@ -858,7 +858,7 @@ export const Composer = forwardRef<
         : []),
     ];
     void surface
-      .suggest(project, kind, found.query, agent)
+      .suggest(project, kind, found.query, agent, { supersede: true })
       .catch(() => [] as Suggestion[])
       .then((listed) => {
         remember(listed);

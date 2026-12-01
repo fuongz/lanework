@@ -1,8 +1,8 @@
 // Content search across a project's folder (⌘⇧F) and across the agents'
-// transcripts (FE-149). Main runs the bundled ripgrep through
-// `electron/main/fs-kit/`; the page gets matches, never a path it can open
-// on its own. FE-151 adds fuzzy file finding (fff) and structural search
-// (ast-grep), both run in main.
+// transcripts (FE-149), fuzzy file finding (⌘P) and structural search
+// (FE-151). Main runs them: a project's folder on lwk (FE-159, FE-160), the
+// transcripts with the bundled ripgrep; the page gets matches, never a path
+// it can open on its own.
 
 // The result shapes are the tool contract's (FE-152): the app, `lwk` and the
 // lanework-kit MCP answer with the same types.
@@ -23,7 +23,7 @@ export const fsSearchChannels = {
   sessions: "fsSearch:sessions",
   /** FE-151: fuzzy-find files by name in a project folder. */
   files: "fsSearch:files",
-  /** FE-151: structural (ast-grep) search in a project folder. */
+  /** FE-151: structural (ast-grep pattern) search in a project folder. */
   structural: "fsSearch:structural",
 } as const;
 

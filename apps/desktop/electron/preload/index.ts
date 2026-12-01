@@ -385,13 +385,14 @@ const conversation: DesktopConversationApi = {
   opencodeModels: () => ipcRenderer.invoke(conversationChannels.opencodeModels),
   linkPreview: (url) =>
     ipcRenderer.invoke(conversationChannels.linkPreview, url),
-  suggest: (project, kind, query, agent) =>
+  suggest: (project, kind, query, agent, opts) =>
     ipcRenderer.invoke(
       conversationChannels.suggest,
       project,
       kind,
       query,
       agent ?? null,
+      opts ?? {},
     ),
   openLink: (url) => ipcRenderer.invoke(conversationChannels.openLink, url),
   image: (project, id, path) =>
