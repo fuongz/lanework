@@ -47,11 +47,7 @@ import {
   GitHubIssuesSkeleton,
 } from "../github-issues/github-issue-row";
 import { attentionField } from "./filter-bar.fields";
-import {
-  ChangesRequestedMark,
-  DiagnosisMark,
-  DiagnosticsBanner,
-} from "./issues-list.diagnosis";
+import { ChangesRequestedMark, DiagnosisMark } from "./issues-list.diagnosis";
 import {
   type AttentionFilter,
   type Diagnosis,
@@ -455,13 +451,9 @@ export function IssuesList() {
         onQuery={setText}
         attention={attentionControl}
       />
-      {/* Above the scroller, so it stays in sight while the rows scroll. */}
-      <DiagnosticsBanner
-        total={diagnoses.size}
-        counts={diagnosed}
-        filter={attention}
-        onFilter={setAttention}
-      />
+      {/* The diagnostics banner (`DiagnosticsBanner`) is parked: it crowded
+          the list. The rules, the row marks and the toolbar's attention
+          filter stay; render it here, above the scroller, to bring it back. */}
       {/* The scroller is this area, not the list: the list stays mounted
           while issues open beside it, so its scroll survives every switch.
           Its bar floats over the rows, so the rows keep their width. */}
