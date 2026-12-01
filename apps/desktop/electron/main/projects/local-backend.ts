@@ -36,6 +36,7 @@ import {
   LocalStoreError,
   localStorePath,
   openLocalStore,
+  MOVED_MESSAGE as STORE_MOVED_MESSAGE,
   type WorkItemListQuery,
 } from "../../local-store";
 import { groupSpecs, parseBoardConfig, parseCard } from "./client";
@@ -92,6 +93,10 @@ export function toProject(
     // Moved only once the upload was sealed. A cloud id with no `syncedAt` is
     // a sync that stopped half way: the local board is still the real one.
     movedTo: project.syncedAt ? project.cloudId : null,
+    // FE-122: a move this machine is running, or one that stopped part way
+    // (a cloud board to continue into, not sealed yet).
+    ...(project.moveLock ? { moving: true } : {}),
+    ...(!project.syncedAt && project.cloudId ? { moveStopped: true } : {}),
     avatar: project.avatar,
   };
 }
@@ -136,8 +141,8 @@ export function cloudOnly(what: string): never {
   throw new Error(`${what} ${CLOUD_ONLY_SUFFIX}`);
 }
 
-export const MOVED_MESSAGE =
-  "This board moved to the cloud. Open the cloud copy to change it.";
+/** The store says it too, to the MCP server and the hook (FE-122). */
+export const MOVED_MESSAGE = STORE_MOVED_MESSAGE;
 
 // ── Change watch ─────────────────────────────────────────────────────────────
 

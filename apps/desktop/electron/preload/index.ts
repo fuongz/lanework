@@ -962,8 +962,16 @@ const projects: DesktopProjectsApi = {
   // a 400), while the folder link main drops afterwards is keyed by slug.
   remove: (id, slug) =>
     ipcRenderer.invoke(projectChannels.deleteProject, id, slug),
-  syncToCloud: (localId) =>
-    ipcRenderer.invoke(projectChannels.syncToCloud, localId),
+  // NOTE: Always two arguments, the repo null when none was chosen, so main
+  // checks one shape.
+  syncToCloud: (localId, repo) =>
+    ipcRenderer.invoke(projectChannels.syncToCloud, localId, repo ?? null),
+  syncRepos: (localId) =>
+    ipcRenderer.invoke(projectChannels.syncRepos, localId),
+  syncCancel: (localId) =>
+    ipcRenderer.invoke(projectChannels.syncCancel, localId),
+  syncStatuses: () => ipcRenderer.invoke(projectChannels.syncStatuses),
+  onSyncStatus: (listener) => subscribe(projectChannels.syncStatus, listener),
   exportToLocal: (projectId) =>
     ipcRenderer.invoke(projectChannels.exportToLocal, projectId),
   onLocalChange: (listener) =>

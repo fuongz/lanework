@@ -109,6 +109,10 @@ const ADDITIVE_COLUMNS: readonly {
   { table: "project_issues", column: "completed_at", type: "TEXT" },
   // FE-162: the project's chosen avatar, a `ProjectAvatar` as JSON, or null.
   { table: "projects", column: "avatar", type: "TEXT" },
+  // FE-122: the write lock a move to the cloud holds, a `MoveLock` as JSON,
+  // or null. NOTE: An older hook bundle does not read it, so it writes past
+  // the lock; the app and this build's MCP server and hook do not.
+  { table: "projects", column: "move_lock", type: "TEXT" },
 ];
 
 /** Whether a file has every {@link ADDITIVE_COLUMNS} column. */

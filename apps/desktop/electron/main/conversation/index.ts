@@ -115,6 +115,7 @@ import {
 import { conductorMemoryFile } from "../paths";
 import { setPermissionConductors } from "../permissions/gate";
 import { knownProject, terminalFolder } from "../projects";
+import { watchProjectTurns } from "../projects/move-turns";
 import { accountDir, isSlug } from "../projects/store";
 import { routineFolderOf, routineLoop, routines } from "../routines";
 import {
@@ -2080,6 +2081,43 @@ export function registerConversation(
       return inventory.connectors
         .filter((entry) => !entry.lanework)
         .map((entry) => entry.name);
+    },
+  });
+  // FE-122: a move to the cloud waits for the project's running turns
+  // before its cutover, and afterwards lets the idle processes go, so the
+  // next turn picks the cloud board's binding (FE-121/D9). Never a Stop.
+  const keysOf = (keys: readonly string[]) => [...new Set(keys)];
+  const workingIn = (project: string) =>
+    engines
+      .alive(project)
+      .filter((id) => engines.pending(project, id)?.working ?? false);
+  const letGo = async (project: string, conversation: string) => {
+    await engines.close(project, conversation);
+    awaiting.clear(project, conversation);
+  };
+  watchProjectTurns({
+    running: (keys) =>
+      keysOf(keys).reduce((sum, key) => sum + workingIn(key).length, 0),
+    rebind: async (keys) => {
+      for (const project of keysOf(keys)) {
+        for (const conversation of engines.alive(project)) {
+          // NOTE: An orchestration worker's process belongs to its run;
+          // the run ends it. Only chats are let go here.
+          if (isWorkerConversation(project, conversation)) continue;
+          if (!(engines.pending(project, conversation)?.working ?? false)) {
+            await letGo(project, conversation).catch(() => undefined);
+            continue;
+          }
+          // A turn that runs keeps its binding: its process goes once the
+          // turn ends, before the next one could reuse it.
+          void (async () => {
+            while (engines.pending(project, conversation)?.working)
+              await new Promise((resolve) => setTimeout(resolve, 1_000));
+            if (engines.alive(project).includes(conversation))
+              await letGo(project, conversation);
+          })().catch(() => undefined);
+        }
+      }
     },
   });
   // FE-165: a rule's `conductor`, and the card "Always allow" reads.

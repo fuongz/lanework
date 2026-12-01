@@ -14,15 +14,28 @@
 // a second one. The cloud keys every record on `(source.kind, source.ref)`,
 // the local card's uuid, so a re-run skips what already landed.
 //
+// FE-122 (FE-121/D8) adds three things around it:
+// - A write lock, kept in the store (`move_lock`), so the app, the offline
+//   MCP server and the checkpoint hook all refuse writes to the board while
+//   its cards go up. Its id is the migration id: a crash leaves it in the
+//   file, and the next run with the same id takes it over and resumes.
+// - The repo link: a board whose folders are clones of one repo is linked to
+//   it once sealed. A repo that already has ANOTHER board stops the move
+//   before anything is created (FE-121/D5); nothing is merged.
+// - `beforeSeal`: the caller waits there for chat turns that started during
+//   the upload, before the cutover. Throwing there stops the move unsealed.
+//
 // Electron-free: `tests/` and `bun test` drive it against a stub plane.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { CardDetail, ChecklistItem, Stream } from "@lanework/contracts";
 import type { LocalProject, LocalStore } from "../../local-store";
 import type { MachineRecord } from "../auth/store";
 import {
   createProject,
   fetchBoardConfig,
+  fetchBoardsForRepo,
   importRecords,
+  linkRepoToBoard,
   putBoardConfig,
   sealBoardMigration,
 } from "./client";
@@ -84,6 +97,16 @@ interface SyncOutcome {
   cloudSlug: string;
   /** Cards the cloud board now holds from this one. */
   cards: number;
+  /** The repo linked to the cloud board, or null when none was asked for. */
+  link: { repo: string; error: string | null } | null;
+}
+
+/** The repo a move links the cloud board to: its key and its remote. */
+export interface SyncRepo {
+  /** `host/owner/name`. */
+  key: string;
+  /** The remote as git printed it, read in main; what the service gets. */
+  remote: string;
 }
 
 const checksum = (detail: CardDetail) =>
@@ -266,6 +289,7 @@ async function cloudTarget(
   record: MachineRecord,
   project: LocalProject,
   path: string | null,
+  moveId: string,
 ): Promise<{ id: string; slug: string }> {
   if (project.cloudId) return { id: project.cloudId, slug: project.slug };
   for (let attempt = 1; attempt <= 6; attempt += 1) {
@@ -280,7 +304,11 @@ async function cloudTarget(
       // local write before the seal makes a stopped run resumable: the next
       // run continues into this board instead of making a second project with
       // half the cards in each.
-      store.updateProject(project.id, { cloudId: created.id });
+      store.updateProject(
+        project.id,
+        { cloudId: created.id },
+        { asMove: moveId },
+      );
       return { id: created.id, slug: created.slug };
     } catch (error) {
       if (
@@ -309,7 +337,105 @@ const stopped = (reason: string) =>
   );
 
 /**
+ * Refuse a repo that already has a board other than `own` (FE-121/D5).
+ *
+ * A repo keeps one board. Moving a second one in beside it, or merging the
+ * two, would split where every agent on that repo writes its cards; the user
+ * decides, on the cloud, which board the repo keeps.
+ */
+export async function checkRepoFree(
+  record: MachineRecord,
+  repo: SyncRepo,
+  own: string | null,
+): Promise<void> {
+  let boards: { workspaceId: string; name: string }[];
+  try {
+    boards = await fetchBoardsForRepo(record, repo.remote);
+  } catch (error) {
+    throw stopped(error instanceof Error ? error.message : String(error));
+  }
+  const others = boards
+    .filter((board) => board.workspaceId !== own)
+    .map((board) => board.name);
+  if (others.length)
+    throw new Error(
+      `${repo.key} already has a board on the cloud: ${others.join(", ")}. Nothing was moved. A repo keeps one board, so this one is not merged into it; open that board instead, or unlink the repo from it first.`,
+    );
+}
+
+/**
+ * Which of the board's repos a move links (FE-122).
+ *
+ * @param repos The distinct repos the board's folders are clones of.
+ * @param chosen The one the person picked, or null.
+ * @returns The repo to link, or null when the folders have no origin.
+ * @throws When `chosen` is not among them, or several are and none was
+ *   picked: guessing would decide where every agent on it writes cards.
+ */
+export function pickRepo(
+  repos: readonly string[],
+  chosen: string | null,
+): string | null {
+  if (chosen) {
+    if (!repos.includes(chosen))
+      throw new Error(
+        `None of this board's folders has ${chosen} as its origin any more. Check the folders, then sync again.`,
+      );
+    return chosen;
+  }
+  if (repos.length > 1)
+    throw new Error(
+      `This board's folders are clones of ${repos.length} repos. Sync it from the sidebar to choose the one its cloud board is linked to.`,
+    );
+  return repos[0] ?? null;
+}
+
+/** Link `repo` to the sealed cloud board; a failure is reported, not thrown. */
+async function linkRepo(
+  record: MachineRecord,
+  cloudId: string,
+  repo: SyncRepo,
+): Promise<{ repo: string; error: string | null }> {
+  try {
+    const moved = await linkRepoToBoard(record, cloudId, repo.remote, false);
+    return moved.ok
+      ? { repo: repo.key, error: null }
+      : {
+          repo: repo.key,
+          error: `the cloud board is linked to ${moved.linked} already`,
+        };
+  } catch (error) {
+    return {
+      repo: repo.key,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export interface SyncOptions {
+  /** The folder the cloud project is created with, or null. */
+  path?: string | null;
+  /** The repo to link the cloud board to; null or absent links none. */
+  repo?: SyncRepo | null;
+  /**
+   * The migration id the write lock is held under. Absent, a new one. Pass
+   * the id of a lock a crash left behind to take it over and resume.
+   */
+  moveId?: string;
+  /** Told once the board is locked and its cards start going up. */
+  onLocked?: () => void;
+  /**
+   * Awaited after the last card went up, before the seal and the cutover.
+   * Throwing stops the move unsealed, as resumable as any other failure.
+   */
+  beforeSeal?: () => Promise<void>;
+}
+
+/**
  * Move `localId` to the account `record` belongs to.
+ *
+ * Holds the board's write lock from before the first card is read until the
+ * end, on success and on failure.
  *
  * @throws On any failure before the seal, with the local board untouched.
  */
@@ -317,19 +443,51 @@ export async function syncLocalProject(
   store: LocalStore,
   record: MachineRecord,
   localId: string,
-  options: { path?: string | null } = {},
+  options: SyncOptions = {},
 ): Promise<SyncOutcome> {
-  const project = store.getProject(localId);
-  if (!project || project.id !== localId)
+  const found = store.getProject(localId);
+  if (!found || found.id !== localId)
     throw new Error("That board is not on this machine.");
-  if (project.syncedAt && project.cloudId)
+  if (found.syncedAt && found.cloudId)
     throw new Error("This board was already moved to the cloud.");
+  const repo = options.repo ?? null;
+  // Before the lock and before any board is made: a repo with another board
+  // stops here, with nothing changed (FE-121/D5).
+  if (repo) await checkRepoFree(record, repo, found.cloudId);
 
+  const moveId = options.moveId ?? randomUUID();
+  store.lockForMove(localId, { id: moveId, repo: repo?.key ?? null });
+  try {
+    options.onLocked?.();
+    return await moveLocked(store, record, localId, moveId, repo, options);
+  } finally {
+    // NOTE: Released on every way out. A board that moved stays read-only
+    // without it (`synced_at`); one that did not is writable again.
+    try {
+      store.releaseMoveLock(localId, moveId);
+    } catch (error) {
+      console.warn("Could not release the board's move lock", error);
+    }
+  }
+}
+
+/** The move proper, under the write lock `moveId`. */
+async function moveLocked(
+  store: LocalStore,
+  record: MachineRecord,
+  localId: string,
+  moveId: string,
+  repo: SyncRepo | null,
+  options: SyncOptions,
+): Promise<SyncOutcome> {
+  // Read again under the lock: what it says now is what goes up.
+  const project = store.getProject(localId) as LocalProject;
   const target = await cloudTarget(
     store,
     record,
     project,
     options.path ?? null,
+    moveId,
   );
 
   // A run that stopped after the seal, while marking the local copy, has
@@ -392,6 +550,10 @@ export async function syncLocalProject(
       ["imported", "updated", "skipped"].includes(receipt.status),
     ).length;
 
+    // Turns that started during the upload may still be running: the
+    // caller waits for them here, or stops the move, before the cutover.
+    await options.beforeSeal?.();
+
     const manifest = createHash("sha256")
       .update(JSON.stringify(receipts))
       .digest("hex");
@@ -407,25 +569,35 @@ export async function syncLocalProject(
     accounted = planned.length;
   }
 
+  // Sealed: the repo now points at a complete board. Linked before the local
+  // copy goes read-only; a link that fails is said, the cards moved anyway.
+  const link = repo ? await linkRepo(record, target.id, repo) : null;
+
   // ── Sealed: the cloud owns these cards. Mark the local copy as moved. ──────
   for (const card of planned) {
     const cloudId = cloudIds.get(card.localId);
     if (!cloudId) continue;
     try {
-      store.updateWorkItem(card.localId, { cloudId }, { project: project.id });
+      store.updateWorkItem(
+        card.localId,
+        { cloudId },
+        { project: project.id, asMove: moveId },
+      );
     } catch {
       // A card's pointer is a convenience; the board's is what matters.
     }
   }
-  store.updateProject(project.id, {
-    cloudId: target.id,
-    syncedAt: new Date().toISOString(),
-  });
+  store.updateProject(
+    project.id,
+    { cloudId: target.id, syncedAt: new Date().toISOString() },
+    { asMove: moveId },
+  );
 
   return {
     localId,
     cloudId: target.id,
     cloudSlug: target.slug,
     cards: accounted,
+    link,
   };
 }

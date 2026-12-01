@@ -38,9 +38,27 @@ export interface LocalProject {
   syncedAt: IsoDate | null;
   /** The chosen avatar (FE-162), or null for the default mark. */
   avatar: ProjectAvatar | null;
+  /** The move to the cloud holding the board's write lock (FE-122), or null. */
+  moveLock: MoveLock | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
   deletedAt: IsoDate | null;
+}
+
+/**
+ * The write lock a move to the cloud holds on one local board (FE-122,
+ * FE-121/D8).
+ *
+ * Kept in the file, not in memory: the offline MCP server and the checkpoint
+ * hook are other processes, and a crash must leave the lock where the next
+ * launch finds it.
+ */
+export interface MoveLock {
+  /** The migration id: one per run, so only that run writes past the lock. */
+  id: string;
+  startedAt: IsoDate;
+  /** The repo (`host/owner/name`) the cloud board is linked to, or null. */
+  repo: string | null;
 }
 
 export interface ProjectCreateInput {
@@ -127,6 +145,8 @@ export interface WorkItemListQuery {
 export interface WriteOptions {
   /** Refuse with `conflict` unless the card is still at this revision. */
   ifRevision?: number;
+  /** The id of the move that holds the board's lock: its own writes pass. */
+  asMove?: string;
 }
 
 export interface CheckpointWriter {
@@ -137,7 +157,21 @@ export interface CheckpointWriter {
   machineId?: string | null;
 }
 
-type LocalStoreErrorCode = "not_found" | "invalid" | "conflict" | "closed";
+/** What every writer hears while a move holds the board's lock (FE-122). */
+export const MOVING_MESSAGE =
+  "This board is moving to the cloud; try again in a moment.";
+
+/** What every writer hears once the board has moved (FE-52/D7a). */
+export const MOVED_MESSAGE =
+  "This board moved to the cloud. Open the cloud copy to change it.";
+
+type LocalStoreErrorCode =
+  | "not_found"
+  | "invalid"
+  | "conflict"
+  | "closed"
+  /** The board is moving or moved to the cloud: no write lands here. */
+  | "locked";
 
 export class LocalStoreError extends Error {
   readonly code: LocalStoreErrorCode;

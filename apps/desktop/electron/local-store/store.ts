@@ -59,6 +59,9 @@ import {
   type LocalBoardConfig,
   type LocalProject,
   LocalStoreError,
+  MOVED_MESSAGE,
+  MOVING_MESSAGE,
+  type MoveLock,
   type ProjectCreateInput,
   type ProjectUpdateInput,
   type WorkItemCreateInput,
@@ -116,6 +119,8 @@ interface ProjectRow {
   synced_at: string | null;
   /** FE-162; absent until the column is added. */
   avatar?: string | null;
+  /** FE-122; absent until the column is added. */
+  move_lock?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -136,10 +141,43 @@ function toProject(row: ProjectRow): LocalProject {
     avatar: row.avatar
       ? parseProjectAvatar(parseJson<unknown>(row.avatar, null))
       : null,
+    moveLock: row.move_lock ? parseMoveLock(row.move_lock) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
   };
+}
+
+/**
+ * A stored lock, read leniently: anything with an id is a lock.
+ *
+ * NOTE: A value this build cannot fully read still locks. Reading it as "no
+ * lock" would let a write land in the middle of a move.
+ */
+function parseMoveLock(raw: string): MoveLock {
+  const value = parseJson<Partial<MoveLock> | null>(raw, null);
+  return {
+    id: typeof value?.id === "string" && value.id ? value.id : raw,
+    startedAt: typeof value?.startedAt === "string" ? value.startedAt : "",
+    repo: typeof value?.repo === "string" ? value.repo : null,
+  };
+}
+
+/**
+ * Refuse a write to `project` while a move holds its lock, or once it moved.
+ *
+ * @param asMove The id of the move making the write: the lock's own run
+ *   passes. A moved board refuses everyone.
+ */
+function checkWritable(
+  project: LocalProject,
+  asMove: string | undefined,
+  options: { moved?: boolean } = {},
+): void {
+  if (project.moveLock && project.moveLock.id !== asMove)
+    throw new LocalStoreError("locked", MOVING_MESSAGE);
+  if (options.moved !== false && project.syncedAt)
+    throw new LocalStoreError("locked", MOVED_MESSAGE);
 }
 
 function notFound(what: string): never {
@@ -323,9 +361,21 @@ export class LocalStore {
     });
   }
 
-  updateProject(ref: string, input: ProjectUpdateInput): LocalProject {
+  /**
+   * Change a project's own row.
+   *
+   * Refused while a move holds the board's lock, except for that move's own
+   * bookkeeping (`options.asMove`). A moved board can still be renamed: it
+   * is an archive, and naming it is no change to its cards.
+   */
+  updateProject(
+    ref: string,
+    input: ProjectUpdateInput,
+    options: { asMove?: string } = {},
+  ): LocalProject {
     return this.#write(() => {
       const current = this.#project(ref);
+      checkWritable(current, options.asMove, { moved: false });
       const name = input.name === undefined ? current.name : input.name.trim();
       if (!name) invalid("a project needs a name");
       const slug =
@@ -362,6 +412,7 @@ export class LocalStore {
   deleteProject(ref: string): void {
     this.#write(() => {
       const current = this.#project(ref);
+      checkWritable(current, undefined, { moved: false });
       const now = this.#now();
       this.#run(
         "UPDATE projects SET deleted_at = ?, updated_at = ? WHERE id = ?",
@@ -392,6 +443,7 @@ export class LocalStore {
     if (remote !== null && !repo) invalid(`not a git remote: ${remote}`);
     return this.#write(() => {
       const current = this.#project(ref);
+      checkWritable(current, undefined, { moved: false });
       const now = this.#now();
       if (repo) this.#releaseRepo(repo, now);
       this.#run(
@@ -401,6 +453,59 @@ export class LocalStore {
         current.id,
       );
       return this.#project(current.id);
+    });
+  }
+
+  /**
+   * Take the write lock for a move to the cloud (FE-122).
+   *
+   * From now on every write to the board is refused with
+   * {@link MOVING_MESSAGE}, from any process, except the move's own
+   * (`asMove: lock.id`).
+   *
+   * @throws {@link LocalStoreError} `locked` when another move holds it, or
+   *   the board has moved already.
+   */
+  lockForMove(
+    ref: string,
+    lock: { id: string; repo: string | null },
+  ): MoveLock {
+    return this.#write(() => {
+      const current = this.#project(ref);
+      if (current.syncedAt) throw new LocalStoreError("locked", MOVED_MESSAGE);
+      if (current.moveLock && current.moveLock.id !== lock.id)
+        throw new LocalStoreError("locked", MOVING_MESSAGE);
+      const held: MoveLock = {
+        id: lock.id,
+        startedAt: current.moveLock?.startedAt || this.#now(),
+        repo: lock.repo,
+      };
+      this.#run(
+        "UPDATE projects SET move_lock = ? WHERE id = ?",
+        JSON.stringify(held),
+        current.id,
+      );
+      return held;
+    });
+  }
+
+  /**
+   * Let go of a move's lock.
+   *
+   * @param id The move's id; omitted, whatever lock the board has goes (the
+   *   launch after a crash, when no run is left to hold it).
+   * @returns Whether a lock was released.
+   */
+  releaseMoveLock(ref: string, id?: string): boolean {
+    return this.#write(() => {
+      const current = this.getProject(ref);
+      if (!current?.moveLock) return false;
+      if (id !== undefined && current.moveLock.id !== id) return false;
+      this.#run(
+        "UPDATE projects SET move_lock = NULL WHERE id = ?",
+        current.id,
+      );
+      return true;
     });
   }
 
@@ -674,9 +779,14 @@ export class LocalStore {
     return parentId;
   }
 
-  createWorkItem(projectRef: string, input: WorkItemCreateInput): CardDetail {
+  createWorkItem(
+    projectRef: string,
+    input: WorkItemCreateInput,
+    options: { asMove?: string } = {},
+  ): CardDetail {
     return this.#write(() => {
       const project = this.#project(projectRef);
+      checkWritable(project, options.asMove);
       const { config } = project;
       const now = this.#now();
       const title = checkTitle(input.title);
@@ -781,8 +891,9 @@ export class LocalStore {
   ): CardDetail {
     return this.#write(() => {
       const row = this.#resolve(ref, options);
-      this.#checkRevision(row, options);
       const project = this.#project(row.project_id);
+      checkWritable(project, options.asMove);
+      this.#checkRevision(row, options);
       const { config } = project;
       const sets: string[] = [];
       const params: SqlValue[] = [];
@@ -839,6 +950,7 @@ export class LocalStore {
   ): CardDetail {
     return this.#write(() => {
       const row = this.#resolve(ref, options);
+      checkWritable(this.#project(row.project_id), options.asMove);
       this.#checkRevision(row, options);
       return this.#touch(
         row.id,
@@ -852,6 +964,7 @@ export class LocalStore {
   restoreWorkItem(ref: string, options: { project?: string } = {}): CardDetail {
     return this.#write(() => {
       const row = this.#resolve(ref, { ...options, includeDeleted: true });
+      checkWritable(this.#project(row.project_id), undefined);
       if (!row.deleted_at) return toCardDetail(row);
       const rank = this.#rankFor(row.project_id, row.status, null, row.id);
       return this.#touch(row.id, ["deleted_at = NULL", "sort_key = ?"], [rank]);
@@ -874,8 +987,10 @@ export class LocalStore {
   ): CardDetail {
     return this.#write(() => {
       const row = this.#resolve(ref, options);
+      const project = this.#project(row.project_id);
+      checkWritable(project, options.asMove);
       this.#checkRevision(row, options);
-      const { config } = this.#project(row.project_id);
+      const { config } = project;
       const status = columnKey ? checkColumn(config, columnKey) : row.status;
       if (status === row.status && !options.placement) return toCardDetail(row);
       const rank = this.#rankFor(
@@ -910,6 +1025,7 @@ export class LocalStore {
   ): CardDetail {
     return this.#write(() => {
       const row = this.#resolve(ref, options);
+      checkWritable(this.#project(row.project_id), options.asMove);
       this.#checkRevision(row, options);
       const checklist = parseJson<ChecklistItem[]>(row.checklist, []);
       const item = checklist.find((entry) => entry.key === key);
@@ -955,7 +1071,12 @@ export class LocalStore {
     const content = normalizeCheckpoint(request);
     return this.#write(() => {
       const row = this.#resolve(ref, { project: writer.project });
-      const { config } = this.#project(row.project_id);
+      const project = this.#project(row.project_id);
+      // NOTE: The checkpoint hook writes through here: a turn that ends
+      // during a move is told so instead of writing a checkpoint the cloud
+      // board never sees.
+      checkWritable(project, undefined);
+      const { config } = project;
       if (isClosedColumn(config, row.status))
         throw new LocalStoreError(
           "conflict",

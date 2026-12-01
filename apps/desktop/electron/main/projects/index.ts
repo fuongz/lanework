@@ -1,4 +1,4 @@
-import { BrowserWindow } from "electron";
+import { app, BrowserWindow } from "electron";
 import { parseProjectAvatar } from "../../../shared/project-avatar";
 import {
   type BoardActivityPage,
@@ -16,7 +16,9 @@ import {
   type ImportPreview,
   type ImportReport,
   type LocalFolderState,
+  type LocalSyncRepos,
   type LocalSyncResult,
+  type LocalSyncStatus,
   type OriginScan,
   type PickedFolder,
   type Project,
@@ -85,6 +87,7 @@ import {
   writeLocal,
 } from "./local-backend";
 import { folderExists, readLocalFolder } from "./local-folder";
+import { projectTurns, waitForTurns } from "./move-turns";
 import { readOrigin, remoteFor, scanOrigins } from "./origin-scan";
 import {
   commentBody,
@@ -129,7 +132,12 @@ import {
   writeFolders,
   writeMigrationRun,
 } from "./store";
-import { syncLocalProject } from "./sync-to-cloud";
+import {
+  checkRepoFree,
+  pickRepo,
+  type SyncRepo,
+  syncLocalProject,
+} from "./sync-to-cloud";
 
 // Moved to `session.ts` (FE-82/D1); re-exported so the features that import
 // them from here keep compiling unchanged.
@@ -154,6 +162,11 @@ let mover: ProjectMover | null = null;
 
 export function onProjectMoved(next: ProjectMover): void {
   mover = next;
+  // FE-122: a move a crash cut off resumes once its conversations have
+  // somewhere to follow it to, i.e. now, not when the IPCs register.
+  void recoverMoves().catch((error: unknown) =>
+    console.warn("Could not recover the board moves", error),
+  );
 }
 
 /**
@@ -182,14 +195,139 @@ export async function adoptMovedProjects(): Promise<void> {
   }
 }
 
+/** Where each running move is (FE-122), by local id; absent = idle. */
+const statuses = new Map<string, LocalSyncStatus>();
+/** The cancel of each move, live only while it waits for chat turns. */
+const cancels = new Map<string, AbortController>();
+
+function tellStatus(
+  localId: string,
+  phase: LocalSyncStatus["phase"],
+  waitingFor = 0,
+): void {
+  const status: LocalSyncStatus = { localId, phase, waitingFor };
+  if (phase === "idle") statuses.delete(localId);
+  else statuses.set(localId, status);
+  broadcast(projectChannels.syncStatus, status);
+}
+
+/** The words a cancelled move rejects with; the banner shows none. */
+const CANCELLED = "Sync cancelled. Nothing was moved.";
+
+/**
+ * Wait for the chat turns running in the project, as a cancellable phase.
+ *
+ * NOTE: Only waits. A turn may be writing cards; stopping it would lose
+ * them, and the person running it decides when it ends (FE-122).
+ */
+async function waitForProjectTurns(
+  localId: string,
+  keys: readonly string[],
+  phaseAfter: LocalSyncStatus["phase"] | null,
+): Promise<void> {
+  const watch = projectTurns();
+  if (!watch || watch.running(keys) === 0) return;
+  const cancel = new AbortController();
+  cancels.set(localId, cancel);
+  try {
+    await waitForTurns(watch, keys, {
+      signal: cancel.signal,
+      onCount: (count) => {
+        if (count > 0) tellStatus(localId, "waiting", count);
+      },
+    });
+  } catch {
+    throw new Error(CANCELLED);
+  } finally {
+    cancels.delete(localId);
+  }
+  if (phaseAfter) tellStatus(localId, phaseAfter);
+}
+
+/** The local board's folders on this machine, as origin-scan reads them. */
+async function localFolders(
+  slug: string,
+): Promise<{ id: string; path: string }[]> {
+  const paths = (await readFolders(LOCAL_RECORD))[slug] ?? [];
+  return paths.map((path) => ({ id: path, path }));
+}
+
+/** The repos a local board's folders are clones of (FE-122). */
+async function syncRepos(localId: string): Promise<LocalSyncRepos> {
+  const project = findLocalProject(localId);
+  if (!project) throw new Error("That board is not on this machine.");
+  const record = (await inLocalMode()) ? null : await authorizedRecord();
+  const scan = await scanOrigins(await localFolders(project.slug), record);
+  return { repos: scan.repos };
+}
+
+/**
+ * The repo a move links, read again here from the board's folders.
+ *
+ * - `chosen` names one: it must still be one of them.
+ * - None chosen: the only one, or null when the folders have no origin.
+ * - Several and none chosen: refused, the sidebar asks which.
+ */
+async function repoForMove(
+  slug: string,
+  chosen: string | null,
+): Promise<SyncRepo | null> {
+  const folders = await localFolders(slug);
+  if (!folders.length) {
+    if (chosen)
+      throw new Error(
+        `This board has no folder on this machine, so ${chosen} cannot be linked.`,
+      );
+    return null;
+  }
+  const scan = await scanOrigins(folders, null);
+  // NOTE: A failed read is not "no repo" (FE-121/D7): moving unlinked
+  // because git could not answer would leave the repo's agents on no board.
+  // A folder that is gone has no repo to read, so it is skipped.
+  let failed: (typeof scan.folders)[number] | undefined;
+  for (const folder of scan.folders) {
+    if (folder.status !== "error" || !(await folderExists(folder.path)))
+      continue;
+    failed = folder;
+    break;
+  }
+  if (failed)
+    throw new Error(
+      `Could not read the repo of ${failed.name}: ${failed.error ?? "git did not answer"}. Nothing was moved.`,
+    );
+  const key = pickRepo(
+    scan.repos.map((entry) => entry.repo),
+    chosen,
+  );
+  if (!key) return null;
+  const found = await remoteFor(folders, key);
+  if (!found)
+    throw new Error(
+      `None of this board's folders has ${key} as its origin any more. Check the folders, then sync again.`,
+    );
+  return { key, remote: found.remote };
+}
+
 /**
  * Moves a local board to the signed-in account, then opens its cloud copy
- * (FE-52/D7a).
+ * (FE-52/D7a, FE-122).
  *
  * The folder link goes with it, so the terminal and the agent setup of the
- * project keep working on the cloud board.
+ * project keep working on the cloud board. In order:
+ * 1. The repo: the folders' origins, read again here (FE-121/D5).
+ * 2. Chat turns running in the project are waited for (cancellable).
+ * 3. The board is locked, its cards go up; turns that started meanwhile are
+ *    waited for before the seal.
+ * 4. Cutover: sealed, linked, the local copy read-only, and the project's
+ *    conversations bound to the cloud board from their next turn.
+ *
+ * @param resume The migration id of a lock a crash left (launch only).
  */
-async function syncToCloud(localId: string): Promise<LocalSyncResult> {
+async function syncToCloud(
+  localId: string,
+  chosenRepo: string | null = null,
+  resume?: string,
+): Promise<LocalSyncResult> {
   const record = await authorizedRecord();
   const store = localStore();
   const project = findLocalProject(localId);
@@ -197,10 +335,24 @@ async function syncToCloud(localId: string): Promise<LocalSyncResult> {
   if (syncing.has(localId))
     throw new Error("This board is already being synced.");
   syncing.add(localId);
+  // NOTE: Conversations are keyed by project id (FE-142), never the slug: a
+  // cloud project often shares the slug, and its turns are not this board's.
+  const keys = [localId];
   try {
+    const repo = await repoForMove(project.slug, chosenRepo);
+    // Said before waiting on anyone: a repo with another board stops here.
+    if (repo) await checkRepoFree(record, repo, project.cloudId);
+    await waitForProjectTurns(localId, keys, null);
     const paths = (await readFolders(LOCAL_RECORD))[project.slug] ?? [];
     const outcome = await syncLocalProject(store, record, localId, {
       path: paths[0] ?? null,
+      repo,
+      ...(resume ? { moveId: resume } : {}),
+      onLocked: () => {
+        tellStatus(localId, "uploading");
+        notifyLocal([localId]);
+      },
+      beforeSeal: () => waitForProjectTurns(localId, keys, "uploading"),
     });
     await assertSameSession(record);
     // A fresh read: the account has a project it did not have a moment ago.
@@ -218,15 +370,79 @@ async function syncToCloud(localId: string): Promise<LocalSyncResult> {
     await mover?.(localId, outcome.cloudId).catch((error: unknown) =>
       console.warn("Could not move the board's conversations", error),
     );
+    // FE-121/D9: each conversation picks the cloud board's binding when its
+    // next turn starts a process. A turn that runs keeps its own.
+    const turns = projectTurns();
+    await turns?.rebind(keys).catch((error: unknown) => {
+      console.warn("Could not rebind the board's conversations", error);
+    });
     const snapshot = await load(outcome.cloudId);
     return {
       localId,
       cloudId: outcome.cloudId,
       cards: outcome.cards,
+      link: outcome.link,
       snapshot,
     };
   } finally {
     syncing.delete(localId);
+    tellStatus(localId, "idle");
+    // The rows say "moving" no more: the board list reads them again.
+    notifyLocal([localId]);
+  }
+}
+
+/** Tell windows the local board changed here (its lock came or went). */
+function notifyLocal(ids: string[]): void {
+  broadcast(projectChannels.localChanged, ids);
+}
+
+/**
+ * Release every lock this app holds, on quit: a move cut off by the quit is
+ * unsealed, so the board is the real one again, and the next click resumes
+ * into the same cloud board (its id stays written down).
+ */
+function releaseMoveLocks(): void {
+  const store = localStore();
+  if (!store) return;
+  for (const localId of syncing) {
+    try {
+      store.releaseMoveLock(localId);
+    } catch (error) {
+      console.warn("Could not release a move lock", error);
+    }
+  }
+}
+
+/**
+ * The locks a crash left (FE-122): resumed under the same migration id when
+ * this machine is signed in, released otherwise. Either way the board is
+ * never left locked with no run behind it.
+ */
+async function recoverMoves(): Promise<void> {
+  const store = localStore();
+  if (!store) return;
+  for (const project of store.listProjects()) {
+    const lock = project.moveLock;
+    if (!lock || syncing.has(project.id)) continue;
+    const release = () => {
+      try {
+        store.releaseMoveLock(project.id, lock.id);
+        notifyLocal([project.id]);
+      } catch (error) {
+        console.warn("Could not release a stale move lock", error);
+      }
+    };
+    if (project.syncedAt || (await inLocalMode().catch(() => true))) {
+      release();
+      continue;
+    }
+    try {
+      await syncToCloud(project.id, lock.repo, lock.id);
+    } catch (error) {
+      console.warn(`Could not resume moving ${project.slug}`, error);
+      release();
+    }
   }
 }
 
@@ -1191,10 +1407,42 @@ export function registerProjects(devUrl?: string): void {
     projectChannels.syncToCloud,
     devUrl,
     async (args): Promise<LocalSyncResult> => {
-      const [localId] = requireId(args, 1);
-      return syncToCloud(localId);
+      // One argument from a caller before FE-122, two since: the repo, or
+      // null for "the only one, or none".
+      if (args.length < 1 || args.length > 2)
+        throw new Error("A board to move is required");
+      const [localId] = requireId(args.slice(0, 1), 1);
+      const repo = args[1] ?? null;
+      if (
+        repo !== null &&
+        !(typeof repo === "string" && repo.length > 0 && repo.length <= 300)
+      )
+        throw new Error("That repo is not one of this board's.");
+      return syncToCloud(localId, repo);
     },
   );
+  handle(
+    projectChannels.syncRepos,
+    devUrl,
+    async (args): Promise<LocalSyncRepos> => {
+      const [localId] = requireId(args, 1);
+      return syncRepos(localId);
+    },
+  );
+  handle(projectChannels.syncCancel, devUrl, async (args) => {
+    const [localId] = requireId(args, 1);
+    const cancel = cancels.get(localId);
+    if (!cancel) return false;
+    cancel.abort();
+    return true;
+  });
+  handle(projectChannels.syncStatuses, devUrl, async (args) => {
+    if (args.length) throw new Error("This operation takes no arguments");
+    return [...statuses.values()];
+  });
+  // FE-122: never quit holding a board's lock; a crash's lock is resumed or
+  // released at the next launch (`onProjectMoved`).
+  app.on("will-quit", releaseMoveLocks);
   handle(
     projectChannels.exportToLocal,
     devUrl,

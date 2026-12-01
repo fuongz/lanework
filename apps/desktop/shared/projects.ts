@@ -87,6 +87,17 @@ export interface Project {
    * A local board that was synced is read-only and points here (FE-52/D7a).
    */
   movedTo?: string | null;
+  /**
+   * A local board whose move to the cloud holds its write lock now
+   * (FE-122). Every write to it is refused until the move ends.
+   */
+  moving?: boolean;
+  /**
+   * A local board whose move stopped part way (FE-122): it has a cloud board
+   * to continue into, not sealed yet. The board is still the real one and
+   * still writable; the next move resumes into the same cloud board.
+   */
+  moveStopped?: boolean;
 }
 
 /** What "Sync to cloud" answers. */
@@ -97,7 +108,35 @@ export interface LocalSyncResult {
   cloudId: string;
   /** Cards uploaded. */
   cards: number;
+  /**
+   * The repo the cloud board was linked to (FE-122), or null when the
+   * board's folders have no origin. `error` says why a link failed: the
+   * cards moved, the repo is still to link from Setup.
+   */
+  link: { repo: string; error: string | null } | null;
   snapshot: ProjectSnapshot;
+}
+
+/**
+ * Where a move to the cloud is (FE-122), broadcast on
+ * `projectChannels.syncStatus`.
+ *
+ * - `waiting`: chat turns in the project are running (`waitingFor` of
+ *   them); the move waits for them and can still be cancelled.
+ * - `uploading`: the board is locked and its cards are going up.
+ * - `idle`: no move runs for it (ended, failed or cancelled).
+ */
+export interface LocalSyncStatus {
+  localId: string;
+  phase: "waiting" | "uploading" | "idle";
+  /** Running chat turns the move waits for; 0 unless `waiting`. */
+  waitingFor: number;
+}
+
+/** The repos a local board's folders are clones of, before a move (FE-122). */
+export interface LocalSyncRepos {
+  /** One row per distinct repo, with the boards it is linked to already. */
+  repos: RepoChoice[];
 }
 
 /** What "Export to local" answers (FE-110). */
@@ -1106,6 +1145,14 @@ export const projectChannels = {
   folderOrigins: "projects:folder:origins",
   /** Move a local board to the cloud, in one click (FE-52/D7a). */
   syncToCloud: "projects:local:sync",
+  /** The repos a local board's folders are clones of (FE-122). */
+  syncRepos: "projects:local:sync-repos",
+  /** Cancel a move still waiting for chat turns (FE-122). */
+  syncCancel: "projects:local:sync-cancel",
+  /** The moves running now, as {@link LocalSyncStatus}es (FE-122). */
+  syncStatuses: "projects:local:sync-statuses",
+  /** Main → renderer: a move's {@link LocalSyncStatus} changed (FE-122). */
+  syncStatus: "projects:local:sync-status",
   /** Copy a cloud board to a new local one (FE-110). */
   exportToLocal: "projects:cloud:export",
   /**
@@ -1513,7 +1560,22 @@ export interface DesktopProjectsApi {
    * Keeps task ids, checklists and lanes, then makes the local copy read-only
    * and points it at the cloud board. Refused while not signed in.
    */
-  syncToCloud: (localId: string) => Promise<LocalSyncResult>;
+  syncToCloud: (localId: string, repo?: string) => Promise<LocalSyncResult>;
+  /**
+   * The repos the local board's folders are clones of (FE-122): one moves
+   * linked to it, several need `repo` on {@link syncToCloud}, none moves
+   * unlinked.
+   */
+  syncRepos: (localId: string) => Promise<LocalSyncRepos>;
+  /**
+   * Cancel a move that still waits for chat turns (FE-122). Never stops a
+   * turn. A move already uploading is not cancelled; it answers false.
+   */
+  syncCancel: (localId: string) => Promise<boolean>;
+  /** The moves running now (FE-122). */
+  syncStatuses: () => Promise<LocalSyncStatus[]>;
+  /** A move's status changed (FE-122). */
+  onSyncStatus: (listener: (status: LocalSyncStatus) => void) => () => void;
   /**
    * Copy a CLOUD board to a new local board on this machine (FE-110).
    *
