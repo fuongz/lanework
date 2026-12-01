@@ -35,6 +35,11 @@
 //   could answer until `sessions.access` took that back is told then. Kept
 //   in memory only: a restart ends the request.
 //
+// - A conductor's chains (FE-180, `conductor-chains.ts`) run their steps as
+//   its sessions, marked with the chain: a step's turn end and permission
+//   requests go to the chain's runner, never one by one to the conductor,
+//   which hears the chain once through the same report line.
+//
 // Nothing here imports Electron: `index.ts` hands in the engines, the
 // transcripts, the marks and Lanework's session store (FE-112).
 
@@ -48,6 +53,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
+import type { ChainEvent } from "../../../shared/conductor-chains";
 import {
   MEMORY_SUMMARY_MAX,
   READ_CHARS_DEFAULT,
@@ -97,6 +103,12 @@ import type { SessionLauncher } from "../../../shared/terminal";
 import { redact } from "../../hook/redact";
 import type { EngineTarget } from "../orchestration/engine-tap";
 import { visibleText } from "../orchestration/prompts";
+import {
+  type ChainConductor,
+  type ChainNotice,
+  ChainRunner,
+  type CheckRunner,
+} from "./conductor-chains";
 import type { ConductorMemoryStore } from "./conductor-memory";
 import { modelsListing } from "./models-list";
 import type { Outgoing } from "./queue";
@@ -142,6 +154,8 @@ export interface SessionEngines {
     conversation: string,
   ): { agent: ConversationAgent; turns: Turn[]; working: boolean } | null;
   settingsOf(conversation: string): ComposerSettings | null;
+  /** Stop a conversation's turn, as the page's Stop does (FE-180: a chain's). */
+  stop?(project: string, conversation: string): Promise<void>;
 }
 
 export interface ConductorSessionsDeps {
@@ -221,6 +235,15 @@ export interface ConductorSessionsDeps {
   cliPath: string;
   /** Where the sessions each conductor started are kept. */
   file: string;
+  /**
+   * Where conductors' chains are kept (FE-180); by default
+   * `conductor-chains.json` beside {@link file}.
+   */
+  chainsFile?: string;
+  /** Tell the renderer of a chain (FE-180). */
+  emitChain?: (event: ChainEvent) => void;
+  /** Runs a chain's check; the shell's by default. For tests. */
+  runCheck?: CheckRunner;
   /**
    * Save a new personal conductor of `project`, under an id none has yet
    * (BE-01). Through the leads store, so it is checked and the rail hears.
@@ -307,6 +330,8 @@ interface Launch {
   taskId?: string;
   /** The worker role `sessions.start` named (FE-179). */
   role?: string;
+  /** The chain this session runs a step of (FE-180). */
+  chainId?: string;
   createdAt: number;
   /**
    * Its turn the conductor waits to hear about (FE-133), kept so a restart
@@ -564,8 +589,50 @@ export class ConductorSessions {
    * waits until it runs again, so it never starts it by itself.
    */
   private held = new Set<string>();
+  /** Conductor key → the chain notices it is owed (FE-180). */
+  private chainNotices = new Map<string, ChainNotice[]>();
+  /** Conductors' session chains (FE-180); the page's IPC calls it too. */
+  readonly chains: ChainRunner;
 
-  constructor(private readonly deps: ConductorSessionsDeps) {}
+  constructor(private readonly deps: ConductorSessionsDeps) {
+    this.chains = new ChainRunner({
+      file:
+        deps.chainsFile ?? join(dirname(deps.file), "conductor-chains.json"),
+      ...(deps.runCheck ? { runCheck: deps.runCheck } : {}),
+      host: {
+        startStep: async (conductor, chainId, input) =>
+          (await this.start(conductor, input, chainId)).sessionId,
+        role: (conductor, name) => this.roleOf(conductor, name),
+        working: (conductor) => this.workingCount(conductor),
+        state: (project, session) =>
+          this.deps.engines().state(project, session),
+        waitingOn: (project, session) =>
+          this.deps
+            .engines()
+            .permissions(project, this.newest(session))
+            .map(waitingOf),
+        lastReply: async (project, session) => {
+          const turns = await this.turnsOf({ project, session });
+          const last = [...turns].reverse().find((turn) => replyOf(turn));
+          return last ? replyOf(last) : "";
+        },
+        stop: async (project, session) => {
+          await this.deps.engines().stop?.(project, this.newest(session));
+        },
+        folderOf: (project) => this.deps.folderOf(project),
+        // NOTE: The conductor's mode as it runs now: bypass already lets
+        // every tool of its sessions run unasked, so a check adds nothing.
+        bypass: async (conductor) =>
+          (await this.settingsOf(conductor.conversation, conductor.agent))
+            .permission === "bypassPermissions",
+        conductorOf: (project, agent, conversation) =>
+          this.deps.conductorOf(project, agent, conversation),
+        notify: (project, conversation, notice) =>
+          this.oweChainNotice(project, conversation, notice),
+        emit: (event) => this.deps.emitChain?.(event),
+      },
+    });
+  }
 
   // ── Credentials ──
 
@@ -689,7 +756,9 @@ export class ConductorSessions {
       caller,
       memory
         ? "Only a conductor's own conversation has a memory. Keep what matters in this conversation, or ask the user to hand the work to a conductor."
-        : "Only a conductor's own conversation can start sessions. Do the work here, or ask the user to hand it to a conductor.",
+        : call.action.startsWith("chain.")
+          ? "Only a conductor's own conversation can run session chains. Do the work here, or ask the user to hand it to a conductor."
+          : "Only a conductor's own conversation can start sessions. Do the work here, or ask the user to hand it to a conductor.",
     );
     switch (call.action) {
       case "sessions.start":
@@ -718,6 +787,18 @@ export class ConductorSessions {
           conductor.id,
           call.input.notes,
         );
+      case "chain.start":
+        return this.chains.start(conductor, call.input);
+      case "chain.get":
+        return this.chains.get(conductor, call.input.chainId);
+      case "chain.continue":
+        return this.chains.continue(
+          conductor,
+          call.input.chainId,
+          call.input.extraRounds,
+        );
+      case "chain.stop":
+        return this.chains.stopFor(conductor, call.input.chainId);
     }
   }
 
@@ -916,6 +997,12 @@ export class ConductorSessions {
     await this.adopt();
     for (const conversation of conversations)
       this.held.add(keyOf(project, conversation));
+    // FE-180: no chain starts its next step behind the Stop.
+    await this.chains
+      .stopAllOf(project, conductorId)
+      .catch((error: unknown) =>
+        console.error("Unable to stop a conductor's chains", error),
+      );
     let moved = false;
     for (const launch of await this.all()) {
       if (launch.project !== project || launch.conductorId !== conductorId)
@@ -1034,18 +1121,31 @@ export class ConductorSessions {
     );
   }
 
+  /** How many of the conductor's (newest) sessions work now. */
+  private async workingCount(conductor: ChainConductor): Promise<number> {
+    const engines = this.deps.engines();
+    let working = 0;
+    for (const launch of (await this.mine(conductor)).slice(
+      -SESSIONS_LIST_MAX,
+    )) {
+      const state = await engines.state(conductor.project, launch.session);
+      if (state.state === "running" || state.state === "starting") working++;
+    }
+    return working;
+  }
+
+  /**
+   * `sessions.start`, and each step of a chain (`chainId`, FE-180): a
+   * step's session is marked with its chain, which hears its end.
+   */
   private async start(
     conductor: Conductor,
     input: SessionInputs["sessions.start"],
+    chainId?: string,
   ): Promise<SessionResults["sessions.start"]> {
     const { project } = conductor;
     const engines = this.deps.engines();
-    const mine = await this.mine(conductor);
-    let working = 0;
-    for (const launch of mine.slice(-SESSIONS_LIST_MAX)) {
-      const state = await engines.state(project, launch.session);
-      if (state.state === "running" || state.state === "starting") working++;
-    }
+    const working = await this.workingCount(conductor);
     if (working >= SESSIONS_RUNNING_MAX)
       refuse(
         `${working} of your sessions are still working, the most at once. Wait for one to finish, or follow one up with sessions.send.`,
@@ -1093,6 +1193,7 @@ export class ConductorSessions {
       model,
       ...(input.taskId ? { taskId: input.taskId } : {}),
       ...(role?.role ? { role: role.role } : {}),
+      ...(chainId ? { chainId } : {}),
       createdAt: Date.now(),
     };
     const launcher: SessionLauncher = {
@@ -1375,7 +1476,9 @@ export class ConductorSessions {
     return settingsFor(agent, known ?? DEFAULT_SETTINGS);
   }
 
-  private async turnsOf(launch: Launch): Promise<Turn[]> {
+  private async turnsOf(
+    launch: Pick<Launch, "project" | "session">,
+  ): Promise<Turn[]> {
     const pending = this.deps.engines().pending(launch.project, launch.session);
     const folder = await this.deps.folderOf(launch.project);
     const read = await this.deps.read(folder, launch.session).catch(() => null);
@@ -1449,6 +1552,13 @@ export class ConductorSessions {
     if (typeof event.conversation !== "string") return;
     if (event.type === "permission")
       void this.onPermission(event.project, event.conversation, event.request);
+    if (event.type === "permission-done") {
+      // FE-180: a chain waiting on its step's request runs on.
+      const session =
+        this.deps.headOf?.(event.conversation) ?? event.conversation;
+      const chainId = this.known(event.project, session)?.chainId;
+      if (chainId) this.chains.onPermissionDone(chainId, event.project);
+    }
     if (event.type !== "state") return;
     this.onState(event.project, event.conversation, event.engine);
   }
@@ -1490,6 +1600,18 @@ export class ConductorSessions {
       if (!launch) this.telling.delete(told);
     }
     if (!launch) return;
+    // NOTE: A chain's step waits on its conductor through the chain
+    // (FE-180), which tells it once per request; never as a session.
+    if (launch.chainId) {
+      this.telling.delete(told);
+      this.chains.onStepPermission(
+        launch.chainId,
+        project,
+        launch.session,
+        request,
+      );
+      return;
+    }
     const target = keyOf(project, launch.conductor);
     const list = this.reports.get(target) ?? [];
     list.push({
@@ -1539,12 +1661,23 @@ export class ConductorSessions {
     // The memory hears every turn end of a session a conductor started,
     // watched or not.
     const launch = watch?.launch ?? this.known(project, conversation);
+    // FE-180: a step's first events may come before its launch is known.
+    if (engine.state === "running" || engine.state === "starting")
+      this.chains.sawRunning(conversation);
+    // NOTE: A chain hears its step first: the step is never watched, so
+    // nothing below tells the conductor of it.
+    if (launch?.chainId)
+      this.chains.onStepState(launch.chainId, project, launch.session, engine);
     if (launch) {
       if (engine.state === "running" || engine.state === "starting")
         this.running.add(key);
       else if (engine.state === "terminal") this.running.delete(key);
-      else if (this.running.delete(key) || watch?.started)
+      else if (this.running.delete(key) || watch?.started) {
         void this.noteEnd(launch);
+        // A chain held back by the sessions limit may start its step now.
+        if (launch.conductorId)
+          this.chains.sessionEnded(project, launch.conductorId);
+      }
     }
     if (watch) {
       if (engine.state === "running" || engine.state === "starting") {
@@ -1571,7 +1704,7 @@ export class ConductorSessions {
     }
     if (
       (engine.state === "idle" || engine.state === "error") &&
-      this.reports.has(key)
+      (this.reports.has(key) || this.chainNotices.has(key))
     )
       void this.flush(project, conversation);
   }
@@ -1671,11 +1804,22 @@ export class ConductorSessions {
       if (moved) await this.save();
       for (const { project, conductor } of conductors.values())
         await this.flush(project, conductor);
+      // FE-180: the chains, once the launches their steps run on are read.
+      await this.chains
+        .restore()
+        .catch((error: unknown) =>
+          console.error("Unable to restore a conductor's chains", error),
+        );
     })();
     return this.restoring;
   }
 
   /** A session some conductor started, once the launches were read. */
+  /** Whether `session` is a step of one of a conductor's chains (FE-180). */
+  isChainStep(project: string, session: string): boolean {
+    return Boolean(this.known(project, session)?.chainId);
+  }
+
   private known(project: string, session: string): Launch | undefined {
     return this.launches?.find(
       (launch) => launch.project === project && launch.session === session,
@@ -1729,11 +1873,34 @@ export class ConductorSessions {
     }
   }
 
+  /**
+   * Owe a conductor's conversation a chain's notice (FE-180): handed over
+   * with its sessions' reports, at its next idle.
+   */
+  private oweChainNotice(
+    project: string,
+    conductor: string,
+    notice: ChainNotice,
+  ): void {
+    const key = keyOf(project, conductor);
+    const list = this.chainNotices.get(key) ?? [];
+    if (list.some((entry) => entry.key === notice.key)) return;
+    list.push(notice);
+    this.chainNotices.set(key, list);
+    void this.flush(project, conductor);
+  }
+
   /** Tell an idle conductor what its sessions did; a busy one hears later. */
   private async flush(project: string, conductor: string): Promise<void> {
     const key = keyOf(project, conductor);
-    const owed = this.reports.get(key);
-    if (!owed?.length || this.sending.has(key) || this.held.has(key)) return;
+    const owed = this.reports.get(key) ?? [];
+    const notices = this.chainNotices.get(key) ?? [];
+    if (
+      (!owed.length && !notices.length) ||
+      this.sending.has(key) ||
+      this.held.has(key)
+    )
+      return;
     this.sending.add(key);
     try {
       const engines = this.deps.engines();
@@ -1743,6 +1910,14 @@ export class ConductorSessions {
       // meanwhile starts a new line, never one dropped here.
       const due = owed.splice(0);
       this.reports.delete(key);
+      const dueNotices = notices.splice(0);
+      this.chainNotices.delete(key);
+      // A chain that moved on since renders nothing.
+      const chainTexts: { notice: ChainNotice; text: string }[] = [];
+      for (const notice of dueNotices) {
+        const text = notice.render();
+        if (text) chainTexts.push({ notice, text });
+      }
       // A request answered, or one the user may answer now, is not news.
       const taken: Report[] = [];
       for (const report of due) {
@@ -1752,23 +1927,30 @@ export class ConductorSessions {
             this.toldKey(report.launch, report.waiting.requestId),
           );
       }
-      if (!taken.length) return;
-      const agent = taken[0]?.launch.conductorAgent ?? "claude";
+      if (!taken.length && !chainTexts.length) return;
+      const agent =
+        taken[0]?.launch.conductorAgent ??
+        chainTexts[0]?.notice.agent ??
+        "claude";
       try {
+        // NOTE: One turn for all of it: the chains' blocks first, as a
+        // conductor's turn is told by its first block (`isConductorTurn`).
+        const text = [
+          ...chainTexts.map((entry) => entry.text),
+          ...(taken.length ? [await this.reportTurn(taken)] : []),
+        ].join("\n\n");
         const next = await engines.send(
           project,
           conductor,
           await this.deps.folderOf(project),
-          outgoing(
-            await this.reportTurn(taken),
-            await this.settingsOf(conductor, agent),
-          ),
+          outgoing(text, await this.settingsOf(conductor, agent)),
           agent,
         );
         if (next.state === "terminal")
           throw new Error("its conversation is open in a terminal");
         // NOTE: Handed over: never delivered again, after a restart either.
         // A report owed since by the same launch is left alone.
+        for (const { notice } of chainTexts) notice.delivered();
         for (const report of taken) {
           if (report.launch.owed === report.owed) report.launch.owed = null;
           if (!report.waiting) continue;
@@ -1782,6 +1964,11 @@ export class ConductorSessions {
       } catch (error) {
         // Kept for its next idle.
         this.reports.set(key, [...taken, ...(this.reports.get(key) ?? [])]);
+        if (chainTexts.length)
+          this.chainNotices.set(key, [
+            ...chainTexts.map((entry) => entry.notice),
+            ...(this.chainNotices.get(key) ?? []),
+          ]);
         console.error("Unable to tell a conductor about its sessions", error);
       }
     } finally {
@@ -1870,6 +2057,11 @@ Review the result (sessions_read, or ${cli} sessions.read, for more), then tell 
                   delete entry.taskId;
                 if (entry.role !== undefined && typeof entry.role !== "string")
                   delete entry.role;
+                if (
+                  entry.chainId !== undefined &&
+                  typeof entry.chainId !== "string"
+                )
+                  delete entry.chainId;
                 // NOTE: A launch saved before FE-133 has neither: nothing
                 // is watched or owed. A malformed one is read the same.
                 if (!isNotify(entry.notify)) delete entry.notify;

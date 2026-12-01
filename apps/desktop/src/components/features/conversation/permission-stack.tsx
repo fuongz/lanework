@@ -5,7 +5,7 @@ import type {
   PermissionAnswer,
   PermissionRequest,
 } from "#/../shared/conversation";
-import { PermissionCard } from "#/components/features/conversation/permission-card";
+import { PermissionCard } from "#/components/shared/conversation/permission-card";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 

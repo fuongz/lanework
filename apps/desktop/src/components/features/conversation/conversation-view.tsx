@@ -132,6 +132,7 @@ import {
   PanelSection,
   useSessionsPanel,
 } from "./conductor-sessions";
+import { ConductorChains } from "./conversation-view.chains";
 import { useClearConversation } from "./conversation-view.clear";
 import {
   drawnTurns,
@@ -1585,6 +1586,16 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                     session={listed}
                     since={lastPromptAt}
                     conductor={conductorId}
+                  />
+                )}
+                {/* A conductor's session chains (FE-180): where each stands,
+                    and the check waiting on the user's approval. */}
+                {project && conductor && (
+                  <ConductorChains
+                    slug={slug}
+                    project={project}
+                    conversation={id}
+                    conductorName={conductor.name || "The conductor"}
                   />
                 )}
                 {/* NOTE: Claude's question stands where the prompt is typed, the

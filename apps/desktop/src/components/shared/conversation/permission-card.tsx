@@ -22,11 +22,11 @@ import { canBeRule, seededAskFor, seededReason } from "#/lib/permission-rules";
 import { cn } from "#/lib/utils";
 
 /** Both cards' shell: a white card lifted by a soft, wide shadow. */
-const CARD =
+export const PERMISSION_CARD =
   "bg-card border-border/70 flex flex-col gap-3 rounded-2xl border px-4 pt-3.5 pb-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-6px_rgb(0_0_0/0.10)]";
 
 /** Both cards' answers: round pills. */
-const PILL = "h-8 min-w-20 rounded-full px-5 text-[13px]";
+export const PERMISSION_PILL = "h-8 min-w-20 rounded-full px-5 text-[13px]";
 
 /**
  * What the stack says beside the title (its first line): how many wait, and
@@ -148,7 +148,10 @@ function ToolPermissionCard({
     [ruleable, request.tool, request.input, checkout],
   );
   return (
-    <section aria-label={`Permission for ${request.tool}`} className={CARD}>
+    <section
+      aria-label={`Permission for ${request.tool}`}
+      className={PERMISSION_CARD}
+    >
       {/* The question card's shell (AskUserQuestion): a title, its detail,
           then the answers at the bottom right. */}
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -208,7 +211,7 @@ function ToolPermissionCard({
           <Button
             size="sm"
             variant="ghost"
-            className={PILL}
+            className={PERMISSION_PILL}
             aria-expanded={always}
             aria-describedby={blocked ? `${request.id}-always` : undefined}
             disabled={busy || blocked !== null}
@@ -221,7 +224,7 @@ function ToolPermissionCard({
           size="sm"
           // Muted: the quiet answer beside Allow.
           variant="secondary"
-          className={PILL}
+          className={PERMISSION_PILL}
           disabled={busy}
           onClick={() => answer({ behavior: "deny" })}
         >
@@ -231,7 +234,7 @@ function ToolPermissionCard({
           <Button
             size="sm"
             variant="outline"
-            className={PILL}
+            className={PERMISSION_PILL}
             disabled={busy}
             onClick={() =>
               answer({
@@ -245,7 +248,7 @@ function ToolPermissionCard({
         )}
         <Button
           size="sm"
-          className={PILL}
+          className={PERMISSION_PILL}
           disabled={busy}
           onClick={() => answer({ behavior: "allow" })}
         >
@@ -345,7 +348,7 @@ function QuestionCard({
   return (
     <section
       aria-label={`${agent} asks: ${question.question}`}
-      className={CARD}
+      className={PERMISSION_CARD}
     >
       <div className="flex min-w-0 items-start gap-3">
         <h3 className="min-w-0 flex-1 text-[14px] leading-snug font-medium text-pretty">
@@ -486,7 +489,7 @@ function QuestionCard({
         <Button
           size="sm"
           variant="secondary"
-          className={PILL}
+          className={PERMISSION_PILL}
           disabled={busy}
           onClick={() => {
             const final = picks.map((entry, at) =>
@@ -500,7 +503,7 @@ function QuestionCard({
         </Button>
         <Button
           size="sm"
-          className={PILL}
+          className={PERMISSION_PILL}
           disabled={busy || !said(picked)}
           onClick={() => next(picks)}
         >

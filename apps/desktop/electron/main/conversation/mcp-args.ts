@@ -59,6 +59,13 @@ export const CONDUCTOR_ALLOWED_TOOLS = [
   "thread_read",
   "conversations_list",
   "conversation_message",
+  // FE-180: a chain only starts the conductor's own sessions, as
+  // sessions_start does; its check waits on the user's approval in the app,
+  // and the conductor is told to continue a paid step only with their OK.
+  "chain_start",
+  "chain_get",
+  "chain_continue",
+  "chain_stop",
 ] as const;
 
 /**
@@ -135,7 +142,7 @@ export function claudeControlAllowArgs(
  * sends one, in one of these hidden blocks. A plain session's never is.
  */
 export function isConductorTurn(text: string): boolean {
-  return /^\s*<lanework_(conductor|sessions|orchestration)\b/.test(text);
+  return /^\s*<lanework_(conductor|sessions|chains|orchestration)\b/.test(text);
 }
 
 /** The control MCP shim, which the app installs under its home. */

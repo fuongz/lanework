@@ -18,6 +18,7 @@ import {
   autonomyChannels,
   type DesktopAutonomyApi,
 } from "../../shared/autonomy";
+import { type ChainEvent, chainChannels } from "../../shared/conductor-chains";
 import {
   conductorChannels,
   type DesktopConductorsApi,
@@ -559,6 +560,16 @@ const conductors: DesktopConductorsApi = {
     ipcRenderer.invoke(conductorChannels.stopPreview, project, lead),
   stopAll: (project, lead) =>
     ipcRenderer.invoke(conductorChannels.stopAll, project, lead),
+  /** FE-180: a conductor's session chains, and the check approval. */
+  chains: {
+    list: (project, conductorConversation) =>
+      ipcRenderer.invoke(chainChannels.list, project, conductorConversation),
+    approveCheck: (project, chainId, allow) =>
+      ipcRenderer.invoke(chainChannels.approveCheck, project, chainId, allow),
+    stop: (project, chainId) =>
+      ipcRenderer.invoke(chainChannels.stop, project, chainId),
+    onEvent: (listener) => subscribe<ChainEvent>(chainChannels.event, listener),
+  },
 };
 
 /** Dictation in the composer: the helper's events, by session. */

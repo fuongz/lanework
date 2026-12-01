@@ -604,6 +604,16 @@ export async function managerOf(
  * its controls by it, never by `launchedBy` alone. Each conductor is
  * looked up once.
  */
+/** Whether a session is a step of a conductor's chain (FE-180). */
+let chainStepOf: ((project: string, id: string) => boolean) | null = null;
+
+/** Tell the rail which sessions are chain steps. */
+export function setChainSteps(
+  lookup: ((project: string, id: string) => boolean) | null,
+): void {
+  chainStepOf = lookup;
+}
+
 async function withManaged(rows: AgentSession[]): Promise<AgentSession[]> {
   const kept = new Map<string, Promise<boolean>>();
   const keptOf = (launcher: SessionLauncher) => {
@@ -622,7 +632,12 @@ async function withManaged(rows: AgentSession[]): Promise<AgentSession[]> {
       const launcher = row.launchedBy;
       if (!launcher) return row;
       const isKept = userMayAct(launcher) || (await keptOf(launcher));
-      return { ...row, managed: isManaged(launcher, () => isKept) };
+      const chainStep = chainStepOf?.(launcher.project, row.id) ?? false;
+      return {
+        ...row,
+        managed: isManaged(launcher, () => isKept),
+        ...(chainStep ? { chainStep } : {}),
+      };
     }),
   );
 }

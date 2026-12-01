@@ -26,6 +26,10 @@ const SAFE = [
   "thread_read",
   "conversations_list",
   "conversation_message",
+  "chain_start",
+  "chain_get",
+  "chain_continue",
+  "chain_stop",
 ];
 
 /** The value after `flag`, or null when the flag is absent. */

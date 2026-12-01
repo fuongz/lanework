@@ -34,7 +34,10 @@ export function useConductorSessions(
     // has no sessions of its own.
     if (!conductor) return [];
     return all
-      .filter((session) => session.launchedBy?.conductor === conductor)
+      .filter(
+        (session) =>
+          session.launchedBy?.conductor === conductor && !session.chainStep,
+      )
       .map((session) => ({ session, activity: activity(session) }))
       .sort(
         (a, b) =>

@@ -304,6 +304,12 @@ export interface AgentSession {
    */
   launchedBy?: SessionLauncher;
   /**
+   * A step of a conductor's chain (FE-180): its chain's row in the
+   * conductor's chat stands for it, so the rail and the conductor's
+   * Sessions panel leave it out.
+   */
+  chainStep?: boolean;
+  /**
    * Main's word on whether `launchedBy`'s conductor keeps the user out now
    * ({@link isManaged}): set on every row with `launchedBy`. False once that
    * conductor is gone. Read through {@link userMayActOn}.

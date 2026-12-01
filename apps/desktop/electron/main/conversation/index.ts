@@ -13,6 +13,10 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { app, BrowserWindow, dialog, shell, type WebContents } from "electron";
+import {
+  type ChainInfo,
+  chainChannels,
+} from "../../../shared/conductor-chains";
 import type {
   SessionAction,
   SessionCall,
@@ -130,6 +134,7 @@ import {
   noteLaunching,
   registerAgentSession,
   sessionTitleOf,
+  setChainSteps,
   setRailThreads,
   setSessionUserAccess,
   settleOpencodeSession,
@@ -1763,6 +1768,8 @@ export function registerConversation(
     endpoint: controlEndpoint,
     cliPath: controlCliPath(),
     file: join(app.getPath("userData"), "conductor-sessions.json"),
+    // FE-180: a chain's check to approve, and every move of a chain.
+    emitChain: (event) => broadcast(chainChannels.event, event),
     createConductor,
     memory: conductorMemory,
     leadOf: (project, id) => teamLeadOf(project, id).catch(() => null),
@@ -1795,6 +1802,41 @@ export function registerConversation(
     },
   });
   const conductors = sessions;
+  setChainSteps((project, id) => conductors.isChainStep(project, id));
+
+  // ─── A conductor's session chains, as the page sees them (FE-180) ─────────
+
+  handle(chainChannels.list, devUrl, async (args): Promise<ChainInfo[]> => {
+    if (args.length !== 2)
+      throw new Error("A project and a conductor conversation are required");
+    return conductors.chains.list(
+      key(args[0], "project"),
+      key(args[1], "conversation"),
+    );
+  });
+  // NOTE: The user's answer to the check-approval prompt: only the page
+  // approves a check, never the conductor (`chain.continue` refuses it).
+  handle(
+    chainChannels.approveCheck,
+    devUrl,
+    async (args): Promise<ChainInfo> => {
+      if (args.length !== 3 || typeof args[2] !== "boolean")
+        throw new Error("A project, a chain and allow or deny are required");
+      return conductors.chains.approveCheck(
+        key(args[0], "project"),
+        key(args[1], "chain"),
+        args[2],
+      );
+    },
+  );
+  handle(chainChannels.stop, devUrl, async (args): Promise<ChainInfo> => {
+    if (args.length !== 2)
+      throw new Error("A project and a chain are required");
+    return conductors.chains.stopByUser(
+      key(args[0], "project"),
+      key(args[1], "chain"),
+    );
+  });
   /**
    * The sessions `thread.read` lets `conversation` read, oldest first: its
    * thread's, and those of every conversation handed off into it (a

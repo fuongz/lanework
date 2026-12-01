@@ -28,6 +28,15 @@
 // the renderer, so no Node or Electron.
 
 import {
+  CHAIN_HELP,
+  type ChainStartInput,
+  type ChainView,
+  type DesktopChainsApi,
+  parseChainId,
+  parseChainStart,
+  parseExtraRounds,
+} from "./conductor-chains";
+import {
   EFFORTS,
   type Effort,
   OPENCODE_MODEL_ID,
@@ -71,7 +80,7 @@ import {
  * `--help` lists them. `sessions.*` and `memory.*` (FE-128) are a
  * conductor's own; `conductors.create` (BE-01, PD-04) and `thread.read`
  * (BE-03) any conversation the app started may call; `loop.*` (FE-172) only
- * a self-paced routine's run.
+ * a self-paced routine's run; `chain.*` (FE-180) a conductor's own.
  */
 export const SESSION_ACTIONS = [
   "sessions.start",
@@ -90,6 +99,10 @@ export const SESSION_ACTIONS = [
   "conversations.message",
   "loop.next",
   "loop.stop",
+  "chain.start",
+  "chain.get",
+  "chain.continue",
+  "chain.stop",
 ] as const;
 export type SessionAction = (typeof SESSION_ACTIONS)[number];
 
@@ -113,6 +126,13 @@ export const SESSIONS_ENV = {
 
 /** The hidden block main sends a conductor when its sessions stopped. */
 export const SESSIONS_TAG = "lanework_sessions";
+
+export {
+  CHAIN_CHECK_MAX,
+  CHAIN_ROUNDS_MAX,
+  CHAIN_STEPS_MAX,
+  CHAINS_TAG,
+} from "./conductor-chains";
 
 /** The most sessions one conductor may have working at once. */
 export const SESSIONS_RUNNING_MAX = 4;
@@ -240,6 +260,16 @@ export interface SessionInputs {
   "loop.next": { minutes: number; reason?: string };
   /** End a self-paced routine's loop after this run (FE-172). */
   "loop.stop": { reason?: string };
+  /** Steps run one after another as the conductor's sessions (FE-180). */
+  "chain.start": ChainStartInput;
+  "chain.get": { chainId: string };
+  /**
+   * Start the paid step a chain waits on, or give a capped chain
+   * `extraRounds` more (1-3).
+   */
+  "chain.continue": { chainId: string; extraRounds?: number };
+  /** Stop the running step's session; no further step starts. */
+  "chain.stop": { chainId: string };
   /**
    * A personal conductor of the caller's project. Every field left out takes
    * the default the rail's dialog gives, or the caller's own agent and model.
@@ -507,6 +537,12 @@ export interface SessionResults {
     next: string;
   };
   "loop.stop": { stopped: true; reason: string | null; next: string };
+  /** At once: the chain runs on, and the conductor hears once it settles. */
+  "chain.start": { chainId: string };
+  "chain.get": ChainView;
+  /** The chain as it stands after the call. */
+  "chain.continue": ChainView;
+  "chain.stop": ChainView;
   "conductors.create": {
     /** Its id, picked by the app: never one already taken. */
     id: string;
@@ -875,6 +911,25 @@ const SCHEMAS: {
   "loop.stop": {
     fields: ["reason"],
     parse: (input) => reasonOf(input.reason),
+  },
+  "chain.start": {
+    fields: ["title", "steps", "loop", "check", "taskId"],
+    parse: parseChainStart,
+  },
+  "chain.get": {
+    fields: ["chainId"],
+    parse: (input) => ({ chainId: parseChainId(input.chainId) }),
+  },
+  "chain.continue": {
+    fields: ["chainId", "extraRounds"],
+    parse: (input) => ({
+      chainId: parseChainId(input.chainId),
+      ...parseExtraRounds(input.extraRounds),
+    }),
+  },
+  "chain.stop": {
+    fields: ["chainId"],
+    parse: (input) => ({ chainId: parseChainId(input.chainId) }),
   },
   "memory.append": {
     fields: ["text"],
@@ -1256,6 +1311,7 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             Self-paced routine runs only (FE-172). End the loop: no run
             is scheduled after this one until the user turns it on again.
             Call it when the work it watches is done or can no longer move.`,
+  ...CHAIN_HELP,
   "memory.write": `  memory.write {"notes":"Decisions, open threads, what to check next"}
             Conductors only. Replace your notes for this project, at most
             ${MEMORY_NOTES_MAX} characters: send everything worth keeping, the
@@ -1333,4 +1389,6 @@ export function hasConductorStop(summary: ConductorStopSummary): boolean {
 export interface DesktopConductorsApi {
   stopPreview: (project: string, lead: string) => Promise<ConductorStopPreview>;
   stopAll: (project: string, lead: string) => Promise<ConductorStopSummary>;
+  /** A conductor's session chains (FE-180). */
+  chains: DesktopChainsApi;
 }

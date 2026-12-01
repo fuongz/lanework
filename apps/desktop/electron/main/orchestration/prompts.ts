@@ -18,7 +18,7 @@ export const ORCHESTRATION_TAG = "lanework_orchestration";
 
 /** Every hidden block, with the blank lines before it. */
 export const HIDDEN_BLOCKS =
-  /(?:\r?\n[ \t]*)*<(lanework_assignment|lanework_orchestration|lanework_sessions)\b[^>]*>[\s\S]*?<\/\1>/g;
+  /(?:\r?\n[ \t]*)*<(lanework_assignment|lanework_orchestration|lanework_sessions|lanework_chains)\b[^>]*>[\s\S]*?<\/\1>/g;
 
 /** What a person should see of a turn's text: the hidden blocks removed. */
 export function visibleText(text: string): string {

@@ -178,7 +178,11 @@ export function useAgentRail(
     const orphan = (conductor: string | null | undefined) =>
       !conductor || (known !== null && !known.has(conductor));
     return all.filter(
-      (session) => agents.includes(session.agent) && orphan(session.conductor),
+      (session) =>
+        agents.includes(session.agent) &&
+        orphan(session.conductor) &&
+        // A chain's step is its chain's row in the conductor's chat (FE-180).
+        !session.chainStep,
     );
   }, [all, agents, leads]);
 
