@@ -51,6 +51,7 @@ import { leadIcon } from "#/lib/orchestration-prompt";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useChatEngines } from "#/stores/chat-engines";
+import { useContextCost } from "#/stores/context-cost";
 import { notify } from "#/stores/notify";
 import { useSessionTabs } from "#/stores/session-tabs";
 import { ConductorDialog, type ConductorDialogMode } from "./conductor-dialog";
@@ -294,6 +295,20 @@ export function ConductorsNav({
     }
   };
 
+  /**
+   * Wrap up and start fresh (FE-178): its conversation opens and asks the
+   * conductor for a handoff, then offers to start the next one from it.
+   */
+  const wrapUp = (status: ConductorStatus) => {
+    const conversation = status.conversation;
+    if (!conversation) return;
+    useContextCost.getState().askWrap(conversation);
+    void navigate({
+      to: "/w/$slug/agents/chat/$conversation",
+      params: { slug, conversation },
+    });
+  };
+
   const setDefault = async (lead: TeamLead | null) => {
     try {
       await window.desktop?.leads.setDefault(project, lead?.id ?? null);
@@ -376,6 +391,12 @@ export function ConductorsNav({
         onClick={() => void reset(lead, status)}
       >
         Reset conversation
+      </Item>
+      <Item
+        disabled={status.conversation === null || status.state === "working"}
+        onClick={() => wrapUp(status)}
+      >
+        Wrap up and start fresh
       </Item>
       {/* Whenever it runs anything here, not only its current conversation. */}
       {stops[lead.id] && hasConductorStop(stops[lead.id]) && (

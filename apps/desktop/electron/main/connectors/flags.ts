@@ -96,6 +96,28 @@ export function claudeDisallowedTools(disabled: readonly string[]): string[] {
 }
 
 /**
+ * A `--disallowedTools` value as its rules: split on commas and spaces, but
+ * never inside parentheses, so `Bash(python3 film.py render:*)` stays one.
+ */
+export function splitToolRules(value: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  let depth = 0;
+  for (const char of value) {
+    if (char === "(") depth++;
+    else if (char === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && (char === "," || /\s/.test(char))) {
+      if (current) out.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+/**
  * `args` with `tools` added to its `--disallowedTools`.
  *
  * Merges into the first `--disallowedTools` / `--disallowed-tools` (its next
@@ -110,7 +132,7 @@ export function withDisallowedTools(
   if (!tools.length) return out;
   const at = out.findIndex((arg) => DISALLOWED_FLAGS.has(arg));
   if (at >= 0 && at + 1 < out.length) {
-    const have = (out[at + 1] ?? "").split(/[,\s]+/).filter(Boolean);
+    const have = splitToolRules(out[at + 1] ?? "");
     out[at + 1] = [...new Set([...have, ...tools])].join(",");
     return out;
   }
@@ -120,10 +142,7 @@ export function withDisallowedTools(
   if (inline >= 0) {
     const arg = out[inline] ?? "";
     const eq = arg.indexOf("=");
-    const have = arg
-      .slice(eq + 1)
-      .split(/[,\s]+/)
-      .filter(Boolean);
+    const have = splitToolRules(arg.slice(eq + 1));
     out[inline] =
       `${arg.slice(0, eq)}=${[...new Set([...have, ...tools])].join(",")}`;
     return out;
@@ -194,4 +213,48 @@ export function opencodeConnectorConfig(
   return {
     [OPENCODE_CONFIG_CONTENT]: JSON.stringify({ ...base, policies }),
   };
+}
+
+/**
+ * What a conductor with a tool policy (FE-179) is told, appended to its
+ * system prompt: which tools it lacks, and how to get that work done.
+ */
+export function toolPolicyHint(deny: readonly string[]): string | null {
+  if (!deny.length) return null;
+  return `These tools are denied to you by the conductor's policy: ${deny.join(", ")}. When you need one, start a session (sessions_start, with a role) to do it.`;
+}
+
+/**
+ * The `Bash(...)` deny rule `command` falls under, or null (FE-179).
+ *
+ * Claude Code's shapes: `Bash(git push:*)` and `Bash(git push*)` deny any
+ * command that starts with the prefix, `Bash(git push)` that command
+ * exactly, `Bash` or `Bash(*)` every command. Each part of a `&&`, `||`,
+ * `;` or `|` chain is checked on its own. Rules for other tools are skipped.
+ */
+export function bashDenyRule(
+  command: string,
+  deny: readonly string[],
+): string | null {
+  const parts = command
+    .split(/&&|\|\||;|\|/)
+    .map((part) => part.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+  for (const rule of deny) {
+    const match = /^Bash(?:\((.*)\))?$/.exec(rule.trim());
+    if (!match) continue;
+    const body = (match[1] ?? "*").trim();
+    if (body === "*" || body === "") return rule;
+    const words = body.replace(/\s+/g, " ");
+    // `:*` ends at a word (`ffmpeg:*` is not `ffmpegx`); a bare `*` does not.
+    const hit = (part: string) =>
+      words.endsWith(":*")
+        ? part === words.slice(0, -2).trim() ||
+          part.startsWith(`${words.slice(0, -2).trim()} `)
+        : words.endsWith("*")
+          ? part.startsWith(words.slice(0, -1))
+          : part === words;
+    if (parts.some(hit)) return rule;
+  }
+  return null;
 }

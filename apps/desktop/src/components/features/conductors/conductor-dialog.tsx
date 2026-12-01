@@ -3,6 +3,8 @@ import {
   McpServerIcon,
   NoteEditIcon,
   Settings01Icon,
+  SquareLock02Icon,
+  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useMemo, useState } from "react";
@@ -14,6 +16,7 @@ import type {
   TeamLeadInput,
 } from "#/../shared/orchestration";
 import type { ProjectAvatar } from "#/../shared/project-avatar";
+import { ConductorContext } from "#/components/shared/conductors/conductor-context";
 import { AvatarEditor } from "#/components/shared/projects/avatar-dialog";
 import { AvatarFace } from "#/components/shared/projects/project-avatar";
 import { CodeEditor } from "#/components/shared/settings/agent-config-editor";
@@ -28,7 +31,6 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
 import { ConductorConnectors } from "./conductor-connectors";
-import { ConductorContext } from "./conductor-context";
 import {
   blankDraft,
   conductorEditor,
@@ -39,6 +41,7 @@ import {
   slugify,
 } from "./conductor-editor";
 import { ConductorMemory } from "./conductor-memory";
+import { ConductorRoles, ConductorToolPolicy } from "./conductor-roles";
 
 /**
  * What the dialog opens on: a new conductor, or one to edit or copy; or, for
@@ -64,6 +67,22 @@ const PAGES = [
     label: "Instructions",
     icon: NoteEditIcon,
     description: "What it is told before every request.",
+    sections: [],
+  },
+  {
+    // FE-179: named workers it starts sessions with.
+    key: "roles",
+    label: "Roles",
+    icon: UserGroupIcon,
+    description: "Workers it starts a session with by name.",
+    sections: [],
+  },
+  {
+    // FE-179: what its own process may not use.
+    key: "tools",
+    label: "Tool policy",
+    icon: SquareLock02Icon,
+    description: "Tools the conductor itself may not use.",
     sections: [],
   },
   {
@@ -286,6 +305,26 @@ export function ConductorDialog({
                   }
                 />
               }
+            />
+          ) : page === "roles" ? (
+            <ConductorRoles
+              project={project}
+              workers={draft.input.workers}
+              lead={draft.input.lead}
+              onChange={(workers) =>
+                setDraft({ ...draft, input: { ...draft.input, workers } })
+              }
+            />
+          ) : page === "tools" ? (
+            <ConductorToolPolicy
+              policy={draft.input.toolPolicy}
+              onChange={(toolPolicy) => {
+                const { toolPolicy: _old, ...rest } = draft.input;
+                setDraft({
+                  ...draft,
+                  input: toolPolicy ? { ...rest, toolPolicy } : rest,
+                });
+              }}
             />
           ) : page === "connectors" ? (
             <ConductorConnectors

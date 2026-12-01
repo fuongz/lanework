@@ -4,6 +4,7 @@ import {
   CubeIcon,
   EraserIcon,
   Folder01Icon,
+  NoteEditIcon,
   SlashIcon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
@@ -240,6 +241,19 @@ const CLEAR: Suggestion = {
   source: "builtin",
 };
 
+/**
+ * `/wrap`, offered next to `/clear` in a conductor's conversation (FE-178):
+ * the page asks the conductor for a handoff, then starts it fresh from it.
+ * Caught here, never sent.
+ */
+const WRAP: Suggestion = {
+  value: "/wrap",
+  detail: "Wrap up and start fresh from a short handoff",
+  label: "Wrap up",
+  kind: "command",
+  source: "builtin",
+};
+
 const SOURCE_LABELS: Record<CommandSource, string> = {
   project: "Project",
   personal: "Personal",
@@ -250,6 +264,7 @@ const SOURCE_LABELS: Record<CommandSource, string> = {
 function commandIcon(item: Suggestion) {
   if (item.value === ORCHESTRATE.value) return UserGroupIcon;
   if (item.value === CLEAR.value) return EraserIcon;
+  if (item.value === WRAP.value) return NoteEditIcon;
   if (item.kind === "skill") return CubeIcon;
   if (item.kind === "builtin") return CommandLineIcon;
   return SlashIcon;
@@ -485,6 +500,11 @@ export const Composer = forwardRef<
      */
     onClear?: () => void;
     /**
+     * `/wrap`, sent alone (FE-178): called instead of `onSend`. Absent:
+     * `/wrap` is neither offered nor caught, and goes as written.
+     */
+    onWrap?: () => void;
+    /**
      * Hand the thread to another CLI in place: the model menu offers every
      * CLI's models, and once one of another CLI than `agent` is picked
      * (`settings.model`), the next message goes here instead of `onSend`.
@@ -515,6 +535,7 @@ export const Composer = forwardRef<
     onEditLastQueued,
     onOrchestrate,
     onClear,
+    onWrap,
     onHandoff,
   },
   ref,
@@ -622,7 +643,9 @@ export const Composer = forwardRef<
           : null
         : token === CLEAR.value && onClear
           ? CLEAR
-          : (known.get(token) ?? null);
+          : token === WRAP.value && onWrap
+            ? WRAP
+            : (known.get(token) ?? null);
     return item ? chipSpec(item) : null;
   };
   // Leads read after the text was drawn: drawn again, so `@lead` is a chip.
@@ -646,6 +669,7 @@ export const Composer = forwardRef<
     (token) =>
       token !== ORCHESTRATE.value &&
       !(onClear && token === CLEAR.value) &&
+      !(onWrap && token === WRAP.value) &&
       !leadFor(token) &&
       !known.has(token) &&
       !looked.has(token),
@@ -829,6 +853,9 @@ export const Composer = forwardRef<
       CLEAR.value.slice(1).startsWith(query)
         ? [CLEAR]
         : []),
+      ...(onWrap && kind === "command" && WRAP.value.slice(1).startsWith(query)
+        ? [WRAP]
+        : []),
     ];
     void surface
       .suggest(project, kind, found.query, agent)
@@ -842,7 +869,8 @@ export const Composer = forwardRef<
           ...listed.filter(
             (item) =>
               item.value !== ORCHESTRATE.value &&
-              !(onClear && item.value === CLEAR.value),
+              !(onClear && item.value === CLEAR.value) &&
+              !(onWrap && item.value === WRAP.value),
           ),
         ];
         setSuggest(
@@ -1056,6 +1084,13 @@ export const Composer = forwardRef<
       setSuggest(null);
       setError(null);
       onClear();
+      return;
+    }
+    if (onWrap && text.trim() === WRAP.value && attachments.length === 0) {
+      setText("");
+      setSuggest(null);
+      setError(null);
+      onWrap();
       return;
     }
     // What is sent names each attachment where its chip is; the draft kept

@@ -42,10 +42,15 @@ import {
   type Turn,
 } from "../../../shared/conversation";
 import { isAgentSessionId } from "../../../shared/terminal";
-import { codexConnectorArgs } from "../connectors/flags";
+import {
+  bashDenyRule,
+  codexConnectorArgs,
+  toolPolicyHint,
+} from "../connectors/flags";
 import { belowMinimumNow } from "../harness/minimums";
 import {
   agentEnv,
+  conductorToolDeny,
   connectorPlan,
   type EngineTarget,
   type EngineUsage,
@@ -357,6 +362,11 @@ export class CodexEngine implements ConversationEngine {
   stale = false;
   /** Started as a conductor's own conversation. */
   conductor = false;
+  /**
+   * The conductor's tool policy (FE-179), read at process start: [] for any
+   * process but a conductor's own.
+   */
+  denied: string[] = [];
   /** The images of the running turn and its steers, removed when it ends. */
   dirs: string[] = [];
   /** The running turn's error said `usageLimitExceeded`. */
@@ -582,6 +592,9 @@ export class CodexEngine implements ConversationEngine {
       inherited,
     });
     if (connectors) overrides.push(...codexConnectorArgs(connectors.disabled));
+    // FE-179: Codex has no tool flags; `onServerRequest` declines what the
+    // policy denies when Codex asks before a command.
+    this.denied = await conductorToolDeny(target, "codex", asConductor);
     // BE-01: how to save a conductor, and which board this project is,
     // unless the user's config already gives Codex developer instructions
     // (an override would replace them).
@@ -591,6 +604,7 @@ export class CodexEngine implements ConversationEngine {
       env[SESSIONS_ENV.token] ? CREATE_CONDUCTOR_HINT : null,
       board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
       kit ? KIT_HINT : null,
+      toolPolicyHint(this.denied),
     );
     if (
       hint &&
@@ -945,6 +959,18 @@ export class CodexEngine implements ConversationEngine {
     switch (method) {
       case "item/commandExecution/requestApproval": {
         const command = str(params.command) ?? "";
+        // FE-179: a conductor's tool policy declines a denied command and
+        // tells it to start a session. NOTE: Advisory only: Codex in
+        // full-access mode asks no approval, so the command just runs.
+        const rule =
+          command && this.denied.length
+            ? bashDenyRule(unwrapShell(command), this.denied)
+            : null;
+        if (rule) {
+          this.reply(rpcId, { decision: "decline" });
+          this.tellDenied(command, rule);
+          return;
+        }
         ask(
           {
             tool: "exec_command",
@@ -1169,6 +1195,22 @@ export class CodexEngine implements ConversationEngine {
         break;
     }
     this.settle(id);
+  }
+
+  /**
+   * Tell the running turn why its command was declined (FE-179): Codex's
+   * decline carries no message, so it goes as a steer. Best effort: a turn
+   * that ended first just saw the decline.
+   */
+  private tellDenied(command: string, rule: string): void {
+    const turnId = this.turnId;
+    if (!turnId || !this.conversation) return;
+    const text = `The command \`${command.slice(0, 200)}\` was declined: the conductor's tool policy denies ${rule}. Do not run it yourself; start a session (sessions_start, with a role) to do it instead.`;
+    void this.request("turn/steer", {
+      threadId: this.conversation,
+      expectedTurnId: turnId,
+      input: [{ type: "text", text, text_elements: [] }],
+    }).catch(() => {});
   }
 
   /** Close the card of a request answered here, or by Codex itself. */

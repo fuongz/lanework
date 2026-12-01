@@ -1450,6 +1450,16 @@ export const LEAD_CONTEXT_PATH_MAX = 1024;
 export const LEAD_CONNECTORS_MAX = 100;
 /** The longest one connector name may be. */
 export const LEAD_CONNECTOR_NAME_MAX = 100;
+/** The longest a worker's role name may be (FE-179). */
+export const ROLE_NAME_MAX = 40;
+/** The longest a role's inline instructions may be. */
+export const ROLE_INSTRUCTIONS_MAX = 8000;
+/** The most context files one role may list. */
+export const ROLE_CONTEXT_FILES_MAX = 10;
+/** The most deny rules one conductor's tool policy may list (FE-179). */
+export const LEAD_TOOL_DENY_MAX = 20;
+/** The longest one deny rule may be. */
+export const LEAD_TOOL_RULE_MAX = 200;
 
 /** Where a team lead comes from. */
 export const LEAD_SOURCES = ["personal", "repo"] as const;
@@ -1481,6 +1491,34 @@ export interface TeamLeadWorker {
   model: string;
   /** Jev's tier this worker stands for; null when it stands for none. */
   tier: Tier | null;
+  /**
+   * The role this worker plays (FE-179): a name sessions_start picks it by,
+   * unique across the lead's workers (case-insensitive). Absent, it is a
+   * plain worker as before.
+   */
+  role?: string;
+  /** The role's effort; null or absent leaves it to the caller. */
+  effort?: Effort | null;
+  /** What the role is told before its task; at most {@link ROLE_INSTRUCTIONS_MAX}. */
+  instructions?: string;
+  /**
+   * A project-relative file holding the role's instructions (e.g.
+   * `.claude/agents/producer.md`), read at start time. Never with `instructions`.
+   */
+  instructionsFile?: string;
+  /** Files and folders the role reads first, as {@link TeamLead.contextFiles}. */
+  contextFiles?: string[];
+  /** Whether the role spends paid credits; false when absent. Used by session chains. */
+  paid?: boolean;
+}
+
+/**
+ * Tools a conductor's own process may not use (FE-179), in Claude Code
+ * permission-rule syntax: `Read(**\/*.png)`, `Bash(ffmpeg:*)`. Never applied
+ * to its sessions or workers: they do that work instead.
+ */
+export interface LeadToolPolicy {
+  deny: string[];
 }
 
 export interface TeamLead {
@@ -1528,6 +1566,8 @@ export interface TeamLead {
    * disabled. Allowed on a `repo` conductor too.
    */
   connectors?: { disabled: string[] };
+  /** Tools denied to the conductor's own process (FE-179). Absent denies none. */
+  toolPolicy?: LeadToolPolicy;
   source: LeadSource;
 }
 
@@ -1540,6 +1580,9 @@ export const CONDUCTOR_DEFAULTS = {
   workers: [] as readonly TeamLeadWorker[],
   maxWorkers: 3,
   checks: [] as readonly string[],
+  // NOTE: no policy (rather than an empty one) so a spread default never
+  // shares one mutable deny list between drafts.
+  toolPolicy: undefined as LeadToolPolicy | undefined,
 } as const;
 
 /**
@@ -1670,17 +1713,86 @@ export function contextPath(value: unknown, label = "Context file"): string {
   return parts.join("/");
 }
 
-function leadContextFiles(value: unknown): string[] {
+function leadContextFiles(
+  value: unknown,
+  max = LEAD_CONTEXT_FILES_MAX,
+  label = "contextFiles",
+  entryLabel = "Context file",
+): string[] {
   const list = value ?? [];
-  if (!Array.isArray(list) || list.length > LEAD_CONTEXT_FILES_MAX)
-    fail(`contextFiles must list at most ${LEAD_CONTEXT_FILES_MAX} paths`);
+  if (!Array.isArray(list) || list.length > max)
+    fail(`${label} must list at most ${max} paths`);
   return [
     ...new Set(
       list.map((entry, index) =>
-        contextPath(entry, `Context file ${index + 1}`),
+        contextPath(entry, `${entryLabel} ${index + 1}`),
       ),
     ),
   ];
+}
+
+/**
+ * A worker's role fields (FE-179), only those set: a worker without a role
+ * parses to exactly what it did before.
+ */
+function workerRole(
+  input: Record<string, unknown>,
+  label: string,
+): Omit<TeamLeadWorker, "agent" | "model" | "tier"> {
+  const out: Omit<TeamLeadWorker, "agent" | "model" | "tier"> = {};
+  if (input.role != null)
+    out.role = oneLine(input.role, `${label}'s role`, ROLE_NAME_MAX);
+  if (input.effort != null)
+    out.effort = effort(input.effort, `${label}'s effort`);
+  if (input.instructions != null && input.instructionsFile != null)
+    fail(`${label} has both instructions and instructionsFile: keep one`);
+  if (input.instructions != null) {
+    if (
+      typeof input.instructions !== "string" ||
+      input.instructions.length > ROLE_INSTRUCTIONS_MAX
+    )
+      fail(
+        `${label}'s instructions must be a string of at most ${ROLE_INSTRUCTIONS_MAX} characters`,
+      );
+    const instructions = input.instructions.trim();
+    if (instructions) out.instructions = instructions;
+  }
+  if (input.instructionsFile != null)
+    out.instructionsFile = contextPath(
+      input.instructionsFile,
+      `${label}'s instructionsFile`,
+    );
+  if (input.contextFiles != null) {
+    const files = leadContextFiles(
+      input.contextFiles,
+      ROLE_CONTEXT_FILES_MAX,
+      `${label}'s contextFiles`,
+      `${label}'s context file`,
+    );
+    if (files.length) out.contextFiles = files;
+  }
+  if (input.paid != null) {
+    if (typeof input.paid !== "boolean")
+      fail(`${label}'s paid must be true or false`);
+    if (input.paid) out.paid = true;
+  }
+  return out;
+}
+
+/**
+ * A lead's workers with one entry per agent and model: the run and model
+ * choices. Several roles may share a model (FE-179); the first one stands.
+ */
+export function workerModels(
+  workers: readonly TeamLeadWorker[],
+): TeamLeadWorker[] {
+  const seen = new Set<string>();
+  return workers.filter((worker) => {
+    const key = `${worker.agent}\u0000${worker.model}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function leadWorkers(value: unknown): TeamLeadWorker[] {
@@ -1688,21 +1800,61 @@ function leadWorkers(value: unknown): TeamLeadWorker[] {
     fail(`workers must list at most ${LEAD_WORKERS_MAX} workers`);
   const workers = value.map((entry, index): TeamLeadWorker => {
     const label = `Worker ${index + 1}`;
-    const input = strictObject(entry, ["agent", "model", "tier"], label);
+    const input = strictObject(
+      entry,
+      [
+        "agent",
+        "model",
+        "tier",
+        "role",
+        "effort",
+        "instructions",
+        "instructionsFile",
+        "contextFiles",
+        "paid",
+      ],
+      label,
+    );
     const on = agent(input.agent, `${label}'s agent`);
     return {
       agent: on,
       model: model(input.model, `${label}'s model`, on),
       tier:
         input.tier == null ? null : oneOf(input.tier, TIERS, `${label}'s tier`),
+      ...workerRole(input, label),
     };
   });
+  // NOTE: two roles may share an agent and model (a producer and a critic on
+  // the same Opus), so only role-less workers must be distinct pairs.
+  const plain = workers.filter((worker) => !worker.role);
   const pairs = new Set(
-    workers.map((worker) => `${worker.agent}/${worker.model}`),
+    plain.map((worker) => `${worker.agent}/${worker.model}`),
   );
-  if (pairs.size !== workers.length)
+  if (pairs.size !== plain.length)
     fail("workers must not list the same agent and model twice");
+  const roles = workers.flatMap((worker) =>
+    worker.role ? [worker.role.toLowerCase()] : [],
+  );
+  if (new Set(roles).size !== roles.length)
+    fail("workers must not name the same role twice");
   return workers;
+}
+
+/** A conductor's tool policy (FE-179); absent when it denies nothing. */
+function leadToolPolicy(value: unknown): LeadToolPolicy | undefined {
+  if (value == null) return undefined;
+  const input = strictObject(value, ["deny"], "toolPolicy");
+  const list = input.deny ?? [];
+  if (!Array.isArray(list) || list.length > LEAD_TOOL_DENY_MAX)
+    fail(`toolPolicy.deny must list at most ${LEAD_TOOL_DENY_MAX} rules`);
+  const deny = [
+    ...new Set(
+      list.map((entry, index) =>
+        oneLine(entry, `Deny rule ${index + 1}`, LEAD_TOOL_RULE_MAX),
+      ),
+    ),
+  ];
+  return deny.length ? { deny } : undefined;
 }
 
 function leadConnectors(value: unknown): { disabled: string[] } | undefined {
@@ -1758,6 +1910,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "jev",
       "permission",
       "connectors",
+      "toolPolicy",
       "source",
     ],
     "The team lead",
@@ -1799,6 +1952,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
         )}`
       : leadId(input.id);
   const connectors = leadConnectors(input.connectors);
+  const toolPolicy = leadToolPolicy(input.toolPolicy);
   const avatar = input.avatar == null ? null : parseProjectAvatar(input.avatar);
   if (input.avatar != null && !avatar) fail("avatar is not a valid avatar");
   return {
@@ -1824,6 +1978,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
         ? null
         : oneOf(input.permission, PERMISSIONS, "permission"),
     ...(connectors ? { connectors } : {}),
+    ...(toolPolicy ? { toolPolicy } : {}),
     source: oneOf(source, LEAD_SOURCES, "source"),
   };
 }

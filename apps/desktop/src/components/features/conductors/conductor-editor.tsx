@@ -76,7 +76,11 @@ export const SOURCE_LABELS: Record<LeadSource, string> = {
 /** A lead's name as an id (shared with main's `conductors.create`). */
 export const slugify = leadSlug;
 
-/** The page's working copy of a lead: checks as typed, one per line. */
+/**
+ * The page's working copy of a lead: checks as typed, one per line. Its
+ * workers carry their roles (FE-179) and its input the tool policy; the
+ * Roles page edits only the workers that have a role.
+ */
 export interface Draft {
   input: TeamLeadInput;
   checks: string;
@@ -93,7 +97,20 @@ export function draftFrom(
 ): Draft {
   const { source: _source, ...input } = lead;
   return {
-    input: { ...input, ...overrides },
+    input: {
+      ...input,
+      // Own copies: the Roles and Tool policy pages edit these (FE-179).
+      workers: lead.workers.map((worker) => ({
+        ...worker,
+        ...(worker.contextFiles
+          ? { contextFiles: [...worker.contextFiles] }
+          : {}),
+      })),
+      ...(lead.toolPolicy
+        ? { toolPolicy: { deny: [...lead.toolPolicy.deny] } }
+        : {}),
+      ...overrides,
+    },
     checks: lead.checks.join("\n"),
     idEdited: editing !== null,
     editing,
@@ -118,6 +135,7 @@ export function blankDraft(models: readonly AgentModel[]): Draft {
       ...CONDUCTOR_DEFAULTS,
       workers: [...CONDUCTOR_DEFAULTS.workers],
       checks: [...CONDUCTOR_DEFAULTS.checks],
+      toolPolicy: undefined,
       jev: null,
       permission: null,
     },
@@ -127,14 +145,21 @@ export function blankDraft(models: readonly AgentModel[]): Draft {
   };
 }
 
-/** The draft as `parseTeamLead` and `savePersonal` take it. */
-export const inputOf = (draft: Draft): TeamLeadInput => ({
-  ...draft.input,
-  checks: draft.checks
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean),
-});
+/**
+ * The draft as `parseTeamLead` and `savePersonal` take it: an empty tool
+ * policy is none at all (FE-179).
+ */
+export const inputOf = (draft: Draft): TeamLeadInput => {
+  const { toolPolicy, ...input } = draft.input;
+  return {
+    ...input,
+    ...(toolPolicy?.deny.length ? { toolPolicy } : {}),
+    checks: draft.checks
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+  };
+};
 
 /** The first free `base`, `base-2`, `base-3`… among `taken`. */
 export const freeId = freeLeadId;

@@ -65,6 +65,17 @@ function contextText(facts: AgentFacts): string {
   return `${tokenText(facts.context.tokens)}${share != null ? ` (${Math.round(share * 100)}%)` : ""}`;
 }
 
+/**
+ * What a long conversation costs (FE-178), one short paragraph: each reply
+ * re-reads about `tokens`; a fresh one starts near `fresh`, and a long pause
+ * makes the next reply write the whole cache again.
+ */
+export function contextCostNote(tokens: number, fresh: number): string {
+  const ratio = fresh > 0 ? Math.round(tokens / fresh) : 0;
+  const less = ratio >= 2 ? `, about ${ratio}× less` : "";
+  return `Each reply re-reads about ${tokenText(tokens)} tokens. A fresh conversation starts near ${tokenText(fresh)}${less}. After a long pause, the next reply rewrites the whole cache.`;
+}
+
 /** Why a Claude window is a guess: the CLI writes none down (FE-38/D2). */
 const WINDOW_NOTE =
   "Claude does not record its window: it is taken from the model, 1M unless it is Haiku.";
@@ -277,11 +288,18 @@ export function ModelButton({
  */
 export function ContextButton({
   facts,
+  costNote = null,
 }: {
   facts: AgentFacts | null | undefined;
+  /**
+   * What the context costs each reply (FE-178), for a conductor's chat past
+   * its threshold: the ring is tinted and the note leads its usage.
+   */
+  costNote?: string | null;
 }) {
   if (!facts?.model) return null;
   const share = contextUse(facts)?.share ?? null;
+  const warm = costNote !== null || (share !== null && share >= 0.8);
   return (
     <Popover>
       <PopoverTrigger
@@ -290,6 +308,7 @@ export function ContextButton({
             type="button"
             data-testid="chat-context"
             aria-label={`Context${share !== null ? ` ${Math.round(share * 100)}% full` : ""}. Show its usage`}
+            title={costNote ?? undefined}
             className="hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] focus-visible:ring-ring/30 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2"
           />
         }
@@ -298,13 +317,16 @@ export function ContextButton({
           share={share}
           className={cn(
             "size-3.5",
-            share !== null && share >= 0.8
-              ? "text-tone-amber"
-              : "text-muted-foreground",
+            warm ? "text-tone-amber" : "text-muted-foreground",
           )}
         />
       </PopoverTrigger>
       <PopoverContent align="end" side="top" className="w-72 gap-1 p-1.5">
+        {costNote && (
+          <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-xs text-pretty">
+            {costNote}
+          </p>
+        )}
         <FactList facts={modelFacts(facts)} data-testid="model-facts" />
       </PopoverContent>
     </Popover>

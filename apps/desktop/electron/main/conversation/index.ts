@@ -2069,6 +2069,16 @@ export function registerConversation(
       const lead = await teamLeadOf(target.project, id).catch(() => null);
       return lead?.connectors?.disabled ?? [];
     },
+    // FE-179: only the conductor's own conversation: a session it started
+    // (`launchedBy`) is how it does what the policy denies it.
+    denied: async (target, agent) => {
+      const conversation = target.conversation ?? target.named?.() ?? null;
+      if (!conversation || launcherOfConversation(conversation)) return [];
+      const id = await conductorOfThread(target.project, agent, conversation);
+      if (!id) return [];
+      const lead = await teamLeadOf(target.project, id).catch(() => null);
+      return lead?.toolPolicy?.deny ?? [];
+    },
     // A run worker: the project's cached connectors, Lanework's left out.
     all: async (project, agent) => {
       const folder = await terminalFolder(project).catch(() => null);

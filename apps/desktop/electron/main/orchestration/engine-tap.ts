@@ -211,6 +211,15 @@ export interface ConnectorSource {
    * worker's process; never starts a scan of its own account.
    */
   all: (project: string, agent: "claude" | "codex") => Promise<string[]>;
+  /**
+   * The tool policy's deny rules of the conductor whose own conversation
+   * `target` is (FE-179); [] for any other process, a session it started
+   * included.
+   */
+  denied?: (
+    target: EngineTarget,
+    agent: "claude" | "codex",
+  ) => string[] | Promise<string[]>;
 }
 
 let connectorSource: ConnectorSource | undefined;
@@ -272,6 +281,27 @@ export async function connectorPlan(
   } catch {
     // A list that cannot be read starts the process as it always did.
     return null;
+  }
+}
+
+/**
+ * The tools a conductor's own process starts without (FE-179): its lead's
+ * `toolPolicy.deny`. [] for every other process: a run worker, a session the
+ * conductor started, a plain chat. Read once at process start, as
+ * {@link connectorPlan} is.
+ */
+export async function conductorToolDeny(
+  target: EngineTarget,
+  agent: "claude" | "codex",
+  conductor: boolean,
+): Promise<string[]> {
+  if (!conductor) return [];
+  try {
+    if (tap.worker?.(target) === true) return [];
+    return [...((await connectorSource?.denied?.(target, agent)) ?? [])];
+  } catch {
+    // A policy that cannot be read starts the process as it always did.
+    return [];
   }
 }
 

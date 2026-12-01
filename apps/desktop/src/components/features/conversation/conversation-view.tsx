@@ -36,7 +36,10 @@ import {
 import { canLead } from "#/../shared/orchestration";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
-import { ContextButton } from "#/components/shared/agents/conversation-facts";
+import {
+  ContextButton,
+  contextCostNote,
+} from "#/components/shared/agents/conversation-facts";
 import { RenameAgentDialog } from "#/components/shared/agents/rename-agent-dialog";
 import { useConversationFacts } from "#/components/shared/agents/use-agent-facts";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
@@ -87,6 +90,7 @@ import { ipcMessage } from "#/lib/ipc-error";
 import {
   conductorTurn,
   lastConductorContext,
+  lastContextFiles,
   readConductorEnvelope,
   readEnvelope,
 } from "#/lib/orchestration-prompt";
@@ -98,6 +102,12 @@ import {
   conductorMemory,
   withLiveContext,
 } from "#/stores/conductor-context";
+import {
+  CONTEXT_COST_THRESHOLD,
+  costNoticeDue,
+  MODEL_SWITCH_THRESHOLD,
+  useContextCost,
+} from "#/stores/context-cost";
 import {
   type SentMessage,
   turnsSince,
@@ -133,6 +143,12 @@ import { ManagedNotice } from "./conversation-view.managed";
 import { OutdatedNotice, useOutdated } from "./conversation-view.outdated";
 import { RollingText } from "./conversation-view.rolling";
 import { useStopShortcut } from "./conversation-view.stop";
+import {
+  ContextCostNotice,
+  freshContextEstimate,
+  ModelSwitchDialog,
+  useWrapUp,
+} from "./conversation-view.wrap";
 import { FileOpenerProvider } from "./file-opener";
 import { JobCapsules } from "./job-capsules";
 import { MessageQueue } from "./message-queue";
@@ -853,6 +869,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
               memory,
               roots.others,
               connectors,
+              null,
+              lastContextFiles(turns),
             ),
           )
         : typed;
@@ -908,6 +926,56 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
       setActionError(ipcMessage(caught, "Could not send."));
       return false;
     }
+  };
+
+  // ─── Context cost (FE-178) ────────────────────────────────────────────────
+  // A conductor's long conversation: each reply re-reads its whole context.
+  const wrap = useWrapUp({
+    slug,
+    project,
+    id,
+    conductor,
+    session: listed,
+    settings,
+    turns,
+    working,
+    send,
+    onError: setActionError,
+  });
+  const contextTokens = facts?.context?.tokens ?? null;
+  const costNote =
+    conductor &&
+    contextTokens !== null &&
+    contextTokens >= CONTEXT_COST_THRESHOLD
+      ? contextCostNote(
+          contextTokens,
+          freshContextEstimate(
+            turns,
+            Boolean(conversation?.truncated) || earlier > 0,
+            contextTokens,
+          ),
+        )
+      : null;
+  const dismissedAt = useContextCost((state) => state.dismissed[id]);
+  const dismissCost = useContextCost((state) => state.dismiss);
+  /** A model picked in a long conductor conversation, until confirmed. */
+  type SwitchAsk = { next: Partial<ComposerSettings>; tokens: number };
+  const [switchAsk, setSwitchAsk] = useState<SwitchAsk | null>(null);
+  const applySettings = (next: Partial<ComposerSettings>) =>
+    setSettings((previous) => (previous ? { ...previous, ...next } : previous));
+  const pickSettings = (next: Partial<ComposerSettings>) => {
+    if (
+      conductor &&
+      settings &&
+      next.model !== undefined &&
+      next.model !== settings.model &&
+      contextTokens !== null &&
+      contextTokens > MODEL_SWITCH_THRESHOLD
+    ) {
+      setSwitchAsk({ next, tokens: contextTokens });
+      return;
+    }
+    applySettings(next);
   };
 
   /**
@@ -1412,6 +1480,20 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                             forking={forking}
                           />
                         )}
+                        {costNote &&
+                          contextTokens !== null &&
+                          !readOnly &&
+                          !working &&
+                          !stream &&
+                          waiting.length === 0 &&
+                          costNoticeDue(contextTokens, dismissedAt) && (
+                            <ContextCostNotice
+                              note={costNote}
+                              busy={wrap.busy}
+                              onWrap={wrap.start}
+                              onDismiss={() => dismissCost(id, contextTokens)}
+                            />
+                          )}
                         {waiting.map((entry) => (
                           <UserBubble
                             key={entry.key}
@@ -1593,17 +1675,15 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       ref={composer}
                       slug={slug}
                       draftKey={id}
-                      corner={<ContextButton facts={facts} />}
+                      corner={
+                        <ContextButton facts={facts} costNote={costNote} />
+                      }
                       project={project}
                       agent={switchedTo ?? agent}
                       conversation={id}
                       onHandoff={handoff}
                       settings={settings}
-                      onSettings={(next) =>
-                        setSettings((previous) =>
-                          previous ? { ...previous, ...next } : previous,
-                        )
-                      }
+                      onSettings={pickSettings}
                       working={running}
                       suspended={asking.length > 0}
                       queued={queue.length}
@@ -1611,6 +1691,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       // OpenCode never leads (FE-105/D5): `/orchestrate` goes as typed.
                       onOrchestrate={canLead(agent) ? orchestrate : undefined}
                       onClear={clearing.onClear}
+                      onWrap={conductor ? wrap.start : undefined}
                       onStop={stop}
                       onEditLastQueued={() => {
                         // A queued repair has nothing typed to give back (FE-91).
@@ -1624,6 +1705,15 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       }}
                     />
                     {clearing.dialog}
+                    {wrap.dialog}
+                    <ModelSwitchDialog
+                      tokens={switchAsk?.tokens ?? null}
+                      onCancel={() => setSwitchAsk(null)}
+                      onSwitch={() => {
+                        if (switchAsk) applySettings(switchAsk.next);
+                        setSwitchAsk(null);
+                      }}
+                    />
                     {stopDialog}
                   </div>
                 )}

@@ -25,27 +25,20 @@ import { useProjectKey } from "#/hooks/use-project-key";
 import { conductorConversation, orderConductors } from "#/lib/conductors";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
-  conductorTurn,
-  visibleText as orchestrationText,
   planningPrompt,
   proposalId,
   readEnvelope,
 } from "#/lib/orchestration-prompt";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useBoard } from "#/stores/board";
-import {
-  conductorConnectors,
-  conductorMemory,
-  withLiveContext,
-} from "#/stores/conductor-context";
-import { handSentMessage } from "#/stores/conversation-sends";
+import { withLiveContext } from "#/stores/conductor-context";
 import { useNewChats } from "#/stores/new-chats";
-import { useSessionTabs } from "#/stores/session-tabs";
 import {
   BoardPicks,
   ConductorPicks,
   cardPrompt,
 } from "./new-conversation-view.picks";
+import { conductorFirstTurn, startConversation } from "./start-conversation";
 
 const ROUTE = "/_app/w/$slug/agents/chat/new" as const;
 
@@ -152,54 +145,17 @@ export function NewConversationPage({
     // message is right (FE-132).
     const outgoing =
       conductor && !readEnvelope(text)
-        ? await Promise.all([
-            withLiveContext(project, conductor),
-            conductorMemory(project, conductor),
-            readProjectRoots(project),
-            conductorConnectors(project, conductor, agentOfModel(chosen.model)),
-          ]).then(([live, memory, roots, connectors]) =>
-            conductorTurn(
-              text,
-              live,
-              agentOfModel(chosen.model),
-              roots.primary,
-              null,
-              memory,
-              roots.others,
-              connectors,
-            ),
-          )
+        ? await conductorFirstTurn(project, conductor, text, chosen)
         : text;
-    const { begin, end } = useNewChats.getState();
-    // The rail's row for it, from Enter on: the CLI takes a while to answer
-    // with an id, and longer to write a transcript the rail can list.
-    begin({
-      project,
-      agent: agentOfModel(chosen.model),
-      text: orchestrationText(outgoing),
-      ...(conductor ? { conductor: conductor.id } : {}),
-    });
     try {
-      const { conversation } = await surface.start({
+      const conversation = await startConversation({
+        slug,
         project,
         text: outgoing,
         attachments,
+        names,
         settings: chosen,
-        ...(conductor ? { conductor: conductor.id } : {}),
-      });
-      end(project, conversation);
-      // Started working: its tab is kept, not a preview.
-      useSessionTabs.getState().open(slug, conversation);
-      handSentMessage(JSON.stringify([slug, conversation]), {
-        key: "first",
-        since: null,
-        expect: 1,
-        text: outgoing,
-        attachments: names.map((entry) => ({
-          name: entry.name,
-          mediaType: entry.image ? "image/*" : "text/plain",
-          path: null,
-        })),
+        conductor,
       });
       if (mounted.current)
         void navigate({
@@ -209,7 +165,6 @@ export function NewConversationPage({
         });
       return true;
     } catch (caught) {
-      end(project, null);
       setError(ipcMessage(caught, "Could not start the conversation."));
       return false;
     }

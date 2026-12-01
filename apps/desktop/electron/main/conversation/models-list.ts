@@ -15,7 +15,7 @@ import {
   type SessionInputs,
 } from "../../../shared/conductor-sessions";
 import type { AgentModel } from "../../../shared/conversation";
-import type { TeamLead } from "../../../shared/orchestration";
+import { type TeamLead, workerModels } from "../../../shared/orchestration";
 import type { TerminalAgent } from "../../../shared/terminal";
 
 /** The outcomes worth saying: interrupted and unreviewed say nothing. */
@@ -81,7 +81,7 @@ export function modelsListing(options: {
   const { input, lead } = options;
   const own = !!lead?.workers.length;
   const entries: { agent: TerminalAgent; id: string; shown: string }[] = own
-    ? (lead?.workers ?? []).map((worker) => ({
+    ? workerModels(lead?.workers ?? []).map((worker) => ({
         agent: worker.agent,
         id: worker.model,
         shown: worker.tier ? `${worker.model} [${worker.tier}]` : worker.model,

@@ -87,6 +87,7 @@ import {
   type TierModel,
   WAIT_MAX_SECONDS,
   type WorkerChoice,
+  workerModels,
 } from "../../../shared/orchestration";
 import { redact } from "../../hook/redact";
 import type { Outgoing } from "../conversation/queue";
@@ -2852,7 +2853,7 @@ export class Orchestrator {
     // on any other model is refused here and by `delegate` later. A lead with
     // none may use any model, as a run without one does (FE-95).
     const choices: WorkerChoice[] = teamLead?.workers.length
-      ? teamLead.workers.map((worker) => ({
+      ? workerModels(teamLead.workers).map((worker) => ({
           agent: worker.agent,
           model: worker.model,
           label:

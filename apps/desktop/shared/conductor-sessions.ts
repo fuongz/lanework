@@ -52,6 +52,7 @@ import {
   type LeadIcon,
   MODEL_ID_PATTERN,
   PROMPT_MAX,
+  ROLE_NAME_MAX,
   TIERS,
   type Tier,
 } from "./orchestration";
@@ -171,6 +172,12 @@ export interface SessionInputs {
     model?: string;
     /** Absent: the conductor's own effort. */
     effort?: Effort;
+    /**
+     * One of the conductor's worker roles, by name (FE-179). It fixes the
+     * agent and model, its effort wins over `effort`, and its instructions
+     * and context files go before the prompt.
+     */
+    role?: string;
     /** The board card it works on: the prompt names it first. */
     taskId?: string;
     /** Default true: tell the conductor when its turn ends. */
@@ -678,6 +685,7 @@ const SCHEMAS: {
       "agent",
       "model",
       "effort",
+      "role",
       "taskId",
       "notifyOnComplete",
       "userAccess",
@@ -700,6 +708,11 @@ const SCHEMAS: {
         out.model = sessionModel(input.model, out.agent);
       if (input.effort !== undefined)
         out.effort = controlEffort(input.effort, "effort");
+      if (input.role !== undefined) {
+        const role = controlText(input.role, "role", ROLE_NAME_MAX);
+        if (/[\r\n]/.test(role)) fail("role must be one line");
+        out.role = role;
+      }
       if (input.taskId !== undefined) {
         if (typeof input.taskId !== "string" || !TASK_ID.test(input.taskId))
           fail('taskId must be a board task id such as "FE-98"');
@@ -1138,8 +1151,8 @@ export const SESSION_HELP: Record<SessionAction, string> = {
   "sessions.start": `  sessions.start {"title":"Short title","prompt":"Self-contained instructions",
                   "agent":"${TERMINAL_AGENTS.join("|")}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",
-                  "taskId":"FE-98","notifyOnComplete":true,"userAccess":false,
-                  "summary":"A few words"}
+                  "role":"producer","taskId":"FE-98","notifyOnComplete":true,
+                  "userAccess":false,"summary":"A few words"}
             Conductors only. Start a separate session in this project's
             checkout and submit the prompt as its first turn. It runs on
             your permission mode, under the title, and is yours: the user
@@ -1148,7 +1161,11 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             it, stop it and answer its permissions too). "agent"
             defaults to yours; "model" and "effort" to yours on your agent,
             else that agent's default (OpenCode's model is provider/model).
-            "taskId" names the board card it works on. Unless
+            "role" (at most ${ROLE_NAME_MAX} characters) names one of your
+            workers' roles: it sets the agent and model (naming another
+            agent or model is refused) and its effort, if it has one, wins
+            over "effort"; its instructions and context files go before
+            your prompt. "taskId" names the board card it works on. Unless
             notifyOnComplete is false, Lanework tells you once its turn
             ends: review it then and report to the user. Returns as soon as
             the session started, with its sessionId. At most

@@ -47,12 +47,14 @@ import {
 import { isAgentSessionId } from "../../../shared/terminal";
 import {
   claudeDisallowedTools,
+  toolPolicyHint,
   withDisallowedTools,
 } from "../connectors/flags";
 import { belowMinimumNow } from "../harness/minimums";
 import {
   agentEnv,
   type ConnectorPlan,
+  conductorToolDeny,
   connectorPlan,
   type EngineTarget,
   type EngineUsage,
@@ -208,6 +210,9 @@ interface EngineDeps {
  * `connectors` (FE-166) are the MCP servers this process starts without, as
  * `connectorPlan` says: fixed for the process's life, never changed mid-session.
  *
+ * `denied` (FE-179) is a conductor's own tool policy, `conductorToolDeny`'s
+ * answer: [] for any other process, its sessions and workers included.
+ *
  * @throws When the settings are off the lists or `id` is not a session id.
  */
 export function engineArgs(
@@ -223,6 +228,7 @@ export function engineArgs(
   conductor = false,
   connectors: ConnectorPlan | null = null,
   routine = false,
+  denied: readonly string[] = [],
 ): string[] {
   const settings = checkSettings(value);
   if (!settings || !isAgentSessionId(id)) throw new Error("Unknown settings");
@@ -263,12 +269,15 @@ export function engineArgs(
     args.push(
       ...claudeControlAllowArgs(conductor, !belowMinimumNow("claude"), routine),
     );
-  if (!connectors) return args;
   // FE-166: a run worker holds only the servers `--mcp-config` names.
-  if (connectors.strict) args.push("--strict-mcp-config");
+  if (connectors?.strict) args.push("--strict-mcp-config");
   // NOTE: Merged into the guard's `--disallowedTools` when there is one,
-  // never a second flag of its own.
-  return withDisallowedTools(args, claudeDisallowedTools(connectors.disabled));
+  // never a second flag of its own: the connectors' rules, then the
+  // conductor's tool policy (FE-179).
+  return withDisallowedTools(args, [
+    ...claudeDisallowedTools(connectors?.disabled ?? []),
+    ...denied,
+  ]);
 }
 
 /** `AskUserQuestion`'s questions, or null when its input is not that shape. */
@@ -637,6 +646,8 @@ class Engine implements ConversationEngine {
       inherited,
       strictOk: Boolean(localMcp && kit),
     });
+    // FE-179: the conductor's own process only; never its sessions' or workers'.
+    const denied = await conductorToolDeny(target, "claude", asConductor);
     const child = spawn(
       cli.file,
       engineArgs(
@@ -649,6 +660,7 @@ class Engine implements ConversationEngine {
           env[SESSIONS_ENV.token] ? CREATE_CONDUCTOR_HINT : null,
           board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
           kit ? KIT_HINT : null,
+          toolPolicyHint(denied),
         ),
         guarded,
         controlMcpFor(env),
@@ -656,6 +668,7 @@ class Engine implements ConversationEngine {
         asConductor,
         connectors,
         asRoutine,
+        denied,
       ),
       { cwd: this.folder, env, stdio: ["pipe", "pipe", "pipe"] },
     );

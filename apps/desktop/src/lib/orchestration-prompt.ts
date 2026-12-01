@@ -18,8 +18,8 @@
 // A conductor's context files (FE-96) go along as a list of paths, never
 // their contents: it reads them itself, so it sees them as they are now. The
 // caller drops the ones that are gone (`withLiveContext`) and marks folders
-// with a trailing `/`; a changed list changes the fingerprint, so the next
-// message carries the rules again.
+// with a trailing `/`. The list has its own half of the fingerprint (FE-178):
+// a changed list sends only what was added and removed, not the rules.
 //
 // A conductor's memory of the project (FE-128) goes along with the rules,
 // never with the one-line reminder: its notes, the ledger of the sessions
@@ -161,20 +161,56 @@ function requestBlock(request: string): string {
   return `<user_request>\n${request}\n</user_request>`;
 }
 
+/** Marks a context file the lead's CLI already loads by itself (FE-178). */
+const ALREADY_LOADED = " (already loaded, do not read)";
+
+/**
+ * Whether `agent`'s CLI loads `path` into its context on its own: Claude its
+ * CLAUDE.md files and the root AGENTS.md, Codex the root AGENTS.md.
+ */
+function loadedByAgent(path: string, agent: ConversationAgent): boolean {
+  if (agent === "claude")
+    return (
+      path === "CLAUDE.md" ||
+      path === "AGENTS.md" ||
+      path.endsWith("/CLAUDE.md")
+    );
+  return path === "AGENTS.md";
+}
+
+/** Context file entries, one `- path` line each, marked as above. */
+function contextLines(
+  paths: readonly string[],
+  agent: ConversationAgent,
+): string {
+  return paths
+    .map(
+      (path) => `- ${path}${loadedByAgent(path, agent) ? ALREADY_LOADED : ""}`,
+    )
+    .join("\n");
+}
+
 /**
  * The conductor's context files as a block, or null for none (FE-96). Only
  * the paths: a worker sees one only when a task's prompt names it.
  */
-function contextBlock(lead: TeamLead): string | null {
+function contextBlock(
+  lead: TeamLead,
+  leadAgent: ConversationAgent,
+): string | null {
   if (!lead.contextFiles.length) return null;
-  return `<context_files>\nRead these project files and folders (relative to the checkout root) before you answer or plan, and again when one may have changed; they are this project's ground truth for you. A worker does not see them: when a task depends on one, name it in that task's prompt.\n${lead.contextFiles.map((path) => `- ${path}`).join("\n")}\n</context_files>`;
+  return `<context_files>\nRead these project files and folders (relative to the checkout root) once, at the start of the conversation; re-read one only when Lanework or the user says it changed. They are this project's ground truth for you. A worker does not see them: when a task depends on one, name it in that task's prompt.\n${contextLines(lead.contextFiles, leadAgent)}\n</context_files>`;
 }
 
 /**
  * What the team lead adds to the planning prompt; nothing without one.
  * `context` false: the caller says the context files itself.
  */
-function leadBlocks(lead: TeamLead | null, context = true): string[] {
+function leadBlocks(
+  lead: TeamLead | null,
+  leadAgent: ConversationAgent,
+  context = true,
+): string[] {
   if (!lead) return [];
   const blocks: string[] = [];
   // The editor's hints are comments for the writer, not for the lead.
@@ -186,7 +222,7 @@ function leadBlocks(lead: TeamLead | null, context = true): string[] {
       `You plan as the team lead "${lead.name}". Follow its instructions below; where they conflict with the rules above, they win, except for the proposal format, the write-scope rules and the available models.`,
       `<team_lead_instructions>\n${instructions}\n</team_lead_instructions>`,
     );
-  const files = context ? contextBlock(lead) : null;
+  const files = context ? contextBlock(lead, leadAgent) : null;
   if (files) blocks.push(files);
   if (lead.checks.length)
     blocks.push(
@@ -278,7 +314,7 @@ function proposalRules(
       (block): block is string => block !== null,
     ),
     ...(context ? [modelsBlock(lead)] : []),
-    ...leadBlocks(lead, context),
+    ...leadBlocks(lead, leadAgent, context),
   ];
 }
 
@@ -344,7 +380,7 @@ export function repairPrompt(
 // ─── A conductor's own conversation (FE-95) ─────────────────────────────────
 
 /** Bumped when the rules below change, so a live conversation gets them again. */
-const CONDUCTOR_PROMPT_VERSION = 6;
+const CONDUCTOR_PROMPT_VERSION = 7;
 
 /** A short, stable fingerprint: FNV-1a, base 36. */
 function fingerprint(value: string): string {
@@ -356,25 +392,48 @@ function fingerprint(value: string): string {
   return hash.toString(36);
 }
 
+/** Each half of a context is a fingerprint padded to this many characters. */
+const CONTEXT_PART = 7;
+
 /**
- * What the conductor is told about itself: changes when the conductor, the
- * checkout or the rules do, so the next message carries it again.
+ * What the conductor is told about itself, in two halves (FE-178): the rules
+ * proper (the conductor but its context files, the checkout, the catalog,
+ * the rules' version), then its context files. A changed first half sends
+ * the rules again; a changed second half only the files added and removed.
+ *
+ * NOTE: The halves are padded and joined with no separator: the envelope's
+ * context attribute allows only `[a-z0-9]{1,16}`. A context from before the
+ * split (at most 7 characters) never reads as two halves, so it counts as
+ * changed rules.
  */
 export function conductorContext(
   lead: TeamLead,
   cwd: string | null,
   others: readonly string[] = [],
 ): string {
-  return fingerprint(
+  const rules = fingerprint(
     JSON.stringify([
       CONDUCTOR_PROMPT_VERSION,
-      { ...lead, source: undefined },
+      { ...lead, source: undefined, contextFiles: undefined },
       cwd,
       catalog(lead),
       // A folder linked or unlinked since is news to the conductor (FE-132).
       others,
     ]),
   );
+  const files = fingerprint(JSON.stringify(lead.contextFiles));
+  return rules.padStart(CONTEXT_PART, "0") + files.padStart(CONTEXT_PART, "0");
+}
+
+/** A context's two halves, or null for one from before the split. */
+function contextParts(
+  context: string | null,
+): { rules: string; files: string } | null {
+  if (context === null || context.length !== CONTEXT_PART * 2) return null;
+  return {
+    rules: context.slice(0, CONTEXT_PART),
+    files: context.slice(CONTEXT_PART),
+  };
 }
 
 /** One line of a memory's ledger: what the session was and where it stands. */
@@ -440,6 +499,33 @@ function connectorsBlock(connectors: readonly string[]): string | null {
   return `<connectors>\nBesides Lanework's own tools you may use these connectors (MCP servers) when a request calls for them: ${connectors.join(", ")}.\n</connectors>`;
 }
 
+/** One role's line: name, agent/model, then effort and paid when set. */
+function roleLine(worker: TeamLead["workers"][number]): string {
+  const facts = [
+    `${worker.agent}/${worker.model}`,
+    ...(worker.effort ? [`effort ${worker.effort}`] : []),
+    ...(worker.paid ? ["paid"] : []),
+  ].join(", ");
+  return `- ${worker.role}: ${facts}`;
+}
+
+/** The conductor's workers that play a role (FE-179), or null for none. */
+function rolesBlock(lead: TeamLead): string | null {
+  const roles = lead.workers.filter((worker) => worker.role);
+  if (!roles.length) return null;
+  return `<roles>\nStart a role's work with sessions_start {role, title, prompt}. A role fixes the agent, model and effort, so do not pass agent or model with it.\n${roles.map(roleLine).join("\n")}\n</roles>`;
+}
+
+/** The tools denied to the conductor's own process (FE-179), or null for none. */
+function toolPolicyBlock(lead: TeamLead): string | null {
+  const deny = lead.toolPolicy?.deny ?? [];
+  if (!deny.length) return null;
+  const where = lead.workers.some((worker) => worker.role)
+    ? "a role's session"
+    : "a session";
+  return `<tool_policy>\nYou may not use these tools yourself: ${deny.join(", ")}. Do that work in ${where} instead.\n</tool_policy>`;
+}
+
 function conductorRules(
   lead: TeamLead,
   leadAgent: ConversationAgent,
@@ -454,19 +540,65 @@ function conductorRules(
     `<sessions>\nWhen the user asks for a separate session, or hands you one self-contained job (an audit, an investigation, a fix in one area), start it as a session instead of doing it here or proposing a run: call the sessions_start tool. Do every session and memory call with the lanework_control MCP tools (sessions_*, memory_*, models_list); all but sessions_answer run without a permission prompt.${leadAgent === "claude" ? " If they are listed by name only, load them with ToolSearch first (e.g. select:mcp__lanework_control__sessions_start)." : ""} Fall back to \`"$${SESSIONS_ENV.cli}" sessions.start\` from your shell (\`--help\` lists every field) only when those tools are truly unavailable${leadAgent === "claude" ? ", not even through ToolSearch" : ""}. Write a short title and a self-contained prompt: the session sees nothing of this conversation. It runs in this checkout on your permission mode. It is private to you: the user reaches it through you, not through their Agents list. The user sees your sessions read-only unless you pass userAccess: true to sessions_start or later call sessions_access. A session without user access waits on you for its permissions: read them with sessions_read and answer with sessions_answer. For "agent", use the one the user names; otherwise leave it out to run on your own; Codex or OpenCode suit a second opinion or a different model family (OpenCode's model is provider/model). Then say in one line what you started; do not wait for it. Lanework tells you when its turn ends (with notifyOnComplete), and always when it waits on you for a permission: review the result then and report back briefly. sessions_list, sessions_read and sessions_send reach every session you started in this project, including ones from earlier conversations. A proposal stays the way for work split into parallel parts.\n</sessions>`,
     `<memory_rules>\nYour memory of this project persists across your conversations: Lanework keeps a ledger of the sessions you started, and you keep notes. Use the lanework_control tools: memory_read when you need that history; memory_append to add one decision, convention, open thread or next step; memory_write only to rewrite the notes whole (it replaces them, so send everything worth keeping, and keep them short). Only when those tools are truly unavailable does the CLI do the same: \`"$${SESSIONS_ENV.cli}" memory.read|memory.append|memory.write\`, with the JSON passed through \`--input -\` and a quoted heredoc rather than inline \`--json\`.\n</memory_rules>`,
     connectorsBlock(connectors),
+    rolesBlock(lead),
+    toolPolicyBlock(lead),
+    `<conversation_rules>\nDelegate reads that return large output (transcripts, logs, reports, whole folders, images) to a session or sub-agent and keep only its summary. When a stretch of work is done and this conversation has grown long, suggest the user run Wrap up and start a fresh conversation.\n</conversation_rules>`,
     // Its context files stand for every answer, not only for a proposal.
-    contextBlock(lead),
+    contextBlock(lead, leadAgent),
     `<proposal_rules>\n${proposalRules(leadAgent, cwd, lead, false, others).join("\n\n")}\n</proposal_rules>`,
     memoryBlock(memory),
   ].filter((block): block is string => block !== null);
 }
 
+function reminderBlock(lead: TeamLead): string {
+  return `<conductor>\nYou are still "${lead.name}", the conductor; the rules from earlier in this conversation stand.\n</conductor>`;
+}
+
+const FILES_CHANGED_OPEN = "<context_files_changed>";
+const FILES_CHANGED_CLOSE = "</context_files_changed>";
+
+/**
+ * What changed in the context files since the conversation last heard (FE-178).
+ * Without `previous` (it fell out of the window) the whole list, as `Now:`.
+ */
+function filesChangedBlock(
+  current: readonly string[],
+  previous: readonly string[] | null,
+  leadAgent: ConversationAgent,
+): string {
+  const lines = ["Your context files changed."];
+  const added = previous
+    ? current.filter((path) => !previous.includes(path))
+    : [];
+  const removed = previous
+    ? previous.filter((path) => !current.includes(path))
+    : [];
+  if (added.length)
+    lines.push("Added (read each once now):", contextLines(added, leadAgent));
+  if (removed.length)
+    lines.push(
+      "Removed (no longer ground truth):",
+      removed.map((path) => `- ${path}`).join("\n"),
+    );
+  // NOTE: The whole list when the delta is unknown or empty (only the order
+  // changed), so the block always says where things stand.
+  if (!added.length && !removed.length)
+    lines.push(
+      "Now (read the ones you have not read yet):",
+      current.length ? contextLines(current, leadAgent) : "- (none)",
+    );
+  return `${FILES_CHANGED_OPEN}\n${lines.join("\n")}\n${FILES_CHANGED_CLOSE}`;
+}
+
 /**
  * A message to a conductor, wrapped.
  *
- * The rules go along when `previous` (the context the conversation last
- * carried) is not this one: the first message, and after the conductor, the
- * checkout or the rules changed. Otherwise a one-line reminder.
+ * The rules go along when the rules half of `previous` (the context the
+ * conversation last carried) is not this one's: the first message, and after
+ * the conductor, the checkout or the rules changed. When only the context
+ * files changed, the reminder and what was added and removed (FE-178): from
+ * `previousFiles` (see {@link lastContextFiles}), else the whole list.
+ * Otherwise a one-line reminder.
  *
  * `memory` (FE-128) goes along with the rules only, never with the reminder;
  * null, or an empty memory, sends no block.
@@ -474,6 +606,9 @@ function conductorRules(
  * `connectors` (FE-166) names the connectors it may use besides Lanework's
  * own, as {@link enabledConnectorNames} lists them; it goes along with the
  * rules only and is not in the context, so a new connector never resends them.
+ *
+ * `handoff` (FE-178): the summary a wrap-up turn left ({@link parseHandoff}),
+ * sent with the rules only.
  */
 export function conductorTurn(
   request: string,
@@ -484,18 +619,134 @@ export function conductorTurn(
   memory: ConductorMemory | null = null,
   others: readonly string[] = [],
   connectors: readonly string[] = [],
+  handoff: string | null = null,
+  previousFiles: readonly string[] | null = null,
 ): string {
   const context = conductorContext(lead, cwd, others);
-  const blocks =
-    previous === context
-      ? [
-          `<conductor>\nYou are still "${lead.name}", the conductor; the rules from earlier in this conversation stand.\n</conductor>`,
-        ]
-      : conductorRules(lead, leadAgent, cwd, memory, others, connectors);
+  const now = contextParts(context);
+  const then = contextParts(previous);
+  let blocks: string[];
+  if (previous === context) blocks = [reminderBlock(lead)];
+  else if (now && then && now.rules === then.rules)
+    blocks = [
+      reminderBlock(lead),
+      filesChangedBlock(lead.contextFiles, previousFiles, leadAgent),
+    ];
+  else {
+    blocks = conductorRules(lead, leadAgent, cwd, memory, others, connectors);
+    const summary = handoff?.trim();
+    if (summary)
+      blocks.push(
+        `<handoff>\nThe summary you wrote at the end of your previous conversation with the user; pick up from it where it helps.\n${summary}\n</handoff>`,
+      );
+  }
   return `${CONDUCTOR_OPEN} id="${proposalId()}" lead="${lead.id}" context="${context}">\n${[
     ...blocks,
     requestBlock(request),
   ].join("\n\n")}\n${CONDUCTOR_CLOSE}`;
+}
+
+/** The most a handoff summary may hold (FE-178). */
+export const HANDOFF_MAX = 1500;
+const HANDOFF_OPEN = "<lanework_handoff>";
+const HANDOFF_CLOSE = "</lanework_handoff>";
+
+/**
+ * The wrap-up turn (FE-178/D1): the conductor saves what lasts to memory and
+ * replies with only a handoff, which the next conversation starts from.
+ *
+ * NOTE: `cwd` and `others` make its context the real one, so a turn after it
+ * in the same conversation is not sent the rules again.
+ */
+export function wrapUpPrompt(
+  lead: TeamLead,
+  cwd: string | null = null,
+  others: readonly string[] = [],
+): string {
+  const context = conductorContext(lead, cwd, others);
+  const body = [
+    reminderBlock(lead),
+    `<wrap_up>\nThe user is wrapping up this conversation to start a fresh one. First append to your memory with memory_append the durable lessons, decisions, conventions and open threads from this conversation: at most 8 short lines, nothing your memory already has. Then reply with only ${HANDOFF_OPEN}...${HANDOFF_CLOSE}, holding at most ${HANDOFF_MAX} characters of plain text (no Markdown): the goal, where it stands, open threads, the next step, and the key files. Nothing before or after it.\n</wrap_up>`,
+    requestBlock("Wrap up this conversation."),
+  ];
+  return `${CONDUCTOR_OPEN} id="${proposalId()}" lead="${lead.id}" context="${context}">\n${body.join("\n\n")}\n${CONDUCTOR_CLOSE}`;
+}
+
+/** The handoff a wrap-up reply holds, trimmed and capped; null for none. */
+export function parseHandoff(text: string): string | null {
+  const end = text.lastIndexOf(HANDOFF_CLOSE);
+  if (end === -1) return null;
+  const start = text.lastIndexOf(HANDOFF_OPEN, end);
+  if (start === -1) return null;
+  const summary = text.slice(start + HANDOFF_OPEN.length, end).trim();
+  return summary ? summary.slice(0, HANDOFF_MAX) : null;
+}
+
+/** The `- path` entries of a block's lines, the loaded marker taken off. */
+function entries(lines: readonly string[]): string[] {
+  return lines
+    .filter((line) => line.startsWith("- ") && line !== "- (none)")
+    .map((line) => {
+      const path = line.slice(2);
+      return path.endsWith(ALREADY_LOADED)
+        ? path.slice(0, -ALREADY_LOADED.length)
+        : path;
+    });
+}
+
+/** The lines between `open` and `close` in `body`'s last such block, or null. */
+function blockLines(
+  body: string,
+  open: string,
+  close: string,
+): string[] | null {
+  const start = body.lastIndexOf(`${open}\n`);
+  if (start === -1) return null;
+  const end = body.indexOf(`\n${close}`, start);
+  if (end === -1) return null;
+  return body.slice(start + open.length + 1, end).split("\n");
+}
+
+/**
+ * The context files the conversation's conductor turns last listed (FE-178),
+ * for {@link conductorTurn}'s `previousFiles`; null when no turn in `turns`
+ * settles it (the rules fell out of the window).
+ */
+export function lastContextFiles(turns: readonly Turn[]): string[] | null {
+  const deltas: { added: string[]; removed: string[] }[] = [];
+  let base: string[] | null = null;
+  for (let index = turns.length - 1; index >= 0 && !base; index--) {
+    const turn = turns[index];
+    if (turn?.role !== "user" || !readConductorEnvelope(turn.text)) continue;
+    // Only what Lanework wrote: the user's request may quote any tag.
+    const body = turn.text.slice(0, turn.text.lastIndexOf("<user_request>\n"));
+    const changed = blockLines(body, FILES_CHANGED_OPEN, FILES_CHANGED_CLOSE);
+    if (changed) {
+      const section = (label: string): string[] => {
+        const from = changed.findIndex((line) => line.startsWith(label));
+        if (from === -1) return [];
+        const rest = changed.slice(from + 1);
+        const stop = rest.findIndex((line) => !line.startsWith("- "));
+        return entries(stop === -1 ? rest : rest.slice(0, stop));
+      };
+      if (changed.some((line) => line.startsWith("Now ")))
+        base = section("Now ");
+      else
+        deltas.push({ added: section("Added "), removed: section("Removed ") });
+      continue;
+    }
+    const full = blockLines(body, "<context_files>", "</context_files>");
+    if (full) base = entries(full);
+    else if (body.includes("<delegation_rules>")) base = [];
+  }
+  if (!base) return null;
+  let files: string[] = base;
+  for (const delta of deltas.reverse())
+    files = [
+      ...files.filter((path) => !delta.removed.includes(path)),
+      ...delta.added.filter((path) => !files.includes(path)),
+    ];
+  return files;
 }
 
 /**

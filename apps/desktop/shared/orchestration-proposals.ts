@@ -20,6 +20,7 @@ import {
   parseProposedTasks,
   type TeamLead,
   TITLE_MAX,
+  workerModels,
 } from "./orchestration";
 
 const SUMMARY_MAX = 2000;
@@ -66,7 +67,7 @@ export interface CatalogEntry {
  */
 export function catalog(lead: TeamLead | null = null): CatalogEntry[] {
   if (lead?.workers.length)
-    return lead.workers.map((worker) => ({
+    return workerModels(lead.workers).map((worker) => ({
       agent: worker.agent,
       model: worker.model,
       label: modelName(worker.model) ?? worker.model,

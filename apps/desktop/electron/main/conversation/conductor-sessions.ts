@@ -39,8 +39,15 @@
 // transcripts, the marks and Lanework's session store (FE-112).
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join, sep } from "node:path";
 import {
   MEMORY_SUMMARY_MAX,
   READ_CHARS_DEFAULT,
@@ -84,6 +91,7 @@ import {
   LEAD_REF_PATTERN,
   type TeamLead,
   type TeamLeadInput,
+  type TeamLeadWorker,
 } from "../../../shared/orchestration";
 import type { SessionLauncher } from "../../../shared/terminal";
 import { redact } from "../../hook/redact";
@@ -297,6 +305,8 @@ interface Launch {
   model: string;
   /** The board card `sessions.start` named. */
   taskId?: string;
+  /** The worker role `sessions.start` named (FE-179). */
+  role?: string;
   createdAt: number;
   /**
    * Its turn the conductor waits to hear about (FE-133), kept so a restart
@@ -399,6 +409,54 @@ function isOwed(value: unknown): value is Owed {
 
 function refuse(message: string): never {
   throw new ControlInputError(message);
+}
+
+/** The most a role's instructions file may hold (FE-179). */
+const ROLE_FILE_BYTES = 64 * 1024;
+
+/**
+ * What a session started with a role reads before its prompt (FE-179): the
+ * role's instructions, read from the checkout now (inline, or its
+ * `instructionsFile`), and the context files to read first.
+ *
+ * @throws {ControlInputError} When its instructions file is missing,
+ *   not a plain file, or too large.
+ */
+async function roleBlock(
+  role: TeamLeadWorker,
+  folder: string,
+): Promise<string> {
+  let instructions = role.instructions ?? "";
+  if (role.instructionsFile) {
+    const file = role.instructionsFile;
+    // NOTE: lstat, and the real path checked: a symlink, the file's or a
+    // folder's on the way, could point out of the checkout.
+    const path = join(folder, file);
+    const info = await lstat(path).catch(() => null);
+    const [root, real] = await Promise.all([
+      realpath(folder).catch(() => folder),
+      realpath(path).catch(() => null),
+    ]);
+    if (!info?.isFile() || !real?.startsWith(root + sep))
+      refuse(
+        `role "${role.role}"'s instructions file ${file} is not a file in this checkout. Fix the conductor's role, or start without it.`,
+      );
+    if (info.size > ROLE_FILE_BYTES)
+      refuse(
+        `role "${role.role}"'s instructions file ${file} is larger than ${ROLE_FILE_BYTES / 1024} KB.`,
+      );
+    instructions = (await readFile(path, "utf8")).trim();
+  }
+  const lines = [`You work as the conductor's "${role.role}" role.`];
+  if (instructions)
+    lines.push("", "Your role's instructions:", "", instructions);
+  if (role.contextFiles?.length)
+    lines.push(
+      "",
+      `Before you start, read these files and folders in the project: ${role.contextFiles.join(", ")}.`,
+    );
+  lines.push("", "---");
+  return lines.join("\n");
 }
 
 /** `text` cut to `max`, from its start or (for a reply) its end. */
@@ -905,8 +963,25 @@ export class ConductorSessions {
   private async pickModel(
     conductor: Conductor,
     base: ComposerSettings,
-    input: SessionInputs["sessions.start"],
+    asked: SessionInputs["sessions.start"],
+    role: TeamLeadWorker | null = null,
   ): Promise<{ agent: ConversationAgent; model: string }> {
+    // NOTE: A role fixes its agent and model (FE-179): naming others is
+    // refused rather than ignored, so the conductor learns it cannot swap
+    // a role's model.
+    if (role) {
+      if (asked.agent && asked.agent !== role.agent)
+        refuse(
+          `role "${role.role}" runs on ${AGENT_LABELS[role.agent]}: leave "agent" out, or start without a role to use ${AGENT_LABELS[asked.agent]}.`,
+        );
+      if (asked.model && asked.model !== role.model)
+        refuse(
+          `role "${role.role}" runs on model "${role.model}" and a role cannot change its model. Leave "model" out, or start without a role.`,
+        );
+    }
+    const input: { agent?: ConversationAgent; model?: string } = role
+      ? { agent: role.agent, model: role.model }
+      : asked;
     const agent =
       input.agent ??
       (input.model ? agentOfModel(input.model) : conductor.agent);
@@ -934,6 +1009,31 @@ export class ConductorSessions {
     return { agent, model };
   }
 
+  /**
+   * The conductor's worker with role `name` (FE-179), case-insensitive.
+   *
+   * @throws {ControlInputError} Naming the roles it has, when none matches.
+   */
+  private async roleOf(
+    conductor: Conductor,
+    name: string,
+  ): Promise<TeamLeadWorker> {
+    const lead = conductor.id
+      ? await this.deps
+          .leadOf?.(conductor.project, conductor.id)
+          .catch(() => null)
+      : null;
+    const roles = (lead?.workers ?? []).filter((worker) => worker.role);
+    const wanted = name.toLowerCase();
+    const found = roles.find((worker) => worker.role?.toLowerCase() === wanted);
+    if (found) return found;
+    refuse(
+      roles.length
+        ? `role "${name}" is not one of yours. Your roles: ${roles.map((worker) => worker.role).join(", ")}.`
+        : `role "${name}" is not one of yours: this conductor has no roles. Leave "role" out.`,
+    );
+  }
+
   private async start(
     conductor: Conductor,
     input: SessionInputs["sessions.start"],
@@ -950,23 +1050,26 @@ export class ConductorSessions {
       refuse(
         `${working} of your sessions are still working, the most at once. Wait for one to finish, or follow one up with sessions.send.`,
       );
+    const role = input.role ? await this.roleOf(conductor, input.role) : null;
     const base = await this.settingsOf(conductor.conversation, conductor.agent);
-    const { agent, model } = await this.pickModel(conductor, base, input);
+    const { agent, model } = await this.pickModel(conductor, base, input, role);
     // NOTE: The conductor's own permission mode, never another: a session
     // it starts may not do more without asking than the conductor may.
     const settings = checkSettings({
       ...settingsFor(agent, base),
       model,
-      effort: input.effort ?? base.effort,
+      // A role's own effort wins; the caller's fills in where it has none.
+      effort: role?.effort ?? input.effort ?? base.effort,
       fast: agent === conductor.agent ? base.fast : false,
     });
     if (!settings) refuse(`model "${model}" cannot run with these settings.`);
     const folder = await this.deps.folderOf(project);
+    const asked = input.taskId
+      ? `Work on ${input.taskId}.\n\n${input.prompt}`
+      : input.prompt;
     const text = withSummary(
       input.summary,
-      input.taskId
-        ? `Work on ${input.taskId}.\n\n${input.prompt}`
-        : input.prompt,
+      role ? `${await roleBlock(role, folder)}\n\n${asked}` : asked,
     );
     const out = outgoing(text, settings);
     // FE-166: a session inherits what its conductor turned off, fixed when
@@ -989,6 +1092,7 @@ export class ConductorSessions {
       title: input.title,
       model,
       ...(input.taskId ? { taskId: input.taskId } : {}),
+      ...(role?.role ? { role: role.role } : {}),
       createdAt: Date.now(),
     };
     const launcher: SessionLauncher = {
@@ -1594,7 +1698,8 @@ export class ConductorSessions {
     await this.deps.memory
       .record(launch.project, launch.conductorId, {
         sessionId: launch.session,
-        title: launch.title,
+        // FE-179: the ledger says which role did it; the chat's title stays.
+        title: launch.role ? `${launch.title} (${launch.role})` : launch.title,
         agent: launch.agent,
         model: launch.model,
         ...(launch.taskId ? { taskId: launch.taskId } : {}),
@@ -1763,6 +1868,8 @@ Review the result (sessions_read, or ${cli} sessions.read, for more), then tell 
                   typeof entry.taskId !== "string"
                 )
                   delete entry.taskId;
+                if (entry.role !== undefined && typeof entry.role !== "string")
+                  delete entry.role;
                 // NOTE: A launch saved before FE-133 has neither: nothing
                 // is watched or owed. A malformed one is read the same.
                 if (!isNotify(entry.notify)) delete entry.notify;

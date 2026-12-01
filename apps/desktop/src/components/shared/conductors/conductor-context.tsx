@@ -11,7 +11,7 @@ import {
   Folder01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   type ContextEntry,
   LEAD_CONTEXT_FILES_MAX,
@@ -59,15 +59,29 @@ export function ConductorContext({
   project,
   paths,
   onChange,
+  max = LEAD_CONTEXT_FILES_MAX,
+  title = "Files it always reads",
+  hint = "Before it answers or plans, at their latest version.",
+  empty = "None yet. Add what it should know about this project, like AGENTS.md or an architecture note. Only the paths are sent; it reads the latest version each time.",
+  owner = "A conductor",
 }: {
   project: string;
   paths: string[];
   onChange: (paths: string[]) => void;
+  /** At most this many paths: a conductor's, or a role's (FE-179). */
+  max?: number;
+  title?: string;
+  hint?: string;
+  /** What the dashed box says while there are none. */
+  empty?: string;
+  /** Who keeps them, for the notice when a pick goes past `max`. */
+  owner?: string;
 }) {
   const kinds = useContextKinds(project, paths);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const full = paths.length >= LEAD_CONTEXT_FILES_MAX;
+  const headingId = useId();
+  const full = paths.length >= max;
 
   const add = async () => {
     const surface = window.desktop?.leads;
@@ -76,14 +90,14 @@ export function ConductorContext({
     try {
       const { paths: picked, outside } = await surface.pickContext(project);
       const fresh = picked.filter((path) => !paths.includes(path));
-      const room = LEAD_CONTEXT_FILES_MAX - paths.length;
+      const room = max - paths.length;
       if (fresh.length) onChange([...paths, ...fresh.slice(0, room)]);
       const left = fresh.length - room;
       setNotice(
         outside
           ? `${outside === 1 ? "One pick was" : `${outside} picks were`} outside this project, so ${outside === 1 ? "it was" : "they were"} not added.`
           : left > 0
-            ? `A conductor keeps at most ${LEAD_CONTEXT_FILES_MAX} context files; ${left} not added.`
+            ? `${owner} keeps at most ${max} context files; ${left} not added.`
             : null,
       );
     } catch (failure) {
@@ -94,13 +108,13 @@ export function ConductorContext({
   };
 
   return (
-    <section aria-labelledby="memory-files" className="flex flex-col gap-2">
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h3 id="memory-files" className="text-[13px] font-medium">
-          Files it always reads
+        <h3 id={headingId} className="text-[13px] font-medium">
+          {title}
         </h3>
         <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
-          Before it answers or plans, at their latest version.
+          {hint}
         </span>
         <Button
           size="sm"
@@ -113,10 +127,7 @@ export function ConductorContext({
         </Button>
       </div>
       {paths.length ? (
-        <ul
-          aria-label="Files it always reads"
-          className="flex flex-col rounded-lg border p-1"
-        >
+        <ul aria-label={title} className="flex flex-col rounded-lg border p-1">
           {paths.map((path) => {
             const kind = kinds.get(path);
             return (
@@ -183,9 +194,7 @@ export function ConductorContext({
         </ul>
       ) : (
         <p className="text-muted-foreground rounded-lg border border-dashed px-4 py-3 text-xs leading-relaxed">
-          None yet. Add what it should know about this project, like AGENTS.md
-          or an architecture note. Only the paths are sent; it reads the latest
-          version each time.
+          {empty}
         </p>
       )}
       {notice ? (
