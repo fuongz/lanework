@@ -375,6 +375,8 @@ const conversation: DesktopConversationApi = {
     ipcRenderer.invoke(conversationChannels.permissions, project, id),
   awaiting: () => ipcRenderer.invoke(conversationChannels.awaiting),
   lastSettings: () => ipcRenderer.invoke(conversationChannels.lastSettings),
+  settings: (project, id) =>
+    ipcRenderer.invoke(conversationChannels.settings, project, id),
   claudeModels: () => ipcRenderer.invoke(conversationChannels.claudeModels),
   setCustomModels: (models) =>
     ipcRenderer.invoke(conversationChannels.customModels, models),

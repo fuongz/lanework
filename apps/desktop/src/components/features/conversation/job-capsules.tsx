@@ -1,7 +1,13 @@
 import { ArrowDown01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import {
+  type ComposerSettings,
+  EFFORT_LABELS,
+  effortFor,
+  modelName,
+} from "#/../shared/conversation";
 import type { AgentSession, BackgroundTask } from "#/../shared/terminal";
 import {
   backgroundCue,
@@ -11,6 +17,7 @@ import {
   workflowCounts,
 } from "#/components/shared/agents/background-tasks";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
+import { useModels } from "#/components/shared/conversation/composer.models";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { cn } from "#/lib/utils";
 import { subagentKey, useAgentSessions } from "#/stores/agent-sessions";
@@ -21,9 +28,54 @@ interface CapsuleRow {
   label: string;
   /** The right-hand value: a kind, a status. */
   value: string;
+  /** Before the value: what it runs on, such as a model and its effort. */
+  detail?: ReactNode;
   running: boolean;
   icon?: ReactNode;
   onOpen?: () => void;
+}
+
+/**
+ * The settings each of `sessions` last ran with, by id: read again whenever
+ * one starts or ends a turn, since a follow-up may run on another model.
+ */
+function useSessionSettings(
+  project: string,
+  sessions: { session: AgentSession; activity: string }[],
+): Record<string, ComposerSettings | null> {
+  const key = sessions
+    .map((entry) => `${entry.session.id}:${entry.activity}`)
+    .join("|");
+  const [byId, setById] = useState<Record<string, ComposerSettings | null>>({});
+  useEffect(() => {
+    const api = window.desktop?.conversation;
+    if (!api || !key) return;
+    let live = true;
+    const ids = key.split("|").map((part) => part.split(":")[0] ?? "");
+    void Promise.all(
+      ids.map(async (id) => {
+        const settings = await api.settings(project, id).catch(() => null);
+        return [id, settings] as const;
+      }),
+    ).then((entries) => {
+      if (live) setById(Object.fromEntries(entries));
+    });
+    return () => {
+      live = false;
+    };
+  }, [project, key]);
+  return byId;
+}
+
+/** A model and its effort, as the composer's pill names them. */
+function ModelDetail({ settings }: { settings: ComposerSettings }) {
+  const effort = effortFor(settings.model, settings.effort);
+  return (
+    <span className="text-muted-foreground flex shrink-0 items-baseline gap-1 text-[11px]">
+      <span>{modelName(settings.model) ?? settings.model}</span>
+      <span className="text-muted-foreground/70">{EFFORT_LABELS[effort]}</span>
+    </span>
+  );
 }
 
 /** Still going: a ring turning round how many are. Done: a tick. */
@@ -153,6 +205,7 @@ function Capsule({
                 >
                   {row.label}
                 </span>
+                {row.detail}
                 <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
                   {row.value}
                 </span>
@@ -195,6 +248,14 @@ export function JobCapsules({
   const navigate = useNavigate();
   const live = useAgentSessions((state) => state.live);
   const { sessions: started } = useConductorSessions(project, conductor);
+  // Labels for Codex's and OpenCode's models, as the composer reads them.
+  useModels();
+  const launched = started.filter(
+    (entry) =>
+      entry.activity !== "idle" ||
+      (since !== null && entry.session.updatedAt >= since),
+  );
+  const settingsById = useSessionSettings(project, launched);
   // Read for a Claude conversation on screen whatever its listing counted:
   // the listing skips a quiet transcript it never read (FE-111/D2).
   const { tasks } = useBackgroundTasks(
@@ -227,10 +288,6 @@ export function JobCapsules({
   );
   const workflows = shown.filter((task) => task.workflow !== null);
 
-  const launched = started.filter(
-    (entry) => entry.activity !== "idle" || recent(entry.session.updatedAt),
-  );
-
   if (
     subagents.length === 0 &&
     jobs.length === 0 &&
@@ -258,28 +315,34 @@ export function JobCapsules({
               ? `${busy} of ${launched.length} working`
               : `${launched.length} session${launched.length === 1 ? "" : "s"}`
           }
-          rows={launched.map(({ session: started, activity }) => ({
-            key: started.id,
-            label: started.title,
-            value:
-              activity === "awaiting"
-                ? "waiting for you"
-                : activity === "working"
-                  ? "working"
-                  : "done",
-            running: activity !== "idle",
-            icon: (
-              <TerminalKindIcon
-                kind={started.agent}
-                className="size-3 shrink-0 opacity-60"
-              />
-            ),
-            onOpen: () =>
-              void navigate({
-                to: "/w/$slug/agents/chat/$conversation",
-                params: { slug, conversation: started.id },
-              }),
-          }))}
+          rows={launched.map(({ session: started, activity }) => {
+            const settings = settingsById[started.id];
+            return {
+              key: started.id,
+              label: started.title,
+              detail: settings ? (
+                <ModelDetail settings={settings} />
+              ) : undefined,
+              value:
+                activity === "awaiting"
+                  ? "waiting for you"
+                  : activity === "working"
+                    ? "working"
+                    : "done",
+              running: activity !== "idle",
+              icon: (
+                <TerminalKindIcon
+                  kind={started.agent}
+                  className="size-3 shrink-0 opacity-60"
+                />
+              ),
+              onOpen: () =>
+                void navigate({
+                  to: "/w/$slug/agents/chat/$conversation",
+                  params: { slug, conversation: started.id },
+                }),
+            };
+          })}
         />
       )}
       {subagents.length > 0 && (

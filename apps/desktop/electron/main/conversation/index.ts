@@ -3565,6 +3565,18 @@ export function registerConversation(
     },
   );
 
+  handle(
+    conversationChannels.settings,
+    devUrl,
+    async (args): Promise<ComposerSettings | null> => {
+      await ready;
+      if (args.length !== 2)
+        throw new Error("A project and a conversation are required");
+      const { conversation } = await nativeOf(args);
+      return engines.settingsOf(conversation) ?? (await store.of(conversation));
+    },
+  );
+
   // The user's own models (FE-146). Each id is checked against its CLI's
   // shape in `setCustomModels`, as any model a turn is sent with is.
   handle(

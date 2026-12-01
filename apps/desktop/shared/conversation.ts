@@ -2217,6 +2217,8 @@ export const conversationChannels = {
   awaiting: "conversation:awaiting",
   /** The last settings used anywhere, for one never sent from chat. */
   lastSettings: "conversation:last-settings",
+  /** The settings one conversation last ran with, or null if none known. */
+  settings: "conversation:settings",
   /** Claude's models, as `claude` lists them (FE-135). */
   claudeModels: "conversation:claude-models",
   /** Codex's models, as `codex` lists them in its own cache. */
@@ -2398,6 +2400,15 @@ export interface DesktopConversationApi {
    */
   awaiting: () => Promise<Awaiting[]>;
   lastSettings: () => Promise<ComposerSettings>;
+  /**
+   * The model, effort, fast mode and permission `conversation` last ran
+   * with: its engine's while it runs here, else as stored. Null when it never
+   * ran from Lanework. Lighter than `read`, for a row that shows only these.
+   */
+  settings: (
+    project: string,
+    conversation: string,
+  ) => Promise<ComposerSettings | null>;
   /**
    * Claude's models as main last had `claude` list them (FE-135), or the
    * fixed list before it has.
