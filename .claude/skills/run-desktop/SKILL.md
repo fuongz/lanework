@@ -73,6 +73,25 @@ What setup does (skip with `--no-setup`):
 | `gh-login` | with `--gh loggedout`: `gh` answers as the real login from now on |
 | `quit` | close the app |
 
+## Seed a conductor chat
+
+The profile has no Claude login, so no turn runs. To see a conductor's chat
+(e.g. a long context, FE-178):
+
+1. `node .claude/skills/run-desktop/seed-conductor-chat.mjs <uuid> <cacheRead>
+   <cacheCreate> <input> <dir>/<uuid>.jsonl <leadId> <folder>`. The file must be
+   named `<sessionId>.jsonl`, and its user turns carry the conductor envelope
+   with `<user_request>`, or the app skips it as untitled.
+2. Set up once with `--profile/--home`, create the conductor in the UI (rail:
+   New conductor), quit. Relaunch with `--no-setup --seed-claude <file>` and
+   click **Pull from Claude Code** so the chat is listed.
+3. Quit, then bind it in `<home>/lw.db` (table `agent_session`): set
+   `conductor_id` to the conductor's id and `conductor_project` to the
+   project's uuid on that row. Relaunch with `--no-setup`.
+4. A turn that must run (e.g. Wrap up): `LANEWORK_CLAUDE_BIN` points the app at
+   a stand-in `claude` script in a test run only. It reads stream-json from
+   stdin and appends the assistant lines to the transcript itself.
+
 ## Gotchas
 
 - Slug is `lanework` after setup; routes are `/w/lanework/<screen>`.
