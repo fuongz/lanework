@@ -99,12 +99,23 @@ const isTail = (node: Node) =>
     (node.parentElement?.getAttribute("role") === "textbox" &&
       node.parentElement.lastChild === node));
 
+/**
+ * A caret stop before a chip that starts a line (or the field): Chromium
+ * draws a caret between a line break and a non-editable chip at the end of
+ * the line above, so the user could not reach the spot before the chip.
+ * Never part of the text: {@link serialize} drops it.
+ */
+const CARET_STOP = "\u200B";
+
+const plain = (text: string | null): string =>
+  (text ?? "").replaceAll(CARET_STOP, "");
+
 /** The field's text: a chip is its value, a `<br>` or a new block a line. */
 function serialize(root: Node): string {
   let out = "";
   const walk = (node: Node) => {
     for (const child of node.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE) out += child.textContent ?? "";
+      if (child.nodeType === Node.TEXT_NODE) out += plain(child.textContent);
       else if (isChip(child)) out += child.dataset.value;
       else if (child.nodeName === "BR") {
         if (!isTail(child)) out += "\n";
@@ -127,7 +138,7 @@ function domSignature(root: HTMLElement): string | null {
   let run: string | null = null;
   for (const child of root.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) {
-      run = (run ?? "") + (child.textContent ?? "");
+      run = (run ?? "") + plain(child.textContent);
       continue;
     }
     if (run) parts.push(`t${run}`);
@@ -155,8 +166,22 @@ function pointAt(root: HTMLElement, target: number): [Node, number] {
   const children = [...root.childNodes];
   for (const [index, child] of children.entries()) {
     if (child.nodeType === Node.TEXT_NODE) {
-      const length = child.textContent?.length ?? 0;
-      if (target <= count + length) return [child, target - count];
+      const raw = child.textContent ?? "";
+      const length = plain(raw).length;
+      if (target <= count + length) {
+        // Past `target`'s characters, and past a caret stop right after
+        // them: the caret then sits on the chip's line.
+        let at = 0;
+        let seen = 0;
+        while (
+          at < raw.length &&
+          (seen < target - count || raw[at] === CARET_STOP)
+        ) {
+          if (raw[at] !== CARET_STOP) seen++;
+          at++;
+        }
+        return [child, at];
+      }
       count += length;
     } else if (isChip(child)) {
       count += child.dataset.value?.length ?? 0;
@@ -261,8 +286,14 @@ export const ChipEditor = forwardRef<
     const kept = document.activeElement === node ? selection() : null;
     const made: { node: HTMLElement; spec: ChipSpec; key: number }[] = [];
     node.replaceChildren(
-      ...segments.map((part) => {
-        if ("text" in part) return document.createTextNode(part.text);
+      ...segments.flatMap((part, index) => {
+        const next = segments[index + 1];
+        if ("text" in part)
+          return document.createTextNode(
+            next && "chip" in next && part.text.endsWith("\n")
+              ? part.text + CARET_STOP
+              : part.text,
+          );
         const span = document.createElement("span");
         span.contentEditable = "false";
         span.dataset.value = part.chip.value;
@@ -278,7 +309,7 @@ export const ChipEditor = forwardRef<
                 : "text-muted-foreground",
         );
         made.push({ node: span, spec: part.chip, key: ++chipKeys });
-        return span;
+        return index === 0 ? [document.createTextNode(CARET_STOP), span] : span;
       }),
     );
     // A last line break draws an empty line only with something after it.
