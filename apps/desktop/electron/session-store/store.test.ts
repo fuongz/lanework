@@ -87,7 +87,12 @@ describe("open + migrate", () => {
       )
       .all()
       .map((row) => row.name);
-    assert.deepEqual(tables, ["agent_session", "agent_subagent"]);
+    assert.deepEqual(tables, [
+      "agent_session",
+      "agent_subagent",
+      "routine",
+      "routine_run",
+    ]);
     const mode = store.db.prepare("PRAGMA journal_mode").get();
     assert.equal(String(mode?.journal_mode).toLowerCase(), "wal");
     const timeout = store.db.prepare("PRAGMA busy_timeout").get();
@@ -126,8 +131,12 @@ describe("open + migrate", () => {
       project: "proj-a",
       userAccess: false,
     });
-    // As a file migrated to 3 before 4 existed: every launch locked.
-    store.db.exec("PRAGMA user_version = 3");
+    // As a file migrated to 3 before 4 existed: every launch locked. The
+    // tables later migrations made (5: automations, 8: renamed to routines)
+    // go too, or running them again would find them there.
+    store.db.exec(
+      "DROP TABLE routine_run; DROP TABLE routine; PRAGMA user_version = 3",
+    );
     assert.equal(migrate(store.db), SCHEMA_VERSION);
     assert.equal(store.getSession(launched)?.launchedBy?.userAccess, true);
     assert.equal(store.getSession(own)?.launchedBy, null);

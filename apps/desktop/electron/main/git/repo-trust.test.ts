@@ -37,6 +37,9 @@ function makeRepo(name: string): string {
   git(dir, "init", "-q", "-b", "main");
   git(dir, "config", "user.email", "t@example.com");
   git(dir, "config", "user.name", "T");
+  // A machine that signs every commit (a GPG or 1Password agent) would ask
+  // here, and the test would wait on it until its timeout.
+  git(dir, "config", "commit.gpgsign", "false");
   git(dir, "config", "filter.lfs.clean", "git-lfs clean -- %f");
   writeFileSync(join(dir, "a.txt"), "a\n");
   git(dir, "add", "-A");
