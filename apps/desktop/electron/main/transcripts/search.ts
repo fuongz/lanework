@@ -1,13 +1,11 @@
 // Search across the agents' session transcripts (FE-149): Claude Code's and
 // Codex's JSONL files through the bundled ripgrep, OpenCode's database
-// through SQL. The Sessions search (⌘K on the rail) and the offline MCP's
-// `search_sessions` both call `searchSessions`.
+// through SQL. The Sessions search (⌘K on the rail) calls `searchSessions`;
+// agents search their sessions with lwk's `search_sessions` (FE-161).
 //
-// NOTE: Nothing here imports Electron at the top: the offline MCP server,
-// run under ELECTRON_RUN_AS_NODE, bundles this file. `registerSessionSearch`
+// NOTE: Nothing here imports Electron at the top. `registerSessionSearch`
 // loads Electron, the IPC gate and the project folders only when main calls
-// it, so esbuild drops all three from the MCP's bundle (the bundle-boundary
-// gate, `scripts/audit-electron.mjs`, checks it).
+// it, so `searchSessions` stays usable outside main.
 //
 // Read-only: the CLIs' own files are opened for reading and never written.
 import { readdir, stat } from "node:fs/promises";
@@ -850,7 +848,7 @@ const QUERY_MAX = 500;
  * only. A window's new query aborts its last one.
  *
  * NOTE: Electron, the IPC gate and the project store are imported here, not
- * at the top, so the offline MCP's bundle never takes them. The handler is
+ * at the top, so loading this file loads none of them. The handler is
  * registered a tick after main asks, long before a person can search.
  */
 export function registerSessionSearch(devUrl: string | undefined): void {

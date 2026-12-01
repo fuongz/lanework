@@ -3,8 +3,8 @@
 // index; main resolves the path, as `repo-search.ts` does, so a search never
 // reaches a folder the project does not link.
 //
-// NOTE: The search itself is the kit's (`../kit/structural.ts`, FE-152), so
-// the app, `lwk` and the lanework-kit MCP run one implementation.
+// NOTE: The search itself is `../kit/structural.ts` (FE-152); agents search
+// through the released lwk (FE-161), which has its own implementation.
 import { ipcMain, type WebContents } from "electron";
 import {
   type FileMatch,

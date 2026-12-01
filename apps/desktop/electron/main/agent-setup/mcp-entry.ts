@@ -845,8 +845,8 @@ export async function setLaneworkMcpToolset(
 
 // ── lanework-kit (FE-152) ────────────────────────────────────────────────────
 //
-// A second stdio entry, `lanework-kit`, that runs the kit's MCP server
-// (`dist/electron/mcp-kit/server.cjs`) through its own shim. It needs no
+// A second stdio entry, `lanework-kit`, that runs this build's `lwk mcp`
+// (FE-161) through its own shim. It needs no
 // session and no board: the same entry whether the board's is local, cloud
 // or absent. Each agent's switch is a pref (`prefs.ts`):
 // - On, or never chosen (on by default, FE-161): the entry is added, and on
@@ -865,38 +865,26 @@ export function kitShimPath(): string {
 }
 
 /**
- * The kit's MCP server bundle, `dist/electron/mcp-kit/server.cjs`, outside
- * the asar archive like {@link mcpServerPath}'s.
- */
-export function kitServerPath(mainDir: string = __dirname): string {
-  return join(mainDir, "..", "mcp-kit", "server.cjs").replace(
-    `app.asar${sep}`,
-    `app.asar.unpacked${sep}`,
-  );
-}
-
-/**
  * The kit's shim, rewritten on every launch like {@link buildMcpShim}'s.
  *
  * It runs this build's `lwk mcp` (FE-161): the Rust kit, which asks this
- * app's socket first and otherwise searches in-process. A build without lwk
- * (`lwk` absent) runs the TS server bundle as before.
+ * app's socket first and otherwise searches in-process. The TS kit it used
+ * to fall back to is gone, so a build without lwk writes a shim that says
+ * so and exits instead of a server that cannot start.
  *
  * NOTE: No `cd`: the server's scope is the folder the agent starts it in.
  * `LANEWORK_HOME` is pinned so it finds this app's socket
  * (`<app home>/run/kit.sock`).
  */
 export function buildKitShim(options: {
-  execPath: string;
-  serverPath: string;
   home: string;
-  lwkPath?: string | null;
+  lwkPath: string | null;
 }): string {
   const run = options.lwkPath
     ? [`exec ${shellQuote(options.lwkPath)} mcp "$@"`]
     : [
-        "export ELECTRON_RUN_AS_NODE=1",
-        `exec ${shellQuote(options.execPath)} ${shellQuote(options.serverPath)} "$@"`,
+        "echo 'lanework-kit: this Lanework build has no lwk binary.' >&2",
+        "exit 1",
       ];
   return [
     "#!/bin/sh",
@@ -913,9 +901,7 @@ export function buildKitShim(options: {
  *
  * @throws When this copy of the app may not write it ({@link shimRefusal}).
  */
-async function writeKitShim(
-  execPath: string = process.execPath,
-): Promise<string> {
+async function writeKitShim(): Promise<string> {
   const refusal = currentShimRefusal();
   if (refusal) throw new Error(shimRefusalMessage(refusal));
   const path = kitShimPath();
@@ -924,8 +910,6 @@ async function writeKitShim(
   await writeFile(
     path,
     buildKitShim({
-      execPath,
-      serverPath: kitServerPath(),
       home: appHomeDir(),
       lwkPath: existsSync(lwk) ? lwk : null,
     }),

@@ -1,6 +1,6 @@
 // The kit's socket (FE-152): lanework-kit's tools served by the running app,
-// so `lwk` and the lanework-kit MCP server get the app's warm fff index and
-// its natives instead of cold ones of their own.
+// so `lwk` and the lanework-kit MCP server get the app's warm `lwk serve`
+// and the project's linked folders instead of a cold engine of their own.
 //
 // Where: `<app home>/run/kit.sock` (`~/.lanew/run/kit.sock`). The app makes
 // it at startup and removes it at quit. The folder is 0700 and the socket
@@ -22,59 +22,40 @@
 // - `id`: a string or a number, echoed back; null when the line was not
 //   JSON or had none.
 // - `method`: `find_files`, `search_text`, `search_structural`,
-//   `list_files`, `search_sessions` (the kit's tools, `../kit/core.ts`), or
-//   `ping`, answered `{"methods": [...]}`.
+//   `list_files`, `search_sessions` (the kit's tools, `LWK_TOOL_METHODS` in
+//   `./lwk-serve.ts`), or `ping`, answered `{"methods": [...]}`.
 // - `params`: the tool's own params, plus `cwd` (required, absolute: the
 //   default folder) and `roots` (optional, absolute: narrows the scope).
 //   The scope is `cwd` and, when `cwd` is inside a project's linked folder,
 //   every folder of that project; `roots`, when given, must each lie inside
 //   that scope and replace it.
-// - `error.code`: a `KitErrorCode` (`invalid`, `scope`, `not_found`,
+// - `error.code`: a {@link KitErrorCode} (`invalid`, `scope`, `not_found`,
 //   `unavailable`, `timeout`, `aborted`, `busy`, `internal`).
+// - `note`: from lwk, when it changed the ask.
 //
-// - `note`: only from lwk (see Backends), when it changed the ask.
+// lwk answers every call (FE-161): once the scope is resolved, the call goes
+// to the app's lwk client (`./lwk-serve.ts`) with the tool's params plus
+// `cwd` and `roots` set to the resolved scope, and lwk's answer and errors
+// are served as they are. Without an lwk client every call fails
+// `unavailable`.
 //
-// Backends (FE-158, FE-161): once the scope is resolved, a call goes to the
-// TS kit (`ts`), to `lwk` through the app's lwk client (`lwk`, its answer
-// and errors served as they are), or to both: `shadow` serves the TS answer
-// and asks lwk in the background, `lwk-shadow` (the default) serves lwk's
-// and runs the TS kit in the background; the two are compared in
-// `./kit-shadow.ts`. lwk gets the tool's params plus `cwd` and
-// `roots` set to the resolved scope. The backend is not a user setting yet:
-// `LANEWORK_KIT_BACKEND`, else `backend` in `<app home>/kit.json`
-// (`{"backend": "shadow"}`), else {@link DEFAULT_KIT_BACKEND}; the file is
-// read again at most every {@link BACKEND_TTL_MS}. Without an lwk client it
-// is always `ts`.
+// NOTE: The TS kit and the `ts`, `shadow` and `lwk-shadow` backends are gone
+// (FE-161), and so is the backend switch: an old `<app home>/kit.json` or
+// `LANEWORK_KIT_BACKEND` is not read.
 //
 // Limits: a request line over 1 MB closes the connection; more than
 // {@link INFLIGHT_PER_CONNECTION} calls on one connection, or
 // {@link INFLIGHT_MAX} in all, are answered `busy`. A client that
-// disconnects aborts its calls (their rg children are killed).
+// disconnects aborts its calls (lwk-serve cancels them).
 //
 // NOTE: Nothing here imports Electron; `index.ts` starts it and closes it at
 // quit.
-import { chmod, lstat, mkdir, readFile, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, realpath, stat, unlink } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
-import { dirname, isAbsolute, join } from "node:path";
-import {
-  isKitMethod,
-  isWithin,
-  KIT_METHODS,
-  type KitContext,
-  KitError,
-  type KitNatives,
-  realRoots,
-  toKitError,
-} from "../kit";
-import {
-  createKitShadow,
-  type KitShadow,
-  kitShadowLogPath,
-  timed,
-} from "./kit-shadow";
-// Types only: the lwk client is handed in, so this module (which the
-// lanework-kit MCP server bundles) never loads lwk-serve.
-import type { LwkAnswer, LwkMode, LwkToolMethod } from "./lwk-serve";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, parse, relative, sep } from "node:path";
+// Types only: the lwk client is handed in, so tests can give their own.
+import type { LwkAnswer, LwkToolMethod } from "./lwk-serve";
 import { appHomeDir } from "./paths";
 
 /** The longest request line taken, in bytes. */
@@ -92,56 +73,116 @@ const SOCKET_PATH_MAX = 103;
 /** How long a probe of an existing socket waits for it to answer. */
 const PROBE_MS = 500;
 
-/** The most the TS kit runs in the background of an lwk answer (FE-161). */
-const TS_SHADOW_MS = 15_000;
+/** The kit's tool methods, as `lwk serve` names them (`LWK_TOOL_METHODS`). */
+const KIT_METHODS: readonly LwkToolMethod[] = [
+  "find_files",
+  "search_text",
+  "search_structural",
+  "list_files",
+  "search_sessions",
+];
 
-/** How long a read of `kit.json`'s backend is reused. */
-const BACKEND_TTL_MS = 5_000;
+const isKitMethod = (name: unknown): name is LwkToolMethod =>
+  (KIT_METHODS as readonly unknown[]).includes(name);
 
-/** Where a call goes once its scope is resolved (FE-158). */
-export const KIT_BACKENDS = ["ts", "shadow", "lwk", "lwk-shadow"] as const;
-export type KitBackend = (typeof KIT_BACKENDS)[number];
-/** The backend with no env or `kit.json` saying otherwise (FE-161). */
-export const DEFAULT_KIT_BACKEND: KitBackend = "lwk-shadow";
+/**
+ * Why a call failed: the kit contract's `errorCodes`.
+ *
+ * - `invalid`: the params are wrong.
+ * - `scope`: the folder is outside the allowed roots.
+ * - `not_found`: the folder does not exist.
+ * - `unavailable`: lwk is missing or cannot answer.
+ * - `timeout`: the search ran out of time before any match.
+ * - `aborted`: the caller went away.
+ * - `busy`: too many calls at once (the socket only).
+ * - `internal`: anything else.
+ */
+export type KitErrorCode =
+  | "invalid"
+  | "scope"
+  | "not_found"
+  | "unavailable"
+  | "timeout"
+  | "aborted"
+  | "busy"
+  | "internal";
 
-const isBackend = (value: unknown): value is KitBackend =>
-  (KIT_BACKENDS as readonly unknown[]).includes(value);
+const KIT_ERROR_CODES: readonly string[] = [
+  "invalid",
+  "scope",
+  "not_found",
+  "unavailable",
+  "timeout",
+  "aborted",
+  "busy",
+  "internal",
+];
 
-/** The kit's internal flags: `<app home>/kit.json`. */
-export function kitFlagsPath(home = appHomeDir()): string {
-  return join(home, "kit.json");
+export class KitError extends Error {
+  constructor(
+    readonly code: KitErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "KitError";
+  }
+}
+
+/** Any error as a {@link KitError}, its message kept readable. */
+function toKitError(error: unknown, signal?: AbortSignal): KitError {
+  if (error instanceof KitError) return error;
+  if (signal?.aborted) return new KitError("aborted", "The call was aborted.");
+  return new KitError(
+    "internal",
+    error instanceof Error ? error.message : String(error),
+  );
 }
 
 /**
- * The backend now in force: `LANEWORK_KIT_BACKEND`, else `kit.json`'s
- * `backend`, else `ts`. An unknown value is `ts`, warned once.
+ * `path`'s real path, or null when it does not exist or cannot be read.
+ *
+ * @throws Never.
  */
-function backendReader(home: string | undefined): () => Promise<KitBackend> {
-  let cached: { value: KitBackend; at: number } | null = null;
-  const warned = new Set<string>();
-  const pick = (value: unknown, where: string): KitBackend | null => {
-    if (value === undefined || value === null || value === "") return null;
-    if (isBackend(value)) return value;
-    const key = `${where}=${String(value)}`;
-    if (!warned.has(key)) {
-      warned.add(key);
-      console.warn(`[kit-socket] unknown kit backend ${key}; using ts`);
-    }
-    return "ts";
-  };
-  return async () => {
-    const env = pick(process.env.LANEWORK_KIT_BACKEND, "LANEWORK_KIT_BACKEND");
-    if (env) return env;
-    if (cached && Date.now() - cached.at < BACKEND_TTL_MS) return cached.value;
-    const saved = await readFile(kitFlagsPath(home), "utf8")
-      .then((text) => (JSON.parse(text) as { backend?: unknown }).backend)
-      .catch(() => undefined);
-    cached = {
-      value: pick(saved, "kit.json backend") ?? DEFAULT_KIT_BACKEND,
-      at: Date.now(),
-    };
-    return cached.value;
-  };
+async function real(path: string): Promise<string | null> {
+  try {
+    return await realpath(path);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `path` is `root` or inside it; both already real. */
+export function isWithin(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  if (rel === "") return true;
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/** Whether `path` (real) is too broad to be a root: `/` or the home folder. */
+async function tooBroad(path: string): Promise<boolean> {
+  if (parse(path).root === path) return true;
+  const home = await real(homedir());
+  return home !== null && home === path;
+}
+
+/**
+ * The real paths of `roots` that exist and are folders, without duplicates.
+ * A root that is the file-system root or the home folder itself is too
+ * broad to search, and is left out.
+ *
+ * @throws {KitError} `invalid` when a root is not absolute.
+ */
+export async function realRoots(roots: readonly string[]): Promise<string[]> {
+  const out = new Set<string>();
+  for (const root of roots) {
+    if (!isAbsolute(root))
+      throw new KitError("invalid", `A root must be an absolute path: ${root}`);
+    const found = await real(root);
+    if (!found) continue;
+    const info = await stat(found).catch(() => null);
+    if (info?.isDirectory() && !(await tooBroad(found))) out.add(found);
+  }
+  return [...out];
 }
 
 /** lwk-serve's codes in the kit's; `cancelled` is the caller going away. */
@@ -152,21 +193,9 @@ function lwkError(error: unknown): KitError {
   };
   const text = typeof message === "string" ? message : String(error);
   if (code === "cancelled") return new KitError("aborted", text);
-  return toKitError(
-    typeof code === "string" &&
-      [
-        "invalid",
-        "scope",
-        "not_found",
-        "unavailable",
-        "timeout",
-        "aborted",
-        "busy",
-        "internal",
-      ].includes(code)
-      ? new KitError(code as KitError["code"], text)
-      : new KitError("internal", text),
-  );
+  return typeof code === "string" && KIT_ERROR_CODES.includes(code)
+    ? new KitError(code as KitErrorCode, text)
+    : new KitError("internal", text);
 }
 
 /** The socket's path: `<app home>/run/kit.sock`. */
@@ -182,11 +211,9 @@ export interface KitSocketOptions {
    * project `cwd` is in. None when unset.
    */
   rootsFor?: (cwd: string) => Promise<string[]>;
-  /** The kit's natives; the app's own when unset. */
-  natives?: KitNatives;
   /**
-   * The app's lwk client (`lwk-serve.ts`), for the `shadow` and `lwk`
-   * backends; every call goes to the TS kit when unset.
+   * The app's lwk client (`lwk-serve.ts`); every call fails `unavailable`
+   * when unset.
    */
   lwk?: {
     call: (
@@ -194,16 +221,7 @@ export interface KitSocketOptions {
       params: Record<string, unknown>,
       signal?: AbortSignal,
     ) => Promise<LwkAnswer>;
-    /** Its Power mode. */
-    mode?: () => LwkMode;
   };
-  /**
-   * The app home `kit.json` and the shadow log are under; {@link appHomeDir}
-   * when unset.
-   */
-  home?: string;
-  /** The backend for each call; read from the env and `kit.json` when unset. */
-  backend?: () => KitBackend | Promise<KitBackend>;
 }
 
 export interface KitSocket {
@@ -300,23 +318,22 @@ function line(
 }
 
 /**
- * The caller's {@link KitContext} from a request's `cwd` and `roots`.
+ * The caller's scope from a request's `cwd` and `roots`: `cwd` and the
+ * roots lwk may search.
  *
  * @throws {KitError} `invalid` for a missing or relative `cwd` or bad
  *   `roots`; `scope` for a root outside what `cwd` may reach.
  */
-async function contextOf(
+async function scopeOf(
   params: Record<string, unknown>,
   options: KitSocketOptions,
-  signal: AbortSignal,
-): Promise<KitContext> {
+): Promise<{ cwd: string; roots: string[] }> {
   const { cwd, roots } = params;
   if (typeof cwd !== "string" || !isAbsolute(cwd))
     throw new KitError("invalid", "params.cwd must be an absolute path.");
   const linked = options.rootsFor ? await options.rootsFor(cwd) : [];
   const scope = [cwd, ...linked];
-  if (roots === undefined || roots === null)
-    return { cwd, roots: scope, signal, natives: options.natives };
+  if (roots === undefined || roots === null) return { cwd, roots: scope };
   if (
     !Array.isArray(roots) ||
     roots.length === 0 ||
@@ -336,7 +353,7 @@ async function contextOf(
         `${root} is outside this project's folders (${allowed.join(", ")}).`,
       );
   }
-  return { cwd, roots: roots as string[], signal, natives: options.natives };
+  return { cwd, roots: roots as string[] };
 }
 
 /**
@@ -362,14 +379,6 @@ export async function startKitSocket(
   }
 
   const lwk = options.lwk;
-  const backendOf = options.backend ?? backendReader(options.home);
-  let shadow: KitShadow | null = null;
-  const shadowLog = (): KitShadow => {
-    shadow ??= createKitShadow({
-      logFile: kitShadowLogPath(options.home),
-    });
-    return shadow;
-  };
 
   let inflight = 0;
   const connections = new Set<Socket>();
@@ -401,9 +410,7 @@ export async function startKitSocket(
       }
       const { id, method, params } = request as Record<string, unknown>;
       if (method === "ping")
-        return send(
-          line(id, { result: { methods: Object.keys(KIT_METHODS) } }),
-        );
+        return send(line(id, { result: { methods: [...KIT_METHODS] } }));
       if (!isKitMethod(method))
         return send(
           line(id, {
@@ -431,82 +438,28 @@ export async function startKitSocket(
           roots: _roots,
           ...rest
         } = params as Record<string, unknown>;
-        const ctx = await contextOf(
-          params as Record<string, unknown>,
-          options,
-          controller.signal,
-        );
-        const backend: KitBackend = lwk
-          ? await Promise.resolve(backendOf()).catch(() => "ts" as const)
-          : "ts";
-        const lwkParams = {
-          ...rest,
-          // The TS kit's fff always ranks with git signals; lwk only when
-          // asked (BE-04), so ask, or the two orders differ.
-          ...(method === "find_files" && rest.git === undefined
-            ? { git: true }
-            : {}),
-          cwd: ctx.cwd,
-          roots: [...(ctx.roots ?? [ctx.cwd])],
-        };
-        if (lwk && backend === "lwk-shadow") {
-          // FE-161: lwk answers; the TS kit runs the same call in the
-          // background, bounded, and the two are compared and logged. When
-          // lwk cannot answer at all (no binary, crashed past its backoff)
-          // the TS answer is served instead.
-          const answered = lwk.call(method, lwkParams, controller.signal);
-          const background = {
-            ...ctx,
-            signal: AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(TS_SHADOW_MS),
-            ]),
-          };
-          const tsRun = KIT_METHODS[method](rest, background);
-          tsRun.catch(() => {});
-          try {
-            shadowLog().compare(
-              method,
-              lwkParams,
-              timed(async () => ({ result: await tsRun })),
-              () => answered,
-              controller.signal,
-              "lwk",
-            );
-          } catch (error) {
-            console.warn("[kit-socket] shadow failed to start", error);
-          }
-          const answer = await answered.catch((error: unknown) => {
-            const kitError = lwkError(error);
-            if (kitError.code !== "unavailable") throw kitError;
-            return null;
+        const scope = await scopeOf(params as Record<string, unknown>, options);
+        if (!lwk)
+          throw new KitError("unavailable", "This Lanework build has no lwk.");
+        const answer = await lwk
+          .call(
+            method,
+            {
+              ...rest,
+              // lwk ranks with git signals only when asked (BE-04); the app
+              // has always asked, as the shadow week served it (FE-161).
+              ...(method === "find_files" && rest.git === undefined
+                ? { git: true }
+                : {}),
+              cwd: scope.cwd,
+              roots: scope.roots,
+            },
+            controller.signal,
+          )
+          .catch((error: unknown) => {
+            throw lwkError(error);
           });
-          send(line(id, answer ?? { result: await tsRun }));
-          return;
-        }
-        if (lwk && backend === "lwk") {
-          const answer = await lwk
-            .call(method, lwkParams, controller.signal)
-            .catch((error: unknown) => {
-              throw lwkError(error);
-            });
-          send(line(id, answer));
-          return;
-        }
-        const run = KIT_METHODS[method](rest, ctx);
-        if (lwk && backend === "shadow")
-          try {
-            shadowLog().compare(
-              method,
-              lwkParams,
-              timed(async () => ({ result: await run })),
-              (signal) => lwk.call(method, lwkParams, signal),
-              controller.signal,
-            );
-          } catch (error) {
-            console.warn("[kit-socket] shadow failed to start", error);
-          }
-        send(line(id, { result: await run }));
+        send(line(id, answer));
       } catch (error) {
         send(line(id, { error: toKitError(error, controller.signal) }));
       } finally {
@@ -571,7 +524,6 @@ export async function startKitSocket(
       closed = true;
       for (const socket of connections) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      await shadow?.flush();
       // Only ours: another instance may have taken the path since.
       const now = await lstat(path).catch(() => null);
       if (now?.isSocket() && now.ino === made.ino)

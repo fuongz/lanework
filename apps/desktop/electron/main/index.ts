@@ -38,7 +38,6 @@ import {
   type TeamLead,
 } from "../../shared/orchestration";
 import { installControlCli } from "../control/install";
-import { isWithin, realRoots } from "../kit";
 import { registerAgentConfig } from "./agent-config";
 import { registerAgentSetup } from "./agent-setup";
 import { installLwk } from "./agent-setup/lwk-install";
@@ -75,7 +74,12 @@ import { registerHarness } from "./harness";
 import { registerInstructions } from "./instructions";
 import { broadcast, handle } from "./ipc";
 import { jevMain } from "./jev";
-import { type KitSocket, startKitSocket } from "./kit-socket";
+import {
+  isWithin,
+  type KitSocket,
+  realRoots,
+  startKitSocket,
+} from "./kit-socket";
 import { lwkServe, shutdownLwkServe } from "./lwk-serve";
 import { registerMemory } from "./memory";
 import { installMenu } from "./menu";
@@ -639,11 +643,9 @@ app
     registerFileFinder(devUrl);
     registerStructuralSearch(devUrl);
     // FE-152: the kit's tools for `lwk` and the lanework-kit MCP server, on
-    // a 0600 unix socket in the app home, with the warm fff index above.
-    // FE-158: the socket's `shadow` and `lwk` backends (LANEWORK_KIT_BACKEND
-    // or `kit.json`) go through the app's lwk client, which runs as Settings
-    // → Power saver says: the saved mode now, a change when it is saved
-    // (`conversation/index.ts`).
+    // a 0600 unix socket in the app home. FE-161: every call goes through
+    // the app's lwk client, which runs as Settings → Power saver says: the
+    // saved mode now, a change when it is saved (`conversation/index.ts`).
     void savedLwkMode()
       .then((mode) => lwkServe().setMode(mode))
       .catch((error: unknown) =>

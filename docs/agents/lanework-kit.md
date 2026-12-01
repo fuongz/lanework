@@ -8,8 +8,12 @@ Fast, read-only code search that ships with the Lanework desktop app, from
   a switch per harness in **Settings → Harness → Lanework Kit**.
 - **`lwk`**, a command-line tool at `~/.lanew/bin/lwk`.
 
-Both answer through the app when it is running and on their own when it is
-not. How it is wired: [architecture](../architecture/lanework-kit.md).
+Both are `lwk`, the Rust kit (`lanework-kit` runs `lwk mcp`). They answer
+through the app when it is running (its warm `lwk serve`, scoped to the
+project's linked folders) and on their own when it is not; the results are
+the same either way. Every conversation the app starts gets the server and a
+short hint to search with it. How it is wired:
+[architecture](../architecture/lanework-kit.md).
 
 ## When to use it instead of Grep/Glob
 

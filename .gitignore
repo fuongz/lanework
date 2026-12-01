@@ -31,5 +31,3 @@ mise.local.toml
 .env
 .wrangler/
 
-# FE-152: cargo build output of the native lwk (apps/desktop/lwk).
-apps/desktop/lwk/target/

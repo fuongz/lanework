@@ -13,7 +13,7 @@
 //   lanework-kit does), then sent through `../control/client.ts` exactly as
 //   the CLI sends it: sessions actions with the sessions token, run actions
 //   with the control token. The app's parsers stay the judge.
-// - Hand-rolled like `../mcp-kit/server.ts`: no SDK or zod at run time.
+// - Hand-rolled: no SDK or zod at run time.
 // - A refused or failed call answers `isError: true` with the server's
 //   message, never a JSON-RPC error; only an unknown method or tool is one.
 //

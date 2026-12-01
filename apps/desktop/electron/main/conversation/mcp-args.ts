@@ -3,7 +3,7 @@
 //
 // Which conversations need them is `mcp-binding.ts`.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { SESSIONS_ENV } from "../../../shared/conductor-sessions";
 import { CONTROL_ENV } from "../../../shared/orchestration";
@@ -168,34 +168,22 @@ export interface KitMcp {
 }
 
 /**
- * This build's `lwk mcp` for an agent process, or null (FE-158).
+ * This build's `lwk mcp` for an agent process, or null when this build
+ * carries no lwk binary (FE-158).
  *
  * The `lanework-kit` entry in the agents' user config runs the INSTALLED
  * app's shim, so a conversation started by the Preview (or any build but the
- * one the shim points at) would search through another app's kit.sock.
- * Unless the kit backend is `ts`, the app overrides that entry for the
- * processes it starts with its own lwk, whose socket is this app's home. The
- * backend is read as `kit-socket.ts` reads it: `LANEWORK_KIT_BACKEND`, else
- * `backend` in `<app home>/kit.json`, else `lwk-shadow` (FE-161).
+ * one the shim points at) would search through another app's kit.sock. The
+ * app overrides that entry for the processes it starts with its own lwk,
+ * whose socket is this app's home.
+ *
+ * NOTE: Since FE-161 lwk is the only kit, so an old `backend` in
+ * `<app home>/kit.json` or `LANEWORK_KIT_BACKEND` no longer turns it off.
  */
 export function kitMcpFor(
   home = appHomeDir(),
   command = lwkBinaryPath(),
 ): KitMcp | null {
-  let backend: unknown = process.env.LANEWORK_KIT_BACKEND;
-  if (!backend) {
-    try {
-      backend = (
-        JSON.parse(readFileSync(join(home, "kit.json"), "utf8")) as {
-          backend?: unknown;
-        }
-      ).backend;
-    } catch {
-      backend = undefined;
-    }
-  }
-  // FE-161: every backend but `ts` answers from lwk or compares it.
-  if (backend === "ts") return null;
   return existsSync(command) ? { command, home } : null;
 }
 

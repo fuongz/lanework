@@ -1,5 +1,6 @@
-// Structural search (FE-151), Electron-free for the kit (FE-152): an
-// ast-grep pattern over a folder's files.
+// Structural search (FE-151): an ast-grep pattern over a folder's files,
+// for the app's own search page (`../main/structural-search.ts`). Agents'
+// structural search is lwk's since FE-161.
 //
 // The files are fs-kit's list (`.gitignore` respected), kept to the
 // languages ast-grep parses here. Each one is read and parsed off the main
@@ -9,9 +10,6 @@
 // NOTE: Not `findInFiles`. It is about as fast, but runs to the end of its
 // paths with no way to stop it, and the caps, the size limit and the abort
 // all need to cut in between files.
-//
-// NOTE: `../main/structural-search.ts` still holds a copy of this core for
-// its IPC handler; it should import `searchStructuralIn` from here instead.
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
