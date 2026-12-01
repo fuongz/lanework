@@ -42,6 +42,7 @@ import {
 import {
   ReadOnlyBadge,
   StatusPill,
+  TaskBadge,
   TaskRow,
 } from "#/components/shared/orchestration/task-row";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
@@ -559,7 +560,33 @@ function WorkerRow({
       mark={<StepMark task={task} number={number} />}
       title={task.title}
       tip={`${task.title} (${task.id})`}
-      badge={task.files.length === 0 && <ReadOnlyBadge />}
+      badge={
+        (task.files.length === 0 || task.adoptedNote) && (
+          <>
+            {task.files.length === 0 && <ReadOnlyBadge />}
+            {/* Seen on the folded row too: why it is done without a merge. */}
+            {task.adoptedNote && (
+              <Tip label={`Marked done by hand: ${task.adoptedNote}`}>
+                <span className="inline-flex">
+                  <TaskBadge
+                    tone="text-muted-foreground"
+                    icon={
+                      <HugeiconsIcon
+                        icon={CheckmarkCircle02Icon}
+                        className="size-3"
+                        strokeWidth={2.2}
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    By hand
+                  </TaskBadge>
+                </span>
+              </Tip>
+            )}
+          </>
+        )
+      }
       trailing={
         <>
           {/* Model and effort as one outlined pill, as the proposal card's. */}
@@ -1236,12 +1263,15 @@ export function RunPanel({
                   : "."}{" "}
                 The lead's turn stops too. Their worktrees are kept so you can
                 review the work, and the run ends as stopped. A stopped run
-                cannot be resumed; to hold it for a while, pause it instead.
+                cannot be resumed;{" "}
+                {run.status === "paused"
+                  ? "leave it paused to come back to it later."
+                  : "to hold it for a while, pause it instead."}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy === "stop"}>
-                Keep running
+                {run.status === "paused" ? "Keep paused" : "Keep running"}
               </AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
