@@ -7,6 +7,11 @@ import {
   registerIsland,
   setIslandOpen,
 } from "./island";
+import {
+  currentProjectSlug,
+  markNotificationReadByKey,
+  recordNotification,
+} from "./notification-history";
 import { playNotifySound } from "./notify.sound";
 
 export type NotifyType = "success" | "error" | "warning" | "info" | "loading";
@@ -38,10 +43,17 @@ export interface NotifyOptions {
   duration?: number;
   /** Reuse an id so repeated calls from one place update one toast. */
   id?: string;
+  /**
+   * The project slug the toast is about, for its Inbox entry (FE-200). Absent
+   * means the project open when it fired; null means app-wide. Name it when
+   * the work outlives the page, such as a push that may end after the user
+   * moved to another project.
+   */
+  project?: string | null;
 }
 
 /** A change to the live toast; a key present, even as undefined, replaces. */
-export interface NotifyPatch extends Omit<NotifyOptions, "id"> {
+export interface NotifyPatch extends Omit<NotifyOptions, "id" | "project"> {
   type?: NotifyType;
   title?: string;
 }
@@ -66,6 +78,8 @@ export interface Toast {
   duration: number;
   /** How many identical calls in a row it stands for: "×3". */
   count: number;
+  /** The project its Inbox entry belongs to, fixed when it was shown. */
+  projectSlug: string | null;
 }
 
 /** The one live toast, for its renders. */
@@ -162,7 +176,7 @@ function expire(): void {
   const toast = useNotify.getState().toast;
   if (!toast) return;
   if (isSticky(toast)) setIslandOpen(NOTIFY_ISLAND_ID, false);
-  else dismiss(toast.id);
+  else closeToast(toast.id);
 }
 
 function hold(next: boolean): void {
@@ -173,6 +187,43 @@ function hold(next: boolean): void {
     stopTimer();
     remaining = Math.max(0, remaining - (Date.now() - startedAt));
   } else runTimer();
+}
+
+// ── The history ────────────────────────────────────────────────────────────
+//
+// Every toast goes to the Inbox's history (FE-200), keyed by its id: a repeat
+// or a change of words bumps the one entry. A toast the user closed (✕,
+// Escape, a button) is read; one its timer took away is not.
+
+/**
+ * This run's stamp in each toast's key. The ids count up from 1 at every
+ * launch, and an unread `notify-3` from yesterday is not today's `notify-3`.
+ */
+const RUN = Date.now().toString(36);
+
+function toastKey(id: string): string {
+  return `toast:${RUN}:${id}`;
+}
+
+/**
+ * Record the toast, or bump its entry.
+ *
+ * NOTE: Not while it is loading. A spinner is a step on the way, and the
+ * result it turns into is what the history keeps; recording both would count
+ * every `notify.promise` twice.
+ */
+function remember(toast: Toast): void {
+  if (toast.type === "loading") return;
+  recordNotification({
+    source: "toast",
+    kind: toast.type,
+    tone: toast.type,
+    title: toast.title,
+    description: toast.description,
+    projectSlug: toast.projectSlug,
+    route: null,
+    dedupeKey: toastKey(toast.id),
+  });
 }
 
 // ── The island content ─────────────────────────────────────────────────────
@@ -216,6 +267,9 @@ function publish(toast: Toast | null, reopen: boolean): void {
     open: panel,
     swapKey: `${toast.id}:${toast.type}:${toast.title}`,
     progress: toast.progress,
+    // Notify records its own history, with the words the island's renders do
+    // not carry.
+    history: false,
     onEscape: () => dismiss(),
     onHold: hold,
   });
@@ -256,6 +310,11 @@ function show(
     progress: clampProgress(options.progress),
     duration: options.duration ?? NOTIFY_DURATION_MS,
     count: 1,
+    // The caller's project, else the one open now: a toast mostly answers
+    // what the user just did there. Fixed here, so a patch that lands after
+    // the user moved on still files under the project it began in.
+    projectSlug:
+      options.project !== undefined ? options.project : currentProjectSlug(),
   };
   const repeat =
     current !== null &&
@@ -273,6 +332,9 @@ function show(
   restartTimer(next);
   if (!moved || current?.type !== next.type) playNotifySound(next.type);
   speak(next);
+  // The same id moving on records only a new status or title, as a patch.
+  if (!moved || current?.type !== next.type || current?.title !== next.title)
+    remember(next);
   return next.id;
 }
 
@@ -299,14 +361,27 @@ function apply(id: string, patch: NotifyPatch): void {
   // hundred milliseconds would chirp and talk over everything.
   if (status) playNotifySound(next.type);
   if (status || words) speak(next);
+  if (status || next.title !== current.title) remember(next);
 }
 
 /**
- * Close the toast.
+ * The user closed the toast (✕ or Escape): close it, and mark its history
+ * entry read.
  *
  * @param id close only if it is still this toast; none closes whatever shows.
  */
 export function dismiss(id?: string): void {
+  const current = useNotify.getState().toast;
+  if (!current || (id !== undefined && id !== current.id)) return;
+  markNotificationReadByKey(toastKey(current.id));
+  closeToast(current.id);
+}
+
+/**
+ * Take the toast off the island. Its history entry stays as it was: a timer
+ * or a caller closing it is not the user reading it.
+ */
+function closeToast(id?: string): void {
   const current = useNotify.getState().toast;
   if (!current || (id !== undefined && id !== current.id)) return;
   stopTimer();
@@ -327,12 +402,14 @@ function isThenable<T>(value: unknown): value is PromiseLike<T> {
  * keeps offering the thing that was just done.
  */
 export async function press(id: string, button: NotifyButton): Promise<void> {
+  // A press answers the toast: it was read, whatever it turns into.
+  markNotificationReadByKey(toastKey(id));
   const result = button.onClick();
   const patch = isThenable<NotifyClickResult>(result) ? await result : result;
   // A newer toast took the island while the click was settling: leave it.
   if (useNotify.getState().toast?.id !== id) return;
   if (patch) apply(id, { action: undefined, secondary: undefined, ...patch });
-  else dismiss(id);
+  else closeToast(id);
 }
 
 function message<T>(
@@ -376,8 +453,11 @@ export function notify(
  */
 notify.update = (id: string, patch: NotifyPatch): void => apply(id, patch);
 
-/** Close the toast with this id, or whichever is live. */
-notify.dismiss = (id?: string): void => dismiss(id);
+/**
+ * Close the toast with this id, or whichever is live. A caller closing it
+ * leaves its history entry unread.
+ */
+notify.dismiss = (id?: string): void => closeToast(id);
 
 /**
  * One toast from loading to its result.

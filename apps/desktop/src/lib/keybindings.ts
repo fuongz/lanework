@@ -6,7 +6,8 @@
 // AND here — `where` names the file, so the two can be checked.
 //
 // Keys are spelled the macOS way. The renderer's handlers take Ctrl for ⌘ off
-// macOS (all but ⌘⇧M).
+// macOS (all but ⌘⇧M, and ⇧⌘I, which is macOS only: Ctrl+Shift+I is the
+// View menu's Toggle Developer Tools elsewhere).
 
 interface Keybinding {
   /** "Area: Action", the way the list sorts and reads. */
@@ -266,6 +267,12 @@ export const KEYBINDINGS: Keybinding[] = [
     where: "xterm-pane.tsx",
   },
 
+  {
+    command: "Inbox: Open Inbox",
+    keys: ["⇧⌘I"],
+    when: "In a project (macOS)",
+    where: "app-sidebar.tsx",
+  },
   {
     command: "Issues: New Issue",
     keys: ["⌘N"],

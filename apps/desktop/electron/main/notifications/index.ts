@@ -15,6 +15,7 @@ import {
 } from "../../../shared/notifications";
 import { APP_DISPLAY_NAME } from "../channel";
 import { handle } from "../ipc";
+import { recordNotification } from "./history";
 import { seenAt, unseenPullCounts } from "./unseen-pulls";
 
 const settingsFile = () => join(app.getPath("userData"), "notifications.json");
@@ -93,12 +94,18 @@ interface NotifyOptions {
 
 /**
  * Show a notification, unless its kind is off or a focused window already
- * shows what it is about.
+ * shows what it is about. Any kind that is on is recorded in the Inbox's
+ * history, shown or not.
  */
 export async function notify(options: NotifyOptions): Promise<void> {
-  if (!Notification.isSupported()) return;
   if (!(await notificationsOn(options.kind))) return;
-  const shown = [targetPath(options.target), ...(options.onScreen ?? [])];
+  const route = targetPath(options.target);
+  // NOTE: Recorded before the support and focus checks (FE-200): the Inbox
+  // keeps what a focused window skipped, and what an OS without
+  // notifications could not show.
+  remember(options, route);
+  if (!Notification.isSupported()) return;
+  const shown = [route, ...(options.onScreen ?? [])];
   if (
     BrowserWindow.getFocusedWindow() &&
     location !== null &&
@@ -106,6 +113,24 @@ export async function notify(options: NotifyOptions): Promise<void> {
   )
     return;
   deliver(options.title, options.body, options.target);
+}
+
+/** Add an OS notification to the Inbox's history (FE-200). */
+function remember(options: NotifyOptions, route: string): void {
+  try {
+    recordNotification({
+      source: "os",
+      kind: options.kind,
+      tone: "info",
+      title: options.title,
+      ...(options.body ? { description: options.body } : {}),
+      projectSlug: options.target.slug,
+      route,
+    });
+  } catch (error) {
+    // An app database that cannot open must not cost the notification.
+    console.error("Unable to record a notification:", error);
+  }
 }
 
 /**

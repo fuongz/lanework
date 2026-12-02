@@ -1,6 +1,7 @@
 import { MultiplicationSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useRef } from "react";
+import { NotifyIcon } from "#/components/shared/common/notify-icon";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import type { IslandRenderContext } from "#/stores/island";
@@ -14,7 +15,6 @@ import {
   type Toast,
   useNotify,
 } from "#/stores/notify";
-import { NotifyIcon } from "./notify-island.icons";
 
 // ── The renders ────────────────────────────────────────────────────────────
 

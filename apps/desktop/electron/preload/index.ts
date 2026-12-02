@@ -72,6 +72,10 @@ import {
 } from "../../shared/memory";
 import { type DesktopMetricsApi, metricsChannels } from "../../shared/metrics";
 import {
+  type DesktopNotificationHistoryApi,
+  notificationHistoryChannels,
+} from "../../shared/notification-history";
+import {
   type DesktopNotificationsApi,
   type NotificationTarget,
   notificationChannels,
@@ -249,6 +253,25 @@ const notifications: DesktopNotificationsApi = {
       notificationChannels.unseenPullsChanged,
       listener,
     ),
+};
+
+/** The Inbox's history (FE-200). */
+const notificationHistory: DesktopNotificationHistoryApi = {
+  list: (query) => ipcRenderer.invoke(notificationHistoryChannels.list, query),
+  record: (input) =>
+    ipcRenderer.invoke(notificationHistoryChannels.record, input),
+  markRead: (ids) =>
+    ipcRenderer.invoke(notificationHistoryChannels.markRead, ids),
+  markReadByKey: (dedupeKey) =>
+    ipcRenderer.invoke(notificationHistoryChannels.markReadByKey, dedupeKey),
+  markAllRead: (scope) =>
+    ipcRenderer.invoke(notificationHistoryChannels.markAllRead, scope),
+  clear: (scope) =>
+    ipcRenderer.invoke(notificationHistoryChannels.clear, scope),
+  unreadCount: (scope) =>
+    ipcRenderer.invoke(notificationHistoryChannels.unreadCount, scope),
+  onChanged: (listener) =>
+    subscribe<void>(notificationHistoryChannels.changed, () => listener()),
 };
 
 /** Settings → About: the resource log (FE-115). */
@@ -1267,6 +1290,7 @@ const desktop: DesktopApi = {
   conversation,
   dictation,
   notifications,
+  notificationHistory,
   attention,
   metrics,
   storage,

@@ -14,6 +14,8 @@ import { useBoard } from "#/stores/board";
 import {
   announceIsland,
   ISLAND_PRIORITY,
+  type IslandHistory,
+  markIslandRead,
   setIslandOpen,
   useIsland,
   useIslandContent,
@@ -182,6 +184,7 @@ export function AwaitingIsland() {
   const go = () => {
     if (!oldest) return;
     hold();
+    markIslandRead(AWAITING_ISLAND_ID);
     setIslandOpen(AWAITING_ISLAND_ID, false);
     void navigate({
       to: "/w/$slug/agents/chat/$conversation",
@@ -199,6 +202,9 @@ export function AwaitingIsland() {
           // Only something it has not shown yet arrives open: a request seen
           // before, back after its chat left the screen, comes as the pill.
           open: unseen,
+          // A new oldest request is a new thing to say, and to keep.
+          swapKey: oldest.requests[0]?.id ?? oldest.conversation,
+          history: awaitingHistory(oldest),
           attributes: {
             "data-testid": "awaiting-island",
             "data-count": waiting.length,
@@ -218,6 +224,25 @@ export function AwaitingIsland() {
       : null,
   );
   return null;
+}
+
+/** The oldest request, as the Inbox keeps it (FE-200). */
+function awaitingHistory(entry: Waiting): IslandHistory {
+  const request = entry.requests[0];
+  const asked = request?.question
+    ? request.question
+    : request
+      ? `${request.tool} ${request.summary ?? ""}`.trim()
+      : "";
+  const where = entry.title
+    ? `${entry.title} in ${entry.project}`
+    : entry.project;
+  return {
+    title: headline(entry),
+    description: asked ? `${asked}\n${where}` : where,
+    route: `/w/${entry.slug}/agents/chat/${entry.conversation}`,
+    projectSlug: entry.slug,
+  };
 }
 
 /** "Claude is asking", or "2 sessions need you" when several wait. */

@@ -12,7 +12,9 @@ import { cn } from "#/lib/utils";
 import {
   announceIsland,
   ISLAND_PRIORITY,
+  type IslandHistory,
   type IslandTone,
+  markIslandRead,
   setIslandOpen,
   useIslandContent,
   useIslandFoldOutside,
@@ -165,6 +167,9 @@ export function McpAuthIsland() {
           priority: ISLAND_PRIORITY.mcpAuth,
           tone: TONE[top.shown],
           label: "Lanework MCP sign-in",
+          // Another agent, or another answer, is a new thing to say.
+          swapKey: `${top.agent}:${top.shown}`,
+          history: mcpAuthHistory(top),
           attributes: {
             "data-testid": "mcp-auth-island",
             "data-state": top.shown,
@@ -183,6 +188,22 @@ export function McpAuthIsland() {
       : null,
   );
   return null;
+}
+
+/**
+ * What the Inbox keeps (FE-200): an agent that lost its sign-in or its
+ * server. Signing in, and signed in, answer something the user just did.
+ */
+function mcpAuthHistory(row: Row): IslandHistory | false {
+  if (row.shown === "login" || row.shown === "done") return false;
+  return {
+    title: announce(row).replace(/\.$/, ""),
+    description:
+      row.shown === "failed"
+        ? "Board tools in the agent stop working until it reaches the server again."
+        : "Board tools in the agent stop working until it signs in.",
+    projectSlug: null,
+  };
 }
 
 function Glyph({ shown, className }: { shown: Shown; className?: string }) {
@@ -274,6 +295,7 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
           title="Not now — ask again if this changes"
           className="-mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
           onClick={() => {
+            markIslandRead(MCP_AUTH_ISLAND_ID);
             for (const row of rows) dismiss(row.agent);
             onClose();
           }}

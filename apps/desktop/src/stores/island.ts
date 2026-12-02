@@ -1,5 +1,9 @@
 import { type ReactNode, useEffect } from "react";
 import { create } from "zustand";
+import {
+  markNotificationReadByKey,
+  recordNotification,
+} from "./notification-history";
 
 /**
  * Who wins the island, highest first.
@@ -62,6 +66,19 @@ export interface IslandRenderContext {
   reduced: boolean;
 }
 
+/**
+ * What a content leaves in the Inbox's history (FE-200), in words: its
+ * renders are React nodes, and the history keeps text.
+ */
+export interface IslandHistory {
+  title: string;
+  description?: string;
+  /** The router path a click in the Inbox opens. */
+  route?: string;
+  /** The project it is about; null or absent when it is about the app. */
+  projectSlug?: string | null;
+}
+
 /** One thing the island can show. */
 export interface IslandContent {
   /** Stable for the life of the content; registering it again updates it. */
@@ -101,6 +118,12 @@ export interface IslandContent {
    * `data-island`, `data-tone` and `data-view` win over these.
    */
   attributes?: Record<`data-${string}`, string | number | undefined>;
+  /**
+   * What the Inbox keeps of it. Recorded when it first registers and each
+   * time its `swapKey` changes; false (or absent) records nothing, for a
+   * content that is not news (dictation) or records itself (notify).
+   */
+  history?: IslandHistory | false;
 }
 
 interface Entry {
@@ -142,6 +165,63 @@ export const useIsland = create<IslandState>(() => ({
 
 let nextSeq = 0;
 
+// ── The history ────────────────────────────────────────────────────────────
+
+interface Recorded {
+  /** The swap key it was last recorded at, while it stays registered. */
+  swap: string | null;
+  /** What it last recorded, so a swap that says the same is not a repeat. */
+  said: string;
+  /** Every key it recorded since it registered: a dismiss reads them all. */
+  keys: Set<string>;
+}
+
+/** Each content's history, by id. Kept after it leaves, for a late dismiss. */
+const recorded = new Map<string, Recorded>();
+
+/**
+ * Record a content when it is new, or says something new.
+ *
+ * The key is the content's id and title: the same words again, while that
+ * entry is unread, count on it (×2) rather than add a row.
+ */
+function remember(content: IslandContent, fresh: boolean): void {
+  const swap = content.swapKey ?? content.id;
+  let entry = recorded.get(content.id);
+  if (fresh || !entry) {
+    entry = { swap: null, said: "", keys: new Set() };
+    recorded.set(content.id, entry);
+  }
+  if (entry.swap === swap) return;
+  entry.swap = swap;
+  const { history } = content;
+  if (!history) return;
+  const said = `${content.tone}\n${history.title}\n${history.description ?? ""}`;
+  if (said === entry.said) return;
+  entry.said = said;
+  const key = `island:${content.id}:${history.title}`;
+  entry.keys.add(key);
+  recordNotification({
+    source: "island",
+    kind: content.id,
+    tone: content.tone,
+    title: history.title,
+    description: history.description,
+    projectSlug: history.projectSlug ?? null,
+    route: history.route ?? null,
+    dedupeKey: key,
+  });
+}
+
+/**
+ * The user dismissed a content (its ✕, Not now, Later…): mark what it
+ * recorded read.
+ */
+export function markIslandRead(id: string): void {
+  for (const key of recorded.get(id)?.keys ?? [])
+    markNotificationReadByKey(key);
+}
+
 /**
  * Add a content to the island, or update the one with its id.
  *
@@ -154,6 +234,7 @@ let nextSeq = 0;
 export function registerIsland(content: IslandContent): () => void {
   const before = useIsland.getState().entries[content.id];
   const seq = before?.seq ?? ++nextSeq;
+  remember(content, !before);
   useIsland.setState((state) => ({
     entries: { ...state.entries, [content.id]: { content, seq } },
     ...(before

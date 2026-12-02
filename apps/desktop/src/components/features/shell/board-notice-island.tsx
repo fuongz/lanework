@@ -13,7 +13,9 @@ import { useBoard } from "#/stores/board";
 import {
   announceIsland,
   ISLAND_PRIORITY,
+  type IslandHistory,
   type IslandTone,
+  markIslandRead,
   setIslandOpen,
   useIsland,
   useIslandContent,
@@ -111,6 +113,7 @@ const TONE: Record<Kind, IslandTone> = {
  */
 export function BoardNoticeIsland() {
   const notice = useBoardNotice();
+  const { slug } = useParams({ strict: false }) as { slug?: string };
   const dismiss = useBoard((state) => state.dismiss);
   const showing = useIslandShowing(BOARD_NOTICE_ISLAND_ID);
   const timer = useRef<number | undefined>(undefined);
@@ -169,6 +172,9 @@ export function BoardNoticeIsland() {
           tone: TONE[kindOf(notice)],
           label: "Board notice",
           open: true,
+          // A new failure or a lost race is a new thing to say, and to keep.
+          swapKey: `${kindOf(notice)}:${notice.error ?? notice.conflict?.current.id ?? ""}`,
+          history: slug ? noticeHistory(notice, slug) : false,
           attributes: {
             "data-testid": "board-notice-island",
             "data-state": kindOf(notice),
@@ -196,6 +202,7 @@ export function BoardNoticeIsland() {
               notice={notice}
               onDismiss={() => {
                 hold();
+                markIslandRead(BOARD_NOTICE_ISLAND_ID);
                 dismiss();
               }}
             />
@@ -207,6 +214,31 @@ export function BoardNoticeIsland() {
 }
 
 type Kind = "error" | "conflict" | "offline";
+
+/** What the pill speaks for, as the Inbox keeps it (FE-200). */
+function noticeHistory(notice: Notice, slug: string): IslandHistory {
+  const where = { route: `/w/${slug}/issues`, projectSlug: slug };
+  switch (kindOf(notice)) {
+    case "conflict":
+      return {
+        title: CONFLICT_TITLE,
+        description: notice.conflict
+          ? `${conflictLead(notice.conflict.message)}The board now shows “${notice.conflict.current.title}”. Your change was not applied.`
+          : undefined,
+        ...where,
+      };
+    case "error":
+      return notice.hasView
+        ? { title: notice.error ?? LOAD_TITLE, ...where }
+        : {
+            title: LOAD_TITLE,
+            description: notice.error ?? undefined,
+            ...where,
+          };
+    default:
+      return { title: OFFLINE_TITLE, description: OFFLINE_TEXT, ...where };
+  }
+}
 
 const GLYPH = {
   error: Cancel01Icon,

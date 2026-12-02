@@ -44,6 +44,7 @@ import { registerAgentSetup } from "./agent-setup";
 import { installLwk, setDevLwk } from "./agent-setup/lwk-install";
 import { ensureControlMcpShim } from "./agent-setup/mcp-entry";
 import { chatManagementPref } from "./agent-setup/prefs";
+import { closeAppDb } from "./app-db/db";
 import { registerAuth } from "./auth";
 import { registerAutonomy } from "./autonomy";
 import {
@@ -88,6 +89,7 @@ import { installMenuBar } from "./menu-bar";
 import { registerMetrics } from "./metrics";
 import { registerNotifications } from "./notifications";
 import { registerAttention } from "./notifications/attention";
+import { registerNotificationHistory } from "./notifications/history";
 import { startPullWatcher } from "./notifications/pull-watcher";
 import { orchestrationMain, setJev, startControlServer } from "./orchestration";
 import type { SessionsControl } from "./orchestration/control-server";
@@ -723,6 +725,7 @@ app
       return window;
     };
     registerNotifications(devUrl, showWindow);
+    registerNotificationHistory(devUrl);
     registerAttention(devUrl);
     registerMetrics(devUrl);
     registerStorage(devUrl);
@@ -757,6 +760,7 @@ app.on("will-quit", () => {
   void kitSocket?.close();
   kitSocket = null;
   void shutdownLwkServe();
+  closeAppDb();
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

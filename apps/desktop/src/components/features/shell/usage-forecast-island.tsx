@@ -13,6 +13,7 @@ import { useHarnessInstances, useInstances } from "#/stores/instances";
 import {
   announceIsland,
   ISLAND_PRIORITY,
+  markIslandRead,
   setIslandOpen,
   useIslandContent,
   useIslandFoldOutside,
@@ -477,6 +478,15 @@ function ForecastContent({
           tone: "warning",
           label: `${whose(agent, account)} ${WINDOW_NAMES[window]} usage forecast`,
           swapKey: `${id}:${forecast.exhaustAt <= now ? "out" : "ahead"}`,
+          history: {
+            title: headline(agent, account, window, forecast, now),
+            description:
+              forecast.exhaustAt <= now
+                ? `It resets in ${formatSpan(forecast.shortByMs)}.`
+                : `That is ${formatSpan(forecast.shortByMs)} before it resets.`,
+            route: "/settings/usage",
+            projectSlug: null,
+          },
           attributes: {
             "data-testid": "usage-forecast-island",
             "data-agent": agent,
@@ -512,10 +522,12 @@ function ForecastContent({
               }))}
               onOpen={refresh}
               onDismiss={() => {
+                markIslandRead(id);
                 onDismiss(forecast.resetsAt);
                 context.setOpen(false);
               }}
               onSnooze={() => {
+                markIslandRead(id);
                 onSnooze();
                 context.setOpen(false);
               }}

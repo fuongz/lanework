@@ -51,6 +51,8 @@ export function DictationIsland() {
           tone: "neutral",
           label: "Dictation",
           pillRadius: ISLAND_PILL_RADIUS + 6,
+          // A microphone the user opened is not news for the Inbox.
+          history: false,
           attributes: {
             "data-testid": "dictation-island",
             "data-status": live.status,

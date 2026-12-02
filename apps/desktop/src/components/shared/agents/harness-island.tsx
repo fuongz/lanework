@@ -16,7 +16,9 @@ import { useHarness, useHarnessWatch } from "#/stores/harness";
 import {
   announceIsland,
   ISLAND_PRIORITY,
+  type IslandHistory,
   type IslandTone,
+  markIslandRead,
   setIslandOpen,
   useIslandContent,
   useIslandFoldOutside,
@@ -188,6 +190,25 @@ function announce(row: Row | undefined): string {
 
 const HARNESS_ISLAND_ID = "harness";
 
+/**
+ * What the Inbox keeps (FE-200): an update offered, needed, failed or done.
+ * Updating is a step on the way, not news.
+ */
+function harnessHistory(row: Row): IslandHistory | false {
+  if (row.shown === "updating") return false;
+  return {
+    title: announce(row).replace(/\.$/, ""),
+    description:
+      row.shown === "failed"
+        ? "Try again from Settings › Harness, or update it in a terminal."
+        : row.shown === "done"
+          ? undefined
+          : "Update it from the island, or from Settings › Harness.",
+    route: "/settings/harness",
+    projectSlug: null,
+  };
+}
+
 const TONE: Record<Row["shown"], IslandTone> = {
   updating: "loading",
   done: "success",
@@ -233,6 +254,9 @@ export function HarnessIsland() {
           priority: ISLAND_PRIORITY.harness,
           tone: TONE[top.shown],
           label: "Harness updates",
+          // Another harness, or another state, is a new thing to say.
+          swapKey: `${top.agent}:${top.shown}`,
+          history: harnessHistory(top),
           attributes: {
             "data-testid": "harness-island",
             "data-state": top.shown,
@@ -375,6 +399,7 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
           title="Not now — ask again when a newer version is out"
           className="-mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
           onClick={() => {
+            markIslandRead(HARNESS_ISLAND_ID);
             for (const row of rows)
               if (
                 row.latest &&

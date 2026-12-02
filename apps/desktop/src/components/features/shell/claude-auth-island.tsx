@@ -19,6 +19,7 @@ import {
 import {
   announceIsland,
   ISLAND_PRIORITY,
+  markIslandRead,
   setIslandOpen,
   useIslandContent,
   useIslandFoldOutside,
@@ -43,6 +44,14 @@ const PILL_BUTTON =
  */
 export function ClaudeAuthIsland() {
   const failure = useClaudeAuthFailure();
+  // The project the refused turn was in, for the Inbox.
+  const failedSlug = useBoard((state) =>
+    failure
+      ? state.projects.find(
+          (item) => (item.id ?? item.slug) === failure.project,
+        )?.slug
+      : undefined,
+  );
   const showing = useIslandShowing(CLAUDE_AUTH_ISLAND_ID);
   useIslandFoldOutside(CLAUDE_AUTH_ISLAND_ID, { escapeAnywhere: true });
 
@@ -64,6 +73,16 @@ export function ClaudeAuthIsland() {
           tone: "warning",
           label: "Claude sign-in",
           open: true,
+          history: {
+            title: "Claude needs to sign in again",
+            description:
+              failure.message ??
+              "Its sign-in ran out, so the last message did not go through.",
+            route: failedSlug
+              ? `/w/${failedSlug}/agents/chat/${failure.conversation}`
+              : undefined,
+            projectSlug: failedSlug ?? null,
+          },
           attributes: { "data-testid": "claude-auth-island" },
           pill: (context) => (
             <button
@@ -143,6 +162,7 @@ function Panel({
           title="Not now"
           className="-mt-1 -mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
           onClick={() => {
+            markIslandRead(CLAUDE_AUTH_ISLAND_ID);
             dismiss();
             onClose();
           }}

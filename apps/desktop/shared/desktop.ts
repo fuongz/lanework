@@ -13,6 +13,7 @@ import type { DesktopHarnessApi } from "./harness";
 import type { DesktopInstructionsApi } from "./instructions";
 import type { DesktopMemoryApi } from "./memory";
 import type { DesktopMetricsApi } from "./metrics";
+import type { DesktopNotificationHistoryApi } from "./notification-history";
 import type { DesktopNotificationsApi } from "./notifications";
 import type {
   DesktopJevApi,
@@ -141,6 +142,8 @@ export interface DesktopApi {
   dictation: DesktopDictationApi;
   /** Settings → Notifications, and where a clicked one leads. */
   notifications: DesktopNotificationsApi;
+  /** The Inbox: toasts, island content and OS notifications (FE-200). */
+  notificationHistory: DesktopNotificationHistoryApi;
   /** The attention count's dock badge and menu bar list (FE-136/D6). */
   attention: DesktopAttentionApi;
   /** Settings → About: the resource log, off until switched on (FE-115). */
