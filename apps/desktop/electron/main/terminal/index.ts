@@ -1,6 +1,7 @@
 // The main process's side of the terminal: starting the pty host, answering
 // the panel's requests, and handing windows a port to it.
 import { execFile } from "node:child_process";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -37,6 +38,8 @@ import {
   isTerminalAgent,
   isTerminalKind,
   type ListeningPort,
+  type ReopenOffer,
+  type ReopenTab,
   type SessionLauncher,
   type SubagentTranscript,
   TERMINAL_AGENTS,
@@ -56,7 +59,7 @@ import { assertTrustedSender, broadcast, handle } from "../ipc";
 import type { KitChat, KitChatsMoved } from "../kit-socket";
 import { workerFolderOf } from "../orchestration";
 import { isTeamLeadKept, onTeamLeadsChanged } from "../orchestration/leads";
-import { appHomeDir, sessionStorePath } from "../paths";
+import { agentTabsPath, appHomeDir, sessionStorePath } from "../paths";
 import {
   knownProject,
   menuBarProjects,
@@ -108,7 +111,9 @@ import {
   taskOutputRequest,
 } from "./background-tasks";
 import { runOpencode } from "./opencode-cli";
+import { opencodeDataDirOf, opencodeOwns } from "./opencode-sessions";
 import { listPorts, stopPort } from "./ports";
+import { createTabKeeper, type SavedTab, type TabKeeper } from "./reopen-tabs";
 import { readSubagentTranscript, subagentRequest } from "./subagent-transcript";
 import { foldThreads, type RailThreads } from "./thread-rail";
 import { codexCli, codexDirs, registerUsage } from "./usage";
@@ -120,9 +125,22 @@ let host: UtilityProcess | null = null;
  */
 let updateConfirmed = false;
 
-/** Let the next quit through without the "terminals still running" prompt. */
-export function quitForUpdate(): void {
+/**
+ * The agent tabs to reopen after a restart (FE-183); made by
+ * {@link registerTerminal}.
+ */
+let tabKeeper: TabKeeper | null = null;
+
+/**
+ * Let the next quit through without the "terminals still running" prompt.
+ *
+ * Saves the open agent tabs first (FE-183), then stops saving: the quit that
+ * follows kills them.
+ */
+export async function quitForUpdate(): Promise<void> {
   updateConfirmed = true;
+  await tabKeeper?.save().catch(() => undefined);
+  tabKeeper?.freeze();
 }
 /**
  * The argument an unpackaged build forks the pty host with. `host.ts` spells
@@ -1452,8 +1470,113 @@ async function confirmQuit(): Promise<boolean> {
     });
     if (response !== 0) return false;
   }
+  // FE-183: what is open now is what the next launch offers to reopen.
+  await tabKeeper?.save().catch(() => undefined);
+  tabKeeper?.freeze();
   await request({ t: "killAll" }, 2_000).catch(() => undefined);
   return true;
+}
+
+/**
+ * What reopening one saved agent tab would do (FE-183), checked now: its
+ * project and folder are still here, and its conversation can still be
+ * resumed the way the rail resumes it.
+ *
+ * NOTE: Checked again by the spawn it leads to; a refusal there falls back
+ * to a shell in the renderer.
+ */
+async function reopenTabOf(tab: SavedTab): Promise<ReopenTab> {
+  const project = movedProjectTarget(tab.project) ?? tab.project;
+  const base = {
+    project,
+    projectName: project,
+    agent: tab.agent,
+    resume: tab.resume,
+    title: null,
+    folder: tab.folder,
+  };
+  const name = await knownProject(project)
+    .then((known) => known.project.name)
+    .catch(() => null);
+  if (name === null)
+    return {
+      ...base,
+      plan: "skip",
+      reason: "Lanework cannot find its project now.",
+    };
+  const folder = await terminalFolder(project).catch(() => null);
+  if (!folder)
+    return {
+      ...base,
+      projectName: name,
+      plan: "skip",
+      reason: "Its project has no folder on this machine now.",
+    };
+  const found = { ...base, projectName: name, folder };
+  if (tab.resume === null) return { ...found, plan: "new", reason: null };
+  let row: ReturnType<SessionStore["getSession"]> = null;
+  try {
+    row = sessionStore().getSession(sessionKey(tab.agent, tab.resume));
+  } catch {
+    // An unreadable store: as good as a conversation it does not have.
+  }
+  const title = row ? row.name || row.cliTitle || null : null;
+  const shell = (reason: string): ReopenTab => ({
+    ...found,
+    title,
+    plan: "shell",
+    reason,
+  });
+  if (!row || row.project !== project)
+    return shell("Its conversation is no longer in this project.");
+  if (row.archivedAt !== null) return shell("Its conversation was archived.");
+  if (await managerOf(row.launchedBy))
+    return {
+      ...found,
+      title,
+      plan: "skip",
+      reason: "A conductor manages its conversation.",
+    };
+  if (!(await transcriptKept(tab.agent, tab.resume, folder, row.sourcePath)))
+    // Untitled and no transcript: a tab nobody typed into, so there was
+    // nothing to lose. It opens afresh.
+    return row.cliTitle
+      ? shell("Its transcript is gone.")
+      : { ...found, plan: "new", reason: null };
+  return { ...found, title, plan: "resume", reason: null };
+}
+
+/**
+ * Whether the CLI still has conversation `id` to resume in `folder`: Claude's
+ * transcript under that folder, Codex's rollout, OpenCode's row.
+ */
+async function transcriptKept(
+  agent: TerminalAgent,
+  id: string,
+  folder: string,
+  source: string | null,
+): Promise<boolean> {
+  const isFile = (file: string) =>
+    stat(file).then(
+      (found) => found.isFile(),
+      () => false,
+    );
+  if (agent === "claude")
+    return isFile(claudeTranscriptOf(agentHome(), folder, id));
+  if (agent === "codex")
+    return (
+      (source !== null && (await isFile(source))) ||
+      (await codexRolloutOfId(id)) !== null
+    );
+  return opencodeOwns(opencodeDataDirOf(agentHome()), folder, id);
+}
+
+/** The offer for this launch, planned tab by tab; null when there is none. */
+async function reopenOffer(): Promise<ReopenOffer | null> {
+  const saved = tabKeeper?.offer();
+  if (!saved) return null;
+  const tabs = await Promise.all(saved.tabs.map(reopenTabOf));
+  return { savedAt: saved.savedAt, tabs };
 }
 
 /**
@@ -1484,6 +1607,28 @@ export async function killTerminal(id: string): Promise<void> {
 
 /** Register the terminal's IPC handlers and the prompt before quitting. */
 export function registerTerminal(devUrl?: string): void {
+  // FE-183: the agent tabs open when the app last quit are the offer; from
+  // now on the file follows the tabs open in this run.
+  tabKeeper = createTabKeeper({
+    file: agentTabsPath(),
+    list: () =>
+      host
+        ? request<TerminalSession[]>({ t: "list" }, 2_000)
+        : Promise.resolve(null),
+  });
+  onRunningChanged(() => tabKeeper?.changed());
+  handle(
+    terminalChannels.reopenOffer,
+    devUrl,
+    async (args): Promise<ReopenOffer | null> => {
+      if (args.length !== 0) throw new Error("No arguments are taken");
+      return reopenOffer();
+    },
+  );
+  handle(terminalChannels.reopenDone, devUrl, async (args): Promise<void> => {
+    if (args.length !== 0) throw new Error("No arguments are taken");
+    await tabKeeper?.answer();
+  });
   // A conductor deleted hands its sessions back to the user (`managerOf`):
   // the rail lists them again, now `managed: false`.
   onTeamLeadsChanged((project) => {
@@ -1990,6 +2135,8 @@ export function registerTerminal(devUrl?: string): void {
     });
   });
   app.on("will-quit", () => {
+    // Whatever way the quit came, the tabs it kills stay on the list.
+    tabKeeper?.freeze();
     pullRun?.abort();
     for (const entry of watching.values()) entry.stop();
     watching.clear();
@@ -2004,6 +2151,7 @@ export function registerTerminal(devUrl?: string): void {
   if (!app.isPackaged)
     process.once("SIGTERM", () => {
       quitting = true;
+      tabKeeper?.freeze();
       host?.kill();
       app.exit(0);
     });

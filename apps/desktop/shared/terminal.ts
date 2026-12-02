@@ -1265,7 +1265,47 @@ export const terminalChannels = {
   consumeCodexReset: "terminal:consume-codex-reset",
   /** Main → renderer: a View-menu command. */
   command: "terminal:command",
+  /** The agent tabs open when Lanework last quit, to reopen (FE-183). */
+  reopenOffer: "terminal:reopen-offer",
+  /** The offer was answered (Reopen or Not now): forget it. */
+  reopenDone: "terminal:reopen-done",
 } as const;
+
+/**
+ * What reopening one saved agent tab would do (FE-183).
+ *
+ * - `resume`: its CLI continues its conversation, the rail's own resume.
+ * - `new`: the tab had no conversation yet (nobody typed into it), so the
+ *   agent starts afresh.
+ * - `shell`: its conversation is gone; a plain shell opens in its folder.
+ * - `skip`: its project or folder is gone; nothing opens.
+ */
+export type ReopenPlan = "resume" | "new" | "shell" | "skip";
+
+/** One agent tab that was open when Lanework quit. */
+export interface ReopenTab {
+  /** Its project's key, as the terminal names it. */
+  project: string;
+  /** The project's name, or its key when Lanework cannot find it now. */
+  projectName: string;
+  agent: TerminalAgent;
+  /** The conversation it was on; null for a tab nobody typed into. */
+  resume: string | null;
+  /** What the rail calls that conversation, or null when untitled. */
+  title: string | null;
+  /** The folder it ran in. */
+  folder: string | null;
+  plan: ReopenPlan;
+  /** Why it is not resumed, for `shell` and `skip`. */
+  reason: string | null;
+}
+
+/** The agent tabs open when Lanework last quit, in tab order. */
+export interface ReopenOffer {
+  /** When the list was last written, epoch ms. */
+  savedAt: number;
+  tabs: ReopenTab[];
+}
 
 /** What the View menu can ask the panel to do. */
 export type TerminalCommand = "toggle" | "new";
@@ -1527,6 +1567,17 @@ export interface DesktopTerminalApi {
    * (FE-181). Takes nothing; only percentages and times come back.
    */
   usageHistory: () => Promise<UsageHistory>;
+  /**
+   * The agent tabs open when Lanework last quit (FE-183), or null when there
+   * are none or the offer was already answered.
+   *
+   * Asked once at launch. Reopening goes through
+   * {@link DesktopTerminalApi.spawn}, the rail's own resume; then
+   * {@link DesktopTerminalApi.reopenDone}.
+   */
+  reopenOffer: () => Promise<ReopenOffer | null>;
+  /** Forgets the offer: Reopen was pressed, or Not now. */
+  reopenDone: () => Promise<void>;
   /**
    * Fetches Claude account usage now, skipping the cache: the popover's
    * refresh button.

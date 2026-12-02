@@ -904,6 +904,8 @@ function createTerminal(): DesktopTerminalApi {
     codexUsage: (project) =>
       ipcRenderer.invoke(terminalChannels.codexUsage, project),
     usageHistory: () => ipcRenderer.invoke(terminalChannels.usageHistory),
+    reopenOffer: () => ipcRenderer.invoke(terminalChannels.reopenOffer),
+    reopenDone: () => ipcRenderer.invoke(terminalChannels.reopenDone),
     refreshClaudeUsage: () =>
       ipcRenderer.invoke(terminalChannels.refreshClaudeUsage),
     refreshCodexUsage: (force) =>

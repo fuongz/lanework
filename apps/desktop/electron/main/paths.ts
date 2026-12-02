@@ -59,6 +59,15 @@ export function sessionStorePath(home = appHomeDir()): string {
 }
 
 /**
+ * The agent tabs open when the app last ran (FE-183):
+ * `<home>/agent-tabs.json`, beside the session store whose conversations they
+ * resume. Never in a CLI's own config.
+ */
+export function agentTabsPath(home = appHomeDir()): string {
+  return join(home, "agent-tabs.json");
+}
+
+/**
  * The resource log (FE-115): `<home>/metrics`, one JSON-lines file per hour,
  * the last 24 kept (`metrics/log.ts`).
  */

@@ -278,9 +278,10 @@ async function install(force: boolean): Promise<UpdaterInstallAnswer> {
     `installing ${state.version} now${force ? " (confirmed over live work)" : ""}`,
   );
   // After the answer is on its way back to the page.
-  setImmediate(() => {
-    // A pretend install stops nothing: the terminals stay.
-    if (!simulated) quitForUpdate();
+  setImmediate(async () => {
+    // A pretend install stops nothing: the terminals stay. A real one saves
+    // the open agent tabs first, for the next launch to offer (FE-183).
+    if (!simulated) await quitForUpdate();
     ready.quitAndInstall();
   });
   return { result: "installing" };

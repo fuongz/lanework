@@ -40,6 +40,7 @@ import { HistoryButtons } from "./history-nav";
 import { IslandHost } from "./island-host";
 import { McpAuthIsland } from "./mcp-auth-island";
 import { NotifyIsland } from "./notify-island";
+import { ReopenTabsPrompt } from "./reopen-tabs-prompt";
 import { SessionTabs } from "./session-tabs";
 import { UsageForecastIsland } from "./usage-forecast-island";
 
@@ -522,6 +523,8 @@ export function AppShell() {
       <HarnessIsland />
       <NotifyIsland />
       <IslandHost />
+      {/* FE-183: asks once at launch to reopen the agent tabs open at quit. */}
+      <ReopenTabsPrompt />
     </div>
   );
 }
