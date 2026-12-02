@@ -10,7 +10,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { CONTROL_TOOLS } from "@lanework/contracts";
 import {
   isSessionAction,
   parseSessionInput,
@@ -24,6 +23,7 @@ import type {
 } from "../../../shared/conversation";
 import { ControlInputError, PROMPT_MAX } from "../../../shared/orchestration";
 import { isManaged, userMayAct, userMayActOn } from "../../../shared/terminal";
+import { desktopControlToolsFor } from "../../mcp-control/tools";
 import {
   ConductorSessions,
   type ConductorSessionsDeps,
@@ -57,6 +57,14 @@ async function refusalOf(promise: Promise<unknown>): Promise<string> {
   }
   assert.fail("not refused");
 }
+
+// The tools as this app serves them: the contract's, with the desktop's
+// additions (FE-197/D7).
+const CONTROL_TOOLS = desktopControlToolsFor({
+  conductor: true,
+  lead: true,
+  routine: true,
+});
 
 describe("the parser mirrors the contract", () => {
   test("every conductor tool of the contract is a session action, with its fields", () => {

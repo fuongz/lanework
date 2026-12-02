@@ -8,8 +8,9 @@ import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-ico
 import { Skeleton } from "#/components/ui/skeleton";
 
 /**
- * Settings → Harness: a row per CLI (FE-146), its version and whether an
- * update waits, each opening the CLI's own page (card, handoff, models).
+ * Settings → Harness: a row per harness (FE-146), each opening its CLI's own
+ * page (card, accounts, handoff, models): its version and whether an update
+ * waits. A harness's accounts live on its page, not here.
  */
 export function HarnessList({
   rows,

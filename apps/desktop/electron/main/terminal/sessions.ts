@@ -10,6 +10,7 @@ import { basename } from "node:path";
 import { type IPty, spawn as spawnPty } from "@lydell/node-pty";
 import * as serializeModule from "@xterm/addon-serialize";
 import * as headlessModule from "@xterm/headless";
+import { isInstanceId } from "../../../shared/accounts";
 import {
   type CardAutonomy,
   type CardBriefMode,
@@ -25,7 +26,13 @@ import {
   type TerminalSession,
 } from "../../../shared/terminal";
 import { claudeStatuslineArgs } from "./claude-statusline";
-import { defaultShell, type ShellChoice, shellEnv } from "./shell-env";
+import {
+  accountEnvOf,
+  defaultShell,
+  exportWords,
+  type ShellChoice,
+  shellEnv,
+} from "./shell-env";
 
 // Transitional re-exports (FE-80): import these from `./shell-env`.
 export { defaultShell, type ShellChoice, shellEnv } from "./shell-env";
@@ -179,6 +186,17 @@ export interface SpawnRequest {
    * and for a shell or a resume.
    */
   card?: unknown;
+  /**
+   * The harness instance's variables for an agent tab's CLI (FE-195,
+   * FE-197), chosen by main; none for a default instance. Ignored for a
+   * shell, and kept to the variables `accountEnvOf` allows.
+   */
+  env?: unknown;
+  /**
+   * The id of that instance, kept on the tab so main can tell which one it
+   * runs on (FE-197). Ignored for a shell and unless shaped like an id.
+   */
+  instance?: unknown;
 }
 
 // NOTE: The card prompt lives in `shared/terminal.ts` now, so a chat started
@@ -393,12 +411,19 @@ export function createSessions(options: SessionsOptions = {}) {
     const cols = clampGeometry(request.cols, 80);
     const rows = clampGeometry(request.rows, 24);
     const shell = options.shell ?? defaultShell(options.env ?? process.env);
+    // FE-197: an agent tab runs as its harness instance. Empty for a
+    // default instance and for a shell, so their environment is what it
+    // always was.
+    const account =
+      isTerminalKind(request.kind) && request.kind !== "shell"
+        ? accountEnvOf(request.env)
+        : {};
     const pty = spawnPty(shell.file, shell.args, {
       name: "xterm-256color",
       cols,
       rows,
       cwd: request.cwd ?? homedir(),
-      env: shellEnv(options.env ?? process.env),
+      env: { ...shellEnv(options.env ?? process.env), ...account },
     });
     const mirror = new Mirror({
       cols,
@@ -456,6 +481,10 @@ export function createSessions(options: SessionsOptions = {}) {
         exit: null,
         resume,
         card: card?.card ?? null,
+        instance:
+          kind !== "shell" && isInstanceId(request.instance)
+            ? request.instance
+            : null,
       },
       seq: seq++,
       pty,
@@ -476,10 +505,13 @@ export function createSessions(options: SessionsOptions = {}) {
       // - `|| exit 127` because an INTERACTIVE shell survives a failed
       //   `exec`: a CLI that cannot start must still end the session, with
       //   its error on screen.
+      // - `export K=v` for a harness instance (FE-197), after the profile
+      //   ran: a `.zshrc` exporting the same variable does not win. Not
+      //   `env K=v claude`, which would miss a `claude` that is an alias.
       launch:
         kind === "shell"
           ? null
-          : `printf '\\033]7771;lanework-launched\\007'; exec ${(options.agentCommand ?? String)(kind)}${args} || exit 127\r`,
+          : `printf '\\033]7771;lanework-launched\\007'; ${exportWords(account)}exec ${(options.agentCommand ?? String)(kind)}${args} || exit 127\r`,
       launchTimer: null,
       lastOutput: 0,
       curtain: kind === "shell" ? null : "",

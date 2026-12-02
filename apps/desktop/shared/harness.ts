@@ -1,5 +1,6 @@
 // Harness updates: which version of each agent CLI this machine runs, whether
 // a newer one is out, and updating it from the app.
+import type { DesktopInstancesApi } from "./accounts";
 import type { TerminalAgent } from "./terminal";
 
 /** A harness is one of the agent CLIs a tab can run. */
@@ -189,7 +190,18 @@ export interface DesktopHarnessApi {
   openInTerminal: (agent: HarnessAgent) => Promise<void>;
   /** Run `claude auth login` in Terminal (FE-139). */
   signIn: (agent: "claude") => Promise<void>;
-  /** Who each CLI is signed in as. */
+  /**
+   * Who each CLI is signed in as: its default instance (FE-197). Another
+   * instance's account is `instances.probe`'s.
+   */
   accounts: () => Promise<HarnessAccount[]>;
+  /**
+   * Each harness's instances, one per account (FE-197).
+   *
+   * NOTE: Optional only until the renderer's preview stand-in
+   * (`src/stores/harness.ts`) gets one; the preload always sets it.
+   */
+  instances?: DesktopInstancesApi;
+  /** @deprecated FE-195's names for {@link instances}, until the renderer moves. */
   onChanged: (listener: (list: HarnessInfo[]) => void) => () => void;
 }

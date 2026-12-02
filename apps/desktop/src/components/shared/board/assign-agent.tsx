@@ -64,6 +64,12 @@ import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useProjectAutonomy } from "#/stores/autonomy";
 import { useBoard } from "#/stores/board";
 import { handSentMessage } from "#/stores/conversation-sends";
+import {
+  instancesOf,
+  instancesSurface,
+  useInstances,
+  useInstancesWatch,
+} from "#/stores/instances";
 import { useNewChats } from "#/stores/new-chats";
 import { useSessionTabs } from "#/stores/session-tabs";
 import { useTerminal } from "#/stores/terminal";
@@ -757,7 +763,13 @@ function LevelItems({
   );
 }
 
-/** One item per agent this machine has, or a line saying there are none. */
+/**
+ * One item per agent this machine has, or a line saying there are none.
+ *
+ * A harness with more than one instance has an item per instance ("Claude
+ * Code", "Claude Code - Personal", FE-197): picking one makes it the
+ * harness's last picked, which the new conversation then starts on.
+ */
 function AgentItems({
   agents,
   disabled = false,
@@ -774,17 +786,41 @@ function AgentItems({
   icons?: boolean;
   label?: (agent: string) => string;
 }) {
+  useInstancesWatch();
+  const list = useInstances((state) => state.list);
   if (agents.length === 0)
     return <Item disabled>No coding agent on this machine</Item>;
-  return agents.map((agent) => (
-    <Item
-      key={agent}
-      className="text-[13px]"
-      disabled={disabled}
-      onClick={() => onPick(agent)}
-    >
-      {icons && <TerminalKindIcon kind={agent} className="size-4 shrink-0" />}
-      {label(TERMINAL_KIND_LABELS[agent])}
-    </Item>
-  ));
+  return agents.flatMap((agent) => {
+    const instances = instancesOf(list, agent);
+    if (instances.length < 2)
+      return [
+        <Item
+          key={agent}
+          className="text-[13px]"
+          disabled={disabled}
+          onClick={() => onPick(agent)}
+        >
+          {icons && (
+            <TerminalKindIcon kind={agent} className="size-4 shrink-0" />
+          )}
+          {label(TERMINAL_KIND_LABELS[agent])}
+        </Item>,
+      ];
+    return instances.map((instance) => (
+      <Item
+        key={instance.id}
+        className="text-[13px]"
+        disabled={disabled}
+        onClick={async () => {
+          await instancesSurface()
+            ?.setLastPicked({ id: instance.id })
+            .catch(() => undefined);
+          onPick(agent);
+        }}
+      >
+        {icons && <TerminalKindIcon kind={agent} className="size-4 shrink-0" />}
+        {label(instance.displayName)}
+      </Item>
+    ));
+  });
 }

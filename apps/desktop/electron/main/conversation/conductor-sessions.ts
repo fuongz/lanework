@@ -53,6 +53,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
+import {
+  defaultInstanceId,
+  type HarnessInstance,
+} from "../../../shared/accounts";
 import type { ChainEvent } from "../../../shared/conductor-chains";
 import {
   MEMORY_SUMMARY_MAX,
@@ -95,6 +99,7 @@ import {
   CONTROL_ENV,
   ControlInputError,
   LEAD_REF_PATTERN,
+  type RunInstance,
   type TeamLead,
   type TeamLeadInput,
   type TeamLeadWorker,
@@ -115,19 +120,25 @@ import type { Outgoing } from "./queue";
 
 /** The engines' calls this needs. */
 export interface SessionEngines {
+  /** `instance`: the harness instance it runs on (FE-197/D7). */
   start(
     project: string,
     conversation: string,
     folder: string,
     out: Outgoing,
+    instance?: string | null,
   ): Promise<EngineState>;
-  /** A new Codex or OpenCode conversation, named by its CLI (FE-104). */
+  /**
+   * A new Codex or OpenCode conversation, named by its CLI (FE-104);
+   * `instance` as for {@link start}, none for OpenCode.
+   */
   startNamed(
     agent: Exclude<ConversationAgent, "claude">,
     project: string,
     folder: string,
     out: Outgoing,
     forkFrom?: string | null,
+    instance?: string | null,
   ): Promise<{ conversation: string; engine: EngineState }>;
   send(
     project: string,
@@ -264,6 +275,21 @@ export interface ConductorSessionsDeps {
   knowModels?: (agent: ConversationAgent, model?: string) => Promise<void>;
   /** A conductor of the project, for its own workers (FE-156); null if gone. */
   leadOf?: (project: string, id: string) => Promise<TeamLead | null>;
+  /**
+   * Every harness instance with its own quota (FE-197/D7), for
+   * `models.list`. Absent: none are listed.
+   */
+  instances?: () => Promise<RunInstance[]>;
+  /**
+   * The harness instances a session may name (FE-197/D7), by id. Absent:
+   * naming one is refused.
+   */
+  harnessInstances?: {
+    all: () => HarnessInstance[];
+    find: (id: string) => HarnessInstance | null;
+    /** Whether it is signed in; absent: every instance counts as signed in. */
+    signedIn?: (instance: HarnessInstance) => Promise<boolean>;
+  };
   /**
    * `thread.read` (BE-03) for the caller's own conversation: refused with an
    * error whose message is told to the caller.
@@ -603,6 +629,9 @@ export class ConductorSessions {
         startStep: async (conductor, chainId, input) =>
           (await this.start(conductor, input, chainId)).sessionId,
         role: (conductor, name) => this.roleOf(conductor, name),
+        instance: (id) => {
+          this.namedInstance(id);
+        },
         working: (conductor) => this.workingCount(conductor),
         state: (project, session) =>
           this.deps.engines().state(project, session),
@@ -826,6 +855,7 @@ export class ConductorSessions {
       catalog: allModels(),
       lead: lead ?? null,
       runs: memory?.runs ?? [],
+      instances: (await this.deps.instances?.().catch(() => [])) ?? [],
     });
   }
 
@@ -1097,6 +1127,83 @@ export class ConductorSessions {
   }
 
   /**
+   * The instance `id` names (FE-197/D7).
+   *
+   * @throws {ControlInputError} When it names none.
+   */
+  private namedInstance(id: string): HarnessInstance {
+    const source = this.deps.harnessInstances;
+    if (!source) refuse("Harness instances are not available here.");
+    const found = source.find(id);
+    if (!found)
+      refuse(
+        `Unknown harness instance "${id}". Use one of models_list's instances: ${
+          source
+            .all()
+            .map((each) => each.id)
+            .join(", ") || "none"
+        }`,
+      );
+    return found;
+  }
+
+  /**
+   * Refuse an instance that is not signed in: a session on it would only
+   * fail at its first turn.
+   *
+   * @throws {ControlInputError} When it is not.
+   */
+  private async mustBeSignedIn(instance: HarnessInstance): Promise<void> {
+    const check = this.deps.harnessInstances?.signedIn;
+    if (!check || (await check(instance))) return;
+    refuse(
+      `instance "${instance.id}" (${instance.displayName}) is not signed in. Ask the user to sign it in (Settings › Harness › ${AGENT_LABELS[instance.harness]}), or leave "instance" out for the default.`,
+    );
+  }
+
+  /**
+   * The instance a new session on `agent` starts on (FE-197/D7): `named`'s
+   * id, else the agent's default (after the conductor's own, see
+   * {@link conductorInstance}), never the user's last pick, so a
+   * conductor's sessions stay predictable. Null for OpenCode, which has
+   * none.
+   *
+   * @throws {ControlInputError} When `named` is another agent's.
+   */
+  private instanceOn(
+    named: HarnessInstance | null,
+    agent: ConversationAgent,
+  ): string | null {
+    if (named && named.harness !== agent)
+      refuse(
+        `instance "${named.id}" (${named.displayName}) runs ${AGENT_LABELS[named.harness]}, but this session runs on ${AGENT_LABELS[agent]}. Name a ${AGENT_LABELS[agent]} instance, or leave "instance" out for its default.`,
+      );
+    if (named) return named.id;
+    return agent === "opencode" ? null : defaultInstanceId(agent);
+  }
+
+  /**
+   * The account a conductor keeps for its own conversation (FE-197), for a
+   * session on the same CLI that names none: so a conductor on "Personal"
+   * spends Personal's quota. Null when it keeps none, it is another CLI's,
+   * gone, or not signed in: the session then runs on the default.
+   */
+  private async conductorInstance(
+    conductor: Conductor,
+    agent: ConversationAgent,
+  ): Promise<string | null> {
+    const source = this.deps.harnessInstances;
+    if (!source || agent === "opencode") return null;
+    const lead = await this.deps
+      .leadOf?.(conductor.project, conductor.id)
+      .catch(() => null);
+    const found = lead?.instance ? source.find(lead.instance) : null;
+    if (!found || found.harness !== agent) return null;
+    if (source.signedIn && !(await source.signedIn(found))) return null;
+    return found.id;
+  }
+
+  /**
    * The conductor's worker with role `name` (FE-179), case-insensitive.
    *
    * @throws {ControlInputError} Naming the roles it has, when none matches.
@@ -1152,7 +1259,22 @@ export class ConductorSessions {
       );
     const role = input.role ? await this.roleOf(conductor, input.role) : null;
     const base = await this.settingsOf(conductor.conversation, conductor.agent);
-    const { agent, model } = await this.pickModel(conductor, base, input, role);
+    // FE-197/D7: an instance named without an agent or model picks its
+    // agent; a role's agent stays its own.
+    const named = input.instance ? this.namedInstance(input.instance) : null;
+    const { agent, model } = await this.pickModel(
+      conductor,
+      base,
+      named && !role && !input.agent && !input.model
+        ? { ...input, agent: named.harness }
+        : input,
+      role,
+    );
+    if (named) await this.mustBeSignedIn(named);
+    const instance = named
+      ? this.instanceOn(named, agent)
+      : ((await this.conductorInstance(conductor, agent)) ??
+        this.instanceOn(null, agent));
     // NOTE: The conductor's own permission mode, never another: a session
     // it starts may not do more without asking than the conductor may.
     const settings = checkSettings({
@@ -1203,8 +1325,9 @@ export class ConductorSessions {
     };
     let launch: Launch;
     if (agent !== "claude") {
-      const session = (await engines.startNamed(agent, project, folder, out))
-        .conversation;
+      const session = (
+        await engines.startNamed(agent, project, folder, out, null, instance)
+      ).conversation;
       // NOTE: Named only once its CLI answered: managed from that moment.
       this.deps.launching?.(session, launcher);
       launch = { ...fields, session };
@@ -1221,7 +1344,13 @@ export class ConductorSessions {
       this.running.add(keyOf(project, launch.session));
       await this.note(launch, "working", "");
       try {
-        await engines.start(project, launch.session, folder, out);
+        await engines.start(
+          project,
+          launch.session,
+          folder,
+          out,
+          instance ?? defaultInstanceId("claude"),
+        );
       } catch (error) {
         this.unwatch(keyOf(project, launch.session));
         this.running.delete(keyOf(project, launch.session));

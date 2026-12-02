@@ -15,7 +15,9 @@
  * It then starts the built lanework-control server
  * (`dist/electron/mcp-control/server.cjs`, FE-155) with a fake sessions token,
  * a fake control token, both and neither, and checks that `tools/list` equals
- * `controlToolsFor` for each (none for neither). Nothing is called: the
+ * `desktopControlToolsFor` (`electron/mcp-control/tools.ts`: the contract's
+ * `controlToolsFor` with the desktop's additions) for each (none for
+ * neither). Nothing is called: the
  * tokens are fake and no app listens.
  *
  * Run with Bun (it imports the contract's TypeScript), after `bun run build`:
@@ -34,9 +36,10 @@ import {
   BOARD_INSTRUCTIONS,
   BOARD_TOOLS,
   boardToolOutputProblems,
-  controlToolsFor,
   toolInputSchema,
 } from "@lanework/contracts";
+// The contract's control tools with the desktop's additions (FE-197/D7).
+import { desktopControlToolsFor } from "../electron/mcp-control/tools.ts";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const bundle = join(desktop, "dist/electron/mcp-local/server.cjs");
@@ -338,7 +341,7 @@ async function controlParity(home) {
       const list = await server.rpc("tools/list");
       checkToolList(
         list.result.tools,
-        roles ? controlToolsFor(roles) : [],
+        roles ? desktopControlToolsFor(roles) : [],
         tag,
       );
     } catch (error) {
@@ -396,7 +399,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    `mcp-parity: ${BOARD_TOOLS.length} board tools match the contract; lanework-control matches controlToolsFor in ${controlCases} token cases`,
+    `mcp-parity: ${BOARD_TOOLS.length} board tools match the contract; lanework-control matches desktopControlToolsFor in ${controlCases} token cases`,
   );
 }
 

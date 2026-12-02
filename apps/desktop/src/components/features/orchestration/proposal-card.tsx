@@ -29,6 +29,7 @@ import {
   TITLE_MAX,
   WORKERS_MAX,
 } from "#/../shared/orchestration";
+import { useInstanceChoice } from "#/components/shared/accounts/instance-picker";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { ModelMenu } from "#/components/shared/conversation/composer.menus";
 import {
@@ -342,6 +343,13 @@ function TaskRow({
   last: boolean;
 }) {
   const setToggled = onToggle;
+  // Which account of its harness runs it (FE-197/D7), in the model pill's
+  // Account ›: saved on the task; none is the default.
+  const account = useInstanceChoice({
+    harness: task.model ? agentOfModel(task.model) : null,
+    value: task.instance ?? null,
+    onValue: (instance) => onChange({ instance }),
+  });
   const invalid = Boolean(errors && Object.keys(errors).length);
   // A row with an error stays open: its field is where the error is said.
   const open = toggled || invalid;
@@ -390,34 +398,45 @@ function TaskRow({
       // The composer's own model pill (FE-95): model and effort in one,
       // with Auto when the run may pick by tier.
       trailing={
-        <ModelMenu
-          side="bottom"
-          fast={false}
-          disabled={!editable}
-          className="border-border text-muted-foreground bg-background h-7 shrink-0 rounded-full border px-2.5 text-[11.5px]"
-          settings={{
-            ...DEFAULT_SETTINGS,
-            model: task.model ?? DEFAULT_SETTINGS.model,
-            effort: task.effort ?? DEFAULT_SETTINGS.effort,
-          }}
-          effortSet={task.effort !== null}
-          auto={
-            tiersAllowed(teamLead)
-              ? {
-                  active: !task.model,
-                  onPick: () => onChange({ agent: null, model: null }),
-                }
-              : undefined
-          }
-          onChange={(next) =>
-            onChange({
-              ...(next.model
-                ? { model: next.model, agent: agentOfModel(next.model) }
-                : {}),
-              ...(next.effort ? { effort: next.effort } : {}),
-            })
-          }
-        />
+        <span className="flex shrink-0 items-center gap-1">
+          <ModelMenu
+            side="bottom"
+            fast={false}
+            disabled={!editable}
+            className="border-border text-muted-foreground bg-background h-7 shrink-0 rounded-full border px-2.5 text-[11.5px]"
+            settings={{
+              ...DEFAULT_SETTINGS,
+              model: task.model ?? DEFAULT_SETTINGS.model,
+              effort: task.effort ?? DEFAULT_SETTINGS.effort,
+            }}
+            effortSet={task.effort !== null}
+            account={editable ? account.choice : null}
+            auto={
+              tiersAllowed(teamLead)
+                ? {
+                    active: !task.model,
+                    onPick: () => onChange({ agent: null, model: null }),
+                  }
+                : undefined
+            }
+            onChange={(next) =>
+              onChange({
+                ...(next.model
+                  ? {
+                      model: next.model,
+                      agent: agentOfModel(next.model),
+                      // Another harness's instance does not carry over.
+                      ...(agentOfModel(next.model) !==
+                      agentOfModel(task.model ?? "")
+                        ? { instance: null }
+                        : {}),
+                    }
+                  : {}),
+                ...(next.effort ? { effort: next.effort } : {}),
+              })
+            }
+          />
+        </span>
       }
       open={open}
       // Not closed while it holds an error.

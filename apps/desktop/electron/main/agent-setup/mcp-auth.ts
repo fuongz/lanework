@@ -13,7 +13,9 @@
 // Electron-free, so the parsers can be driven by a spec.
 import { MCP_HOST } from "../../../shared/agent-notes";
 import type { LaneworkMcpAgent, LaneworkMcpAuth } from "../../../shared/auth";
+import { envOf, lastPicked } from "../accounts/instances";
 import { afterMarker, runInLoginShell } from "../harness/shell";
+import { exportWords } from "../terminal/shell-env";
 import { MCP_NAME } from "./mcp-entry";
 
 const COMMAND: Record<LaneworkMcpAgent, string> = {
@@ -131,8 +133,17 @@ async function inShell(
         underTty(args),
       ].join("; ")
     : `${command} ${args} </dev/null 2>&1`;
+  // FE-197: the CLI as the harness's last picked instance runs it (what a
+  // new conversation starts on), whose credential store holds the server's
+  // token; set after the profile ran, so its own exports do not win.
+  // Nothing for a default instance.
+  const instance =
+    agent === "opencode"
+      ? null
+      : lastPicked(agent === "claude-code" ? "claude" : "codex");
+  const account = exportWords(instance ? envOf(instance) : {});
   const script = [
-    `if ! command -v ${command} >/dev/null 2>&1; then ${line(missing)}; exit 0; fi`,
+    `${account}if ! command -v ${command} >/dev/null 2>&1; then ${line(missing)}; exit 0; fi`,
     line(start),
     run,
   ].join("; ");

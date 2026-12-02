@@ -123,6 +123,7 @@ function scheduleWrite(): void {
  * A window that is neither the 5-hour nor the weekly one is ignored.
  *
  * @param at When the provider took the reading, epoch ms; now by default.
+ * @param instance The account it is of (FE-197); null for the default.
  */
 export function recordUsage(
   agent: ForecastAgent,
@@ -132,13 +133,14 @@ export function recordUsage(
     resetsAt: number | null;
   }[],
   at = Date.now(),
+  instance: string | null = null,
 ): void {
   const all = current();
   let changed = false;
   for (const reading of windows) {
     const window = windowOfMinutes(reading.windowMinutes);
     if (!window) continue;
-    const key = historyKey(agent, window);
+    const key = historyKey(agent, window, instance);
     const before = all[key] ?? [];
     const after = appendSample(
       before,

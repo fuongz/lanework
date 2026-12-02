@@ -20,6 +20,7 @@ import {
   type HarnessInfo,
   type InstallMethod,
 } from "../../../../shared/harness";
+import type { HarnessInstancesCard } from "./harness-section.accounts";
 
 /** How the CLI was installed, shown after the version: "via Homebrew". */
 const INSTALLED_WITH: Record<InstallMethod, string> = {
@@ -40,6 +41,10 @@ const INSTALLED_WITH: Record<InstallMethod, string> = {
  * - Its usage limits.
  * - Its rows, drawn as {@link SettingsPage} draws a section's, under the
  *   usage: the card has the CLI's own page (FE-146), so nothing is folded.
+ * - With `profiles` (a CLI with accounts, FE-195/FE-197): how many and "Add
+ *   account" in the header, then one row per account ("Default",
+ *   "Personal"), each with its own limits, in place of the one account and
+ *   its usage.
  */
 export function HarnessCard({
   kind,
@@ -48,6 +53,7 @@ export function HarnessCard({
   account,
   now,
   rows,
+  profiles,
   onUpdate,
 }: {
   kind: HarnessAgent;
@@ -58,6 +64,8 @@ export function HarnessCard({
   account: HarnessAccount | undefined;
   now: number;
   rows: SettingsRowSpec[];
+  /** The instances, for a CLI that has them; null keeps the one account. */
+  profiles?: HarnessInstancesCard | null;
   onUpdate: () => void;
 }) {
   const name = HARNESS_NAMES[kind];
@@ -72,17 +80,30 @@ export function HarnessCard({
 
   return (
     <SettingsCard>
-      <div className="flex items-center gap-3 px-4 py-3.5">
+      <div
+        className={cn(
+          "flex gap-3 px-4 py-3.5",
+          // Narrow, the version and "Add account" go under the name.
+          profiles ? "flex-wrap items-start gap-y-2" : "items-center",
+        )}
+      >
         <span className="bg-muted grid size-9 shrink-0 place-items-center rounded-lg">
           <TerminalKindIcon kind={kind} className="size-5" />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col gap-0.5",
+            profiles && "basis-40",
+          )}
+        >
           <h3 className="text-sm font-medium">{name}</h3>
           <span className="text-muted-foreground text-[13px]">
             {info === undefined ? (
               <TextSkeleton label="Checking" />
             ) : !installed ? (
               "Not installed"
+            ) : profiles ? (
+              `${profiles.count} ${profiles.count === 1 ? "account" : "accounts"}`
             ) : account === undefined ? (
               <TextSkeleton label="Reading the account" />
             ) : signedIn ? (
@@ -93,7 +114,12 @@ export function HarnessCard({
           </span>
         </div>
         {info && installed && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-2",
+              profiles && "ml-auto flex-wrap justify-end self-center",
+            )}
+          >
             <div
               className="text-muted-foreground flex items-center gap-2 text-[13px]"
               title={INSTALLED_WITH[info.installMethod]}
@@ -149,6 +175,7 @@ export function HarnessCard({
                 {info.update.state === "updating" ? "Updating…" : "Update"}
               </Button>
             )}
+            {profiles?.action}
           </div>
         )}
       </div>
@@ -186,7 +213,8 @@ export function HarnessCard({
           Update it the way you installed it.
         </p>
       )}
-      {installed && signedIn && account && (
+      {installed && profiles?.body}
+      {!profiles && installed && signedIn && account && (
         // One row, aligned with the card's other rows: the account and its
         // organization on the left, its state on the right.
         <HarnessAccountRow
@@ -195,7 +223,7 @@ export function HarnessCard({
           className="px-4 py-3.5"
         />
       )}
-      {usage && <UsageRow view={usage} now={now} />}
+      {!profiles && usage && <UsageRow view={usage} now={now} />}
       {/* Open, not folded: the card has the CLI's page to itself (FE-146). */}
       {rows.map((row) => (
         <div

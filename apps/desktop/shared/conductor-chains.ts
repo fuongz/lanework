@@ -21,6 +21,7 @@ import { EFFORTS, type Effort, OPENCODE_MODEL_ID } from "./conversation";
 import {
   ControlInputError,
   controlEffort,
+  controlInstance,
   controlObject,
   controlText,
   MODEL_ID_PATTERN,
@@ -145,6 +146,11 @@ export interface ChainStepInput {
   agent?: TerminalAgent;
   model?: string;
   effort?: Effort;
+  /**
+   * The harness instance its session runs on (FE-197/D7), as on
+   * `sessions.start`; allowed with a role. Absent: the agent's default.
+   */
+  instance?: string;
 }
 
 /** The steps `from`..`to` (0-based, inclusive) run again until the check passes. */
@@ -194,7 +200,7 @@ function chainStep(value: unknown, index: number): ChainStepInput {
   const label = `steps[${index}]`;
   const step = controlObject(
     value,
-    ["title", "prompt", "role", "agent", "model", "effort"],
+    ["title", "prompt", "role", "agent", "model", "effort", "instance"],
     label,
   );
   const out: ChainStepInput = {
@@ -235,6 +241,8 @@ function chainStep(value: unknown, index: number): ChainStepInput {
   }
   if (step.effort !== undefined)
     out.effort = controlEffort(step.effort, `${label}.effort`);
+  if (step.instance !== undefined)
+    out.instance = controlInstance(step.instance, `${label}.instance`);
   return out;
 }
 
@@ -312,14 +320,15 @@ export const CHAIN_HELP = {
   "chain.start": `  chain.start {"title":"Fix and verify","steps":[{"title":"Fix","prompt":"...",
                "role":"producer"},{"title":"Review","prompt":"Review: {{previous}}",
                "agent":"${TERMINAL_AGENTS.join("|")}","model":"<model id>",
-               "effort":"${EFFORTS.join("|")}"}],"loop":{"from":0,"to":1,"maxRounds":${CHAIN_ROUNDS_MAX}},
+               "effort":"${EFFORTS.join("|")}","instance":"<instance id>"}],"loop":{"from":0,"to":1,"maxRounds":${CHAIN_ROUNDS_MAX}},
                "check":"bun test","taskId":"FE-98"}
             Conductors only. Run 1-${CHAIN_STEPS_MAX} steps as your sessions, one
             after another, and return {chainId} at once. A prompt may name
             {{previous}} (the step before's last reply, cut to
             ${CHAIN_SUMMARY_MAX} characters), {{round}} and {{check}} (the tail of
             the last check's output). A step with "role" may not name
-            "agent" or "model". "loop" (0-based steps, from <= to) runs
+            "agent" or "model"; "instance" (any step, as on sessions.start)
+            picks the account it runs on. "loop" (0-based steps, from <= to) runs
             again until "check" (a shell command in the project's folder,
             at most ${CHAIN_CHECK_MAX} characters, required with loop and only
             then) exits 0, at most maxRounds (1-${CHAIN_ROUNDS_MAX}) rounds. The user

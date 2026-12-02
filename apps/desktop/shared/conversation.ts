@@ -1075,6 +1075,12 @@ export type StartRequest = Omit<SendRequest, "conversation"> & {
    * names it, and its agent may then use the board tools unasked.
    */
   card?: string;
+  /**
+   * The harness instance it runs on (FE-197): an id from
+   * `harness.instances.list`, or null for the default. Left out, or another harness's, the model's
+   * harness's last picked.
+   */
+  instance?: string | null;
 };
 
 /**

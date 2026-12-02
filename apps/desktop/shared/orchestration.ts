@@ -26,6 +26,7 @@
 // lead's agent ({@link LEAD_AGENTS}) refuses it; the ones that read a
 // worker's ({@link WORKER_AGENTS}) take it, with a `provider/model` id.
 
+import { isInstanceId } from "./accounts";
 import type { ConductorMemory } from "./conductor-sessions";
 import {
   type ConversationAgent,
@@ -154,6 +155,27 @@ export interface WorkerChoice {
 }
 
 /**
+ * A harness instance a worker may run on (FE-197/D7): one per account of
+ * Claude Code or Codex, its display name and its own quota. A task names it
+ * by `id` (`instance`); naming none runs on its agent's default instance.
+ */
+export interface RunInstance {
+  /** What `instance` names: the harness's name for its default. */
+  id: string;
+  /** The agent whose instance it is. */
+  agent: ConversationAgent;
+  /** "Claude Code - Personal"; the plain harness name for the default. */
+  displayName: string;
+  isDefault: boolean;
+  /** False: not signed in, so no worker can run on it. Null: unknown. */
+  signedIn: boolean | null;
+  /** Its own usage windows; null when they could not be read. */
+  usage: ChoiceUsage[] | null;
+  /** A window is close to its cap; false when unknown. */
+  nearLimit: boolean;
+}
+
+/**
  * What a worker waits on: a tool approval, or `AskUserQuestion`.
  *
  * Workers never prompt the user. The lead answers with `respond` or `answer`.
@@ -189,6 +211,12 @@ export interface OrchestrationTask {
   title: string;
   agent: ConversationAgent;
   model: string;
+  /**
+   * The harness instance its worker runs on (FE-197/D7), by id. Null or
+   * absent: its agent's default instance (and always for OpenCode, which
+   * has none).
+   */
+  instance?: string | null;
   effort: Effort | null;
   /** The tier it runs on; null when the lead named the model itself. */
   tier: Tier | null;
@@ -271,6 +299,11 @@ export interface OrchestrationRun {
   maxWorkers: number;
   /** The models `delegate` may name. */
   choices: WorkerChoice[];
+  /**
+   * The harness instances a task may name, each with its own quota
+   * (FE-197/D7). Read fresh for the lead's `list` only; absent elsewhere.
+   */
+  instances?: RunInstance[];
   /** Whether Jev's `model-tier` point is asked when `delegate` names no model. */
   jev: boolean;
   /**
@@ -397,6 +430,11 @@ export interface ProposedTask {
   /** Null: the tier's (see {@link DelegateInput.model}). */
   model: string | null;
   effort: Effort | null;
+  /**
+   * The harness instance its worker runs on (FE-197/D7), by id. Null or
+   * absent: its agent's default instance (see {@link DelegateInput.instance}).
+   */
+  instance?: string | null;
   files: string[];
   dependsOn: string[];
 }
@@ -477,6 +515,12 @@ export interface DelegateInput {
    */
   model?: string;
   effort?: Effort;
+  /**
+   * The harness instance it runs on (FE-197/D7), one of `list`'s
+   * `instances`. Absent: its agent's default instance. Named without an
+   * agent, the agent is the instance's.
+   */
+  instance?: string;
   files: string[];
   dependsOn?: string[];
 }
@@ -522,6 +566,11 @@ export interface ControlInputs {
     files: string[];
     agent?: ConversationAgent;
     model?: string;
+    /**
+     * Another harness instance of its agent (FE-197/D7): a new worker on
+     * it takes over the same worktree, as for another model.
+     */
+    instance?: string;
   };
   /** Cancel a running or queued task. */
   cancel: { taskId: string };
@@ -621,6 +670,16 @@ function strictObject(
         .join(", ")}. Allowed: ${allowed.length ? allowed.join(", ") : "none"}`,
     );
   return value as Record<string, unknown>;
+}
+
+/**
+ * A harness instance id (FE-197/D7). Shape only: whether it is one of the
+ * task's agent's instances is the run's to say.
+ */
+function instance(value: unknown, label = "instance"): string {
+  if (!isInstanceId(value))
+    fail(`${label} must be a harness instance id from list's instances`);
+  return value;
 }
 
 /**
@@ -788,6 +847,7 @@ const SCHEMAS: {
       "agent",
       "model",
       "effort",
+      "instance",
       "files",
       "dependsOn",
     ],
@@ -801,6 +861,7 @@ const SCHEMAS: {
       if (input.model !== undefined)
         out.model = model(input.model, "model", out.agent ?? null);
       if (input.effort !== undefined) out.effort = effort(input.effort);
+      if (input.instance !== undefined) out.instance = instance(input.instance);
       if (input.dependsOn !== undefined)
         out.dependsOn = idList(input.dependsOn, "dependsOn");
       return out;
@@ -872,7 +933,7 @@ const SCHEMAS: {
     }),
   },
   retry: {
-    fields: ["taskId", "text", "files", "agent", "model"],
+    fields: ["taskId", "text", "files", "agent", "model", "instance"],
     parse: (input) => {
       const out: ControlInputs["retry"] = {
         taskId: id(input.taskId, "taskId"),
@@ -882,6 +943,7 @@ const SCHEMAS: {
       if (input.agent !== undefined) out.agent = agent(input.agent);
       if (input.model !== undefined)
         out.model = model(input.model, "model", out.agent ?? null);
+      if (input.instance !== undefined) out.instance = instance(input.instance);
       return out;
     },
   },
@@ -911,6 +973,7 @@ const SCHEMAS: {
 export {
   agent as controlAgent,
   effort as controlEffort,
+  instance as controlInstance,
   model as controlModel,
   requestId as controlRequestId,
   strictObject as controlObject,
@@ -994,6 +1057,7 @@ export function parseProposedTasks(value: unknown): ProposedTask[] {
         "agent",
         "model",
         "effort",
+        "instance",
         "files",
         "dependsOn",
       ],
@@ -1010,6 +1074,9 @@ export function parseProposedTasks(value: unknown): ProposedTask[] {
         task.model == null ? null : model(task.model, `${label}'s model`, on),
       effort:
         task.effort == null ? null : effort(task.effort, `${label}'s effort`),
+      ...(task.instance == null
+        ? {}
+        : { instance: instance(task.instance, `${label}'s instance`) }),
       files: scopes(task.files, `${label}'s files`),
       dependsOn: idList(task.dependsOn ?? [], `${label}'s dependsOn`),
     };
@@ -1532,6 +1599,13 @@ export interface TeamLead {
   avatar?: ProjectAvatar;
   /** The lead's own CLI (Claude or Codex, never OpenCode: FE-105), model and effort. */
   lead: TierModel;
+  /**
+   * The account (harness instance, FE-197) of the lead's CLI its own
+   * conversation and its sessions start on; absent: that CLI's default
+   * account. Kept only on a personal conductor: a project's file cannot
+   * name an account of yours.
+   */
+  instance?: string;
   /** Told to the lead before the user's request; may be empty. */
   instructions: string;
   /**
@@ -1902,6 +1976,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "icon",
       "avatar",
       "lead",
+      "instance",
       "instructions",
       "contextFiles",
       "workers",
@@ -1953,6 +2028,17 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       : leadId(input.id);
   const connectors = leadConnectors(input.connectors);
   const toolPolicy = leadToolPolicy(input.toolPolicy);
+  // A project's file may not name one of the user's accounts (FE-197).
+  if (source === "repo" && input.instance != null)
+    fail(
+      "instance is not allowed in a project's conductor. Pick the account on a personal one instead",
+    );
+  if (
+    input.instance != null &&
+    (typeof input.instance !== "string" ||
+      !/^[A-Za-z0-9._-]{1,200}$/.test(input.instance))
+  )
+    fail("instance must be an account id");
   const avatar = input.avatar == null ? null : parseProjectAvatar(input.avatar);
   if (input.avatar != null && !avatar) fail("avatar is not a valid avatar");
   return {
@@ -1961,6 +2047,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
     icon: oneOf(input.icon, LEAD_ICONS, "icon"),
     ...(avatar ? { avatar } : {}),
     lead: tierModel(input.lead, "lead", true),
+    ...(typeof input.instance === "string" ? { instance: input.instance } : {}),
     instructions: input.instructions.trim(),
     contextFiles: leadContextFiles(input.contextFiles),
     workers: leadWorkers(input.workers),

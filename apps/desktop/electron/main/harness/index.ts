@@ -4,10 +4,10 @@
 // NOTE: The renderer names an agent, never a command. `rules.ts` chooses every
 // command run here from where the binary really lives, so no window can make
 // this process run a command line of its own.
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, shell } from "electron";
+import { app } from "electron";
 import {
   belowMinimum,
   CLI_MINIMUMS,
@@ -19,7 +19,6 @@ import {
 import { TERMINAL_AGENTS } from "../../../shared/terminal";
 import { broadcast, handle } from "../ipc";
 import { writeAtomic } from "../projects/store";
-import { defaultShell } from "../terminal/shell-env";
 import { opencodeUsageNow } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
 import { harnessAccounts } from "./accounts";
@@ -31,10 +30,10 @@ import {
   failureMessage,
   installMethodOf,
   shQuote,
-  terminalScript,
   updateCommandOf,
 } from "./rules";
 import { runInLoginShell } from "./shell";
+import { runInTerminal } from "./terminal";
 
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 /** `brew upgrade` refreshes its taps first, which alone can take minutes. */
@@ -283,29 +282,12 @@ async function openInTerminal(agent: HarnessAgent): Promise<void> {
  * callback cannot land it asks for the code to be pasted, which needs a TTY
  * the person can type in. The credential stays the CLI's; the app never
  * reads or writes it.
+ *
+ * It signs in the default instance (FE-197): another instance signs in
+ * through `instances:start-login`.
  */
 async function signInInTerminal(): Promise<void> {
   await runInTerminal("sign-in-claude", "claude auth login", "sign-in");
-}
-
-/** Write `<name>.command` and have Terminal open it. */
-async function runInTerminal(
-  name: string,
-  command: string,
-  what: "update" | "sign-in",
-): Promise<void> {
-  const dir = join(app.getPath("userData"), "harness");
-  const file = join(dir, `${name}.command`);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await writeFile(file, terminalScript(defaultShell().file, command, what), {
-    mode: 0o700,
-  });
-  // NOTE: `mode` applies only when the file is created. An older file keeps
-  // whatever mode it had.
-  await chmod(file, 0o700);
-  if (testing()) return;
-  const error = await shell.openPath(file);
-  if (error) throw new Error(`Could not open Terminal: ${error}`);
 }
 
 // ── IPC ───────────────────────────────────────────────────────────────────
@@ -320,6 +302,8 @@ export function registerHarness(devUrl?: string): void {
   const ready = loadDismissed();
   handle(harnessChannels.accounts, devUrl, (args) => {
     if (args.length) throw new Error("accounts takes no arguments");
+    // FE-197: each harness's default instance; another instance's account
+    // is `instances:probe`'s.
     return harnessAccounts(agentHomeDir(), async () =>
       Boolean((await opencodeUsageNow())?.windows.length),
     );

@@ -52,6 +52,7 @@ import {
 } from "../../../shared/routines";
 import { AGENT_NAME_MAX } from "../../../shared/terminal";
 import type { SessionStore } from "../../session-store";
+import { routineInstance } from "../accounts/instances";
 import { trust as projectTrust } from "../agent-setup";
 import { sharedEngines } from "../conversation/engine";
 import type { Outgoing } from "../conversation/queue";
@@ -206,6 +207,7 @@ async function runCodex(args: string[]): Promise<void> {
       args,
       {
         cwd: homedir(),
+        // The default home: every instance links its `sessions/` (FE-197).
         env: { ...cli.env, CODEX_HOME: codexDirs().home },
         timeout: 30_000,
       },
@@ -480,6 +482,9 @@ async function start(run: Live): Promise<void> {
     // FE-172: a loop's process lists schedule_next / schedule_stop.
     routine: routine.schedule.kind === "loop",
   };
+  // FE-197: the harness instance the routine runs on; its harness's default
+  // until one is set for it (`instances:set-conversation`, kind `routine`).
+  const instance = routineInstance(agent, routine.id);
   let engine: EngineState;
   if (agent === "claude") {
     // Heard before it starts: its first events come before start answers.
@@ -489,9 +494,10 @@ async function start(run: Live): Promise<void> {
       run.conversation as string,
       folder,
       out,
+      instance,
     );
   } else {
-    const started = await engines.startCodex(project, folder, out);
+    const started = await engines.startCodex(project, folder, out, instance);
     attach(run, started.conversation);
     engine = started.engine;
   }

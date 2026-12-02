@@ -12,12 +12,16 @@
 // Only each connector's name and status leave this file: the URL on its line
 // is read past, never stored (a query string may hold a token).
 //
+// One scan per Claude account (FE-195): each account has its own connectors,
+// so the scan runs with that account's env and is kept under its key.
+//
 // Nothing here imports Electron.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Connector } from "../../../shared/connectors";
 import { afterMarker, runInLoginShell } from "../harness/shell";
 import { appHomeDir } from "../paths";
+import { exportWords } from "../terminal/shell-env";
 
 /** What one account scan found; `scannedAt` is ISO 8601. */
 export type AccountScan = {
@@ -33,9 +37,22 @@ const SCAN_MAX = 500;
 const START = "__lanework_connectors_scan_start__";
 const MISSING = "__lanework_connectors_scan_missing__";
 
-/** Where the last scan is kept. */
-export function accountCachePath(home = appHomeDir()): string {
-  return join(home, "connectors", "claude-account.json");
+/** Which Claude account a scan is for: its key, and the env that selects it. */
+export type ClaudeAccountRef = { key: string; env: Record<string, string> };
+
+/** The Default account: the CLI as it runs with no account env. */
+export const DEFAULT_ACCOUNT: ClaudeAccountRef = { key: "default", env: {} };
+
+/** Where an account's last scan is kept; the Default keeps the old name. */
+export function accountCachePath(
+  home = appHomeDir(),
+  key = DEFAULT_ACCOUNT.key,
+): string {
+  const name =
+    key === DEFAULT_ACCOUNT.key
+      ? "claude-account.json"
+      : `claude-account-${key.replace(/[^A-Za-z0-9_-]/g, "")}.json`;
+  return join(home, "connectors", name);
 }
 
 /**
@@ -81,12 +98,19 @@ function isScan(value: unknown): value is AccountScan {
   );
 }
 
-let cached: Promise<AccountScan | null> | null = null;
-let running: Promise<AccountScan> | null = null;
+const cached = new Map<string, Promise<AccountScan | null>>();
+const running = new Map<string, Promise<AccountScan>>();
 
-/** The last scan, read from disk once; null when none ran yet. */
-export function accountScan(): Promise<AccountScan | null> {
-  cached ??= readFile(accountCachePath(), "utf8").then(
+/** An account's last scan, read from disk once; null when none ran yet. */
+export function accountScan(
+  account: ClaudeAccountRef = DEFAULT_ACCOUNT,
+): Promise<AccountScan | null> {
+  const known = cached.get(account.key);
+  if (known) return known;
+  const read = readFile(
+    accountCachePath(appHomeDir(), account.key),
+    "utf8",
+  ).then(
     (text) => {
       try {
         const value: unknown = JSON.parse(text);
@@ -97,25 +121,27 @@ export function accountScan(): Promise<AccountScan | null> {
     },
     () => null,
   );
-  return cached;
+  cached.set(account.key, read);
+  return read;
 }
 
-async function save(scan: AccountScan): Promise<void> {
-  const path = accountCachePath();
+async function save(scan: AccountScan, key: string): Promise<void> {
+  const path = accountCachePath(appHomeDir(), key);
   await mkdir(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
   await writeFile(temp, `${JSON.stringify(scan, null, 2)}\n`, { mode: 0o600 });
   await rename(temp, path);
 }
 
-async function scan(): Promise<AccountScan> {
+async function scan(account: ClaudeAccountRef): Promise<AccountScan> {
   if (process.platform === "win32")
     throw new Error("Connector scan is not available on Windows.");
   const line = (marker: string) => `printf '\\n%s\\n' '${marker}'`;
   const script = [
     `if ! command -v claude >/dev/null 2>&1; then ${line(MISSING)}; exit 0; fi`,
     line(START),
-    "claude mcp list </dev/null 2>&1",
+    // After the user's shell profile, so its own exports cannot win.
+    `${exportWords(account.env)}claude mcp list </dev/null 2>&1`,
   ].join("; ");
   const { stdout, code } = await runInLoginShell(script, {
     timeoutMs: SCAN_MS,
@@ -131,7 +157,7 @@ async function scan(): Promise<AccountScan> {
   };
   if (code !== 0 && !result.connectors.length)
     throw new Error("Claude Code could not list its connectors.");
-  await save(result);
+  await save(result, account.key);
   return result;
 }
 
@@ -140,14 +166,19 @@ async function scan(): Promise<AccountScan> {
  *
  * @throws When the CLI is missing, timed out or failed; the last scan stays.
  */
-export function refreshAccount(): Promise<AccountScan> {
-  running ??= scan()
+export function refreshAccount(
+  account: ClaudeAccountRef = DEFAULT_ACCOUNT,
+): Promise<AccountScan> {
+  const joined = running.get(account.key);
+  if (joined) return joined;
+  const run = scan(account)
     .then((result) => {
-      cached = Promise.resolve(result);
+      cached.set(account.key, Promise.resolve(result));
       return result;
     })
     .finally(() => {
-      running = null;
+      running.delete(account.key);
     });
-  return running;
+  running.set(account.key, run);
+  return run;
 }

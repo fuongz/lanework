@@ -13,6 +13,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { app, BrowserWindow, dialog, shell, type WebContents } from "electron";
+import { defaultInstanceId, isInstanceId } from "../../../shared/accounts";
 import {
   type ChainInfo,
   chainChannels,
@@ -95,7 +96,17 @@ import {
   isCardRef,
 } from "../../../shared/terminal";
 import { controlCliPath } from "../../control/install";
-import { agentHome as agentHomeAt } from "../agent-home";
+import {
+  assignConversation,
+  conversationInstance,
+  findInstance,
+  instanceStore,
+  isSignedIn,
+  onInstanceRemoval,
+  registerInstanceSwitcher,
+} from "../accounts/instances";
+import { instanceQuota } from "../accounts/quota";
+import { activeClaude } from "../connectors/active-claude";
 import { connectorInventory } from "../connectors/inventory";
 import { belowMinimumNow } from "../harness/minimums";
 import { broadcast, handle, hearInMain, sendTo, windowContents } from "../ipc";
@@ -117,6 +128,7 @@ import {
   onTeamLeadsChanged,
   teamLeadOf,
 } from "../orchestration/leads";
+import { readInstances } from "../orchestration/quota";
 import { conductorMemoryFile } from "../paths";
 import { setPermissionConductors } from "../permissions/gate";
 import { knownProject, terminalFolder } from "../projects";
@@ -1741,6 +1753,35 @@ export function registerConversation(
       })().catch(() => {}),
     outcome: (outcome) => limits.report(outcome),
   });
+  // FE-197/D3: a chat moved to another harness instance. Conductor,
+  // session, chain-step and worker turns all run on these engines: the
+  // conversation's engine restarts on the instance and resumes it before
+  // its next turn.
+  registerInstanceSwitcher("chat", async (target, instance) => {
+    if (target.kind !== "chat" || target.harness === "opencode")
+      throw new Error("Only a Claude or Codex chat runs on an instance.");
+    await engines.setInstance(
+      target.project,
+      target.conversation,
+      target.harness,
+      instance.id,
+    );
+    return { instance, restarted: null, kept: null };
+  });
+
+  // FE-197: an account removed with chats on it moves them to the default;
+  // each restarts there and resumes before its next turn.
+  onInstanceRemoval(async (instance, fallback) => {
+    if (instance.harness === "opencode") return;
+    const agent = instance.harness;
+    for (const live of engines.liveOn(agent, instance.id))
+      await engines.setInstance(
+        live.project,
+        live.conversation,
+        agent,
+        fallback.id,
+      );
+  });
 
   sessions = new ConductorSessions({
     engines: () => engines,
@@ -1774,6 +1815,15 @@ export function registerConversation(
     createConductor,
     memory: conductorMemory,
     leadOf: (project, id) => teamLeadOf(project, id).catch(() => null),
+    // FE-197/D7: models.list names every harness instance, with its quota.
+    instances: () =>
+      readInstances({ all: () => instanceStore().all(), quota: instanceQuota }),
+    // FE-197/D7: the instance a session or chain step names.
+    harnessInstances: {
+      all: () => instanceStore().all(),
+      find: (id) => findInstance(id),
+      signedIn: isSignedIn,
+    },
     readThread: async (project, conversation, input) => {
       const sessions = await threadSessions(project, conversation);
       return readThread(
@@ -2126,11 +2176,8 @@ export function registerConversation(
     all: async (project, agent) => {
       const folder = await terminalFolder(project).catch(() => null);
       if (!folder) return [];
-      const inventory = await connectorInventory(
-        folder,
-        agent,
-        agentHomeAt(agentHomeDir()),
-      );
+      const { where, account } = activeClaude();
+      const inventory = await connectorInventory(folder, agent, where, account);
       return inventory.connectors
         .filter((entry) => !entry.lanework)
         .map((entry) => entry.name);
@@ -2741,8 +2788,21 @@ export function registerConversation(
       // NOTE: The id is main's own, never the page's, so a new one cannot
       // name a conversation that already exists.
       const conversation = randomUUID();
-      const raw = (args[0] ?? {}) as { conductor?: unknown; card?: unknown };
+      const raw = (args[0] ?? {}) as {
+        conductor?: unknown;
+        card?: unknown;
+        instance?: unknown;
+      };
       const request = sendRequest({ ...raw, conversation });
+      // FE-197: the harness instance it runs on; left out, its harness's
+      // last picked. One of another harness's is ignored the same way.
+      // Null: the harness's default account, as a conductor that keeps none.
+      if (
+        raw.instance !== undefined &&
+        raw.instance !== null &&
+        !isInstanceId(raw.instance)
+      )
+        throw new Error("Unknown harness instance");
       // FE-175: marked before it starts, so its first board call is known.
       if (raw.card !== undefined) {
         if (!isCardRef(raw.card)) throw new Error("Unknown card");
@@ -2757,10 +2817,28 @@ export function registerConversation(
         throw new Error("A valid conductor is required");
       if (!request.text.trim() && request.attachments.length === 0)
         throw new Error("Write something first.");
+      // FE-197: a conductor's own conversation starts on the account it
+      // keeps, unless the page named one.
+      const kept =
+        raw.instance === undefined && typeof conductor === "string"
+          ? ((await teamLeadOf(request.project, conductor).catch(() => null))
+              ?.instance ?? null)
+          : null;
       // Checked just above: a lead ref, or none.
-      return startNew(request, conductor as string | null);
+      return startNew(
+        request,
+        conductor as string | null,
+        undefined,
+        raw.instance === null
+          ? defaultAccountOf(agentOfModel(request.settings.model))
+          : ((raw.instance as string | undefined) ?? kept),
+      );
     },
   );
+
+  /** A harness's default account; null for OpenCode, which has none. */
+  const defaultAccountOf = (agent: ConversationAgent): string | null =>
+    agent === "opencode" ? null : defaultInstanceId(agent);
 
   /**
    * Start the NEW conversation `request.conversation` names (an id main
@@ -2776,6 +2854,7 @@ export function registerConversation(
     request: SendRequest,
     conductor: string | null,
     named?: (conversation: string) => void,
+    instance: string | null = null,
   ): Promise<{ conversation: string; engine: EngineState }> {
     const folder = await folderOf(request.project);
     const out = await outgoingOf(request);
@@ -2784,7 +2863,14 @@ export function registerConversation(
     const agent = agentOfModel(request.settings.model);
     const started =
       agent !== "claude"
-        ? await engines.startNamed(agent, request.project, folder, out)
+        ? await engines.startNamed(
+            agent,
+            request.project,
+            folder,
+            out,
+            null,
+            instance,
+          )
         : {
             conversation: request.conversation,
             engine: await engines.start(
@@ -2792,6 +2878,7 @@ export function registerConversation(
               request.conversation,
               folder,
               out,
+              instance,
             ),
           };
     named?.(started.conversation);
@@ -2913,6 +3000,8 @@ export function registerConversation(
         title: false,
       });
       join(fork);
+      // FE-197: a fork runs on the instance its parent runs on.
+      assignConversation("claude", fork, conversationInstance("claude", prior));
       const out = await outgoingOf({ ...request, conversation: fork });
       started = {
         conversation: fork,

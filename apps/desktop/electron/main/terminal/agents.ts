@@ -4,7 +4,12 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { TERMINAL_AGENTS, type TerminalAgent } from "../../../shared/terminal";
-import { defaultShell, type ShellChoice, shellEnv } from "./shell-env";
+import {
+  defaultShell,
+  exportWords,
+  type ShellChoice,
+  shellEnv,
+} from "./shell-env";
 
 /** How a probe asks the user's shell. */
 interface AgentProbeOptions {
@@ -183,15 +188,33 @@ export function claudeAuthOf(value: unknown): ClaudeAuth {
  * Cached for `ttlMs` (a minute by default); a probe already running is
  * shared. The output is cut at 64 KB, and a shell that never answers is
  * killed with its whole process group.
+ *
+ * The probe takes extra environment, laid over the shell's: an account
+ * profile's `CLAUDE_CONFIG_DIR` (FE-195). Each environment has its own cache,
+ * so two profiles never read each other's answer.
  */
 export function createClaudeAuthProbe(options: AgentProbeOptions = {}) {
-  let cached: { at: number; auth: ClaudeAuth } | null = null;
-  let running: Promise<ClaudeAuth> | null = null;
-  return (): Promise<ClaudeAuth> => {
-    if (cached && Date.now() - cached.at < (options.ttlMs ?? 60_000))
-      return Promise.resolve(cached.auth);
-    running ??= new Promise<ClaudeAuth>((resolve) => {
-      const env = options.env ?? process.env;
+  const slots = new Map<
+    string,
+    {
+      cached: { at: number; auth: ClaudeAuth } | null;
+      running: Promise<ClaudeAuth> | null;
+    }
+  >();
+  return (extra: Record<string, string> = {}): Promise<ClaudeAuth> => {
+    const key = JSON.stringify(
+      Object.entries(extra).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+    let slot = slots.get(key);
+    if (!slot) {
+      slot = { cached: null, running: null };
+      slots.set(key, slot);
+    }
+    const own = slot;
+    if (own.cached && Date.now() - own.cached.at < (options.ttlMs ?? 60_000))
+      return Promise.resolve(own.cached.auth);
+    own.running ??= new Promise<ClaudeAuth>((resolve) => {
+      const env = { ...(options.env ?? process.env), ...extra };
       const shell = options.shell ?? defaultShell(env);
       let out = "";
       let settled = false;
@@ -202,7 +225,9 @@ export function createClaudeAuthProbe(options: AgentProbeOptions = {}) {
           ...shell.args,
           "-i",
           "-c",
-          `printf '%s\\n' '${marker}'; claude auth status --json`,
+          // The profile's variables again after the user's profile ran,
+          // which may export its own (FE-195); nothing for the Default.
+          `${exportWords(extra)}printf '%s\\n' '${marker}'; claude auth status --json`,
         ],
         {
           cwd: homedir(),
@@ -254,13 +279,13 @@ export function createClaudeAuthProbe(options: AgentProbeOptions = {}) {
       child.once("close", settle);
     })
       .then((auth) => {
-        cached = { at: Date.now(), auth };
+        own.cached = { at: Date.now(), auth };
         return auth;
       })
       .finally(() => {
-        running = null;
+        own.running = null;
       });
-    return running;
+    return own.running;
   };
 }
 

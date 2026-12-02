@@ -34,6 +34,11 @@ import {
   PERMISSIONS,
   type Permission,
 } from "#/../shared/conversation";
+import {
+  AccountSubmenu,
+  accountName,
+  type InstanceChoice,
+} from "#/components/shared/accounts/instance-picker";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   DropdownMenu,
@@ -367,6 +372,7 @@ export function ModelMenu({
   open,
   onOpenChange,
   switchable = false,
+  account = null,
 }: {
   settings: ComposerSettings;
   /** Only this CLI's models; null offers every CLI's. */
@@ -396,6 +402,11 @@ export function ModelMenu({
    * the next send (`conversation.switchAgent`).
    */
   switchable?: boolean;
+  /**
+   * Which account of the model's harness runs it (FE-197), offered as
+   * Account › under Model ›; null while it has one account.
+   */
+  account?: InstanceChoice | null;
 }) {
   // Re-drawn when Codex's or OpenCode's list arrives: labels come with it.
   useModels();
@@ -423,7 +434,7 @@ export function ModelMenu({
     >
       <DropdownMenuTrigger
         disabled={disabled}
-        aria-label={`Model: ${name}, effort ${effortLabel}${isFast ? ", fast" : ""}${crossing ? `, hands off to ${AGENT_LABELS[crossing]}` : ""}`}
+        aria-label={`Model: ${name}, effort ${effortLabel}${isFast ? ", fast" : ""}${crossing ? `, hands off to ${AGENT_LABELS[crossing]}` : ""}${account && !account.selected.isDefault ? `, ${accountName(account.selected)} account` : ""}`}
         className={cn(PILL, className)}
       >
         <ModelFace
@@ -532,6 +543,7 @@ export function ModelMenu({
             />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {account && <AccountSubmenu choice={account} />}
       </DropdownMenuContent>
     </DropdownMenu>
   );

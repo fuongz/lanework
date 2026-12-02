@@ -6,12 +6,21 @@
 // - Near its limit: any live window at NEAR_LIMIT_PERCENT or more.
 // - Tier pick: a standard or heavy task leaves a near-limit agent for another
 //   agent with room; a light one ignores quota.
+// - Harness instances (FE-197/D7): each one's own quota, read in main with
+//   its own credential through the source handed in (`accounts/quota.ts`).
 //
-// Everything but the usage source is pure, for `quota.test.ts`. Nothing here
-// imports Electron: the source is handed in by a module that may.
+// Everything but the usage source and the instances' reading is pure, for
+// `quota.test.ts`. Nothing here imports Electron: both sources are handed in
+// by a module that may.
+import type {
+  AccountWindow,
+  HarnessInstance,
+  InstanceQuota,
+} from "../../../shared/accounts";
 import type { ConversationAgent } from "../../../shared/conversation";
 import type {
   ChoiceUsage,
+  RunInstance,
   Tier,
   WorkerChoice,
 } from "../../../shared/orchestration";
@@ -19,6 +28,7 @@ import {
   FORECAST_AGENTS,
   FORECAST_WINDOWS,
   type ForecastAgent,
+  type ForecastWindow,
   historyKey,
   type UsageHistory,
   WINDOW_MINUTES,
@@ -88,6 +98,28 @@ export function agentUsage(
   return usage.length ? usage : null;
 }
 
+/**
+ * An instance's quota windows (FE-197/D7) as a choice's usage, or null when
+ * none was read. A window that reset since says nothing of now: left out.
+ */
+export function instanceWindows(
+  windows: Partial<Record<ForecastWindow, AccountWindow>>,
+  now: number,
+): ChoiceUsage[] | null {
+  const usage: ChoiceUsage[] = [];
+  for (const window of FORECAST_WINDOWS) {
+    const entry = windows[window];
+    if (!entry) continue;
+    if (entry.resetsAt !== null && entry.resetsAt <= now) continue;
+    usage.push({
+      windowMinutes: WINDOW_MINUTES[window],
+      usedPercent: entry.usedPercent,
+      resetsAt: entry.resetsAt,
+    });
+  }
+  return usage.length ? usage : null;
+}
+
 /** Whether any window is at {@link NEAR_LIMIT_PERCENT} or more. */
 export function isNearLimit(usage: readonly ChoiceUsage[] | null): boolean {
   return (usage ?? []).some((entry) => entry.usedPercent >= NEAR_LIMIT_PERCENT);
@@ -129,6 +161,69 @@ export function quotaLines(choices: readonly WorkerChoice[]): string[] {
     (choice) =>
       `${choice.agent}:${choice.model} ${usageText(choice.usage ?? null)}${choice.nearLimit ? ", near limit" : ""}`,
   );
+}
+
+/** Where the harness instances and each one's own quota are read. */
+export interface InstanceSource {
+  all: () => HarnessInstance[];
+  quota: (instance: HarnessInstance) => Promise<InstanceQuota>;
+}
+
+/** How long one instance's quota is waited on before it reads as unknown. */
+export const INSTANCE_QUOTA_WAIT_MS = 5_000;
+
+/**
+ * Every harness instance with its own quota (FE-197/D7). One whose reading
+ * fails, or takes longer than `waitMs`, reads as unknown.
+ */
+export async function readInstances(
+  source: InstanceSource,
+  waitMs = INSTANCE_QUOTA_WAIT_MS,
+): Promise<RunInstance[]> {
+  const all = source.all();
+  const readings = await Promise.all(
+    all.map((each) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        source.quota(each),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), waitMs);
+        }),
+      ])
+        .catch(() => null)
+        .finally(() => clearTimeout(timer));
+    }),
+  );
+  const now = Date.now();
+  return all.map((each, index): RunInstance => {
+    const reading = readings[index] ?? null;
+    const usage = reading?.signedIn
+      ? instanceWindows(reading.windows, now)
+      : null;
+    return {
+      id: each.id,
+      agent: each.harness,
+      displayName: each.displayName,
+      isDefault: each.isDefault,
+      signedIn: reading ? reading.signedIn : null,
+      usage,
+      nearLimit: isNearLimit(usage),
+    };
+  });
+}
+
+/**
+ * One short line per harness instance (FE-197/D7), for the lead's `list`:
+ * `instance claude-a1b2 "Claude Code - Personal" 5h 93%, week 41%, near limit`.
+ */
+export function instanceQuotaLines(
+  instances: readonly RunInstance[],
+): string[] {
+  return instances.map((instance) => {
+    const head = `instance ${instance.id} "${instance.displayName}"`;
+    if (instance.signedIn === false) return `${head} signed out`;
+    return `${head} ${usageText(instance.usage)}${instance.nearLimit ? ", near limit" : ""}`;
+  });
 }
 
 // ─── The tier pick (D6) ─────────────────────────────────────────────────────

@@ -42,6 +42,7 @@ import { type AgentHome, agentHome } from "../agent-home";
 import { updateConfigFile } from "../config-file";
 import { shellQuote } from "../handoff/claude-settings";
 import { appHomeDir } from "../paths";
+import { claudeJsonWritten } from "./claude-profile";
 import { lwkBinaryPath } from "./lwk-install";
 import {
   notJsonc,
@@ -716,6 +717,7 @@ export async function installLaneworkMcp(
     },
     NEW_CONFIG_MODE,
   );
+  claudeJsonWritten();
 }
 
 /**
@@ -748,6 +750,7 @@ export async function removeLaneworkMcp(
     const next = withoutClaudeMcp(json);
     return next === json ? null : `${JSON.stringify(next, null, 2)}\n`;
   });
+  claudeJsonWritten();
 }
 
 /** The entry a principal's session wants, or null when it wants none. */
@@ -1182,6 +1185,7 @@ async function installKitMcp(agent: LaneworkMcpAgent): Promise<void> {
     },
     NEW_CONFIG_MODE,
   );
+  claudeJsonWritten();
 }
 
 /**
@@ -1213,6 +1217,7 @@ async function removeKitMcp(agent: LaneworkMcpAgent): Promise<void> {
     const next = withoutClaudeKit(json);
     return next === json ? null : `${JSON.stringify(next, null, 2)}\n`;
   });
+  claudeJsonWritten();
 }
 
 /**

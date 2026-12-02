@@ -24,6 +24,8 @@ import {
   orchestrationChannels,
   type StartControlServer,
 } from "../../../shared/orchestration";
+import { findInstance, instanceStore, isSignedIn } from "../accounts/instances";
+import { instanceQuota } from "../accounts/quota";
 import { conductorMemory } from "../conversation";
 import { sharedEngines } from "../conversation/engine";
 import { broadcast } from "../ipc";
@@ -108,6 +110,13 @@ function orchestrator(): Orchestrator {
     cliPath: controlCliPath(),
     endpoint: () => endpoint,
     teamLead: teamLeadOf,
+    // FE-197/D7: the instances a task may name, each with its own quota.
+    instances: {
+      all: () => instanceStore().all(),
+      find: (id) => findInstance(id),
+      quota: instanceQuota,
+      signedIn: isSignedIn,
+    },
     // A run without a team lead has no memory to write to (FE-131/D3).
     runEnded: (run, title) =>
       run.teamLead

@@ -103,6 +103,13 @@ export interface ChainHost {
    * @throws {ControlInputError} When it has none by that name.
    */
   role(conductor: ChainConductor, name: string): Promise<TeamLeadWorker>;
+  /**
+   * Check that harness instance `id` exists (FE-197/D7); whether it is the
+   * step's agent's is checked when the step starts.
+   *
+   * @throws {ControlInputError} When it names none.
+   */
+  instance(id: string): void;
   /** How many of the conductor's sessions work now. */
   working(conductor: ChainConductor): Promise<number>;
   state(project: string, session: string): Promise<EngineState>;
@@ -340,10 +347,12 @@ export class ChainRunner {
       refuse(
         `${active.length} of your chains are still running, the most at once (${active.map((chain) => chain.id).join(", ")}). Wait for one to settle, or stop one with chain_stop.`,
       );
-    // NOTE: Roles are checked now, so a typo is refused to the conductor
-    // rather than failing the chain steps later.
-    for (const step of input.steps)
+    // NOTE: Roles and instances are checked now, so a typo is refused to
+    // the conductor rather than failing the chain steps later.
+    for (const step of input.steps) {
       if (step.role) await this.host.role(conductor, step.role);
+      if (step.instance) this.host.instance(step.instance);
+    }
     const now = Date.now();
     const chain: Chain = {
       id: `ch_${randomBytes(8).toString("hex")}`,
@@ -755,6 +764,7 @@ export class ChainRunner {
       ...(step.agent ? { agent: step.agent } : {}),
       ...(step.model ? { model: step.model } : {}),
       ...(step.effort ? { effort: step.effort } : {}),
+      ...(step.instance ? { instance: step.instance } : {}),
       ...(chain.taskId ? { taskId: chain.taskId } : {}),
       // NOTE: Never per step: the conductor hears the chain once.
       notifyOnComplete: false,

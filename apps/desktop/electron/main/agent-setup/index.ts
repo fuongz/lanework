@@ -37,6 +37,7 @@ import {
   type LaneworkMcpToolset,
   laneworkMcpChannels,
 } from "../../../shared/auth";
+import { extraInstances } from "../accounts/instances";
 import { agentHome } from "../agent-home";
 import { currentSession } from "../auth";
 import { readLocalMode } from "../auth/local-mode";
@@ -49,6 +50,11 @@ import { projectRoot } from "../instructions/read";
 import { handle } from "../ipc";
 import { terminalFolder } from "../projects";
 import { agentHomeDir } from "../test-seams";
+import {
+  mirrorClaudeProfile,
+  onClaudeJsonWritten,
+  profileClaudeJson,
+} from "./claude-profile";
 import {
   cancelLaneworkMcpLogin,
   laneworkMcpAuth,
@@ -223,8 +229,14 @@ async function setTrust(
   const at = await trustFolders(slug);
   if (!at) throw new Error("This project has no folder on this machine.");
   const home = where();
-  if (agent === "claude") await setClaudeTrust(at.folder, on, home.claudeJson);
-  else
+  if (agent === "claude") {
+    await setClaudeTrust(at.folder, on, home.claudeJson);
+    // FE-197: every Claude instance's own `.claude.json` too, which is the
+    // one its CLI reads: a conversation may run on any of them. Taken back
+    // as well as given.
+    for (const instance of extraInstances("claude"))
+      await setClaudeTrust(at.folder, on, profileClaudeJson(instance.dir));
+  } else
     await setCodexTrust(
       [at.folder, at.real],
       on,
@@ -312,6 +324,17 @@ async function editMcp(
 
 export function registerAgentSetup(devUrl?: string): void {
   setMcpHome(where);
+  // FE-197: Lanework's MCP entries follow into every Claude instance's own
+  // `.claude.json` whenever Lanework rewrites the default one.
+  onClaudeJsonWritten(() => {
+    for (const instance of extraInstances("claude"))
+      void mirrorClaudeProfile(instance.dir, where().claudeDir).catch((error) =>
+        console.error(
+          `[agent-setup] could not update ${instance.displayName}:`,
+          error,
+        ),
+      );
+  });
   handle(laneworkMcpChannels.status, devUrl, (args) => {
     if (args.length) throw new Error("This operation takes no arguments");
     return mcpStatus();

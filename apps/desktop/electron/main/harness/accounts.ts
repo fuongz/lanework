@@ -13,26 +13,32 @@
 //   its tokens are parsed past, never kept or returned), else whether its
 //   `auth.json` holds any key, by name. The plan is Go when OpenCode's
 //   service reports Go limits for it (FE-105).
+//
+// Claude's and Codex's are their default instance's unless the caller names
+// another (FE-195, FE-197): the default reads exactly as before, another
+// instance through its own folder.
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HarnessAccount } from "../../../shared/harness";
+import { codexAccountIn } from "../accounts/codex";
 import { agentHome } from "../agent-home";
 import { claudeAuth } from "../terminal/agents";
 import { opencodeDataDir, withOpencodeDb } from "../terminal/opencode-sessions";
-import { codexAccountOf } from "./codex-account";
 
-async function codexAccount(home: string): Promise<HarnessAccount> {
-  const raw = await readFile(
-    join(agentHome(home).codexDir, "auth.json"),
-    "utf8",
-  ).catch(() => null);
-  if (raw === null) return codexAccountOf(null);
-  try {
-    return codexAccountOf(JSON.parse(raw));
-  } catch {
-    return codexAccountOf(null);
-  }
+/**
+ * A harness instance other than the default: its folder and the variables
+ * that point the CLI at it. Null for the default.
+ */
+export type ActiveProfileOf = (
+  agent: "claude" | "codex",
+) => { dir: string; env: Record<string, string> } | null;
+
+function codexAccount(
+  home: string,
+  active: ReturnType<ActiveProfileOf>,
+): Promise<HarnessAccount> {
+  return codexAccountIn(active?.dir ?? agentHome(home).codexDir);
 }
 
 /** The signed-in account OpenCode stored, by its labels; null for none. */
@@ -108,8 +114,10 @@ async function opencodeAccount(
   return { agent: "opencode", signedIn, email: null, org: null, plan };
 }
 
-async function claudeAccount(): Promise<HarnessAccount> {
-  const auth = await claudeAuth();
+async function claudeAccount(
+  active: ReturnType<ActiveProfileOf>,
+): Promise<HarnessAccount> {
+  const auth = await claudeAuth(active?.env);
   return {
     agent: "claude",
     signedIn: auth.loggedIn,
@@ -125,14 +133,17 @@ async function claudeAccount(): Promise<HarnessAccount> {
  * @param home The agents' home folder: the caller applies the test seam
  *   (`agentHomeDir()`), so this file needs no Electron.
  * @param opencodeGo Whether OpenCode reports Go limits for its account.
+ * @param activeOf Claude's and Codex's instance to read; the defaults when
+ *   left out.
  */
 export function harnessAccounts(
   home: string,
   opencodeGo: () => Promise<boolean> = async () => false,
+  activeOf: ActiveProfileOf = () => null,
 ): Promise<HarnessAccount[]> {
   return Promise.all([
-    claudeAccount(),
-    codexAccount(home),
+    claudeAccount(activeOf("claude")),
+    codexAccount(home, activeOf("codex")),
     opencodeAccount(home, home === homedir(), opencodeGo),
   ]);
 }

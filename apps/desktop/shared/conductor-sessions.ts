@@ -48,6 +48,7 @@ import {
   ControlInputError,
   contextPath,
   controlEffort,
+  controlInstance,
   controlObject,
   controlRequestId,
   controlText,
@@ -192,6 +193,13 @@ export interface SessionInputs {
     model?: string;
     /** Absent: the conductor's own effort. */
     effort?: Effort;
+    /**
+     * The harness instance (one account of Claude Code or Codex) it runs
+     * on, by id (FE-197/D7); it must be the agent's. Absent: the agent's
+     * default instance. Named without an agent or model, the agent is the
+     * instance's. Allowed with a role, whose agent it must match.
+     */
+    instance?: string;
     /**
      * One of the conductor's worker roles, by name (FE-179). It fixes the
      * agent and model, its effort wins over `effort`, and its instructions
@@ -420,6 +428,12 @@ export interface ModelsListing {
    * `"accepted 5, failed 1"`. Absent when it led none.
    */
   history?: Record<string, string>;
+  /**
+   * The harness instances a task or session may name (FE-197/D7), per
+   * agent: one line each with its id, display name and its own quota.
+   * Absent when there are none to list.
+   */
+  instances?: Partial<Record<TerminalAgent, string[]>>;
 }
 
 /**
@@ -721,6 +735,7 @@ const SCHEMAS: {
       "agent",
       "model",
       "effort",
+      "instance",
       "role",
       "taskId",
       "notifyOnComplete",
@@ -744,6 +759,8 @@ const SCHEMAS: {
         out.model = sessionModel(input.model, out.agent);
       if (input.effort !== undefined)
         out.effort = controlEffort(input.effort, "effort");
+      if (input.instance !== undefined)
+        out.instance = controlInstance(input.instance);
       if (input.role !== undefined) {
         const role = controlText(input.role, "role", ROLE_NAME_MAX);
         if (/[\r\n]/.test(role)) fail("role must be one line");
@@ -1206,6 +1223,7 @@ export const SESSION_HELP: Record<SessionAction, string> = {
   "sessions.start": `  sessions.start {"title":"Short title","prompt":"Self-contained instructions",
                   "agent":"${TERMINAL_AGENTS.join("|")}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",
+                  "instance":"<instance id>",
                   "role":"producer","taskId":"FE-98","notifyOnComplete":true,
                   "userAccess":false,"summary":"A few words"}
             Conductors only. Start a separate session in this project's
@@ -1216,6 +1234,8 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             it, stop it and answer its permissions too). "agent"
             defaults to yours; "model" and "effort" to yours on your agent,
             else that agent's default (OpenCode's model is provider/model).
+            "instance" (an id from models.list's instances) runs it on that
+            account of its agent; left out, the agent's default account.
             "role" (at most ${ROLE_NAME_MAX} characters) names one of your
             workers' roles: it sets the agent and model (naming another
             agent or model is refused) and its effort, if it has one, wins

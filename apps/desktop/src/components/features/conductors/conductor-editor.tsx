@@ -33,6 +33,7 @@ import {
   type TeamLead,
   type TeamLeadInput,
 } from "#/../shared/orchestration";
+import { useInstanceChoice } from "#/components/shared/accounts/instance-picker";
 import {
   ModelMenu,
   PermissionMenu,
@@ -226,6 +227,27 @@ function _ModelSelect({
 }
 
 /**
+ * The lead's model pill, with Account › when its harness has more than one
+ * (FE-197): the account the conductor's own conversation starts on, kept
+ * on the conductor; none is the default. A project's conductor has none.
+ */
+function LeadModelMenu({
+  instance,
+  onInstance,
+  ...props
+}: Parameters<typeof ModelMenu>[0] & {
+  instance: string | null;
+  onInstance: ((id: string | null) => void) | null;
+}) {
+  const { choice } = useInstanceChoice({
+    harness: agentOfModel(props.settings.model),
+    value: instance,
+    onValue: onInstance ?? undefined,
+  });
+  return <ModelMenu {...props} account={onInstance ? choice : null} />;
+}
+
+/**
  * A conductor draft's editor, as sections the dialog lays out on its pages
  * (FE-95): `Model` (the composer's model and permission pills).
  *
@@ -272,30 +294,43 @@ export function conductorEditor({
           label: "Model",
           description: "What it thinks and replies with, and how hard.",
           keywords: "lead model effort cli claude codex",
-          // The composer's own pills (FE-95): the same model and effort a
-          // conversation picks, shown the same way.
+          // The composer's own pill (FE-95): the same model and effort a
+          // conversation picks, shown the same way, with its Account ›.
           control: (
-            <ModelMenu
-              side="bottom"
-              fast={false}
-              exclude={LEAD_EXCLUDE}
-              settings={{
-                ...DEFAULT_SETTINGS,
-                model: input.lead.model,
-                effort: input.lead.effort ?? DEFAULT_SETTINGS.effort,
-              }}
-              onChange={(next) =>
-                update({
-                  lead: {
-                    ...input.lead,
-                    ...(next.model
-                      ? { model: next.model, agent: agentOfModel(next.model) }
+            <span className="flex min-w-0 items-center gap-1.5">
+              <LeadModelMenu
+                instance={input.instance ?? null}
+                onInstance={
+                  source === "repo"
+                    ? null
+                    : (instance) => update({ instance: instance ?? undefined })
+                }
+                side="bottom"
+                fast={false}
+                exclude={LEAD_EXCLUDE}
+                settings={{
+                  ...DEFAULT_SETTINGS,
+                  model: input.lead.model,
+                  effort: input.lead.effort ?? DEFAULT_SETTINGS.effort,
+                }}
+                onChange={(next) =>
+                  update({
+                    lead: {
+                      ...input.lead,
+                      ...(next.model
+                        ? { model: next.model, agent: agentOfModel(next.model) }
+                        : {}),
+                      ...(next.effort ? { effort: next.effort } : {}),
+                    },
+                    // Another CLI's account does not carry over.
+                    ...(next.model &&
+                    agentOfModel(next.model) !== input.lead.agent
+                      ? { instance: undefined }
                       : {}),
-                    ...(next.effort ? { effort: next.effort } : {}),
-                  },
-                })
-              }
-            />
+                  })
+                }
+              />
+            </span>
           ),
         },
         {

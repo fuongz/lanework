@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { isInstanceId } from "../../../shared/accounts";
 import {
   isAgentSessionIdOf,
   isTerminalAgent,
@@ -40,6 +41,11 @@ export interface SavedTab {
   resume: string | null;
   /** Where it ran, or null for the home folder. */
   folder: string | null;
+  /**
+   * The harness instance it ran on (FE-197); null for its harness's default
+   * or a harness without instances. Absent in a file from before FE-197.
+   */
+  instance?: string | null;
 }
 
 export interface SavedTabs {
@@ -62,13 +68,19 @@ function cleanTabs(value: unknown): SavedTab[] {
   const tabs: SavedTab[] = [];
   for (const entry of value) {
     if (!isRecord(entry)) continue;
-    const { project, agent, resume, folder } = entry;
+    const { project, agent, resume, folder, instance } = entry;
     if (typeof project !== "string" || !project || project.length > 200)
       continue;
     if (!isTerminalAgent(agent)) continue;
     if (resume !== null && !isAgentSessionIdOf(agent, resume)) continue;
     if (folder !== null && typeof folder !== "string") continue;
-    tabs.push({ project, agent, resume, folder });
+    tabs.push({
+      project,
+      agent,
+      resume,
+      folder,
+      instance: isInstanceId(instance) ? instance : null,
+    });
   }
   return tabs.slice(0, MAX_TABS);
 }
@@ -117,6 +129,7 @@ export function agentTabsOf(sessions: TerminalSession[]): SavedTab[] {
             agent: session.kind,
             resume: session.resume,
             folder: session.cwd,
+            instance: session.instance ?? null,
           },
         ],
   );

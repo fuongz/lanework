@@ -68,6 +68,7 @@ export async function startConversation({
   names = [],
   settings,
   conductor = null,
+  instance,
 }: {
   slug: string;
   project: string;
@@ -76,6 +77,8 @@ export async function startConversation({
   names?: { name: string; image: boolean }[];
   settings: ComposerSettings;
   conductor?: TeamLead | null;
+  /** The account it starts on (FE-197); absent: main picks. */
+  instance?: string | null;
 }): Promise<string> {
   const surface = window.desktop?.conversation;
   if (!surface) throw new Error("Conversations are not available here.");
@@ -95,6 +98,7 @@ export async function startConversation({
       attachments,
       settings,
       ...(conductor ? { conductor: conductor.id } : {}),
+      ...(instance !== undefined ? { instance } : {}),
     });
     end(project, conversation);
     // Started working: its tab is kept, not a preview.

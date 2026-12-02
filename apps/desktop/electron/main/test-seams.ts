@@ -5,6 +5,7 @@
 // an app's environment can point it at another home. Every seam goes through
 // `testEnv`, so no caller can forget the `!app.isPackaged` half.
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { app } from "electron";
 
 /**
@@ -36,4 +37,19 @@ export function testAgentHome(): string | undefined {
  */
 export function agentHomeDir(): string {
   return testAgentHome() ?? homedir();
+}
+
+/**
+ * The folder account profiles live in (FE-195): `accounts/` in the app's
+ * data folder, Electron's `userData`.
+ *
+ * A spec moves it with `LANEWORK_TEST_USER_DATA` and `run-desktop` with
+ * `LANEWORK_DEV_USER_DATA`, as both already move `userData`;
+ * `LANEWORK_TEST_ACCOUNTS_DIR` moves it alone, in a dev build only.
+ */
+export function accountsDataDir(): string {
+  return (
+    testEnv("LANEWORK_TEST_ACCOUNTS_DIR") ??
+    join(app.getPath("userData"), "accounts")
+  );
 }

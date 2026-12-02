@@ -56,12 +56,26 @@ export interface UsageSample {
 /** Every recorded window's samples, oldest first, keyed by {@link historyKey}. */
 export type UsageHistory = Record<string, UsageSample[]>;
 
-/** The {@link UsageHistory} key of one agent's window. */
+/**
+ * The {@link UsageHistory} key of one agent's window: `claude:weekly` for
+ * its default account, `claude@<id>:weekly` for another one (FE-197), whose
+ * quota is its own.
+ */
 export function historyKey(
   agent: ForecastAgent,
   window: ForecastWindow,
-): `${ForecastAgent}:${ForecastWindow}` {
-  return `${agent}:${window}`;
+  instance?: string | null,
+): string {
+  return instance && instance !== agent
+    ? `${agent}@${instance}:${window}`
+    : `${agent}:${window}`;
+}
+
+/** Whether `key` is one {@link historyKey} makes. */
+export function isHistoryKey(key: string): boolean {
+  return /^(claude|codex)(@[A-Za-z0-9._-]{1,200})?:(five-hour|weekly)$/.test(
+    key,
+  );
 }
 
 /** What Settings holds for the forecast island. */

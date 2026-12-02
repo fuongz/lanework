@@ -11,10 +11,9 @@ import {
   type ConnectorInventory,
   connectorsChannels,
 } from "../../../shared/connectors";
-import { agentHome } from "../agent-home";
 import { handle } from "../ipc";
 import { terminalFolder } from "../projects/session";
-import { agentHomeDir } from "../test-seams";
+import { activeClaude } from "./active-claude";
 import { connectorInventory, refreshConnectors } from "./inventory";
 
 function argsOf(args: unknown[]): { project: string; agent: ConnectorAgent } {
@@ -38,11 +37,8 @@ export function registerConnectors(devUrl: string | undefined): void {
     devUrl,
     async (args): Promise<ConnectorInventory> => {
       const { project, agent } = argsOf(args);
-      return connectorInventory(
-        await folderOf(project),
-        agent,
-        agentHome(agentHomeDir()),
-      );
+      const { where, account } = activeClaude();
+      return connectorInventory(await folderOf(project), agent, where, account);
     },
   );
   handle(
@@ -50,11 +46,8 @@ export function registerConnectors(devUrl: string | undefined): void {
     devUrl,
     async (args): Promise<ConnectorInventory> => {
       const { project, agent } = argsOf(args);
-      return refreshConnectors(
-        await folderOf(project),
-        agent,
-        agentHome(agentHomeDir()),
-      );
+      const { where, account } = activeClaude();
+      return refreshConnectors(await folderOf(project), agent, where, account);
     },
   );
 }

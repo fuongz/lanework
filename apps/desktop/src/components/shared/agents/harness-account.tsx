@@ -77,7 +77,7 @@ export function HarnessAccountRow({
 }
 
 /** The account's organization, as a small grey badge; nothing without one. */
-function HarnessOrgBadge({
+export function HarnessOrgBadge({
   kind,
   account,
 }: {
@@ -100,7 +100,7 @@ function HarnessOrgBadge({
  *
  * As Settings › Agents draws them.
  */
-function HarnessAccountState({
+export function HarnessAccountState({
   kind,
   account,
   className,

@@ -1,0 +1,113 @@
+// The lanework-control tools this app serves (FE-197/D7): the contract's
+// `CONTROL_TOOLS` with the desktop's harness instances added, until
+// `@lanework/contracts` names them itself.
+//
+// - sessions_start, each chain_start step, run_delegate and run_retry take
+//   an optional `instance`: the harness instance (one account of Claude
+//   Code or Codex) the session or worker runs on.
+// - run_list and models_list say they list those instances with their quota.
+//
+// NOTE: Literals only: every description sits in the agent's cached prompt
+// prefix. `scripts/mcp-parity.mjs` checks the server against this list, so
+// the two cannot drift. Imports nothing but the contract, so Bun runs it
+// from the parity script as is.
+import {
+  type ControlToolContract,
+  controlToolsFor,
+  type ToolParam,
+} from "@lanework/contracts";
+
+const INSTANCE: ToolParam = {
+  type: "string",
+  maxLength: 64,
+  description:
+    "A harness instance id from run_list's instances (one account, e.g. Claude Code - Personal). Left out: its agent's default instance. Named without agent, the agent is the instance's",
+};
+
+const SESSION_INSTANCE: ToolParam = {
+  type: "string",
+  maxLength: 64,
+  description:
+    "A harness instance id from models_list's instances (one account, e.g. Claude Code - Personal); it must be the agent's, and may go with a role. Left out: the agent's default instance",
+};
+
+/**
+ * What each tool changes: new parameters, new parameters of an object[]
+ * parameter's items (`items`), and a sentence after its description.
+ */
+const OVERLAY: Record<
+  string,
+  {
+    properties?: Record<string, ToolParam>;
+    items?: Record<string, Record<string, ToolParam>>;
+    describe?: string;
+  }
+> = {
+  sessions_start: { properties: { instance: SESSION_INSTANCE } },
+  chain_start: { items: { steps: { instance: SESSION_INSTANCE } } },
+  run_delegate: { properties: { instance: INSTANCE } },
+  run_retry: {
+    properties: { instance: INSTANCE },
+    describe:
+      "instance (optional) moves it to another account of its agent the same way.",
+  },
+  run_list: {
+    describe:
+      "run.instances lists every harness instance (one account of Claude Code or Codex) with its display name and its own quota, also as quota lines; run_delegate and run_retry may name one as instance.",
+  },
+  models_list: {
+    describe:
+      "instances lists, per agent, every account a task may run on (its instance id and display name) with that account's own quota.",
+  },
+};
+
+function withOverlay(tool: ControlToolContract): ControlToolContract {
+  const change = OVERLAY[tool.name];
+  if (!change) return tool;
+  const properties = { ...tool.properties, ...change.properties };
+  for (const [name, extra] of Object.entries(change.items ?? {})) {
+    const param = properties[name];
+    if (param?.type !== "object[]") continue;
+    properties[name] = {
+      ...param,
+      properties: { ...param.properties, ...extra },
+    };
+  }
+  return {
+    ...tool,
+    description: change.describe
+      ? `${tool.description} ${change.describe}`
+      : tool.description,
+    properties,
+  };
+}
+
+const cache = new Map<string, ControlToolContract>();
+
+/** One tool as this app serves it; the same object on every call. */
+function served(tool: ControlToolContract): ControlToolContract {
+  let out = cache.get(tool.name);
+  if (!out) {
+    out = withOverlay(tool);
+    cache.set(tool.name, out);
+  }
+  return out;
+}
+
+/** {@link controlToolsFor}, as this app serves each tool. */
+export function desktopControlToolsFor(
+  roles: Parameters<typeof controlToolsFor>[0],
+): ControlToolContract[] {
+  return controlToolsFor(roles).map(served);
+}
+
+/** One tool by its MCP name, as this app serves it; undefined when none. */
+export function desktopControlTool(
+  name: string,
+): ControlToolContract | undefined {
+  return desktopControlToolsFor({
+    conductor: true,
+    lead: true,
+    routine: true,
+  }).find((tool) => tool.name === name);
+}

@@ -20,7 +20,13 @@ import type {
 } from "../../../shared/connectors";
 import type { AgentHome } from "../agent-home";
 import { readAgentSetup, readClaudeAiHint } from "../agent-setup/read";
-import { type AccountScan, accountScan, refreshAccount } from "./account";
+import {
+  type AccountScan,
+  accountScan,
+  type ClaudeAccountRef,
+  DEFAULT_ACCOUNT,
+  refreshAccount,
+} from "./account";
 import { isLaneworkConnector } from "./flags";
 
 type FileScan = {
@@ -83,8 +89,13 @@ function fromSetup(mcp: SetupMcpServer[]): FileScan["byAgent"] {
   return byAgent;
 }
 
+/** The memo key: a folder, as read through one `.claude.json`. */
+const filesKey = (folder: string, where: AgentHome) =>
+  `${where.claudeJson}\u0000${folder}`;
+
 function readFiles(folder: string, where: AgentHome): Promise<FileScan> {
-  let pending = files.get(folder);
+  const key = filesKey(folder, where);
+  let pending = files.get(key);
   if (!pending) {
     pending = (async () => {
       const [{ setup }, claudeAiHint] = await Promise.all([
@@ -100,9 +111,9 @@ function readFiles(folder: string, where: AgentHome): Promise<FileScan> {
     // A failed read is not kept: the next ask reads again.
     const mine = pending;
     mine.catch(() => {
-      if (files.get(folder) === mine) files.delete(folder);
+      if (files.get(key) === mine) files.delete(key);
     });
-    files.set(folder, mine);
+    files.set(key, mine);
   }
   return pending;
 }
@@ -126,16 +137,17 @@ async function build(
   folder: string,
   agent: ConnectorAgent,
   where: AgentHome,
+  account: ClaudeAccountRef,
   error?: string,
 ): Promise<ConnectorInventory> {
   const scan = await readFiles(folder, where);
   const connectors = [...scan.byAgent[agent]];
   let accountScannedAt: string | undefined;
   if (agent === "claude") {
-    const account = await accountScan();
-    accountScannedAt = account?.scannedAt;
+    const last = await accountScan(account);
+    accountScannedAt = last?.scannedAt;
     const have = new Set(connectors.map((entry) => entry.name));
-    for (const row of accountRows(account, scan.claudeAiHint))
+    for (const row of accountRows(last, scan.claudeAiHint))
       if (!have.has(row.name)) connectors.push(row);
   }
   return {
@@ -156,9 +168,10 @@ export async function connectorInventory(
   folder: string,
   agent: ConnectorAgent,
   where: AgentHome,
+  account: ClaudeAccountRef = DEFAULT_ACCOUNT,
 ): Promise<ConnectorInventory> {
   try {
-    return await build(folder, agent, where);
+    return await build(folder, agent, where, account);
   } catch (cause) {
     return {
       agent,
@@ -178,15 +191,16 @@ export async function refreshConnectors(
   folder: string,
   agent: ConnectorAgent,
   where: AgentHome,
+  account: ClaudeAccountRef = DEFAULT_ACCOUNT,
 ): Promise<ConnectorInventory> {
-  files.delete(folder);
+  files.delete(filesKey(folder, where));
   let error: string | undefined;
   if (agent === "claude")
-    await refreshAccount().catch((cause: unknown) => {
+    await refreshAccount(account).catch((cause: unknown) => {
       error = cause instanceof Error ? cause.message : String(cause);
     });
   try {
-    return await build(folder, agent, where, error);
+    return await build(folder, agent, where, account, error);
   } catch (cause) {
     return {
       agent,
@@ -200,5 +214,7 @@ export async function refreshConnectors(
 /** Drop the memoized file scan: one folder's, or every one. */
 export function forgetConnectors(folder?: string): void {
   if (folder === undefined) files.clear();
-  else files.delete(folder);
+  else
+    for (const key of [...files.keys()])
+      if (key.endsWith(`\u0000${folder}`)) files.delete(key);
 }

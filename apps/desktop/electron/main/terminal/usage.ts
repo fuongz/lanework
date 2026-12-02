@@ -6,9 +6,11 @@
 // projects the rail follows and which conversations Lanework's session store
 // lists for each (FE-112), which are that module's to answer, so
 // `registerUsage` is handed them rather than importing it.
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app } from "electron";
+import type { AccountWindow, HarnessInstance } from "../../../shared/accounts";
 import type { ConversationAgent } from "../../../shared/conversation";
 import {
   type AgentWrite,
@@ -21,22 +23,27 @@ import {
   type OpenCodeUsage,
   terminalChannels,
 } from "../../../shared/terminal";
-import type {
-  ForecastAgent,
-  UsageHistory,
+import {
+  type ForecastAgent,
+  type ForecastWindow,
+  type UsageHistory,
+  windowOfMinutes,
 } from "../../../shared/usage-forecast";
+import { envOf } from "../accounts/instances";
 import { codexHome } from "../agent-home";
 import { createAgentCli } from "../conversation/claude-cli";
 import type { UsageWindowReading } from "../conversation/usage-limits";
 import { broadcast, handle } from "../ipc";
 import { arity, slug } from "../ipc-args";
 import { appHomeDir } from "../paths";
-import { isTestRun, testAgentHome } from "../test-seams";
+import { isTestRun, testAgentHome, testEnv } from "../test-seams";
 import { type Watch, watchPath } from "../watch";
 import { claudeAuth, claudeAuthOf } from "./agents";
 import {
   type ClaudeOAuthOptions,
   createClaudeOAuthUsage,
+  fetchClaudeOAuthUsage,
+  readClaudeCredential,
   readClaudeCredentialFile,
 } from "./claude-oauth-usage";
 import { CLAUDE_USAGE_FILE, readClaudeQuota } from "./claude-usage";
@@ -141,7 +148,11 @@ function codexServerSeam(): { limits?: string; outcome?: string } | null {
   };
 }
 
-/** The `codex` to run, against the Codex home the rail lists. */
+/**
+ * The `codex` to run, against the Codex home the rail lists: the default
+ * instance's limits, which the footer polls. Another instance's are
+ * {@link instanceUsage}'s, read on demand (FE-197).
+ */
 async function codexServerCli() {
   const cli = await codexCli();
   return { file: cli.file, env: { ...cli.env, CODEX_HOME: codexDirs().home } };
@@ -309,6 +320,8 @@ function watchClaudeQuota(): void {
  * developer's own login.
  */
 function claudeOAuthOptions(): ClaudeOAuthOptions {
+  // The default instance's credential, which the footer polls; another
+  // instance's quota is `instanceUsage`'s (FE-197).
   if (app.isPackaged || !process.env.LANEWORK_TEST_USER_DATA) return {};
   const file = process.env.LANEWORK_TEST_CLAUDE_CREDENTIALS;
   const url = process.env.LANEWORK_TEST_CLAUDE_OAUTH_URL;
@@ -444,6 +457,103 @@ async function claudeUsageNow(force: boolean): Promise<ClaudeUsage> {
     // endpoint could not.
     error: !fromOAuth && statusline && !statusline.stale ? null : oauth.error,
   };
+}
+
+// ── An instance's quota (FE-196, FE-197) ────────────────────────────────
+
+/** Each window as read; absent where it could not be read. */
+export type WindowsRead = Partial<Record<ForecastWindow, AccountWindow>>;
+
+function windowsOf(
+  windows: (ClaudeQuotaWindow | CodexQuotaWindow | null | undefined)[],
+): WindowsRead {
+  const read: WindowsRead = {};
+  windows.forEach((window, index) => {
+    if (!window) return;
+    const minutes = Number.isFinite(window.windowMinutes)
+      ? window.windowMinutes
+      : [300, 10080][index];
+    const which = windowOfMinutes(minutes ?? Number.NaN);
+    if (which)
+      read[which] = {
+        usedPercent: window.usedPercent,
+        resetsAt: window.resetsAt ?? null,
+      };
+  });
+  return read;
+}
+
+const finite = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/**
+ * A test run's stand-in for other accounts' quotas: the JSON file
+ * `LANEWORK_TEST_ACCOUNT_USAGE` names, `{ "<harness>:<id>": { "five-hour":
+ * 12, "weekly": { "usedPercent": 40, "resetsAt": 1767225600000 } } }`.
+ */
+function accountUsageSeam(profile: HarnessInstance): WindowsRead {
+  const file = testEnv("LANEWORK_TEST_ACCOUNT_USAGE");
+  if (!file) return {};
+  try {
+    const all: unknown = JSON.parse(readFileSync(file, "utf8"));
+    const entry =
+      all && typeof all === "object"
+        ? (all as Record<string, unknown>)[`${profile.harness}:${profile.id}`]
+        : null;
+    if (!entry || typeof entry !== "object") return {};
+    const read: WindowsRead = {};
+    for (const [key, value] of Object.entries(entry)) {
+      if (key !== "five-hour" && key !== "weekly") continue;
+      if (finite(value)) read[key] = { usedPercent: value, resetsAt: null };
+      else if (value && typeof value === "object") {
+        const { usedPercent, resetsAt } = value as Record<string, unknown>;
+        if (finite(usedPercent))
+          read[key] = {
+            usedPercent,
+            resetsAt: finite(resetsAt) ? resetsAt : null,
+          };
+      }
+    }
+    return read;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * A harness instance's quota windows, read now with its own credential:
+ * what Settings and the island show for each instance (FE-197/D4a).
+ *
+ * Uncached and never recorded in the usage history, which is the default
+ * instance's alone; the caller caches. Nothing when it cannot be read.
+ *
+ * NOTE: Never a real account in a test run: a spec's instances answer from
+ * `LANEWORK_TEST_ACCOUNT_USAGE` only.
+ */
+export async function instanceUsage(
+  profile: HarnessInstance,
+): Promise<WindowsRead> {
+  if (isTestRun() || testAgentHome()) return accountUsageSeam(profile);
+  switch (profile.harness) {
+    case "claude": {
+      const dir = envOf(profile).CLAUDE_CONFIG_DIR;
+      const result = await fetchClaudeOAuthUsage({
+        readCredential: () =>
+          readClaudeCredential(dir ? { configDir: dir } : {}),
+      });
+      return result.ok ? windowsOf([result.primary, result.secondary]) : {};
+    }
+    case "codex": {
+      const cli = await codexCli();
+      const quota = await readCodexAppServerQuota({
+        file: cli.file,
+        env: { ...cli.env, CODEX_HOME: codexDirs().home, ...envOf(profile) },
+      });
+      return quota ? windowsOf([quota.primary, quota.secondary]) : {};
+    }
+    default:
+      return {};
+  }
 }
 
 /**

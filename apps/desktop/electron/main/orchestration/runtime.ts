@@ -41,6 +41,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  defaultInstanceId,
+  type HarnessInstance,
+} from "../../../shared/accounts";
+import {
   AUTO_CONTINUE_TEXT,
   allModels,
   type ComposerSettings,
@@ -77,6 +81,7 @@ import {
   type OrchestrationRun,
   type OrchestrationTask,
   type ProposedTask,
+  type RunInstance,
   type RunLeftovers,
   type RunReport,
   SETTLED_STATUSES,
@@ -129,9 +134,12 @@ import {
 } from "./prompts";
 import {
   agentUsage,
+  type InstanceSource,
+  instanceQuotaLines,
   type QuotaCandidate,
   quotaLines,
   quotaPick,
+  readInstances,
   resumeDelay,
   resumeDue,
   usageNow,
@@ -152,21 +160,26 @@ import {
 /** What the run engine needs of the chat's engines (`conversation/engine`). */
 export interface OrchestrationEngines {
   state(project: string, conversation: string): Promise<EngineState>;
+  /** `instance`: the harness instance it runs on (FE-197/D7). */
   start(
     project: string,
     conversation: string,
     folder: string,
     out: Outgoing,
+    instance?: string | null,
   ): Promise<EngineState>;
   /**
    * Start a NEW conversation on a CLI that names it itself: a Codex or an
-   * OpenCode worker (FE-105). Answers once it is named.
+   * OpenCode worker (FE-105). Answers once it is named. `instance` as for
+   * {@link start}; OpenCode has none.
    */
   startNamed(
     agent: "codex" | "opencode",
     project: string,
     folder: string,
     out: Outgoing,
+    forkFrom?: string | null,
+    instance?: string | null,
   ): Promise<{ conversation: string; engine: EngineState }>;
   send(
     project: string,
@@ -230,6 +243,15 @@ export interface RuntimeDeps {
    * Absent: {@link CONTROL_SECRET_FILE} under the app home.
    */
   controlSecretFile?: string;
+  /**
+   * The harness instances a task may name (FE-197/D7), and each one's own
+   * quota. Absent: a task naming an instance is refused.
+   */
+  instances?: InstanceSource & {
+    find: (id: string) => HarnessInstance | null;
+    /** Whether it is signed in; absent: every instance counts as signed in. */
+    signedIn?: (instance: HarnessInstance) => Promise<boolean>;
+  };
 }
 
 /** The control secret's file under the app home (BE-02/D5). */
@@ -430,6 +452,16 @@ const TIER_EFFORT: Record<Tier, Effort> = {
   standard: "medium",
   heavy: "high",
 };
+
+/**
+ * Where a retry moves a task (BE-02/D2, FE-197/D7): an agent and model of
+ * the run's choices, and the harness instance (null: the agent's default).
+ */
+interface RetryChoice {
+  agent: ConversationAgent;
+  model: string;
+  instance: string | null;
+}
 
 /**
  * The model an `agent` worker runs on when the task names its agent but no
@@ -1421,13 +1453,87 @@ export class Orchestrator {
       agent?: ConversationAgent | null;
       model?: string | null;
       effort?: Effort | null;
+      instance?: string | null;
     },
   ): Promise<{
     agent: ConversationAgent;
     model: string;
     effort: Effort | null;
     tier: Tier | null;
+    /** The harness instance it runs on; null for its agent's default. */
+    instance: string | null;
     /** Why quota moved the tier's pick, or kept it (D6); null otherwise. */
+    reason: string | null;
+  }> {
+    // FE-197/D7: an instance named without an agent picks its agent.
+    const named = input.instance ? this.namedInstance(input.instance) : null;
+    const placed = await this.placeModel(record, {
+      ...input,
+      agent: input.agent ?? named?.harness ?? null,
+    });
+    const instance = this.instanceOn(named, placed.agent);
+    if (named && !(await (this.deps.instances?.signedIn?.(named) ?? true)))
+      refuse(
+        `instance "${named.id}" (${named.displayName}) is not signed in. Ask the user to sign it in (Settings › Harness), or leave "instance" out for the default.`,
+      );
+    return { ...placed, instance };
+  }
+
+  /**
+   * The instance `id` names (FE-197/D7).
+   *
+   * @throws {ControlInputError} When it names none.
+   */
+  private namedInstance(id: string): HarnessInstance {
+    const source = this.deps.instances;
+    if (!source) refuse("Harness instances are not available here.");
+    const found = source.find(id);
+    if (!found)
+      refuse(
+        `Unknown harness instance "${id}". Use one of list's instances: ${
+          source
+            .all()
+            .map((each) => each.id)
+            .join(", ") || "none"
+        }`,
+      );
+    return found;
+  }
+
+  /**
+   * `named` as the instance a task on `agent` runs on: its id, or null for
+   * none.
+   *
+   * @throws {ControlInputError} When it is another agent's.
+   */
+  private instanceOn(
+    named: HarnessInstance | null,
+    agent: ConversationAgent,
+  ): string | null {
+    if (!named) return null;
+    if (named.harness !== agent)
+      refuse(
+        `Instance "${named.id}" (${named.displayName}) runs ${named.harness}, but this task runs on ${agent}. Name a ${agent} instance, or leave instance out for ${agent}'s default.`,
+      );
+    return named.id;
+  }
+
+  /** {@link placement}'s agent, model, effort and tier. */
+  private async placeModel(
+    record: RunRecord,
+    input: {
+      title: string;
+      prompt: string;
+      files: string[];
+      agent?: ConversationAgent | null;
+      model?: string | null;
+      effort?: Effort | null;
+    },
+  ): Promise<{
+    agent: ConversationAgent;
+    model: string;
+    effort: Effort | null;
+    tier: Tier | null;
     reason: string | null;
   }> {
     const { run } = record;
@@ -1803,6 +1909,8 @@ export class Orchestrator {
           record.run.project,
           worktree,
           out,
+          null,
+          task.agent === "codex" ? this.spawnInstance(task, "codex") : null,
         );
         task.conversation = started.conversation;
         opened = started.conversation;
@@ -1811,7 +1919,13 @@ export class Orchestrator {
         const id = randomUUID();
         task.conversation = id;
         opened = id;
-        state = await engines.start(record.run.project, id, worktree, out);
+        state = await engines.start(
+          record.run.project,
+          id,
+          worktree,
+          out,
+          this.spawnInstance(task, "claude"),
+        );
       }
       this.touch(record, [task.id]);
       if (task.status !== "running") {
@@ -2692,6 +2806,28 @@ export class Orchestrator {
     return withQuota(record.run.choices, usageNow(), Date.now());
   }
 
+  /**
+   * The harness instance a NEW worker conversation of `task` starts on
+   * (FE-197/D7): its own while it is still one of `agent`'s, else the
+   * agent's default, never the user's last pick, so a run stays where it
+   * was planned. A started worker's is read from its conversation.
+   */
+  private spawnInstance(
+    task: OrchestrationTask,
+    agent: "claude" | "codex",
+  ): string {
+    const own = task.instance ? this.deps.instances?.find(task.instance) : null;
+    return own?.harness === agent ? own.id : defaultInstanceId(agent);
+  }
+
+  /**
+   * Every harness instance with its own quota (FE-197/D7), read with its
+   * own credential in main.
+   */
+  private async instancesNow(): Promise<RunInstance[]> {
+    return this.deps.instances ? readInstances(this.deps.instances) : [];
+  }
+
   private view(
     record: RunRecord,
     full: string | null = null,
@@ -3396,10 +3532,15 @@ export class Orchestrator {
         record,
         run.tasks.map((task) => task.id),
       );
-      const view = this.view(record);
+      const instances = await this.instancesNow();
+      const view = { ...this.view(record), instances };
       // One short line per choice: its usage, and whether it is near its
-      // limit (BE-02/D6).
-      return { run: view, quota: quotaLines(view.choices) };
+      // limit (BE-02/D6); then one per harness instance, with its own
+      // (FE-197/D7).
+      return {
+        run: view,
+        quota: [...quotaLines(view.choices), ...instanceQuotaLines(instances)],
+      };
     }
     if (call.action === "get") {
       const task = this.task(record, call.input.taskId);
@@ -3607,6 +3748,7 @@ export class Orchestrator {
             task,
             call.input.agent,
             call.input.model,
+            call.input.instance,
           ),
         });
         return { task: this.taskView(record, task, false) };
@@ -3699,22 +3841,43 @@ export class Orchestrator {
   private retryChoice(
     record: RunRecord,
     task: OrchestrationTask,
-    agent: ConversationAgent | undefined,
+    asked: ConversationAgent | undefined,
     model: string | undefined,
-  ): { agent: ConversationAgent; model: string } | null {
+    instance?: string,
+  ): RetryChoice | null {
+    // FE-197/D7: an instance named without an agent picks its agent.
+    const named = instance ? this.namedInstance(instance) : null;
+    const agent = asked ?? named?.harness;
     if (!agent && !model) return null;
     const { choices } = record.run;
-    const choice = model
-      ? choices.find(
-          (entry) => entry.model === model && (!agent || entry.agent === agent),
-        )
-      : preferredChoice(choices, agent as ConversationAgent);
+    // Only an instance of the task's own agent: same agent and model.
+    const choice =
+      !model && !asked && agent === task.agent
+        ? { agent: task.agent, model: task.model }
+        : model
+          ? choices.find(
+              (entry) =>
+                entry.model === model && (!agent || entry.agent === agent),
+            )
+          : preferredChoice(choices, agent as ConversationAgent);
     if (!choice)
       refuse(
         `${model ? `Model "${model}"${agent ? ` on ${agent}` : ""}` : `No ${agent} model`} is not allowed in this run. Allowed: ${choices.map((entry) => `${entry.agent}:${entry.model}`).join(", ")}`,
       );
-    if (choice.agent === task.agent && choice.model === task.model) return null;
-    return { agent: choice.agent, model: choice.model };
+    // Named, the instance is checked against the agent it lands on; left
+    // out, the task keeps its own on the same agent, else the default.
+    const on = named
+      ? this.instanceOn(named, choice.agent)
+      : choice.agent === task.agent
+        ? (task.instance ?? null)
+        : null;
+    if (
+      choice.agent === task.agent &&
+      choice.model === task.model &&
+      on === (task.instance ?? null)
+    )
+      return null;
+    return { agent: choice.agent, model: choice.model, instance: on };
   }
 
   /**
@@ -3733,7 +3896,7 @@ export class Orchestrator {
     next: {
       text: string;
       files: string[] | null;
-      choice: { agent: ConversationAgent; model: string } | null;
+      choice: RetryChoice | null;
     },
   ): void {
     const own = this.own(record, task);
@@ -3766,6 +3929,7 @@ export class Orchestrator {
       Object.assign(patch, {
         agent: choice.agent,
         model: choice.model,
+        instance: choice.instance,
         tier: null,
         conversation: null,
       });

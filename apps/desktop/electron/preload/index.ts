@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import {
+  type DesktopInstancesApi,
+  type InstancesList,
+  instanceChannels,
+} from "../../shared/accounts";
+import {
   agentConfigChannels,
   type DesktopAgentConfigApi,
 } from "../../shared/agent-config";
@@ -434,6 +439,27 @@ const conversation: DesktopConversationApi = {
     ),
 };
 
+/** Each harness's instances (FE-197): one per account. */
+const instances: DesktopInstancesApi = {
+  list: () => ipcRenderer.invoke(instanceChannels.list),
+  add: (request) => ipcRenderer.invoke(instanceChannels.add, request),
+  rename: (request) => ipcRenderer.invoke(instanceChannels.rename, request),
+  remove: (ref) => ipcRenderer.invoke(instanceChannels.remove, ref),
+  probe: (ref) => ipcRenderer.invoke(instanceChannels.probe, ref),
+  startLogin: (ref) => ipcRenderer.invoke(instanceChannels.startLogin, ref),
+  quota: (ref) => ipcRenderer.invoke(instanceChannels.quota, ref),
+  setConversationInstance: (request) =>
+    ipcRenderer.invoke(instanceChannels.setConversationInstance, request),
+  conversationInstance: (request) =>
+    ipcRenderer.invoke(instanceChannels.conversationInstance, request),
+  lastPicked: (request) =>
+    ipcRenderer.invoke(instanceChannels.lastPicked, request),
+  setLastPicked: (ref) =>
+    ipcRenderer.invoke(instanceChannels.setLastPicked, ref),
+  onChanged: (listener) =>
+    subscribe<InstancesList>(instanceChannels.changed, listener),
+};
+
 /** The agent CLIs on this machine: versions, accounts and updates. */
 const harness: DesktopHarnessApi = {
   list: () => ipcRenderer.invoke(harnessChannels.list),
@@ -445,6 +471,7 @@ const harness: DesktopHarnessApi = {
   openInTerminal: (agent) =>
     ipcRenderer.invoke(harnessChannels.openInTerminal, agent),
   signIn: (agent) => ipcRenderer.invoke(harnessChannels.signIn, agent),
+  instances,
   onChanged: (listener) =>
     subscribe<HarnessInfo[]>(harnessChannels.changed, listener),
 };
@@ -783,11 +810,14 @@ function createTerminal(): DesktopTerminalApi {
 
   return {
     list: (project) => ipcRenderer.invoke(terminalChannels.list, project),
-    spawn: (project, cols, rows, kind = "shell", resume, card) => {
+    spawn: (project, cols, rows, kind = "shell", resume, card, instance) => {
       const args: unknown[] = [project, cols, rows, kind];
-      // NOTE: A card goes sixth, behind an explicit `null` resume: main counts
-      // its arguments, and a hole would read as a resume of `undefined`.
-      if (card !== undefined) args.push(resume ?? null, card);
+      // NOTE: A card goes sixth, behind an explicit `null` resume, and an
+      // instance seventh, behind an explicit `null` card: main counts its
+      // arguments, and a hole would read as a resume of `undefined`.
+      if (instance !== undefined)
+        args.push(resume ?? null, card ?? null, instance);
+      else if (card !== undefined) args.push(resume ?? null, card);
       else if (resume !== undefined) args.push(resume);
       return ipcRenderer.invoke(terminalChannels.spawn, ...args);
     },

@@ -9,10 +9,16 @@
 //
 // NOTE: The binary runs directly: never through a shell, never a string the
 // page sent.
+//
+// NOTE: The environment carries the variables of the harness instance the
+// caller names (FE-197), read at every call, never cached: a conversation
+// moved to another instance runs on it from its next process on. Nothing is
+// added for a default instance, or when no instance is named.
 import { spawn } from "node:child_process";
 import { access, constants } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { findInstance, instanceEnv } from "../accounts/instances";
 import { defaultShell, shellEnv } from "../terminal/shell-env";
 
 /** An agent CLI's binary and the environment to run it with. */
@@ -142,12 +148,31 @@ export function createAgentCli(
 ) {
   let cached: { at: number; cli: ClaudeCli | null } | null = null;
   let running: Promise<ClaudeCli | null> | null = null;
-  return async function claudeCli(): Promise<ClaudeCli> {
+  /**
+   * `cli` as `instance` runs it; a copy, the cache stays as found. An id
+   * that is not this CLI's harness's adds nothing.
+   */
+  const as = (cli: ClaudeCli, instance: string | null): ClaudeCli => ({
+    file: cli.file,
+    env: {
+      ...cli.env,
+      ...(findInstance(instance)?.harness === name
+        ? instanceEnv(instance)
+        : {}),
+    },
+  });
+  /**
+   * @param instance The harness instance to run as (FE-197); none, or a
+   *   default instance's, runs the CLI on its own home.
+   */
+  return async function claudeCli(
+    instance: string | null = null,
+  ): Promise<ClaudeCli> {
     const pinned = override?.();
     const base = shellEnv(process.env);
-    if (pinned) return { file: pinned, env: base };
+    if (pinned) return as({ file: pinned, env: base }, instance);
     if (cached && Date.now() - cached.at < TTL_MS && cached.cli)
-      return cached.cli;
+      return as(cached.cli, instance);
     running ??= (async () => {
       const found = await probe(process.env, name);
       const env = { ...base };
@@ -164,6 +189,6 @@ export function createAgentCli(
     const cli = await running;
     cached = { at: Date.now(), cli };
     if (!cli) throw new Error(MISSING[name]);
-    return cli;
+    return as(cli, instance);
   };
 }

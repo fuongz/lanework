@@ -75,6 +75,17 @@ export function NewConversationPage({
   const [handTo, setHandTo] = useState<TeamLead | null>(null);
   const before = useRef<ComposerSettings | null>(null);
   const conductor = own ?? handTo;
+  // FE-197: a conductor's conversation starts on the account it keeps,
+  // unless picked otherwise here; a plain one on the last picked.
+  const [account, setAccount] = useState<{
+    lead: string;
+    id: string | null;
+  } | null>(null);
+  const conductorAccount = conductor
+    ? account?.lead === conductor.id
+      ? account.id
+      : (conductor.instance ?? null)
+    : undefined;
   const offers = own === null;
   const leads = useTeamLeads(project, offers);
   const sessions = useAgentSessions((state) =>
@@ -156,6 +167,7 @@ export function NewConversationPage({
         names,
         settings: chosen,
         conductor,
+        instance: conductorAccount,
       });
       if (mounted.current)
         void navigate({
@@ -298,6 +310,13 @@ export function NewConversationPage({
               working={false}
               queued={0}
               onSend={send}
+              {...(conductor
+                ? {
+                    instance: conductorAccount,
+                    onInstance: (id: string | null) =>
+                      setAccount({ lead: conductor.id, id }),
+                  }
+                : {})}
               onOrchestrate={
                 canLead(agentOfModel(settings.model)) ? orchestrate : undefined
               }

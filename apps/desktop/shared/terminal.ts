@@ -78,6 +78,13 @@ export interface TerminalSession {
    * later is {@link AgentSession.card}, read from its transcript.
    */
   card: string | null;
+  /**
+   * The harness instance its CLI runs as (FE-197): `claude`/`codex` for the
+   * default, else an added instance's id. Null for a shell, an OpenCode tab
+   * and a tab from before FE-197 (which runs on the default). Set at spawn;
+   * moving a tab to another instance replaces the tab.
+   */
+  instance?: string | null;
 }
 
 /**
@@ -1271,6 +1278,28 @@ export const terminalChannels = {
   reopenDone: "terminal:reopen-done",
 } as const;
 
+/** One agent tab restarted on another harness instance (FE-195, FE-197). */
+export interface RestartedTab {
+  project: string;
+  /** The tab that was stopped. */
+  from: string;
+  /** The tab that replaced it, at the same place in the project's tabs. */
+  to: string;
+  /** The conversation it resumed; null when it started afresh. */
+  resume: string | null;
+  /** What the rail calls that conversation, or null when untitled. */
+  title: string | null;
+}
+
+/** An agent tab left running on the instance it started with (FE-195, FE-197). */
+export interface KeptTab {
+  project: string;
+  id: string;
+  title: string | null;
+  /** Why it was not restarted. */
+  reason: string;
+}
+
 /**
  * What reopening one saved agent tab would do (FE-183).
  *
@@ -1295,6 +1324,11 @@ export interface ReopenTab {
   title: string | null;
   /** The folder it ran in. */
   folder: string | null;
+  /**
+   * The harness instance it ran on (FE-197), to pass back to `spawn`; null
+   * for its harness's default, or a harness without instances.
+   */
+  instance: string | null;
   plan: ReopenPlan;
   /** Why it is not resumed, for `shell` and `skip`. */
   reason: string | null;
@@ -1346,6 +1380,9 @@ export interface DesktopTerminalApi {
    *   an id that listing does not have.
    * @param card Starts a new agent on a card of this project's board, its
    *   first prompt written by the host. Never together with `resume`.
+   * @param instance The harness instance an agent tab runs on (FE-197);
+   *   left out, a resumed conversation's own, else its harness's last
+   *   picked. Refused when it is not the tab's harness's.
    */
   spawn: (
     project: string,
@@ -1354,6 +1391,7 @@ export interface DesktopTerminalApi {
     kind?: TerminalKind,
     resume?: string,
     card?: CardBrief,
+    instance?: string,
   ) => Promise<TerminalSession>;
   /**
    * The Claude and Codex conversations kept for `project`'s folder, newest

@@ -67,6 +67,7 @@ import type {
   HookAgent,
 } from "../../../../shared/handoff";
 import type { HarnessAgent } from "../../../../shared/harness";
+import { useHarnessInstancesCard } from "./harness-section.accounts";
 import { HarnessCard } from "./harness-section.card";
 import { HarnessList } from "./harness-section.list";
 import { useIsPreview } from "./harness-section.preview";
@@ -199,6 +200,13 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
     codex: codexView(codexQuota, now),
     opencode: opencodeView(opencodeUsage, now),
   };
+  // The accounts, drawn in the CLI's card: only for a harness main has an
+  // adapter for, so never OpenCode's (FE-195).
+  const instanceCards = useHarnessInstancesCard(
+    cli,
+    cli ? usage[cli] : null,
+    now,
+  );
 
   async function approveInCodex() {
     if (!project || !projectKey) return;
@@ -834,7 +842,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       return {
         title: HARNESS_NAMES[kind],
         hideTitle: true,
-        keywords: `${HARNESS_NAMES[kind]} ${kind} harness cli version update latest installed ready usage limit plan 5h weekly account email org organization signed in ${info?.installMethod ?? ""} ${info?.path ?? ""} ${rowWords(rows)}`,
+        keywords: `${HARNESS_NAMES[kind]} ${kind} harness cli version update latest installed ready usage limit plan 5h weekly account accounts instance instances add harness rename remove sign in again email org organization signed in ${info?.installMethod ?? ""} ${info?.path ?? ""} ${rowWords(rows)}`,
         content: (
           <HarnessCard
             kind={kind}
@@ -844,6 +852,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             now={now}
             // Its switches are the page's "Lanework" section, below the card.
             rows={[]}
+            profiles={kind === cli ? instanceCards.card : null}
             onUpdate={() => void updateHarness(kind)}
           />
         ),
@@ -1030,13 +1039,16 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       problemSection,
     ];
     return (
-      <SettingsPage
-        title={HARNESS_NAMES[cli]}
-        description="Its version, usage and handoff, and the models the composer offers: star one to put it first, drag or step it to set the order."
-        sections={page.filter((section): section is SettingsSectionSpec =>
-          Boolean(section),
-        )}
-      />
+      <>
+        <SettingsPage
+          title={HARNESS_NAMES[cli]}
+          description="Its version, usage and handoff, and the models the composer offers: star one to put it first, drag or step it to set the order."
+          sections={page.filter((section): section is SettingsSectionSpec =>
+            Boolean(section),
+          )}
+        />
+        {instanceCards.dialogs}
+      </>
     );
   }
 

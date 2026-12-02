@@ -46,6 +46,11 @@ import {
 } from "../../../shared/conversation";
 import { isAgentSessionId } from "../../../shared/terminal";
 import {
+  assignConversation,
+  conversationInstance,
+  newConversationInstance,
+} from "../accounts/instances";
+import {
   claudeDisallowedTools,
   toolPolicyHint,
   withDisallowedTools,
@@ -114,9 +119,13 @@ const LINE_MAX = 64 * 1024 * 1024;
 
 /** What the engines need from main; `spawn` is a test seam. */
 interface EngineDeps {
-  cli: () => Promise<ClaudeCli>;
-  /** The `codex` binary, for a Codex conversation. */
-  codexCli?: () => Promise<ClaudeCli>;
+  /**
+   * The `claude` binary, run as harness instance `instance` (FE-197): its
+   * variables are in the env; none for a default instance.
+   */
+  cli: (instance?: string | null) => Promise<ClaudeCli>;
+  /** The `codex` binary, for a Codex conversation; `instance` as for `cli`. */
+  codexCli?: (instance?: string | null) => Promise<ClaudeCli>;
   /**
    * OpenCode's background service, for an OpenCode conversation (FE-104);
    * absent, an OpenCode conversation cannot run.
@@ -1624,10 +1633,26 @@ export function createEngines(input: EngineDeps) {
       input.remember(conversation, settings);
     },
   };
-  const codexDeps = () => ({
-    cli:
-      deps.codexCli ??
-      (() => Promise.reject(new Error("Codex is not available."))),
+  /**
+   * The instance an engine's next process runs as (FE-197/D2a): its
+   * conversation's, read at every start so a move counts from the next
+   * process on; `pinned` until a new conversation is named.
+   */
+  const instanceOf =
+    (
+      agent: "claude" | "codex",
+      engine: () => ConversationEngine | null,
+      pinned: string | null,
+    ) =>
+    (): string | null => {
+      const named = engine()?.conversation;
+      return named ? conversationInstance(agent, named) : pinned;
+    };
+  const codexDeps = (instance: () => string | null) => ({
+    cli: () =>
+      deps.codexCli
+        ? deps.codexCli(instance())
+        : Promise.reject(new Error("Codex is not available.")),
     emit: deps.emit,
     remember: deps.remember,
     spawn: deps.spawn,
@@ -1654,6 +1679,8 @@ export function createEngines(input: EngineDeps) {
    *
    * @param conversation Null for a new Codex or OpenCode one: its CLI names
    *   it on the first turn.
+   * @param pinned The harness instance a NEW conversation runs on until it
+   *   is named (FE-197); a named one's is always read from the store.
    */
   function make(
     agent: ConversationAgent,
@@ -1661,16 +1688,20 @@ export function createEngines(input: EngineDeps) {
     conversation: string | null,
     folder: string,
     forkFrom: string | null = null,
+    pinned: string | null = null,
+    fresh = false,
   ): ConversationEngine {
+    let made: ConversationEngine | null = null;
     switch (agent) {
       case "codex":
-        return new CodexEngine(
+        made = new CodexEngine(
           project,
           conversation,
           folder,
-          codexDeps(),
+          codexDeps(instanceOf("codex", () => made, pinned)),
           forkFrom,
         );
+        return made;
       case "opencode":
         return new OpenCodeEngine(
           project,
@@ -1678,9 +1709,18 @@ export function createEngines(input: EngineDeps) {
           folder,
           opencodeDeps(),
         );
-      case "claude":
+      case "claude": {
         if (!conversation) throw new Error("A conversation is required.");
-        return new Engine(project, conversation, folder, deps);
+        const instance = instanceOf("claude", () => made, pinned);
+        made = new Engine(
+          project,
+          conversation,
+          folder,
+          { ...deps, cli: () => deps.cli(instance()) },
+          fresh,
+        );
+        return made;
+      }
     }
   }
 
@@ -1723,6 +1763,8 @@ export function createEngines(input: EngineDeps) {
    *
    * @param forkFrom Codex only (BE-05): start it as a fork of this earlier
    *   conversation, its whole history included, instead of an empty one.
+   * @param instance The harness instance it runs on (FE-197); left out, a
+   *   fork's parent's, else the harness's last picked.
    * @throws When the CLI fails, or names no conversation within 30 seconds.
    */
   async function startNamed(
@@ -1731,13 +1773,22 @@ export function createEngines(input: EngineDeps) {
     folder: string,
     out: Outgoing,
     forkFrom: string | null = null,
+    instance: string | null = null,
   ): Promise<{ conversation: string; engine: EngineState }> {
+    const pinned = newConversationInstance(
+      agent,
+      instance ??
+        (agent === "codex" && forkFrom
+          ? conversationInstance(agent, forkFrom)
+          : null),
+    );
     const engine = make(
       agent,
       project,
       null,
       folder,
       agent === "codex" ? forkFrom : null,
+      pinned,
     );
     await engine.deliver(out);
     let timer: NodeJS.Timeout | undefined;
@@ -1760,6 +1811,8 @@ export function createEngines(input: EngineDeps) {
         throw error;
       })
       .finally(() => clearTimeout(timer));
+    // Named: from now on its instance is read from the store.
+    assignConversation(agent, conversation, pinned);
     engines.set(keyOf(project, conversation), engine);
     engine.emitState();
     return { conversation, engine: engine.state() };
@@ -1851,14 +1904,17 @@ export function createEngines(input: EngineDeps) {
       project: string,
       folder: string,
       out: Outgoing,
+      instance: string | null = null,
     ): Promise<{ conversation: string; engine: EngineState }> {
-      return startNamed("codex", project, folder, out);
+      return startNamed("codex", project, folder, out, null, instance);
     },
 
     /**
      * Start a NEW Claude conversation with `out` as its first turn.
      *
      * @param conversation An id main just made.
+     * @param instance The harness instance it runs on (FE-197); left out,
+     *   Claude's last picked.
      * @throws When that conversation exists, or the first turn fails.
      */
     async start(
@@ -1866,10 +1922,25 @@ export function createEngines(input: EngineDeps) {
       conversation: string,
       folder: string,
       out: Outgoing,
+      instance: string | null = null,
     ): Promise<EngineState> {
       const key = keyOf(project, conversation);
       if (engines.has(key)) throw new Error("That conversation exists.");
-      const engine = new Engine(project, conversation, folder, deps, true);
+      // Stored before its first process starts, which reads it.
+      assignConversation(
+        "claude",
+        conversation,
+        newConversationInstance("claude", instance),
+      );
+      const engine = make(
+        "claude",
+        project,
+        conversation,
+        folder,
+        null,
+        null,
+        true,
+      );
       engines.set(key, engine);
       await engine.deliver(out).catch((error: Error) => {
         engine.error = error.message;
@@ -2043,6 +2114,51 @@ export function createEngines(input: EngineDeps) {
             await engine.halt();
             engine.emitState();
           }),
+      );
+    },
+
+    /**
+     * Move conversation `conversation` of `agent` to harness instance
+     * `instance` (FE-197/D3), and store it. Its live engine restarts on it
+     * and resumes the conversation: an idle one stops now and starts on the
+     * new instance with the next turn; one mid-turn finishes the turn
+     * first, then restarts before the next, as {@link retrust} does. The
+     * instances share the transcripts by link, so the resume finds it.
+     *
+     * @returns Whether its instance changed.
+     */
+    async setInstance(
+      project: string,
+      conversation: string,
+      agent: "claude" | "codex",
+      instance: string,
+    ): Promise<boolean> {
+      if (!assignConversation(agent, conversation, instance)) return false;
+      const engine = engines.get(keyOf(project, conversation));
+      if (!engine || engine.agent !== agent || !engine.alive()) return true;
+      if (engine.busy) engine.stale = true;
+      else {
+        await engine.halt();
+        engine.emitState();
+      }
+      return true;
+    },
+
+    /**
+     * Every conversation with a live engine of `agent` that runs on
+     * `instance` (FE-197): what a removed account must move off.
+     */
+    liveOn(
+      agent: "claude" | "codex",
+      instance: string,
+    ): { project: string; conversation: string }[] {
+      return [...engines.values()].flatMap((engine) =>
+        engine.agent === agent &&
+        engine.alive() &&
+        engine.conversation &&
+        conversationInstance(agent, engine.conversation) === instance
+          ? [{ project: engine.project, conversation: engine.conversation }]
+          : [],
       );
     },
 

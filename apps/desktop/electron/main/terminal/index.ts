@@ -13,6 +13,7 @@ import {
   type UtilityProcess,
   utilityProcess,
 } from "electron";
+import type { HarnessInstance, InstanceSwitch } from "../../../shared/accounts";
 import {
   AGENT_SESSION_LIMIT,
   type AgentFacts,
@@ -46,6 +47,7 @@ import {
   TERMINAL_LIMITS,
   type TerminalAgent,
   type TerminalCommand,
+  type TerminalKind,
   type TerminalSession,
   terminalChannels,
   userMayAct,
@@ -55,6 +57,18 @@ import {
   type SessionStore,
   sessionKey,
 } from "../../session-store";
+import {
+  assignConversation,
+  conversationInstance,
+  findInstance,
+  hasInstances,
+  instanceEnv,
+  newConversationInstance,
+  onInstanceRemoval,
+  registerInstanceSwitcher,
+  registerTabInstanceReader,
+  resolveInstance,
+} from "../accounts/instances";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
 import type { KitChat, KitChatsMoved } from "../kit-socket";
 import { workerFolderOf } from "../orchestration";
@@ -304,6 +318,7 @@ async function runCodex(args: string[]): Promise<void> {
       args,
       {
         cwd: homedir(),
+        // The default home: every instance links its `sessions/` (FE-197).
         env: { ...cli.env, CODEX_HOME: codexDirs().home },
         timeout: 30_000,
       },
@@ -1056,6 +1071,10 @@ async function agentTerminals(project: string): Promise<TerminalSession[]> {
   const moved = new Map(bindings.map((entry) => [entry.id, entry.resume]));
   for (const entry of listed) {
     const to = moved.get(entry.id);
+    // FE-197: the conversation the tab moved to runs on the tab's instance,
+    // in a chat too.
+    if (to && entry.kind !== "shell" && entry.instance)
+      assignConversation(entry.kind, to, entry.instance);
     if (to && entry.kind !== "shell")
       void registerAgentSession(
         project,
@@ -1494,6 +1513,11 @@ async function reopenTabOf(tab: SavedTab): Promise<ReopenTab> {
     resume: tab.resume,
     title: null,
     folder: tab.folder,
+    // FE-197: the instance it ran on, unless it was its harness's default.
+    instance: (() => {
+      const found = resolveInstance(tab.agent, tab.instance ?? null);
+      return found && !found.isDefault ? found.id : null;
+    })(),
   };
   const name = await knownProject(project)
     .then((known) => known.project.name)
@@ -1605,8 +1629,206 @@ export async function killTerminal(id: string): Promise<void> {
   if (host) await request({ t: "kill", id });
 }
 
+/** Whether process `pid` is still running. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Wait, a little, for a stopped tab's CLI to be gone: it may still be
+ * writing the conversation its replacement is about to resume.
+ */
+async function exited(pid: number, timeoutMs = 3_000): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (alive(pid) && Date.now() < until)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
+/**
+ * Move live agent tab `id` to harness instance `instance` (FE-197/D3): stop
+ * it and start a new tab resuming its conversation on the instance. The
+ * instances share the transcripts by link, so `claude --resume <id>` and
+ * `codex resume <id>` find it.
+ *
+ * NOTE: The tab is planned exactly as reopening it after a restart would
+ * be (`reopenTabOf`, FE-183): a conversation the CLI still has is resumed,
+ * a tab nobody typed into starts afresh. Any other tab (its transcript gone,
+ * a conductor manages it) keeps running where it is, and the answer says
+ * why. The new tab takes the old one's place in the project's order.
+ *
+ * @throws When the tab is gone, is a shell, or is another harness's.
+ */
+async function switchTab(
+  id: string,
+  instance: HarnessInstance,
+): Promise<InstanceSwitch> {
+  if (!host) throw new Error("That tab is not running.");
+  const all = await request<TerminalSession[]>({ t: "list" });
+  const listed = all.find((entry) => entry.id === id);
+  if (!listed || listed.exit || listed.kind === "shell")
+    throw new Error("That tab is not running an agent.");
+  if (listed.kind !== instance.harness)
+    throw new Error("That instance is another harness's.");
+  const { project } = listed;
+  const agent: TerminalAgent = listed.kind;
+  const tabs = await agentTerminals(project);
+  const tab = tabs.find((entry) => entry.id === id) ?? listed;
+  const answer = { instance, restarted: null, kept: null };
+  // A tab from before FE-197 has none: it runs on its harness's default.
+  if (resolveInstance(agent, tab.instance ?? null)?.id === instance.id) {
+    if (tab.resume) assignConversation(agent, tab.resume, instance.id);
+    return answer;
+  }
+  const plan = await reopenTabOf({
+    project,
+    agent,
+    resume: tab.resume,
+    folder: tab.cwd,
+    instance: instance.id,
+  }).catch(
+    (): ReopenTab => ({
+      project,
+      projectName: project,
+      agent,
+      resume: tab.resume,
+      title: null,
+      folder: tab.cwd,
+      instance: instance.id,
+      plan: "skip",
+      reason: "Lanework could not check its conversation.",
+    }),
+  );
+  if (plan.plan !== "resume" && plan.plan !== "new")
+    return {
+      ...answer,
+      kept: {
+        project,
+        id: tab.id,
+        title: plan.title,
+        reason: plan.reason ?? "It cannot be resumed.",
+      },
+    };
+  const resume = plan.plan === "resume" ? tab.resume : null;
+  // Stored first: the conversation runs on it, in a chat too.
+  if (resume) assignConversation(agent, resume, instance.id);
+  await request({ t: "kill", id: tab.id });
+  await exited(tab.pid);
+  let session: TerminalSession;
+  try {
+    session = await request<TerminalSession>({
+      t: "spawn",
+      project,
+      cwd: plan.folder,
+      cols: 80,
+      rows: 24,
+      kind: agent,
+      resume: resume ?? undefined,
+      instance: instance.id,
+      env: instanceEnv(instance.id),
+    });
+  } catch (error) {
+    console.error("[terminal] could not restart an agent tab:", error);
+    throw new Error(
+      "Lanework stopped the tab but could not start it on the new instance.",
+    );
+  }
+  if (session.resume) {
+    assignConversation(agent, session.resume, instance.id);
+    if (plan.folder)
+      void registerAgentSession(
+        project,
+        agent,
+        session.resume,
+        plan.folder,
+      ).catch(() => undefined);
+  }
+  const order = tabs.map((entry) =>
+    entry.id === tab.id ? session.id : entry.id,
+  );
+  await request({ t: "reorder", project, ids: order }).catch(() => undefined);
+  tabKeeper?.changed();
+  return {
+    ...answer,
+    restarted: {
+      project,
+      from: tab.id,
+      to: session.id,
+      resume,
+      title: plan.plan === "resume" ? plan.title : null,
+    },
+  };
+}
+
+/** One move at a time: a second waits for the first to finish. */
+let switching: Promise<unknown> = Promise.resolve();
+
+/** The instance a live agent tab runs on; null for a shell or one gone. */
+async function tabInstance(id: string): Promise<HarnessInstance | null> {
+  if (!host) return null;
+  const all = await request<TerminalSession[]>({ t: "list" }).catch(
+    (): TerminalSession[] => [],
+  );
+  const tab = all.find((entry) => entry.id === id);
+  if (!tab || tab.kind === "shell") return null;
+  return resolveInstance(tab.kind, tab.instance ?? null);
+}
+
+/**
+ * The instance a tab spawned from the page runs on (FE-197/D2a): the one
+ * the page named when it is the tab's harness's; else, resuming, its
+ * conversation's; else the harness's last picked. Null for a shell or a
+ * harness without instances.
+ *
+ * @throws When the page named something that is not an instance id.
+ */
+function spawnInstance(
+  kind: TerminalKind,
+  resume: string | undefined,
+  requested: unknown,
+): string | null {
+  if (kind === "shell" || !hasInstances(kind)) return null;
+  if (requested !== undefined && requested !== null) {
+    const found = findInstance(requested);
+    if (!found || found.harness !== kind)
+      throw new Error("Unknown harness instance");
+    return found.id;
+  }
+  return resume
+    ? conversationInstance(kind, resume)
+    : newConversationInstance(kind);
+}
+
 /** Register the terminal's IPC handlers and the prompt before quitting. */
 export function registerTerminal(devUrl?: string): void {
+  // FE-197/D3: a tab moved to another harness instance restarts on it.
+  registerInstanceSwitcher("tab", (target, instance) => {
+    if (target.kind !== "tab") throw new Error("Not a tab");
+    const next = switching.then(() => switchTab(target.id, instance));
+    switching = next.catch(() => undefined);
+    return next;
+  });
+  registerTabInstanceReader(tabInstance);
+  // FE-197: an account removed with tabs on it moves them to the default.
+  onInstanceRemoval(async (instance, fallback) => {
+    if (!host) return;
+    const all = await request<TerminalSession[]>({ t: "list" });
+    const on = all.filter(
+      (tab) =>
+        !tab.exit &&
+        tab.kind === instance.harness &&
+        resolveInstance(tab.kind, tab.instance ?? null)?.id === instance.id,
+    );
+    for (const tab of on) {
+      const next = switching.then(() => switchTab(tab.id, fallback));
+      switching = next.catch(() => undefined);
+      await next;
+    }
+  });
   // FE-183: the agent tabs open when the app last quit are the offer; from
   // now on the file follows the tabs open in this run.
   tabKeeper = createTabKeeper({
@@ -1665,7 +1887,7 @@ export function registerTerminal(devUrl?: string): void {
     terminalChannels.spawn,
     devUrl,
     async (args): Promise<TerminalSession> => {
-      if (args.length < 3 || args.length > 6)
+      if (args.length < 3 || args.length > 7)
         throw new Error("A project and a size are required");
       const project = key(args[0], "project");
       const cols = clampGeometry(args[1], 80);
@@ -1678,7 +1900,7 @@ export function registerTerminal(devUrl?: string): void {
       // project, for that agent, not merely one shaped right (FE-23,
       // FE-112). The host checks the shape again. `null` is "none", sent
       // only to put a card behind it.
-      const resume = args[4] ?? undefined;
+      const resume = (args[4] ?? undefined) as string | undefined;
       if (resume !== undefined) {
         if (kind === "shell" || !isAgentSessionIdOf(kind, resume))
           throw new Error("Unknown conversation");
@@ -1692,7 +1914,13 @@ export function registerTerminal(devUrl?: string): void {
             "A conductor manages this session. Ask it to give you access first.",
           );
       }
-      const card = args.length === 6 ? await cardFor(project, args[5]) : null;
+      // The sixth is the card, or `null` before an instance.
+      const card =
+        args.length >= 6 && args[5] !== null
+          ? await cardFor(project, args[5])
+          : null;
+      // FE-197: the seventh names the harness instance it runs on.
+      const instance = spawnInstance(kind, resume, args[6]);
       if (card && (kind === "shell" || resume !== undefined))
         throw new Error("A card starts a new agent.");
       const cwd = await terminalFolder(project);
@@ -1705,11 +1933,18 @@ export function registerTerminal(devUrl?: string): void {
         kind,
         resume,
         card,
+        // FE-197: the instance's variables; none for a default instance
+        // or a shell.
+        instance,
+        env: instanceEnv(instance),
       });
       // FE-112: a conversation Lanework starts is listed without a Pull.
       // Claude's and OpenCode's are named at spawn; a new Codex's once a
       // write binds its tab (`agentTerminals`).
       const agent = session.kind;
+      // FE-197: the conversation runs on the tab's instance, in a chat too.
+      if (agent !== "shell" && session.resume)
+        assignConversation(agent, session.resume, instance);
       if (agent !== "shell" && session.resume && cwd)
         void registerAgentSession(project, agent, session.resume, cwd).catch(
           () => undefined,

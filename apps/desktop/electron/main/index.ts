@@ -38,6 +38,7 @@ import {
   type TeamLead,
 } from "../../shared/orchestration";
 import { installControlCli } from "../control/install";
+import { registerAccounts } from "./accounts";
 import { registerAgentConfig } from "./agent-config";
 import { registerAgentSetup } from "./agent-setup";
 import { installLwk, setDevLwk } from "./agent-setup/lwk-install";
@@ -636,6 +637,7 @@ app
     registerInstructions(devUrl);
     registerAgentSetup(devUrl);
     registerAgentConfig(devUrl);
+    registerAccounts(devUrl);
     registerHarness(devUrl);
     registerDictation(devUrl);
     registerOrchestration(devUrl, orchestrationMain, jevMain);

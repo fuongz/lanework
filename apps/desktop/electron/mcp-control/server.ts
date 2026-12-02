@@ -1,6 +1,7 @@
 // The lanework-control MCP server (FE-155): MCP over stdio, newline-delimited
 // JSON-RPC 2.0, serving one tool per `lanework-control` action
-// (`CONTROL_TOOLS` in `@lanework/contracts`), so an agent the app started can
+// (`CONTROL_TOOLS` in `@lanework/contracts`, with the desktop's additions in
+// `./tools.ts`), so an agent the app started can
 // drive its sessions, memory and orchestration run without a shell.
 //
 // - Who may call what comes from this process's env, set by the app on the
@@ -20,16 +21,12 @@
 // NOTE: stdout is the protocol channel. Nothing else may be written to it;
 // logs go to stderr. No Electron here: it runs as `ELECTRON_RUN_AS_NODE=1`.
 import { randomUUID } from "node:crypto";
-import {
-  type ControlToolContract,
-  controlTool,
-  controlToolsFor,
-  toolInputSchema,
-} from "@lanework/contracts";
+import { type ControlToolContract, toolInputSchema } from "@lanework/contracts";
 import { isSessionAction, SESSIONS_ENV } from "../../shared/conductor-sessions";
 import { CONTROL_ENV } from "../../shared/orchestration";
 import { type ControlCall, requestControl } from "../control/client";
 import { checkShape, InvalidParams } from "../mcp-local/schema";
+import { desktopControlTool, desktopControlToolsFor } from "./tools";
 
 export const SERVER_NAME = "lanework-control";
 const SERVER_VERSION = "0.1.0";
@@ -163,7 +160,7 @@ export class ControlMcpSession {
   constructor(options: ControlSessionOptions = {}) {
     this.#env = controlEnvOf(options.env ?? process.env);
     const roles = controlRolesOf(this.#env);
-    this.#tools = roles ? controlToolsFor(roles) : [];
+    this.#tools = roles ? desktopControlToolsFor(roles) : [];
     this.#request = options.request ?? requestControl;
   }
 
@@ -253,7 +250,7 @@ export class ControlMcpSession {
 
   #call(params: Record<string, unknown>): Promise<unknown> | unknown {
     const name = String(params.name);
-    const tool = controlTool(name);
+    const tool = desktopControlTool(name);
     // A tool this conversation was not given is as unknown as a typo.
     if (!tool || !this.#tools.includes(tool))
       throw new RpcError(INVALID_PARAMS, `unknown tool ${name}`);

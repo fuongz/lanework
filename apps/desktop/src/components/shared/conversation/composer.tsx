@@ -23,6 +23,7 @@ import {
 } from "react";
 import {
   AGENT_LABELS,
+  agentOfModel,
   type CommandSource,
   type ComposerSettings,
   type ConversationAgent,
@@ -33,6 +34,7 @@ import {
 } from "#/../shared/conversation";
 import { insertDictation } from "#/../shared/dictation";
 import type { LeadsList, TeamLead } from "#/../shared/orchestration";
+import { useInstanceChoice } from "#/components/shared/accounts/instance-picker";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
@@ -515,6 +517,13 @@ export const Composer = forwardRef<
       attachments: OutgoingAttachment[];
       names: { name: string; image: boolean; size?: number }[];
     }) => Promise<boolean>;
+    /**
+     * A new conversation's account held by the page (a conductor's own,
+     * FE-197): its id, null for the default. Absent with `onInstance`: the
+     * harness's last picked, shared app-wide.
+     */
+    instance?: string | null;
+    onInstance?: (id: string | null) => void;
   }
 >(function Composer(
   {
@@ -537,6 +546,8 @@ export const Composer = forwardRef<
     onClear,
     onWrap,
     onHandoff,
+    instance,
+    onInstance,
   },
   ref,
 ) {
@@ -567,6 +578,19 @@ export const Composer = forwardRef<
   // NOTE: The limit of the CLI the next message goes to: a model of another
   // one picked to hand off is not stopped by this one's limit.
   const sendsOn = handingTo ?? agent;
+  // Which account of its harness runs it (FE-197), offered in the model
+  // menu: an open conversation's moves after a confirm; a new one's is the
+  // harness's last picked.
+  const accountChoice = useInstanceChoice({
+    harness: agent ?? agentOfModel(settings.model),
+    conversation:
+      conversation && agent
+        ? { kind: "chat", project, conversation, harness: agent }
+        : null,
+    ...(onInstance && !conversation
+      ? { value: instance ?? null, onValue: onInstance }
+      : {}),
+  });
   const usage = useUsageLimit(
     project,
     conversation ?? null,
@@ -1661,7 +1685,9 @@ export const Composer = forwardRef<
                   open={modelMenu}
                   onOpenChange={setModelMenu}
                   switchable={canHandoff}
+                  account={handingTo ? null : accountChoice.choice}
                 />
+                {accountChoice.dialog}
                 <PermissionMenu
                   permission={settings.permission}
                   onChange={(permission) => onSettings({ permission })}

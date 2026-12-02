@@ -15,8 +15,13 @@ import {
   type SessionInputs,
 } from "../../../shared/conductor-sessions";
 import type { AgentModel } from "../../../shared/conversation";
-import { type TeamLead, workerModels } from "../../../shared/orchestration";
+import {
+  type RunInstance,
+  type TeamLead,
+  workerModels,
+} from "../../../shared/orchestration";
 import type { TerminalAgent } from "../../../shared/terminal";
+import { instanceQuotaLines } from "../orchestration/quota";
 
 /** The outcomes worth saying: interrupted and unreviewed say nothing. */
 const TOLD = ["accepted", "failed", "blocked", "cancelled"] as const;
@@ -77,6 +82,8 @@ export function modelsListing(options: {
   catalog: readonly AgentModel[];
   lead: TeamLead | null;
   runs: readonly ConductorRunEntry[];
+  /** Every harness instance with its own quota (FE-197/D7). */
+  instances?: readonly RunInstance[];
 }): ModelsListing {
   const { input, lead } = options;
   const own = !!lead?.workers.length;
@@ -113,5 +120,14 @@ export function modelsListing(options: {
   };
   const history = runHistory(options.runs);
   if (history) listing.history = history;
+  const instances: Partial<Record<TerminalAgent, string[]>> = {};
+  for (const instance of options.instances ?? []) {
+    if (input.agent && instance.agent !== input.agent) continue;
+    instances[instance.agent] = [
+      ...(instances[instance.agent] ?? []),
+      ...instanceQuotaLines([instance]),
+    ];
+  }
+  if (Object.keys(instances).length) listing.instances = instances;
   return listing;
 }
