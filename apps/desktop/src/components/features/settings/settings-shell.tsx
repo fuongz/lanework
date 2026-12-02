@@ -54,7 +54,8 @@ export function SettingsShell({ children }: { children: ReactNode }) {
         style={{ "--titlebar-split": "15rem" } as CSSProperties}
       />
       <div className="flex min-h-0 flex-1">
-        <aside className="settings-sidebar flex w-60 shrink-0 flex-col overflow-y-auto px-2.5 pt-11">
+        {/* Only the nav scrolls: "Back to app" and the search stay put. */}
+        <aside className="settings-sidebar flex min-h-0 w-60 shrink-0 flex-col px-2.5 pt-11">
           <Link
             to="/"
             className="hover:bg-rail-hover mt-2 flex h-[30px] shrink-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]"
@@ -86,7 +87,9 @@ export function SettingsShell({ children }: { children: ReactNode }) {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          <SettingsNav />
+          <div className="-mx-2.5 min-h-0 flex-1 overflow-y-auto px-2.5">
+            <SettingsNav />
+          </div>
         </aside>
         {wide ? (
           <div className={`${CARD} min-w-0 overflow-hidden`}>{children}</div>
