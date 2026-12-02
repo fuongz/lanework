@@ -27,6 +27,7 @@ import {
   type TerminalAgent,
 } from "../../../shared/terminal";
 import { type SessionStore, sessionKey } from "../../session-store";
+import { CHUNK } from "../transcripts/jsonl";
 import { dropCodexIndex } from "./agent-delete";
 import {
   claudeProjectDir,
@@ -210,6 +211,63 @@ async function codexArchived(
     }
   }
   return out;
+}
+
+/**
+ * Whether conversation `id` is one of `folder`'s, live or in the archive:
+ * what main checks before it moves a chat an outside caller named, such as
+ * `lwk chats archive` over the kit socket (FE-153).
+ *
+ * - Claude: its transcript is in `folder`'s live (or archive) folder, and
+ *   the cwd it records, when it records one, is `folder` (the folder name
+ *   alone is lossy: `a_b` and `a-b` share it).
+ * - Codex, live: `rollout` (the caller found it by id) records `folder` as
+ *   its cwd, and it is a conversation, not a spawned thread or a helper.
+ * - Codex, archived: Codex's archive has it for `folder`, not as a thread.
+ * - OpenCode: never; it keeps no archive (FE-104/D11).
+ *
+ * @throws Never: a file that cannot be read is not the folder's.
+ */
+export async function isFolderChat(
+  home: string,
+  folder: string,
+  agent: TerminalAgent,
+  id: string,
+  where: "live" | "archive",
+  rollout: string | null = null,
+): Promise<boolean> {
+  if (!isAgentSessionId(id)) return false;
+  try {
+    if (agent === "claude") {
+      const dir =
+        where === "live"
+          ? claudeLive(home, folder)
+          : claudeArchive(home, folder);
+      const head = lines(await readRange(join(dir, `${id}.jsonl`), 0, CHUNK), {
+        head: true,
+      });
+      const cwd = head.find((line) => typeof line.cwd === "string")?.cwd;
+      return cwd === undefined || cwd === folder;
+    }
+    if (agent !== "codex") return false;
+    if (where === "archive")
+      return (await codexArchived(home, folder)).some(
+        (entry) => entry.id === id && entry.parent === null,
+      );
+    if (!rollout) return false;
+    const head = lines(await readRange(rollout, 0, META_CHUNK), { head: true });
+    const meta = head.find((line) => line.type === "session_meta")?.payload as
+      | Record<string, unknown>
+      | undefined;
+    return (
+      !!meta &&
+      meta.id === id &&
+      meta.cwd === folder &&
+      codexRole(meta).kind === "conversation"
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** `folder`'s archived conversations, Claude's and Codex's, newest first. */

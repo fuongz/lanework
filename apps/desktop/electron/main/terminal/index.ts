@@ -53,6 +53,7 @@ import {
   sessionKey,
 } from "../../session-store";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
+import type { KitChat, KitChatsMoved } from "../kit-socket";
 import { workerFolderOf } from "../orchestration";
 import { isTeamLeadKept, onTeamLeadsChanged } from "../orchestration/leads";
 import { appHomeDir, sessionStorePath } from "../paths";
@@ -76,6 +77,7 @@ import { ingestSession, watchAgentActivity } from "./agent-activity";
 import {
   archiveAgentTranscript,
   deleteArchivedTranscript,
+  isFolderChat,
   listArchivedAgentSessions,
   unarchiveAgentTranscript,
 } from "./agent-archive";
@@ -331,9 +333,16 @@ function closeSessionStore(): void {
   store = null;
 }
 
-/** Ask every window showing `project`'s rail to list it again. */
+/**
+ * Ask every window showing `project`'s rail to list it again.
+ *
+ * NOTE: A broadcast, not the pty host's `touch` (FE-153): the host runs only
+ * once a terminal opened, and a window hears it only once its port is
+ * connected, so a chat archived from outside (`lwk chats archive`) stayed on
+ * a rail that never opened a terminal.
+ */
 function touchRail(project: string): void {
-  if (host) void request({ t: "touch", project }).catch(() => undefined);
+  broadcast(terminalChannels.railChanged, project);
 }
 
 /**
@@ -1145,6 +1154,126 @@ async function codexRolloutOfId(id: string): Promise<string | null> {
   return all.find((file) => file.endsWith(`-${id}.jsonl`)) ?? null;
 }
 
+/**
+ * Read a conversation just brought back from the archive into the store
+ * when the store had no row for it (archived before Lanework kept one, or
+ * by the CLI itself), so the rail lists it again without a Pull.
+ */
+async function readBackIn(
+  project: string,
+  folder: string,
+  agent: TerminalAgent,
+  id: string,
+): Promise<void> {
+  const file =
+    agent === "claude"
+      ? claudeTranscriptOf(agentHome(), folder, id)
+      : await codexRolloutOfId(id);
+  const read = sourceOf(agent, id, file);
+  if (read)
+    await readInto(project, folder, sessionKey(agent, id), read, true).catch(
+      () => undefined,
+    );
+}
+
+/** The project whose own folder is `folder`, if one is: its rail key. */
+async function projectOfFolder(folder: string): Promise<string | null> {
+  for (const entry of await menuBarProjects().catch(() => [])) {
+    const project = entry.id ?? entry.slug;
+    if (movedProjectTarget(project)) continue;
+    if ((await terminalFolder(project).catch(() => null)) === folder)
+      return project;
+  }
+  return null;
+}
+
+/**
+ * Archive or restore chats `lwk` named over the kit socket (FE-153), the way
+ * the rail's own Archive and Unarchive do: the CLI's files move
+ * (`agent-archive.ts`), the session store follows (FE-112), and the rail is
+ * told to list again.
+ *
+ * The socket has checked the switch and that each chat's `cwd` lies inside
+ * the caller's scope. Here each one is checked again before anything moves:
+ * an agent with an archive, a chat id, really `cwd`'s chat (its transcript
+ * says so), and not running in a tab of ours (FE-72/D5). One that fails is
+ * answered under `failed`; the others still go.
+ */
+export async function moveChatsForKit(
+  action: "archive" | "restore",
+  chats: KitChat[],
+): Promise<KitChatsMoved> {
+  const out: KitChatsMoved = { done: [], failed: [] };
+  const fail = (chat: KitChat, message: string) =>
+    out.failed.push({ agent: chat.agent, id: chat.id, message });
+  for (const chat of chats) {
+    const { agent, id, cwd: folder } = chat;
+    if (agent === "opencode") {
+      fail(
+        chat,
+        "OpenCode chats are not archived or restored through Lanework.",
+      );
+      continue;
+    }
+    if (agent !== "claude" && agent !== "codex") {
+      fail(chat, `Unknown agent: ${agent}`);
+      continue;
+    }
+    if (!isAgentSessionId(id)) {
+      fail(chat, "Not a chat id.");
+      continue;
+    }
+    try {
+      const row = sessionStore().getSession(sessionKey(agent, id));
+      if (action === "archive") {
+        const rollout = agent === "codex" ? await codexRolloutOfId(id) : null;
+        if (
+          !(await isFolderChat(agentHome(), folder, agent, id, "live", rollout))
+        ) {
+          fail(chat, `No active chat with this id in ${folder}.`);
+          continue;
+        }
+        if (row?.project && (await runningInTab(row.project, agent, id))) {
+          fail(chat, "It is running in a Lanework tab: stop it first.");
+          continue;
+        }
+        await archiveAgentTranscript(
+          agentHome(),
+          folder,
+          agent,
+          id,
+          runCodex,
+          sessionStore(),
+        );
+        if (row?.project) touchRail(row.project);
+      } else {
+        if (!(await isFolderChat(agentHome(), folder, agent, id, "archive"))) {
+          fail(chat, `No archived chat with this id in ${folder}.`);
+          continue;
+        }
+        const had = await unarchiveAgentTranscript(
+          agentHome(),
+          folder,
+          agent,
+          id,
+          runCodex,
+          sessionStore(),
+        );
+        const project =
+          had && row?.project ? row.project : await projectOfFolder(folder);
+        if (project) {
+          if (!had) await readBackIn(project, folder, agent, id);
+          touchRail(project);
+        }
+      }
+      out.done.push({ agent, id });
+    } catch (error) {
+      fail(chat, error instanceof Error ? error.message : String(error));
+    }
+  }
+  return out;
+}
+
 // ── Pull (FE-112) ───────────────────────────────────────────────────────────
 
 /** The Pull running now: one at a time. */
@@ -1655,21 +1784,7 @@ export function registerTerminal(devUrl?: string): void {
       );
       // Archived before the store kept it (FE-112): read in now, so the rail
       // lists it again without a Pull.
-      if (!had) {
-        const file =
-          agent === "claude"
-            ? claudeTranscriptOf(agentHome(), folder, id)
-            : await codexRolloutOfId(id);
-        const read = sourceOf(agent, id, file);
-        if (read)
-          await readInto(
-            project,
-            folder,
-            sessionKey(agent, id),
-            read,
-            true,
-          ).catch(() => undefined);
-      }
+      if (!had) await readBackIn(project, folder, agent, id);
       return archivedOf(project);
     },
   );

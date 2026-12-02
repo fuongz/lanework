@@ -1,4 +1,4 @@
-// The app's client for `lwk serve` (FE-158): the kit's five tools answered
+// The app's client for `lwk serve` (FE-158): the kit's tools answered
 // by the native `lwk`, either from one long-lived process or one run per
 // call, as Settings → Power saver → Search engine (lwk) says (D1a).
 //
@@ -8,8 +8,8 @@
 //   at app start and kept running; fastest, and its RAM cache stays warm.
 // - `on-demand`: `lwk serve --idle-exit 300`, started by the
 //   first call and started again by the next call after it has exited.
-// - `per-call`: `lwk <find|grep|sg|ls|sessions> ... --json` for each call;
-//   nothing stays resident.
+// - `per-call`: `lwk <find|grep|sg|ls> ... --json`, or `lwk chats
+//   <grep|ls|show> ... --json`, for each call; nothing stays resident.
 //
 // Wire (lwk's `contract/serve.md`): newline-delimited JSON on the child's
 // stdin and stdout, `{id, method, params}` out, `{id, result[, note]}` or
@@ -20,6 +20,8 @@
 //
 // - A started process is sent `hello` first and refused (logged, and every
 //   call fails `unavailable`) when its contract major is not the pinned one.
+//   A dev build run on `LANEWORK_TEST_LWK` (`setDevLwk`) takes any contract
+//   and logs the difference: it is how an unreleased lwk is tried.
 // - A crash fails the calls it had in flight with `unavailable`; the next
 //   start waits out an exponential backoff (and `always` restarts on its own
 //   after it). An idle exit is not a crash: calls caught by it are sent
@@ -37,7 +39,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import lwkLock from "../../lwk.lock.json";
 import { LWK_MODES, type LwkMode } from "../../shared/conversation";
-import { lwkBinaryPath } from "./agent-setup/lwk-install";
+import { devLwk, lwkBinaryPath } from "./agent-setup/lwk-install";
 
 export { LWK_MODES, type LwkMode };
 
@@ -47,7 +49,9 @@ export const LWK_TOOL_METHODS = [
   "search_text",
   "search_structural",
   "list_files",
-  "search_sessions",
+  "search_chats",
+  "list_chats",
+  "read_chat",
 ] as const;
 export type LwkToolMethod = (typeof LWK_TOOL_METHODS)[number];
 
@@ -61,6 +65,7 @@ export type LwkErrorCode =
   | "aborted"
   | "cancelled"
   | "busy"
+  | "disabled"
   | "internal";
 
 export class LwkServeError extends Error {
@@ -223,6 +228,8 @@ export function createLwkServe(options: LwkServeOptions = {}): LwkServe {
     error: (line) => console.error(line),
   };
   const binary = options.binary ?? lwkBinaryPath();
+  // A dev build's own lwk (LANEWORK_TEST_LWK) is tried whatever it speaks.
+  const anyContract = options.binary === undefined && devLwk() !== null;
   const idleExitSecs = options.idleExitSecs ?? IDLE_EXIT_SECS;
   let contractMajor = options.contractMajor ?? null;
   let current: LwkMode = options.mode ?? "always";
@@ -471,7 +478,11 @@ export function createLwkServe(options: LwkServeOptions = {}): LwkServe {
           ? (hello.result as Record<string, unknown>)
           : {};
       const major = majorOf(result.contract);
-      if (major !== pinned()) {
+      if (major !== pinned() && anyContract)
+        log.warn(
+          `[lwk-serve] LANEWORK_TEST_LWK: lwk ${String(result.lwk)} speaks contract ${String(result.contract)}; this build pins ${pinned()}.x.`,
+        );
+      else if (major !== pinned()) {
         refused = new LwkServeError(
           "unavailable",
           `lwk ${String(result.lwk)} speaks contract ${String(
@@ -636,13 +647,26 @@ export function createLwkServe(options: LwkServeOptions = {}): LwkServe {
 /** `lwk`'s CLI command for each tool, and how its `--json` answer maps back. */
 const CLI: Record<
   LwkToolMethod,
-  { command: string; first?: string; pick?: string }
+  { command: string[]; first?: string; pick?: string }
 > = {
-  find_files: { command: "find", first: "query", pick: "files" },
-  search_text: { command: "grep", first: "query", pick: "matches" },
-  search_structural: { command: "sg", first: "pattern", pick: "matches" },
-  list_files: { command: "ls" },
-  search_sessions: { command: "sessions", first: "query", pick: "sessions" },
+  find_files: { command: ["find"], first: "query", pick: "files" },
+  search_text: { command: ["grep"], first: "query", pick: "matches" },
+  search_structural: { command: ["sg"], first: "pattern", pick: "matches" },
+  list_files: { command: ["ls"] },
+  // lwk ≥ 0.4.0 (contract 2.0.0): `lwk chats grep --json` wraps serve's bare
+  // list in `{chats}`; `ls` and `show` print serve's answer as it is.
+  search_chats: { command: ["chats", "grep"], first: "query", pick: "chats" },
+  list_chats: { command: ["chats", "ls"] },
+  read_chat: { command: ["chats", "show"], first: "id" },
+};
+
+/** A string param, checked; null when it is not given. */
+const stringParam = (params: Record<string, unknown>, name: string) => {
+  const value = params[name];
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string")
+    throw new LwkServeError("invalid", `${name} must be a string.`);
+  return value;
 };
 
 const isWithinFolder = (folder: string, path: string): boolean => {
@@ -725,6 +749,17 @@ async function cliArgs(
     if (params.case_sensitive === true) options.push("--case-sensitive");
     else if (params.case_sensitive === false) options.push("--ignore-case");
   }
+  if (method === "list_chats" || method === "read_chat") {
+    const agent = stringParam(params, "agent");
+    if (agent) options.push("--agent", agent);
+  }
+  if (method === "list_chats") {
+    for (const name of ["since", "until", "match"] as const) {
+      const value = stringParam(params, name);
+      if (value) options.push(`--${name}`, value);
+    }
+    if (params.archived === true) options.push("--archived");
+  }
   if (method === "search_structural" && params.lang !== undefined) {
     if (typeof params.lang !== "string")
       throw new LwkServeError("invalid", "lang must be a string.");
@@ -740,7 +775,7 @@ async function cliArgs(
   }
   if (typeof path === "string") positional.push(path);
   // `--` keeps a query that starts with `-` a query.
-  return { cwd, args: [spec.command, ...options, "--", ...positional] };
+  return { cwd, args: [...spec.command, ...options, "--", ...positional] };
 }
 
 /** lwk's words on stderr (`lwk grep: …`) as a contract code. */

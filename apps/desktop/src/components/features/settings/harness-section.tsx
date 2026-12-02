@@ -290,6 +290,38 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       );
   }, []);
 
+  // Chat management (FE-153): whether agents may archive and restore chats
+  // through the app (`lwk chats archive|restore`, archive_chats and
+  // restore_chats). One switch for every CLI, off by default.
+  const [chatManagement, setChatManagement] = useState<boolean | null>(null);
+  useEffect(() => {
+    void window.desktop?.agentSetup
+      ?.chatManagement()
+      .then(setChatManagement)
+      .catch((failure: unknown) =>
+        setError(ipcMessage(failure, "Could not read Chat management.")),
+      );
+  }, []);
+
+  async function runChatManagement(on: boolean) {
+    const setup = window.desktop?.agentSetup;
+    if (!setup) return;
+    setBusy(true);
+    try {
+      setChatManagement(await setup.setChatManagement(on));
+      setError(null);
+    } catch (failure) {
+      setError(
+        ipcMessage(
+          failure,
+          on ? "Could not turn it on." : "Could not turn it off.",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runKit(agent: LaneworkMcpAgent, on: boolean) {
     const kit = window.desktop?.agentSetup;
     if (!kit) return;
@@ -586,6 +618,28 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
         />
       ),
     };
+  };
+
+  // Agents archiving and restoring chats through the app (FE-153). Not on
+  // OpenCode's page: its chats have no archive in Lanework (FE-104/D11).
+  const chatManagementRow: SettingsRowSpec = {
+    label: "Chat management",
+    description:
+      chatManagement === null
+        ? "Checking…"
+        : "Agents can archive and restore a project's chats with lwk chats or the lanework-kit tools, after showing you the list. Reading past chats needs no switch.",
+    keywords:
+      "chat management chats archive restore unarchive lwk chats archive_chats restore_chats lanework-kit mcp sessions conversations agents",
+    control: (
+      <Switch
+        aria-label="Chat management"
+        checked={chatManagement === true}
+        disabled={
+          !window.desktop?.agentSetup || busy || chatManagement === null
+        }
+        onCheckedChange={(checked) => void runChatManagement(checked)}
+      />
+    ),
   };
 
   // Which of the cloud server's tools the entry asks for (FE-119/D1).
@@ -949,6 +1003,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             ...pushRows,
           ]
         : []),
+      ...(cli === "claude" || cli === "codex" ? [chatManagementRow] : []),
       ...(pullSection.rows ?? []),
     ];
     const page: (SettingsSectionSpec | null | undefined)[] = [

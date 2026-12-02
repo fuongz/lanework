@@ -1248,6 +1248,11 @@ export const terminalChannels = {
   agentWorkspace: "terminal:agent-workspace",
   /** Main → renderer: a transcript was written. */
   agentActivity: "terminal:agent-activity",
+  /**
+   * Main → renderer: a project's rail changed in main (a chat archived over
+   * the kit socket, FE-153): list it again. Heard as `terminal.onChange`.
+   */
+  railChanged: "terminal:rail-changed",
   /** The Codex account's usage, and its conversations' goals. */
   codexUsage: "terminal:codex-usage",
   /** The recorded usage readings the forecast island reads (FE-181). */

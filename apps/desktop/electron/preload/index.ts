@@ -638,6 +638,9 @@ const agentSetup: DesktopAgentSetupApi = {
   kitMcp: () => ipcRenderer.invoke(agentSetupChannels.kitMcp),
   setKitMcp: (agent, on) =>
     ipcRenderer.invoke(agentSetupChannels.setKitMcp, agent, on),
+  chatManagement: () => ipcRenderer.invoke(agentSetupChannels.chatManagement),
+  setChatManagement: (on) =>
+    ipcRenderer.invoke(agentSetupChannels.setChatManagement, on),
   readGlobal: () => ipcRenderer.invoke(agentSetupChannels.readGlobal),
   open: (slug, id) => ipcRenderer.invoke(agentSetupChannels.open, slug, id),
   reveal: (slug, id) => ipcRenderer.invoke(agentSetupChannels.reveal, slug, id),
@@ -722,6 +725,10 @@ function createTerminal(): DesktopTerminalApi {
   const notify = (project: string) => {
     for (const listener of changeListeners) listener(project);
   };
+  // Main's own word that a rail changed (FE-153), heard like the host's.
+  subscribe<unknown>(terminalChannels.railChanged, (project) => {
+    if (typeof project === "string") notify(project);
+  });
 
   const route = (event: MessageEvent) => {
     const message = event.data as TerminalHostMessage | null;

@@ -1,6 +1,6 @@
 // Where the bundled ripgrep is, and running it with a limit (FE-149), for
 // the Sessions search (`./search.ts`): its transcripts need rg's flags
-// (regex, case, per-file caps) that lwk's `search_sessions` does not take.
+// (regex, case, per-file caps) that lwk's `search_chats` does not take.
 // The app's file searches run on lwk (FE-159, FE-160).
 //
 // NOTE: No Electron import: `./search.ts` stays usable outside main.

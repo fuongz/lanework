@@ -40,8 +40,9 @@ import {
 import { installControlCli } from "../control/install";
 import { registerAgentConfig } from "./agent-config";
 import { registerAgentSetup } from "./agent-setup";
-import { installLwk } from "./agent-setup/lwk-install";
+import { installLwk, setDevLwk } from "./agent-setup/lwk-install";
 import { ensureControlMcpShim } from "./agent-setup/mcp-entry";
+import { chatManagementPref } from "./agent-setup/prefs";
 import { registerAuth } from "./auth";
 import { registerAutonomy } from "./autonomy";
 import {
@@ -118,11 +119,13 @@ import { registerStructuralSearch } from "./structural-search";
 import {
   agentTerminalOn,
   killTerminal,
+  moveChatsForKit,
   moveProjectSessions,
   onRunningChanged,
   registerTerminal,
   terminalActivity,
 } from "./terminal";
+import { testEnv } from "./test-seams";
 import { registerSessionSearch } from "./transcripts/search";
 import { registerUpdater } from "./updater";
 import { countActiveRuns } from "./updater/live-work";
@@ -399,6 +402,9 @@ async function linkedRootsFor(cwd: string): Promise<string[]> {
 // The release, or "Lanework (Preview)" with its own userData and app home:
 // first, before anything reads either (`channel.ts`).
 applyChannel();
+// A dev build tried on an unreleased lwk (FE-153): `LANEWORK_TEST_LWK`, an
+// absolute path, which a packaged build never reads.
+setDevLwk(testEnv("LANEWORK_TEST_LWK"));
 app.setAboutPanelOptions({
   applicationName: APP_DISPLAY_NAME,
   applicationVersion: APP_DISPLAY_VERSION,
@@ -651,7 +657,13 @@ app
       .catch((error: unknown) =>
         console.warn("Unable to apply the lwk mode", error),
       );
-    startKitSocket({ rootsFor: linkedRootsFor, lwk: lwkServe() })
+    // FE-153: archive_chats / restore_chats act here, behind Settings →
+    // Harness → Lanework → Chat management (off by default).
+    startKitSocket({
+      rootsFor: linkedRootsFor,
+      lwk: lwkServe(),
+      chats: { enabled: chatManagementPref, move: moveChatsForKit },
+    })
       .then((socket) => {
         kitSocket = socket;
       })

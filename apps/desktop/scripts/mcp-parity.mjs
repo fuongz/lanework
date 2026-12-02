@@ -273,12 +273,15 @@ async function scenario(server) {
   for (const tool of BOARD_TOOLS)
     if (!called.has(tool.name)) problem(`scenario never called ${tool.name}`);
 
-  // search_sessions moved to lanework-kit (FE-152): the board server must not serve it.
-  const gone = await server.rpc("tools/call", {
-    name: "search_sessions",
-    arguments: { query: "x" },
-  });
-  if (!gone.error) problem("search_sessions: still served by the board MCP");
+  // search_sessions moved to lanework-kit (FE-152), which renamed it
+  // search_chats (FE-153): the board server must serve neither.
+  for (const name of ["search_sessions", "search_chats"]) {
+    const gone = await server.rpc("tools/call", {
+      name,
+      arguments: { query: "x" },
+    });
+    if (!gone.error) problem(`${name}: still served by the board MCP`);
+  }
 }
 
 /** lanework-control's tools/list for each set of tokens (FE-155). */

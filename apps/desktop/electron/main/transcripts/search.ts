@@ -1,7 +1,8 @@
 // Search across the agents' session transcripts (FE-149): Claude Code's and
 // Codex's JSONL files through the bundled ripgrep, OpenCode's database
 // through SQL. The Sessions search (⌘K on the rail) calls `searchSessions`;
-// agents search their sessions with lwk's `search_sessions` (FE-161).
+// agents search their chats with lwk's `search_chats` (FE-161, FE-153). The
+// app's UI keeps the word "Sessions" (FE-153/D7).
 //
 // NOTE: Nothing here imports Electron at the top. `registerSessionSearch`
 // loads Electron, the IPC gate and the project folders only when main calls
@@ -11,7 +12,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
-import { KIT_TOOL_LIMITS } from "@lanework/contracts";
 import type { ConversationAgent } from "../../../shared/conversation";
 import {
   fsSearchChannels,
@@ -44,10 +44,16 @@ import {
 } from "./jsonl";
 import { FsSearchTimeoutError, runRg } from "./rg";
 
-/** Sessions returned when the caller names no limit. */
-export const SESSION_LIMIT = KIT_TOOL_LIMITS.search_sessions.default;
+/**
+ * Sessions returned when the caller names no limit: lwk's `search_chats`
+ * limits (its `contract/kit.json`, 2.0.0).
+ *
+ * NOTE: Spelled here, not read from `@lanework/contracts`' `KIT_TOOL_LIMITS`:
+ * 0.5.10 still names the tool `search_sessions` (FE-153).
+ */
+export const SESSION_LIMIT = 20;
 /** The most sessions one search returns, whatever the caller asks. */
-export const SESSION_LIMIT_MAX = KIT_TOOL_LIMITS.search_sessions.max;
+export const SESSION_LIMIT_MAX = 50;
 /** Matching lines kept per session. */
 const LINES_PER_SESSION = 3;
 /**

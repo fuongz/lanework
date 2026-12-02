@@ -22,15 +22,17 @@
 // - `id`: a string or a number, echoed back; null when the line was not
 //   JSON or had none.
 // - `method`: `find_files`, `search_text`, `search_structural`,
-//   `list_files`, `search_sessions` (the kit's tools, `LWK_TOOL_METHODS` in
-//   `./lwk-serve.ts`), or `ping`, answered `{"methods": [...]}`.
+//   `list_files`, `search_chats`, `list_chats`, `read_chat` (the kit's
+//   tools, `LWK_TOOL_METHODS` in `./lwk-serve.ts`); `chats_status`,
+//   `chats_archive`, `chats_restore` (the app's own, below); or `ping`,
+//   answered `{"methods": [...]}`.
 // - `params`: the tool's own params, plus `cwd` (required, absolute: the
 //   default folder) and `roots` (optional, absolute: narrows the scope).
 //   The scope is `cwd` and, when `cwd` is inside a project's linked folder,
 //   every folder of that project; `roots`, when given, must each lie inside
 //   that scope and replace it.
 // - `error.code`: a {@link KitErrorCode} (`invalid`, `scope`, `not_found`,
-//   `unavailable`, `timeout`, `aborted`, `busy`, `internal`).
+//   `unavailable`, `timeout`, `aborted`, `busy`, `disabled`, `internal`).
 // - `note`: from lwk, when it changed the ask.
 //
 // lwk answers every call (FE-161): once the scope is resolved, the call goes
@@ -38,6 +40,18 @@
 // `cwd` and `roots` set to the resolved scope, and lwk's answer and errors
 // are served as they are. Without an lwk client every call fails
 // `unavailable`.
+//
+// Chats (FE-153, lwk's `contract/chats.md`): archiving and restoring a chat
+// goes through the app, so its session store follows the files and the chat
+// leaves the rail. lwk asks `chats_status` (`{"enabled": bool}`, the Chat
+// management switch in Settings → Harness → Lanework, off by default) before
+// it lists or runs archive_chats / restore_chats, then sends the chats its
+// dry run showed to `chats_archive` / `chats_restore` as
+// `{"chats": [{agent, id, cwd}]}`. The app trusts none of it: with the switch
+// off the call is `disabled`; each chat's `cwd` must lie inside the call's
+// scope, and the app checks it really is that folder's chat before it moves
+// anything. The answer is `{"done": [{agent, id}], "failed": [{agent, id,
+// message}]}`, every chat in one of the two.
 //
 // NOTE: The TS kit and the `ts`, `shadow` and `lwk-shadow` backends are gone
 // (FE-161), and so is the backend switch: an old `<app home>/kit.json` or
@@ -53,7 +67,15 @@
 import { chmod, lstat, mkdir, realpath, stat, unlink } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, parse, relative, sep } from "node:path";
+import {
+  dirname,
+  isAbsolute,
+  join,
+  parse,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 // Types only: the lwk client is handed in, so tests can give their own.
 import type { LwkAnswer, LwkToolMethod } from "./lwk-serve";
 import { appHomeDir } from "./paths";
@@ -73,20 +95,54 @@ const SOCKET_PATH_MAX = 103;
 /** How long a probe of an existing socket waits for it to answer. */
 const PROBE_MS = 500;
 
+/** The most chats one `chats_archive` or `chats_restore` names. */
+const CHATS_MAX = 100;
+
 /** The kit's tool methods, as `lwk serve` names them (`LWK_TOOL_METHODS`). */
 const KIT_METHODS: readonly LwkToolMethod[] = [
   "find_files",
   "search_text",
   "search_structural",
   "list_files",
-  "search_sessions",
+  "search_chats",
+  "list_chats",
+  "read_chat",
 ];
+
+/** The methods only the app answers (FE-153): lwk never runs these. */
+const CHAT_METHODS = [
+  "chats_status",
+  "chats_archive",
+  "chats_restore",
+] as const;
+type ChatMethod = (typeof CHAT_METHODS)[number];
 
 const isKitMethod = (name: unknown): name is LwkToolMethod =>
   (KIT_METHODS as readonly unknown[]).includes(name);
+const isChatMethod = (name: unknown): name is ChatMethod =>
+  (CHAT_METHODS as readonly unknown[]).includes(name);
+
+/** One chat `chats_archive` / `chats_restore` names, its shape checked. */
+export interface KitChat {
+  /** The agents with an archive: OpenCode's chats are refused per chat. */
+  agent: string;
+  id: string;
+  /** The folder the chat ran in, as its transcript records it. */
+  cwd: string;
+}
+
+/** What an archive or a restore did, every chat in one of the two. */
+export interface KitChatsMoved {
+  done: { agent: string; id: string }[];
+  failed: { agent: string; id: string; message: string }[];
+}
+
+/** The words for a call made while Chat management is off. */
+const CHATS_DISABLED =
+  "Chat management is off in Lanework. Turn it on in Settings → Harness → Lanework → Chat management.";
 
 /**
- * Why a call failed: the kit contract's `errorCodes`.
+ * Why a call failed: the kit contract's `errorCodes` (2.0.0).
  *
  * - `invalid`: the params are wrong.
  * - `scope`: the folder is outside the allowed roots.
@@ -95,6 +151,7 @@ const isKitMethod = (name: unknown): name is LwkToolMethod =>
  * - `timeout`: the search ran out of time before any match.
  * - `aborted`: the caller went away.
  * - `busy`: too many calls at once (the socket only).
+ * - `disabled`: Chat management is off (the chats_* methods only).
  * - `internal`: anything else.
  */
 export type KitErrorCode =
@@ -105,6 +162,7 @@ export type KitErrorCode =
   | "timeout"
   | "aborted"
   | "busy"
+  | "disabled"
   | "internal";
 
 const KIT_ERROR_CODES: readonly string[] = [
@@ -115,6 +173,7 @@ const KIT_ERROR_CODES: readonly string[] = [
   "timeout",
   "aborted",
   "busy",
+  "disabled",
   "internal",
 ];
 
@@ -221,6 +280,22 @@ export interface KitSocketOptions {
       params: Record<string, unknown>,
       signal?: AbortSignal,
     ) => Promise<LwkAnswer>;
+  };
+  /**
+   * Chat management (FE-153): the switch, and the app's archive and restore.
+   * `chats_status` answers disabled and the other two refuse when unset.
+   */
+  chats?: {
+    /** Settings → Harness → Lanework → Chat management. */
+    enabled: () => Promise<boolean>;
+    /**
+     * Archive or restore `chats`, each already inside the call's scope; the
+     * app checks each is really its folder's before it moves it.
+     */
+    move: (
+      action: "archive" | "restore",
+      chats: KitChat[],
+    ) => Promise<KitChatsMoved>;
   };
 }
 
@@ -357,6 +432,85 @@ async function scopeOf(
 }
 
 /**
+ * `params.chats` of a `chats_archive` / `chats_restore`, its shape checked.
+ *
+ * @throws {KitError} `invalid` for a list that is not 1 to {@link CHATS_MAX}
+ *   chats of `{agent, id, cwd}` strings, `cwd` absolute.
+ */
+function chatsOf(params: Record<string, unknown>): KitChat[] {
+  const { chats } = params;
+  if (!Array.isArray(chats) || chats.length === 0 || chats.length > CHATS_MAX)
+    throw new KitError(
+      "invalid",
+      `params.chats must be 1 to ${CHATS_MAX} chats.`,
+    );
+  return chats.map((chat) => {
+    const { agent, id, cwd } = (chat ?? {}) as Record<string, unknown>;
+    if (
+      typeof agent !== "string" ||
+      typeof id !== "string" ||
+      typeof cwd !== "string" ||
+      !isAbsolute(cwd)
+    )
+      throw new KitError(
+        "invalid",
+        "Each chat is {agent, id, cwd}: strings, cwd an absolute path.",
+      );
+    return { agent, id, cwd };
+  });
+}
+
+/**
+ * Answer one of the app's chat methods (FE-153).
+ *
+ * - `chats_status`: the switch alone, and cheap: `lwk mcp` asks it on every
+ *   `tools/list`. Only `cwd` is checked, so it never reads the project's
+ *   folders.
+ * - `chats_archive` / `chats_restore`: refused `disabled` while the switch
+ *   is off; a chat whose `cwd` lies outside the call's scope is failed, the
+ *   rest go to `options.chats.move`.
+ *
+ * @throws {KitError} For a refused call.
+ */
+async function answerChats(
+  method: ChatMethod,
+  params: Record<string, unknown>,
+  options: KitSocketOptions,
+): Promise<unknown> {
+  const chats = options.chats;
+  if (method === "chats_status") {
+    if (typeof params.cwd !== "string" || !isAbsolute(params.cwd))
+      throw new KitError("invalid", "params.cwd must be an absolute path.");
+    return { enabled: chats ? await chats.enabled() : false };
+  }
+  if (!chats || !(await chats.enabled()))
+    throw new KitError("disabled", CHATS_DISABLED);
+  const scope = await scopeOf(params, options);
+  const listed = chatsOf(params);
+  const allowed = await realRoots(scope.roots);
+  const inside: KitChat[] = [];
+  const failed: KitChatsMoved["failed"] = [];
+  for (const chat of listed) {
+    // A folder gone since keeps its recorded path: compared as written.
+    const where = (await real(chat.cwd)) ?? resolve(chat.cwd);
+    if (allowed.some((root) => isWithin(root, where))) inside.push(chat);
+    else
+      failed.push({
+        agent: chat.agent,
+        id: chat.id,
+        message: `${chat.cwd} is outside this project's folders.`,
+      });
+  }
+  const moved = inside.length
+    ? await chats.move(
+        method === "chats_archive" ? "archive" : "restore",
+        inside,
+      )
+    : { done: [], failed: [] };
+  return { done: moved.done, failed: [...failed, ...moved.failed] };
+}
+
+/**
  * Start serving the kit at `options.path`.
  *
  * @returns The socket, or null when it is not served: on Windows, a path
@@ -410,8 +564,22 @@ export async function startKitSocket(
       }
       const { id, method, params } = request as Record<string, unknown>;
       if (method === "ping")
-        return send(line(id, { result: { methods: [...KIT_METHODS] } }));
-      if (!isKitMethod(method))
+        return send(
+          line(id, { result: { methods: [...KIT_METHODS, ...CHAT_METHODS] } }),
+        );
+      if (method === "chats_status") {
+        const asked =
+          typeof params === "object" &&
+          params !== null &&
+          !Array.isArray(params)
+            ? (params as Record<string, unknown>)
+            : {};
+        return answerChats(method, asked, options).then(
+          (result) => send(line(id, { result })),
+          (error: unknown) => send(line(id, { error: toKitError(error) })),
+        );
+      }
+      if (!isKitMethod(method) && !isChatMethod(method))
         return send(
           line(id, {
             error: new KitError("invalid", `Unknown method: ${String(method)}`),
@@ -433,6 +601,14 @@ export async function startKitSocket(
           Array.isArray(params)
         )
           throw new KitError("invalid", "params must be an object.");
+        if (isChatMethod(method)) {
+          const result = await answerChats(
+            method,
+            params as Record<string, unknown>,
+            options,
+          );
+          return send(line(id, { result }));
+        }
         const {
           cwd: _cwd,
           roots: _roots,

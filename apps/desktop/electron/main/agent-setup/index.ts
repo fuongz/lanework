@@ -67,6 +67,7 @@ import {
   syncLaneworkMcp,
 } from "./mcp-entry";
 import { editMcpServer } from "./mcp-servers";
+import { chatManagementPref, setChatManagementPref } from "./prefs";
 import { readAgentSetup, readSetupFile } from "./read";
 
 /**
@@ -387,6 +388,18 @@ export function registerAgentSetup(devUrl?: string): void {
         'setKitMcp takes "claude-code", "codex" or "opencode", and true or false',
       );
     return kitMcpSet(args[0], args[1]);
+  });
+  // Chat management (FE-153): only the app's own file, so the Preview may
+  // change it too; `kit.sock` reads it on every chats_* call.
+  handle(agentSetupChannels.chatManagement, devUrl, (args) => {
+    if (args.length) throw new Error("chatManagement takes no arguments");
+    return chatManagementPref();
+  });
+  handle(agentSetupChannels.setChatManagement, devUrl, async (args) => {
+    if (args.length !== 1 || typeof args[0] !== "boolean")
+      throw new Error("setChatManagement takes true or false");
+    await setChatManagementPref(args[0]);
+    return chatManagementPref();
   });
   handle(agentSetupChannels.read, devUrl, (args) => {
     if (args.length !== 1) throw new Error("read takes one project");

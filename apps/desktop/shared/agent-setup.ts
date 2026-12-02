@@ -162,6 +162,8 @@ export const agentSetupChannels = {
   editMcp: "agent-setup:edit-mcp",
   kitMcp: "agent-setup:kit-mcp",
   setKitMcp: "agent-setup:set-kit-mcp",
+  chatManagement: "agent-setup:chat-management",
+  setChatManagement: "agent-setup:set-chat-management",
 } as const;
 
 /**
@@ -279,4 +281,16 @@ export interface DesktopAgentSetupApi {
    * @returns Every entry read again.
    */
   setKitMcp: (agent: LaneworkMcpAgent, on: boolean) => Promise<KitMcpStatus>;
+  /**
+   * Whether Chat management is on (FE-153): `lwk chats archive|restore` and
+   * the lanework-kit MCP's archive_chats / restore_chats act through the
+   * app. Off by default.
+   */
+  chatManagement: () => Promise<boolean>;
+  /**
+   * Turn Chat management on or off. Only on the user's click.
+   *
+   * @returns The switch read again.
+   */
+  setChatManagement: (on: boolean) => Promise<boolean>;
 }

@@ -15,7 +15,7 @@
 // of the app; the link's own path never does. No Electron.
 import { existsSync } from "node:fs";
 import { mkdir, readlink, rename, rm, symlink } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, sep } from "node:path";
 import { appHomeDir } from "../paths";
 
 /** `~/.lanew/bin/lwk`: what an agent or a person runs. */
@@ -23,8 +23,30 @@ export function lwkPath(): string {
   return join(appHomeDir(), "bin", "lwk");
 }
 
+/** A dev build's own lwk, from `LANEWORK_TEST_LWK`; null in every other. */
+let devBinary: string | null = null;
+
 /**
- * This build's lwk for `arch`, outside the asar archive.
+ * Run a dev build on an lwk of the developer's choosing (FE-153): one built
+ * from the kit's repo (`cargo build --release` there) before it is released
+ * and pinned in `lwk.lock.json`. Main calls it once at start with
+ * `testEnv("LANEWORK_TEST_LWK")`, which a packaged build never honours.
+ *
+ * NOTE: Not an Electron import here: main hands the value in, as the rest of
+ * this file takes no Electron.
+ */
+export function setDevLwk(path: string | undefined): void {
+  devBinary = path && isAbsolute(path) ? path : null;
+}
+
+/** The dev build's own lwk (`LANEWORK_TEST_LWK`), or null. */
+export function devLwk(): string | null {
+  return devBinary;
+}
+
+/**
+ * This build's lwk for `arch`, outside the asar archive; in a dev build,
+ * `LANEWORK_TEST_LWK`'s when set ({@link setDevLwk}).
  *
  * @param mainDir The main bundle's folder, `dist/electron/main`.
  */
@@ -32,6 +54,8 @@ export function lwkBinaryPath(
   mainDir: string = __dirname,
   arch: string = process.arch,
 ): string {
+  if (devBinary && mainDir === __dirname && arch === process.arch)
+    return devBinary;
   return join(mainDir, "..", "bin", `lwk-${arch}`).replace(
     `${sep}app.asar${sep}`,
     `${sep}app.asar.unpacked${sep}`,

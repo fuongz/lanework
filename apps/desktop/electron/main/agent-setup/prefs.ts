@@ -1,6 +1,6 @@
 // What the user chose in Settings → Agents for the `lanework` MCP entries
-// (FE-119/D1) and the `lanework-kit` ones (FE-152):
-// `<app home>/agent-setup.json`.
+// (FE-119/D1) and the `lanework-kit` ones (FE-152), and the Chat management
+// switch (FE-153): `<app home>/agent-setup.json`.
 //
 // NOTE: Only explicit choices are stored. An agent with none follows
 // `TOOLSET_DEFAULTS`, so changing a default reaches every install that never
@@ -48,6 +48,11 @@ type Prefs = {
   mcpToolset?: Partial<Record<LaneworkMcpAgent, LaneworkMcpToolset>>;
   /** Whether each agent gets the `lanework-kit` entry (FE-152). */
   kitMcp?: Partial<Record<LaneworkMcpAgent, boolean>>;
+  /**
+   * Whether `lwk` and the lanework-kit MCP may archive and restore chats
+   * through the app (FE-153/D1): off unless the user turned it on.
+   */
+  chatManagement?: boolean;
 };
 
 const prefsPath = () => join(appHomeDir(), "agent-setup.json");
@@ -73,7 +78,12 @@ async function readPrefs(): Promise<Prefs> {
     for (const [agent, value] of Object.entries(storedKit))
       if (agent in TOOLSET_DEFAULTS && typeof value === "boolean")
         kitMcp[agent as LaneworkMcpAgent] = value;
-  return { mcpToolset, kitMcp };
+  const chatManagement = (raw as { chatManagement?: unknown }).chatManagement;
+  return {
+    mcpToolset,
+    kitMcp,
+    ...(typeof chatManagement === "boolean" ? { chatManagement } : {}),
+  };
 }
 
 /** Write `prefs` to the file, owner-only. */
@@ -143,4 +153,21 @@ export async function setKitMcpPref(
 ): Promise<void> {
   const prefs = await readPrefs();
   await writePrefs({ ...prefs, kitMcp: { ...prefs.kitMcp, [agent]: on } });
+}
+
+/**
+ * Whether Chat management is on (FE-153): agents may archive and restore
+ * chats through `kit.sock`. Off by default.
+ *
+ * NOTE: Read from the file on every call, as `chats_status` asks it on each
+ * `tools/list` of `lwk mcp`: a small file, and never a stale answer.
+ */
+export async function chatManagementPref(): Promise<boolean> {
+  return (await readPrefs()).chatManagement === true;
+}
+
+/** Remember the Chat management switch (FE-153). */
+export async function setChatManagementPref(on: boolean): Promise<void> {
+  const prefs = await readPrefs();
+  await writePrefs({ ...prefs, chatManagement: on });
 }
