@@ -19,7 +19,7 @@ import {
 } from "../../../shared/terminal";
 import {
   claudeSubagentGoing,
-  claudeWorking,
+  claudeWorkingAt,
   cutOffAt,
   lastActivity,
   STALE_MS,
@@ -484,13 +484,15 @@ export async function claudeSession(
   // A turn cut off with its process reads from the cut on (`cutOffAt`).
   const working =
     Date.now() - info.mtimeMs <= STALE_MS &&
-    claudeWorking(
+    (await claudeWorkingAt(
+      file,
+      info.size,
       cutOffAt(file, info.size) !== null
         ? await turnTail(file, info.size)
         : info.size > CHUNK
           ? tail
           : head,
-    );
+    ));
   return {
     id,
     agent: "claude",

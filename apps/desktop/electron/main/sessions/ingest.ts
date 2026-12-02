@@ -41,7 +41,7 @@ import {
 } from "../terminal/opencode-sessions";
 import {
   claudeSubagentGoing,
-  claudeWorking,
+  claudeWorkingAt,
   codexTurnOpen,
   cutOffAt,
   lastActivity,
@@ -663,11 +663,13 @@ export async function ingestClaude(
   // A turn cut off with its process reads from the cut on (`cutOffAt`).
   const working =
     now - state.mtimeMs <= STALE_MS &&
-    claudeWorking(
+    (await claudeWorkingAt(
+      file,
+      state.size,
       cutOffAt(file, state.size) === null
         ? tail
         : await turnTail(file, state.size),
-    );
+    ));
   next.updatedAt =
     lastActivity(tail, "claude") ??
     next.updatedAt ??

@@ -43,6 +43,14 @@ export function cliTagged(text: unknown): boolean {
  *   thinking or working.
  */
 export function claudeWorking(tail: Line[]): boolean {
+  return claudeTurnVerdict(tail) ?? false;
+}
+
+/**
+ * What {@link claudeWorking} reads in `tail`, or null when no line of it
+ * decides: only bookkeeping, which says nothing of the turn.
+ */
+function claudeTurnVerdict(tail: Line[]): boolean | null {
   for (let at = tail.length - 1; at >= 0; at--) {
     const line = tail[at] as Line;
     if (line.isSidechain) continue;
@@ -88,7 +96,7 @@ export function claudeWorking(tail: Line[]): boolean {
       return true;
     }
   }
-  return false;
+  return null;
 }
 
 /**
@@ -698,6 +706,49 @@ export async function turnTail(file: string, size: number): Promise<Line[]> {
 }
 
 /**
+ * The widest end of a transcript {@link claudeWorkingAt} reads back to, in
+ * bytes, past which an undecided end reads as not working.
+ */
+const VERDICT_MAX = 16 * 1024 * 1024;
+
+/**
+ * Whether the Claude agent behind `file` works, from `tail` (the lines of its
+ * last {@link CHUNK}), reading further back when those decide nothing.
+ *
+ * NOTE: The CLI writes bookkeeping after a turn's lines (`api-request-blob`,
+ * which carries the whole request, `last-prompt`, `session-owner`), and a
+ * tool result holding images runs to hundreds of KB. A turn waiting on the
+ * model after reading images ends in more than a CHUNK of lines that decide
+ * nothing, or in one line longer than it: read alone, it looked finished,
+ * and a conductor's banner called a running session done.
+ */
+export async function claudeWorkingAt(
+  file: string,
+  size: number,
+  tail: Line[],
+): Promise<boolean> {
+  const verdict = claudeTurnVerdict(tail);
+  if (verdict !== null) return verdict;
+  // Never back past a cut-off turn (`cutOffAt`).
+  const floor = cutOffAt(file, size) ?? 0;
+  for (
+    let span = CHUNK * 32;
+    size - floor > CHUNK && span <= VERDICT_MAX;
+    span *= 8
+  ) {
+    const start = Math.max(floor, size - span);
+    const wider = claudeTurnVerdict(
+      lines(await readRange(file, start, size - start), {
+        head: start === floor,
+      }),
+    );
+    if (wider !== null) return wider;
+    if (start === floor) break;
+  }
+  return false;
+}
+
+/**
  * Record that `file`'s turn ended with its process, if its transcript still
  * reads as working, and tell the watchers so.
  *
@@ -716,7 +767,7 @@ export async function markTurnCut(
     const working =
       agent === "codex"
         ? await codexTurnOpen(file, size, tail)
-        : claudeWorking(tail);
+        : await claudeWorkingAt(file, size, tail);
     if (!working) return false;
     cuts.delete(file);
     cuts.set(file, size);
@@ -763,7 +814,7 @@ export async function transcriptWorking(
     const tail = await turnTail(file, info.size);
     return agent === "codex"
       ? await codexTurnOpen(file, info.size, tail)
-      : claudeWorking(tail);
+      : await claudeWorkingAt(file, info.size, tail);
   } catch {
     return false;
   }

@@ -22,7 +22,7 @@ import { type IngestSource, ingestOne } from "../sessions";
 import { subagentLook, tailReadOf } from "../sessions/ingest";
 import {
   claudeSubagentGoing,
-  claudeWorking,
+  claudeWorkingAt,
   codexTurnOpen,
   cutOffAt,
   onTurnCut,
@@ -226,7 +226,7 @@ export function watchAgentActivity(
           : await turnTail(file, size);
       return agent === "codex"
         ? await codexTurnOpen(file, size, tail)
-        : claudeWorking(tail);
+        : await claudeWorkingAt(file, size, tail);
     } catch {
       return false;
     }
