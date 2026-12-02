@@ -736,18 +736,72 @@ export async function mergePull(
       "Resolve the merge conflicts before merging.",
     );
 
-  await gh(
-    [
-      "pr",
-      "merge",
-      String(number),
-      "--repo",
-      repo,
-      `--${method}`,
-      "--match-head-commit",
-      headSha,
-    ],
-    { timeoutMs: 60_000 },
+  try {
+    await gh(
+      [
+        "pr",
+        "merge",
+        String(number),
+        "--repo",
+        repo,
+        `--${method}`,
+        "--match-head-commit",
+        headSha,
+      ],
+      { timeoutMs: 60_000 },
+    );
+  } catch (error) {
+    if (
+      !(error instanceof GitHubError) ||
+      (error.kind !== "server" && error.kind !== "timeout")
+    )
+      throw error;
+    await settleMerge(repo, number, error);
+  }
+}
+
+/**
+ * After a merge GitHub failed on or never answered, whether it landed.
+ *
+ * NOTE: GitHub can merge and still fail the request, so the error alone says
+ * nothing. The pull request's state does: merged is success, open is "not
+ * merged, try again", and an unreadable state sends the user to refresh.
+ *
+ * @throws {@link GitHubError} of `cause`'s kind unless the pull request is merged.
+ */
+async function settleMerge(
+  repo: string,
+  number: number,
+  cause: GitHubError,
+): Promise<void> {
+  let state: string | null = null;
+  try {
+    state = str(
+      record(
+        await ghJson([
+          "pr",
+          "view",
+          String(number),
+          "--repo",
+          repo,
+          "--json",
+          "state",
+        ]),
+      )?.state,
+    );
+  } catch {
+    // Reported below as unknown.
+  }
+  if (state === "MERGED") return;
+  const said =
+    cause.kind === "timeout"
+      ? "GitHub did not answer in time"
+      : "GitHub had an internal error";
+  throw new GitHubError(
+    cause.kind,
+    state === "OPEN"
+      ? `${said} and did not merge this pull request. Try again.`
+      : `${said}. Refresh to see whether this pull request was merged.`,
   );
 }
 

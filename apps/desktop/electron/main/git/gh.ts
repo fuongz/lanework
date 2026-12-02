@@ -18,6 +18,7 @@ export type GitHubErrorKind =
   | "rate-limit"
   | "timeout"
   | "network"
+  | "server"
   | "failed";
 
 /** A `gh` failure, already turned into a sentence a person can act on. */
@@ -272,6 +273,18 @@ function classify(stderr: string): GitHubError {
     return new GitHubError(
       "auth",
       "The GitHub CLI is not signed in. Run `gh auth login` in a terminal, then check again.",
+    );
+  // GitHub's own failure, not the request's: a GraphQL query or mutation it
+  // gave up on ("Something went wrong while executing your query… Please
+  // include `<id>`"), or a 5xx. Worth a retry; a merge may still have landed
+  // (`mergePull` checks).
+  if (
+    text.includes("something went wrong while executing your query") ||
+    /\(http 5\d\d\)/.test(text)
+  )
+    return new GitHubError(
+      "server",
+      "GitHub had an internal error. Try again in a moment.",
     );
   if (text.includes("your own pull request"))
     return new GitHubError(
