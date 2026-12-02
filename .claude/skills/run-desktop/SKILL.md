@@ -99,3 +99,13 @@ The profile has no Claude login, so no turn runs. To see a conductor's chat
   `button Description`) or use `text <heading>` to read below the fold.
 - The CSP blocks remote images (`img-src 'self' data:`), so GitHub avatars log
   console errors. That is expected, not a failure.
+- Two Claude homes in one profile: the app reads transcripts from
+  `<profile>/agent-home/.claude` (`LANEWORK_TEST_AGENT_HOME`), but `lwk`, the
+  CLIs and anything else spawned with the driver's env use
+  `CLAUDE_CONFIG_DIR=<profile>/claude`. A test where both must see the same
+  chats (lwk `chats` tools, archive/restore, search) needs them joined:
+  symlink `<profile>/claude/projects` and `<profile>/claude/archived_sessions`
+  to the `agent-home/.claude` ones before seeding (FE-153).
+- Trying an unreleased lwk: `LANEWORK_TEST_LWK=<kit>/target/release/lwk`
+  points lwk serve, the MCP entry and `<home>/bin/lwk` at that build (dev
+  builds only; any contract major is accepted).
