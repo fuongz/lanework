@@ -40,22 +40,26 @@ export function RoutinesEmpty() {
               </EmptyTitle>
               <EmptyDescription>
                 {none
-                  ? "A prompt, a model and when to run it. Each run is a new conversation in Sessions."
-                  : "Pick one from the list to see its runs."}
+                  ? "Give it a prompt, a model and a schedule. Each run opens a new conversation in Sessions."
+                  : "Pick a routine from the list to see its runs."}
               </EmptyDescription>
             </EmptyHeader>
-            {none && (
-              <EmptyContent>
-                <Button size="sm" onClick={() => openEditor({ kind: "new" })}>
-                  <HugeiconsIcon
-                    icon={PlusSignIcon}
-                    strokeWidth={2}
-                    data-icon="inline-start"
-                  />
-                  New routine
-                </Button>
-              </EmptyContent>
-            )}
+            {/* Both variants carry the action: every page-level empty
+                state has one. Filled only when there is nothing yet. */}
+            <EmptyContent>
+              <Button
+                size="sm"
+                variant={none ? "default" : "outline"}
+                onClick={() => openEditor({ kind: "new" })}
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                />
+                New routine
+              </Button>
+            </EmptyContent>
           </Empty>
         )}
       </div>

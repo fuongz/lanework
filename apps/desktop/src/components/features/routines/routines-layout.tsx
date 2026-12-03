@@ -23,6 +23,17 @@ export function RoutinesLayout() {
   const open = useRoutines((state) => state.open);
   const refresh = useRoutines((state) => state.refresh);
   const watch = useRoutines((state) => state.watch);
+  const loadRuns = useRoutines((state) => state.loadRuns);
+  // A string, so the effect below runs again only when a routine is added
+  // or removed, not on every list read that returns new objects. Sorted,
+  // since the list is by name and a rename would reorder it.
+  const ids = useRoutines(
+    (state) =>
+      state.routines
+        ?.map((entry) => entry.id)
+        .sort()
+        .join("\n") ?? "",
+  );
   const editor = useRoutines((state) => state.editor);
   const closeEditor = useRoutines((state) => state.closeEditor);
   const editing = useRoutines((state) =>
@@ -40,6 +51,13 @@ export function RoutinesLayout() {
   }, [open, slug]);
 
   useEffect(() => watch(), [watch]);
+
+  // Every row says whether its routine is running, failing or when it last
+  // ran, and that lives in the runs. Read each once; `watch` keeps loaded
+  // runs current from then on.
+  useEffect(() => {
+    for (const id of ids ? ids.split("\n") : []) void loadRuns(id);
+  }, [ids, loadRuns]);
 
   useEffect(() => {
     const onFocus = () => void refresh();
@@ -60,7 +78,7 @@ export function RoutinesLayout() {
         <ResizablePanel
           id="list"
           defaultSize="340px"
-          minSize="18%"
+          minSize="280px"
           maxSize="45%"
           groupResizeBehavior="preserve-pixel-size"
         >

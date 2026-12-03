@@ -1,24 +1,35 @@
 import {
+  ArrowUpRight01Icon,
+  Clock01Icon,
+  Copy01Icon,
   Delete02Icon,
+  Folder01Icon,
+  GitBranchIcon,
+  MoreHorizontalIcon,
+  PauseIcon,
   PencilEdit02Icon,
   PlayIcon,
+  Robot02Icon,
+  SecurityCheckIcon,
+  Tick02Icon,
   TimeScheduleIcon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
 import {
-  AGENT_LABELS,
-  modelName,
-  PERMISSION_COPY,
-} from "#/../shared/conversation";
-import type {
-  Routine,
-  RoutineRun,
-  RoutineRunStatus,
-} from "#/../shared/routines";
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { PERMISSION_COPY } from "#/../shared/conversation";
+import type { Routine, RoutineRun } from "#/../shared/routines";
 import { costText, tokenText } from "#/components/shared/agents/facts";
-import { ListSkeleton } from "#/components/shared/loading/skeletons";
+import {
+  DocumentSkeleton,
+  ListSkeleton,
+} from "#/components/shared/loading/skeletons";
 import {
   WINDOW_TITLE,
   WindowTitlebar,
@@ -29,10 +40,21 @@ import {
   fullTime,
   STATUS_LABELS,
   TRIGGER_LABELS,
+  untilTime,
 } from "#/components/shared/routines/routine-format";
-import { RoutineTrust } from "#/components/shared/routines/routine-trust";
 import {
-  EnabledSwitch,
+  agentModel,
+  RoutineStateMark,
+  RUN_STATUS_META,
+  RunStatusMark,
+  routineState,
+} from "#/components/shared/routines/routine-status";
+import {
+  type FolderTrustState,
+  RoutineTrust,
+  useFolderTrust,
+} from "#/components/shared/routines/routine-trust";
+import {
   nextRunText,
   useNow,
 } from "#/components/shared/routines/routines-list";
@@ -48,41 +70,30 @@ import {
 } from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#/components/ui/dropdown-menu";
+import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { Skeleton } from "#/components/ui/skeleton";
+import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useRoutines } from "#/stores/routines";
-
-const STATUS_TONE: Record<RoutineRunStatus, string> = {
-  queued: "text-muted-foreground",
-  running: "text-sky-600 dark:text-sky-400",
-  succeeded: "text-emerald-600 dark:text-emerald-400",
-  failed: "text-rose-600 dark:text-rose-400",
-  timed_out: "text-rose-600 dark:text-rose-400",
-  skipped: "text-muted-foreground",
-  nothing_to_report: "text-muted-foreground",
-};
-
-const STATUS_DOT: Record<RoutineRunStatus, string> = {
-  queued: "bg-muted-foreground/50",
-  running: "bg-sky-500 animate-pulse",
-  succeeded: "bg-emerald-500",
-  failed: "bg-rose-500",
-  timed_out: "bg-rose-500",
-  skipped: "bg-muted-foreground/30",
-  nothing_to_report: "bg-muted-foreground/50",
-};
 
 /** What a cost is (FE-177/D3): the CLI's price, not a bill. */
 const COST_HINT =
   "Estimated by Claude Code at API prices. On a Claude subscription this is not what you are billed.";
 
-/** How far back the summary's spend reaches (FE-177/D5). */
+/** How far back the runs header's spend reaches (FE-177/D5). */
 const SPEND_DAYS = 7;
 
 /** A run's tokens, read in and written out, short; null when untold. */
@@ -134,59 +145,229 @@ function spendOf(
     : null;
 }
 
-/** One fact in the summary: a quiet label over its value. */
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * One cell of the summary strip, as the pull request summary draws its
+ * facts: each cell has its own background and the grid gap draws the
+ * hairlines between them.
+ */
+function Fact({
+  label,
+  icon,
+  tone,
+  title,
+  children,
+}: {
+  label: string;
+  icon?: IconSvgElement;
+  tone?: string;
+  title?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="min-w-0 truncate text-[13px]">{children}</dd>
+    <div className="bg-background flex min-w-0 flex-col gap-1 px-4 py-3">
+      <dt className="text-muted-foreground text-[11px] font-medium">{label}</dt>
+      <dd
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 text-[13px] font-medium",
+          tone,
+        )}
+      >
+        {icon && (
+          <HugeiconsIcon
+            icon={icon}
+            className="size-3.5 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        )}
+        <span className="min-w-0 truncate" title={title}>
+          {children}
+        </span>
+      </dd>
     </div>
   );
 }
 
-function Summary({ routine, now }: { routine: Routine; now: number }) {
-  const model = modelName(routine.settings.model) ?? "";
-  const runs = useRoutines((state) => state.runs[routine.id]);
-  const spend = runs ? spendOf(runs, now) : null;
+/** The project folder's trust, as the summary's cell says it. */
+function FolderFact({ trust }: { trust: FolderTrustState }) {
+  if (trust.trusted === true && trust.folder)
+    return (
+      <Fact
+        label="Project folder"
+        icon={SecurityCheckIcon}
+        tone="text-tone-emerald"
+        title={trust.folder}
+      >
+        <span className="font-mono text-[12.5px]">{trust.folder}</span>
+      </Fact>
+    );
+  if (trust.trusted === false)
+    return (
+      <Fact
+        label="Project folder"
+        icon={SecurityCheckIcon}
+        tone="text-tone-amber"
+        title={trust.folder ?? undefined}
+      >
+        Not trusted
+      </Fact>
+    );
+  // Unread, failed to read, or a project with no folder on this Mac.
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border px-4 py-3.5 lg:grid-cols-3">
-      <Fact label="Schedule">
-        <span title={routine.timezone}>
-          {describeSchedule(routine.schedule, routine.timezone)}
-        </span>
-      </Fact>
-      <Fact label="Next run">
-        <span title={fullTime(routine.nextRunAt)}>
-          {nextRunText(routine, now)}
-        </span>
-      </Fact>
-      <Fact label="Time zone">{routine.timezone}</Fact>
-      <Fact label="Agent">
-        {AGENT_LABELS[routine.agent]} {model}
-      </Fact>
-      <Fact label="Permissions">
-        {PERMISSION_COPY[routine.settings.permission].label}
-      </Fact>
-      <Fact label="Workspace">
-        {routine.workspace === "worktree"
-          ? "New worktree per run"
-          : "Project folder"}
-      </Fact>
-      <Fact label="Grace">{routine.graceMinutes} min</Fact>
-      <Fact label="Timeout">{routine.timeoutMinutes} min</Fact>
-      <Fact label={`Last ${SPEND_DAYS} days`}>
-        <span
-          className={cn("tabular-nums", !spend && "text-muted-foreground")}
-          title={spend?.priced ? COST_HINT : undefined}
-        >
-          {spend?.text ?? "Nothing used yet"}
-        </span>
-      </Fact>
-    </dl>
+    <Fact
+      label="Project folder"
+      icon={SecurityCheckIcon}
+      tone="text-muted-foreground"
+    >
+      Unknown
+    </Fact>
   );
 }
 
-/** One run as a table row; its conversation opens in Agents. */
+function Summary({
+  routine,
+  now,
+  trust,
+}: {
+  routine: Routine;
+  now: number;
+  trust: FolderTrustState;
+}) {
+  const worktree = routine.workspace === "worktree";
+  const schedule = describeSchedule(routine.schedule, routine.timezone);
+  const works = worktree ? "New worktree per run" : "Project folder";
+  const limits = `Starts up to ${routine.graceMinutes} min late, stops after ${routine.timeoutMinutes} min`;
+  // Cells truncate in a narrow pane, so the long ones carry their full text
+  // as a title.
+  return (
+    <div className="@container overflow-hidden rounded-xl border">
+      <dl className="bg-border grid grid-cols-2 gap-px @2xl:grid-cols-4">
+        <Fact
+          label="Schedule"
+          icon={TimeScheduleIcon}
+          title={`${schedule}, read in ${routine.timezone}`}
+        >
+          {schedule}
+        </Fact>
+        <Fact
+          label="Next run"
+          tone={routine.enabled ? undefined : "text-muted-foreground"}
+          title={fullTime(routine.nextRunAt) || undefined}
+        >
+          {nextRunText(routine, now)}
+        </Fact>
+        <Fact label="Agent" icon={Robot02Icon}>
+          {agentModel(routine)}
+        </Fact>
+        <Fact label="Permissions">
+          {PERMISSION_COPY[routine.settings.permission].label}
+        </Fact>
+        <Fact
+          label="Works in"
+          icon={worktree ? GitBranchIcon : Folder01Icon}
+          title={works}
+        >
+          {works}
+        </Fact>
+        <FolderFact trust={trust} />
+        <Fact label="Time zone">{routine.timezone}</Fact>
+        <Fact label="Limits" title={limits}>
+          {limits}
+        </Fact>
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * The prompt exactly as the agent receives it: plain text, not Markdown.
+ * A long one is clamped until "Show all".
+ */
+function PromptSection({ prompt }: { prompt: string }) {
+  const body = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // Measured while clamped, and again when the pane resizes: a narrower
+  // pane wraps more lines, so a prompt that fit may no longer.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an edited prompt changes the text, not the clamped box, so the observer would miss it
+  useLayoutEffect(() => {
+    const node = body.current;
+    if (!node || expanded) return;
+    const measure = () =>
+      setOverflowing(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [prompt, expanded]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  return (
+    <section aria-labelledby="routine-prompt" className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <h2 id="routine-prompt" className="text-[13px] font-semibold">
+          Prompt
+        </h2>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={copied ? "Copied" : "Copy prompt"}
+          title={copied ? "Copied" : "Copy"}
+          onClick={() =>
+            void navigator.clipboard
+              .writeText(prompt)
+              .then(() => setCopied(true))
+          }
+        >
+          <HugeiconsIcon
+            icon={copied ? Tick02Icon : Copy01Icon}
+            className={cn(copied && "text-tone-emerald")}
+            strokeWidth={1.8}
+          />
+        </Button>
+      </div>
+      <div className="relative rounded-xl border px-4 py-3">
+        <p
+          ref={body}
+          className={cn(
+            "text-[13px]/relaxed break-words whitespace-pre-wrap",
+            !expanded && "max-h-60 overflow-hidden",
+          )}
+        >
+          {prompt}
+        </p>
+        {overflowing && !expanded && (
+          // Fades the cut line, so the clamp reads as more to come.
+          <div
+            aria-hidden="true"
+            className="from-background pointer-events-none absolute inset-x-0 bottom-9 h-10 bg-gradient-to-t"
+          />
+        )}
+        {overflowing && (
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground mt-2 text-xs"
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {expanded ? "Show less" : "Show all"}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Statuses whose label takes their tone; the rest leave it to the icon. */
+const TONED_LABELS = new Set(["running", "failed", "timed_out"]);
+
+/** One run as a row; with a conversation, the whole row opens it. */
 function RunRow({
   run,
   slug,
@@ -196,69 +377,98 @@ function RunRow({
   slug: string;
   now: number;
 }) {
-  return (
-    <tr className="border-t">
-      <td className="max-w-72 py-2 pe-4 align-top">
-        <span
-          className={cn("flex items-center gap-2", STATUS_TONE[run.status])}
-          title={run.error ?? undefined}
-        >
+  const at = run.startedAt ?? run.scheduledFor;
+  const took = duration(run.startedAt, run.endedAt, now);
+  const tokens = tokensText(run);
+  const cost = run.costUSD === null ? null : costText(run.costUSD);
+  const content = (
+    <>
+      <span className="flex h-5 shrink-0 items-center">
+        <RunStatusMark status={run.status} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex min-w-0 items-baseline gap-2">
           <span
-            aria-hidden="true"
             className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              STATUS_DOT[run.status],
+              "text-[13px]/5 font-medium",
+              TONED_LABELS.has(run.status) && RUN_STATUS_META[run.status].tone,
             )}
-          />
-          {STATUS_LABELS[run.status]}
+          >
+            {STATUS_LABELS[run.status]}
+          </span>
+          <span className="text-muted-foreground truncate text-xs">
+            {TRIGGER_LABELS[run.trigger]}
+          </span>
+          <time
+            dateTime={at}
+            title={fullTime(at)}
+            className="text-muted-foreground/80 ml-auto shrink-0 text-[11px] tabular-nums"
+          >
+            {relativeTime(at, now)}
+          </time>
         </span>
+        {(took || tokens || cost) && (
+          <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+            {took && (
+              <span className="flex items-center gap-1">
+                <HugeiconsIcon
+                  icon={Clock01Icon}
+                  className="size-3"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                {took}
+              </span>
+            )}
+            {tokens && <span title={tokensTitle(run)}>{tokens}</span>}
+            {cost && <span title={COST_HINT}>{cost}</span>}
+          </span>
+        )}
+        {run.error && (
+          <p className="text-tone-rose truncate text-xs" title={run.error}>
+            {run.error}
+          </p>
+        )}
         {run.note && (
-          // What a self-paced run said of its pace (FE-172), under the dot.
+          // What a self-paced run said of its pace (FE-172).
           <p
-            className="text-muted-foreground mt-0.5 truncate ps-3.5"
+            className="text-muted-foreground truncate text-xs"
             title={run.note}
           >
             {run.note}
           </p>
         )}
-      </td>
-      <td className="text-muted-foreground py-2 pe-4 align-top">
-        {TRIGGER_LABELS[run.trigger]}
-      </td>
-      <td className="py-2 pe-4 tabular-nums align-top">
-        {fullTime(run.startedAt ?? run.scheduledFor)}
-      </td>
-      <td className="text-muted-foreground py-2 pe-4 tabular-nums align-top">
-        {duration(run.startedAt, run.endedAt, now)}
-      </td>
-      <td
-        className="text-muted-foreground py-2 pe-4 tabular-nums align-top whitespace-nowrap"
-        title={tokensTitle(run)}
+      </span>
+    </>
+  );
+  // A queued or skipped run has no conversation, so nothing to open.
+  if (!run.conversation)
+    return (
+      <li className="flex w-full min-w-0 items-start gap-3 px-4 py-3">
+        {content}
+      </li>
+    );
+  return (
+    <li>
+      <Link
+        to="/w/$slug/agents/chat/$conversation"
+        params={{ slug, conversation: run.conversation }}
+        aria-label={`${STATUS_LABELS[run.status]} run, ${fullTime(at)}, open its conversation`}
+        className="hover:bg-foreground/[0.03] focus-visible:outline-ring flex w-full min-w-0 items-start gap-3 px-4 py-3 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
       >
-        {tokensText(run)}
-      </td>
-      <td
-        className="text-muted-foreground py-2 pe-4 tabular-nums align-top"
-        title={run.costUSD === null ? undefined : COST_HINT}
-      >
-        {run.costUSD === null ? null : costText(run.costUSD)}
-      </td>
-      <td className="py-2 text-end align-top">
-        {run.conversation ? (
-          <Link
-            to="/w/$slug/agents/chat/$conversation"
-            params={{ slug, conversation: run.conversation }}
-            className="text-foreground underline-offset-4 hover:underline"
-          >
-            Open
-          </Link>
-        ) : null}
-      </td>
-    </tr>
+        {content}
+        <HugeiconsIcon
+          icon={ArrowUpRight01Icon}
+          className="text-muted-foreground size-3.5 shrink-0 self-center"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      </Link>
+    </li>
   );
 }
 
-function History({
+function RunsSection({
   routine,
   slug,
   now,
@@ -269,53 +479,61 @@ function History({
 }) {
   const runs = useRoutines((state) => state.runs[routine.id]);
   const error = useRoutines((state) => state.runsError[routine.id]);
+  const loadRuns = useRoutines((state) => state.loadRuns);
+  const spend = runs ? spendOf(runs, now) : null;
+  const first =
+    routine.enabled && routine.nextRunAt
+      ? untilTime(routine.nextRunAt, now)
+      : "";
   return (
-    <section aria-labelledby="routine-history" className="flex flex-col gap-2">
-      <h2 id="routine-history" className="text-[13px] font-medium">
-        History
-      </h2>
-      {error && <p className="text-destructive text-xs/relaxed">{error}</p>}
-      {!runs && !error && (
-        <ListSkeleton label="Reading the runs" rows={3} icon={false} />
-      )}
-      {runs && runs.length === 0 && (
-        <p className="text-muted-foreground text-xs/relaxed">
+    <section aria-labelledby="routine-runs" className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2
+          id="routine-runs"
+          className="flex items-center gap-1.5 text-[13px] font-semibold"
+        >
+          Runs
+          {runs?.length ? (
+            <span className="bg-foreground/[0.06] text-muted-foreground rounded-full px-1.5 text-[11px] font-medium tabular-nums">
+              {runs.length}
+            </span>
+          ) : null}
+        </h2>
+        {spend && (
+          <span
+            className="text-muted-foreground text-xs tabular-nums"
+            title={spend.priced ? COST_HINT : undefined}
+          >
+            {spend.text} in the last {SPEND_DAYS} days
+          </span>
+        )}
+      </div>
+      {error ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3">
+          <p role="alert" className="text-destructive text-xs/relaxed">
+            {error}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void loadRuns(routine.id)}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : !runs ? (
+        <ListSkeleton label="Reading the runs" lines={2} rows={3} />
+      ) : runs.length === 0 ? (
+        <div className="text-muted-foreground rounded-xl border border-dashed px-4 py-6 text-center text-xs/relaxed">
           No runs yet. Run now starts one.
-        </p>
-      )}
-      {runs && runs.length > 0 && (
-        <table className="w-full text-start text-xs">
-          <thead>
-            <tr className="text-muted-foreground text-start">
-              <th scope="col" className="py-1.5 pe-4 text-start font-normal">
-                Status
-              </th>
-              <th scope="col" className="py-1.5 pe-4 text-start font-normal">
-                Trigger
-              </th>
-              <th scope="col" className="py-1.5 pe-4 text-start font-normal">
-                Started
-              </th>
-              <th scope="col" className="py-1.5 pe-4 text-start font-normal">
-                Duration
-              </th>
-              <th scope="col" className="py-1.5 pe-4 text-start font-normal">
-                Tokens
-              </th>
-              <th scope="col" className="py-1.5 pe-4 text-start font-normal">
-                Cost
-              </th>
-              <th scope="col" className="py-1.5 text-end font-normal">
-                <span className="sr-only">Conversation</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {runs.map((run) => (
-              <RunRow key={run.id} run={run} slug={slug} now={now} />
-            ))}
-          </tbody>
-        </table>
+          {first && ` The first scheduled run is ${first}.`}
+        </div>
+      ) : (
+        <ul className="divide-border divide-y overflow-hidden rounded-xl border">
+          {runs.map((run) => (
+            <RunRow key={run.id} run={run} slug={slug} now={now} />
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -384,8 +602,10 @@ export function RoutineDetail() {
   const navigate = useNavigate();
   const routines = useRoutines((state) => state.routines);
   const routine = routines?.find((entry) => entry.id === id);
+  const runs = useRoutines((state) => state.runs[id]);
   const loadRuns = useRoutines((state) => state.loadRuns);
   const runNow = useRoutines((state) => state.runNow);
+  const setEnabled = useRoutines((state) => state.setEnabled);
   const openEditor = useRoutines((state) => state.openEditor);
   const running = useRoutines((state) =>
     (state.runs[id] ?? []).some(
@@ -393,49 +613,92 @@ export function RoutineDetail() {
     ),
   );
   const [starting, setStarting] = useState(false);
-  const [runError, setRunError] = useState<string | null>(null);
+  const [pausing, setPausing] = useState(false);
+  const [alert, setAlert] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // One read for the notice and the summary's folder cell.
+  const trust = useFolderTrust(slug, routine?.agent ?? "claude");
   // Each second while a run is going, so its duration counts.
   const now = useNow(running ? 1000 : 30_000);
 
   useEffect(() => {
-    setRunError(null);
+    setAlert(null);
     void loadRuns(id);
   }, [id, loadRuns]);
 
-  if (!routine) {
+  if (!routines)
+    return (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <WindowTitlebar>
+          <Skeleton className="h-4 w-40" />
+        </WindowTitlebar>
+        <DocumentSkeleton label="Reading the routine" />
+      </div>
+    );
+
+  if (!routine)
     return (
       <div className="flex min-w-0 flex-1 flex-col">
         <WindowTitlebar>
           <h1 className={WINDOW_TITLE}>Routines</h1>
         </WindowTitlebar>
-        {routines && (
+        <div className="flex min-h-0 flex-1 items-center justify-center">
           <Empty className="py-16">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <HugeiconsIcon icon={TimeScheduleIcon} strokeWidth={1.8} />
               </EmptyMedia>
               <EmptyTitle>Routine not found</EmptyTitle>
-              <EmptyDescription>
-                It may have been deleted. Pick another from the list.
-              </EmptyDescription>
+              <EmptyDescription>It may have been deleted.</EmptyDescription>
             </EmptyHeader>
+            <EmptyContent>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void navigate({ to: "/w/$slug/routines", params: { slug } })
+                }
+              >
+                Back to routines
+              </Button>
+            </EmptyContent>
           </Empty>
-        )}
+        </div>
       </div>
     );
-  }
+
+  const state = routineState(routine, runs);
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <WindowTitlebar className="justify-between">
-        <span className="flex min-w-0 items-center gap-3">
-          <h1 className={WINDOW_TITLE}>{routine.name}</h1>
-          <EnabledSwitch routine={routine} />
-        </span>
-        <span className="flex shrink-0 items-center gap-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1 className={WINDOW_TITLE} title={routine.name}>
+            {routine.name}
+          </h1>
+          <RoutineStateMark state={state} className="text-xs" />
+        </div>
+        <div className="window-no-drag flex shrink-0 items-center gap-1">
           <Button
-            size="icon"
+            size="sm"
+            variant="ghost"
+            disabled={pausing}
+            onClick={() => {
+              setPausing(true);
+              void setEnabled(routine.id, !routine.enabled)
+                .then((result) => setAlert(result.error ?? null))
+                .finally(() => setPausing(false));
+            }}
+          >
+            <HugeiconsIcon
+              icon={routine.enabled ? PauseIcon : PlayIcon}
+              strokeWidth={1.8}
+              data-icon="inline-start"
+            />
+            {routine.enabled ? "Pause" : "Resume"}
+          </Button>
+          <Button
+            size="icon-sm"
             variant="ghost"
             aria-label="Edit routine"
             title="Edit"
@@ -443,15 +706,28 @@ export function RoutineDetail() {
           >
             <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={1.8} />
           </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Delete routine"
-            title="Delete"
-            onClick={() => setDeleting(true)}
-          >
-            <HugeiconsIcon icon={Delete02Icon} strokeWidth={1.8} />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="More actions"
+                />
+              }
+            >
+              <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={1.8} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => setDeleting(true)}
+              >
+                <HugeiconsIcon icon={Delete02Icon} strokeWidth={1.8} />
+                Delete routine…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             size="sm"
             disabled={starting || running}
@@ -459,7 +735,7 @@ export function RoutineDetail() {
             onClick={() => {
               setStarting(true);
               void runNow(routine.id)
-                .then((result) => setRunError(result.error ?? null))
+                .then((result) => setAlert(result.error ?? null))
                 .finally(() => setStarting(false));
             }}
           >
@@ -470,29 +746,20 @@ export function RoutineDetail() {
             />
             {starting ? "Starting…" : running ? "Running" : "Run now"}
           </Button>
-        </span>
+        </div>
       </WindowTitlebar>
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-6 px-5 pt-1 pb-8">
-          {runError && (
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-8 pt-4 pb-10">
+          {alert && (
             <p role="alert" className="text-destructive text-xs/relaxed">
-              {runError}
+              {alert}
             </p>
           )}
-          <Summary routine={routine} now={now} />
-          <RoutineTrust slug={slug} agent={routine.agent} />
-          <section
-            aria-labelledby="routine-prompt"
-            className="flex flex-col gap-2"
-          >
-            <h2 id="routine-prompt" className="text-[13px] font-medium">
-              Prompt
-            </h2>
-            <p className="bg-foreground/[0.03] rounded-lg px-3.5 py-3 text-xs/relaxed whitespace-pre-wrap">
-              {routine.prompt}
-            </p>
-          </section>
-          <History routine={routine} slug={slug} now={now} />
+          {/* First: it explains why runs may hang. */}
+          <RoutineTrust slug={slug} agent={routine.agent} trust={trust} />
+          <Summary routine={routine} now={now} trust={trust} />
+          <PromptSection key={routine.id} prompt={routine.prompt} />
+          <RunsSection routine={routine} slug={slug} now={now} />
         </div>
       </ScrollArea>
       <DeleteDialog

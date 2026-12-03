@@ -1,5 +1,6 @@
 import {
   ArrowDown01Icon,
+  Clock01Icon,
   Folder01Icon,
   GitBranchIcon,
 } from "@hugeicons/core-free-icons";
@@ -34,6 +35,7 @@ import {
   PILL,
 } from "#/components/shared/conversation/composer.menus";
 import {
+  describeSchedule,
   isoToZoned,
   machineTimeZone,
   PRESET_LABELS,
@@ -67,11 +69,13 @@ import { useRoutines } from "#/stores/routines";
 
 type ScheduleKind = RoutineSchedule["kind"];
 
+// Simple to advanced. "Self-paced" is the word the schedule's own sentence
+// uses for a loop (`describeSchedule`), so the picker and the summary agree.
 const SCHEDULE_KINDS = [
   { value: "preset" as const, label: "Repeat" },
-  { value: "cron" as const, label: "Cron" },
   { value: "once" as const, label: "Once" },
-  { value: "loop" as const, label: "Loop" },
+  { value: "loop" as const, label: "Self-paced" },
+  { value: "cron" as const, label: "Cron" },
 ];
 
 /** A new loop's pace when its agent says nothing (FE-172). */
@@ -216,13 +220,52 @@ function wholeNumber(text: string): number | null {
   return /^\d+$/.test(trimmed) ? Number(trimmed) : null;
 }
 
+/** The control a problem belongs to, so that control can show it. */
+type ProblemField =
+  | "prompt"
+  | "schedule"
+  | "timezone"
+  | "grace"
+  | "timeout"
+  | "model";
+
+/** Why the draft cannot be saved, and where. */
+interface Problem {
+  problem: string;
+  field: ProblemField;
+}
+
+/** Which control each draft key is typed in, to know what was touched. */
+const FIELD_OF: Partial<Record<keyof Draft, ProblemField>> = {
+  prompt: "prompt",
+  agent: "model",
+  settings: "model",
+  kind: "schedule",
+  preset: "schedule",
+  time: "schedule",
+  minute: "schedule",
+  weekday: "schedule",
+  cron: "schedule",
+  once: "schedule",
+  loop: "schedule",
+  timezone: "timezone",
+  grace: "grace",
+  timeout: "timeout",
+};
+
+function scheduleProblem(problem: string): Problem {
+  return { problem, field: "schedule" };
+}
+
 /** The schedule the draft describes, or why it does not. */
-function readSchedule(draft: Draft): RoutineSchedule | string {
+function readSchedule(draft: Draft): RoutineSchedule | Problem {
   if (draft.kind === "cron") {
     const expr = draft.cron.trim();
     return expr.split(/\s+/).length === 5
       ? { kind: "cron", expr }
-      : "A cron expression has five fields: minute, hour, day, month and weekday.";
+      : scheduleProblem(
+          "A cron expression has five fields: minute, hour, day, month and weekday.",
+        );
   }
   if (draft.kind === "loop") {
     const minutes = wholeNumber(draft.loop);
@@ -230,58 +273,71 @@ function readSchedule(draft: Draft): RoutineSchedule | string {
       minutes >= LOOP_MINUTES_MIN &&
       minutes <= LOOP_MINUTES_MAX
       ? { kind: "loop", minutes }
-      : `A loop runs every ${LOOP_MINUTES_MIN} to ${LOOP_MINUTES_MAX} minutes.`;
+      : scheduleProblem(
+          `A loop runs every ${LOOP_MINUTES_MIN} to ${LOOP_MINUTES_MAX} minutes.`,
+        );
   }
   if (draft.kind === "once") {
-    if (!isTimeZone(draft.timezone)) return "Pick a known time zone.";
+    if (!isTimeZone(draft.timezone))
+      return { problem: "Pick a known time zone.", field: "timezone" };
     const at = zonedToIso(draft.once, draft.timezone);
-    return at ? { kind: "once", at } : "Pick the date and time to run it.";
+    return at
+      ? { kind: "once", at }
+      : scheduleProblem("Pick the date and time to run it.");
   }
   if (draft.preset === "hourly") {
     const minute = wholeNumber(draft.minute);
     return minute !== null && minute <= 59
       ? { kind: "preset", preset: "hourly", minute }
-      : "Minutes past the hour go from 0 to 59.";
+      : scheduleProblem("Minutes past the hour go from 0 to 59.");
   }
   const match = /^(\d{1,2}):(\d{2})/.exec(draft.time);
-  if (!match) return "Pick the time to run it.";
+  if (!match) return scheduleProblem("Pick the time to run it.");
   const hour = Number(match[1]);
   const minute = Number(match[2]);
-  if (hour > 23 || minute > 59) return "Pick the time to run it.";
+  if (hour > 23 || minute > 59)
+    return scheduleProblem("Pick the time to run it.");
   return draft.preset === "weekly"
     ? { kind: "preset", preset: "weekly", hour, minute, weekday: draft.weekday }
     : { kind: "preset", preset: draft.preset, hour, minute };
 }
 
 /**
+ * The name a routine saves with.
+ *
+ * NOTE: An edit that leaves the prompt alone keeps the name it had.
+ */
+function draftName(draft: Draft): string {
+  return draft.name.trim() && draft.prompt === draft.namedPrompt
+    ? draft.name
+    : nameFromPrompt(draft.prompt);
+}
+
+/**
  * What Save sends, through the check main applies (`checkRoutineInput`),
  * or the first reason it cannot be sent.
  */
-function readDraft(
-  draft: Draft,
-): { input: RoutineInput } | { problem: string } {
-  if (!draft.prompt.trim()) return { problem: "Write the prompt it runs." };
-  // NOTE: An edit that leaves the prompt alone keeps the name it had.
-  const name =
-    draft.name.trim() && draft.prompt === draft.namedPrompt
-      ? draft.name
-      : nameFromPrompt(draft.prompt);
-  if (!name) return { problem: "Write the prompt it runs." };
+function readDraft(draft: Draft): { input: RoutineInput } | Problem {
+  if (!draft.prompt.trim())
+    return { problem: "Write the prompt it runs.", field: "prompt" };
+  const name = draftName(draft);
+  if (!name) return { problem: "Write the prompt it runs.", field: "prompt" };
   const schedule = readSchedule(draft);
-  if (typeof schedule === "string") return { problem: schedule };
+  if ("problem" in schedule) return schedule;
   if (!isTimeZone(draft.timezone))
-    return { problem: "Pick a known time zone." };
+    return { problem: "Pick a known time zone.", field: "timezone" };
   const grace = wholeNumber(draft.grace);
   if (grace === null || grace > 7 * 24 * 60)
-    return { problem: "Grace is 0 to 10080 minutes." };
+    return { problem: "Grace is 0 to 10080 minutes.", field: "grace" };
   const timeout = wholeNumber(draft.timeout);
   if (timeout === null || timeout < 1 || timeout > 24 * 60)
-    return { problem: "Timeout is 1 to 1440 minutes." };
+    return { problem: "Timeout is 1 to 1440 minutes.", field: "timeout" };
   // FE-202: a routine on a harness turned off stays as saved, and can be
   // saved off; to run it again, pick a model of a harness that is on.
   if (draft.enabled && !isHarnessEnabled(draft.agent))
     return {
       problem: `${harnessDisabledMessage(draft.agent)} Or pick a model of another harness.`,
+      field: "model",
     };
   const input = checkRoutineInput({
     name,
@@ -297,7 +353,7 @@ function readDraft(
   } satisfies RoutineInput);
   return input
     ? { input }
-    : { problem: "Pick a model this agent offers, then save." };
+    : { problem: "Pick a model this agent offers, then save.", field: "model" };
 }
 
 /** A label above its field, for the fields too wide for a settings row. */
@@ -305,11 +361,14 @@ function Field({
   label,
   hint,
   htmlFor,
+  after,
   children,
 }: {
   label: string;
   hint?: string;
   htmlFor: string;
+  /** A line under the hint. */
+  after?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -319,6 +378,7 @@ function Field({
       </label>
       {children}
       {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
+      {after}
     </div>
   );
 }
@@ -327,16 +387,19 @@ function Field({
 function MinutesInput({
   label,
   value,
+  invalid,
   onChange,
 }: {
   label: string;
   value: string;
+  invalid: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <span className="flex items-center gap-2">
       <Input
         aria-label={label}
+        aria-invalid={invalid || undefined}
         inputMode="numeric"
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -347,22 +410,40 @@ function MinutesInput({
   );
 }
 
+/** A schedule sentence as the tail of "Runs …": "Every day" reads "every day". */
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 /**
- * When it runs: a preset, a cron expression, one date-time, or a loop its
- * agent paces.
+ * When it runs: a preset, one date-time, a loop its agent paces, or a cron
+ * expression; the time zone it is read in; and a line saying what it makes
+ * of them.
  */
 function ScheduleEditor({
   draft,
   update,
+  invalid,
+  zones,
 }: {
   draft: Draft;
   update: (change: Partial<Draft>) => void;
+  /** Whether a field shows its problem: only once it may scold. */
+  invalid: (field: ProblemField) => boolean;
+  zones: readonly string[];
 }) {
   const id = useId();
+  const schedule = readSchedule(draft);
+  const scheduleInvalid = invalid("schedule") || undefined;
+  const zoneKnown = isTimeZone(draft.timezone);
+  // A loop counts minutes, not clock times, so its zone means nothing;
+  // but a zone that is wrong stays, so the footer's problem points somewhere.
+  const showZone = draft.kind !== "loop" || !zoneKnown;
   return (
-    <div className="flex flex-col gap-3 rounded-xl border px-3.5 py-3">
+    <div className="flex flex-col gap-4 rounded-xl border px-4 py-3.5">
       <SegmentedControl
         label="Schedule kind"
+        semantics="pressed"
         value={draft.kind}
         options={SCHEDULE_KINDS}
         onChange={(kind) => update({ kind })}
@@ -418,6 +499,7 @@ function ScheduleEditor({
                 id={`${id}-minute`}
                 inputMode="numeric"
                 value={draft.minute}
+                aria-invalid={scheduleInvalid}
                 onChange={(event) => update({ minute: event.target.value })}
                 className="w-20 tabular-nums"
               />
@@ -428,12 +510,44 @@ function ScheduleEditor({
                 id={`${id}-time`}
                 type="time"
                 value={draft.time}
+                aria-invalid={scheduleInvalid}
                 onChange={(event) => update({ time: event.target.value })}
                 className="w-28 tabular-nums"
               />
             </Field>
           )}
         </div>
+      )}
+      {draft.kind === "once" && (
+        <Field label="Run on" htmlFor={`${id}-once`}>
+          <Input
+            id={`${id}-once`}
+            type="datetime-local"
+            value={draft.once}
+            aria-invalid={scheduleInvalid}
+            onChange={(event) => update({ once: event.target.value })}
+            className="w-56 tabular-nums"
+          />
+        </Field>
+      )}
+      {draft.kind === "loop" && (
+        <Field
+          label="Run again after"
+          hint={`The agent picks when each next run happens, or ends the loop. This is the wait when it doesn't say: ${LOOP_MINUTES_MIN} to ${LOOP_MINUTES_MAX} minutes.`}
+          htmlFor={`${id}-loop`}
+        >
+          <span className="flex items-center gap-2">
+            <Input
+              id={`${id}-loop`}
+              inputMode="numeric"
+              value={draft.loop}
+              aria-invalid={scheduleInvalid}
+              onChange={(event) => update({ loop: event.target.value })}
+              className="w-20 text-right tabular-nums"
+            />
+            <span className="text-muted-foreground text-xs">min</span>
+          </span>
+        </Field>
       )}
       {draft.kind === "cron" && (
         <Field
@@ -446,40 +560,49 @@ function ScheduleEditor({
             value={draft.cron}
             spellCheck={false}
             placeholder="0 9 * * 1-5"
+            aria-invalid={scheduleInvalid}
             onChange={(event) => update({ cron: event.target.value })}
             className="font-mono"
           />
         </Field>
       )}
-      {draft.kind === "once" && (
-        <Field label="Run on" htmlFor={`${id}-once`}>
-          <Input
-            id={`${id}-once`}
-            type="datetime-local"
-            value={draft.once}
-            onChange={(event) => update({ once: event.target.value })}
-            className="w-56 tabular-nums"
-          />
-        </Field>
-      )}
-      {draft.kind === "loop" && (
+      {showZone && (
         <Field
-          label="Run again after"
-          hint={`The agent sets its own pace: it names the next run with schedule_next, or ends the loop with schedule_stop. This is the wait when it says nothing (${LOOP_MINUTES_MIN} to ${LOOP_MINUTES_MAX} minutes).`}
-          htmlFor={`${id}-loop`}
+          label="Time zone"
+          hint="The clock the schedule is read in."
+          htmlFor={`${id}-zone`}
         >
-          <span className="flex items-center gap-2">
-            <Input
-              id={`${id}-loop`}
-              inputMode="numeric"
-              value={draft.loop}
-              onChange={(event) => update({ loop: event.target.value })}
-              className="w-20 text-right tabular-nums"
-            />
-            <span className="text-muted-foreground text-xs">min</span>
-          </span>
+          <Input
+            id={`${id}-zone`}
+            list={`${id}-zones`}
+            value={draft.timezone}
+            spellCheck={false}
+            aria-invalid={invalid("timezone") || undefined}
+            onChange={(event) => update({ timezone: event.target.value })}
+            className="w-56"
+          />
+          <datalist id={`${id}-zones`}>
+            {zones.map((zone) => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
         </Field>
       )}
+      <p className="flex items-center gap-1.5 border-t pt-3 text-xs">
+        <HugeiconsIcon
+          icon={Clock01Icon}
+          className="text-muted-foreground size-3.5 shrink-0"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        {"problem" in schedule ? (
+          <span className="text-destructive">{schedule.problem}</span>
+        ) : (
+          <span className="text-foreground/80">
+            Runs {lowerFirst(describeSchedule(schedule, draft.timezone))}
+          </span>
+        )}
+      </p>
     </div>
   );
 }
@@ -522,13 +645,33 @@ export function RoutineForm({
   }, [routine, permissionPicked, dialPermission]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A new form is not scolded before it is used: a field shows its problem
+  // once it was changed, or everywhere once Save was tried.
+  const [attempted, setAttempted] = useState(false);
+  const [touched, setTouched] = useState<ReadonlySet<ProblemField>>(
+    () => new Set(),
+  );
   const zones = useMemo(() => timeZones(), []);
-  const update = (change: Partial<Draft>) =>
+  const update = (change: Partial<Draft>) => {
     setDraft((current) => ({ ...current, ...change }));
+    const fields = Object.keys(change).flatMap((key) => {
+      const field = FIELD_OF[key as keyof Draft];
+      return field ? [field] : [];
+    });
+    if (fields.some((field) => !touched.has(field)))
+      setTouched((current) => new Set([...current, ...fields]));
+  };
   const read = readDraft(draft);
-  const title = routine ? `Edit ${routine.name}` : "New routine";
+  const invalid = (field: ProblemField) =>
+    "problem" in read &&
+    read.field === field &&
+    (attempted || touched.has(field));
+  const name = draft.prompt.trim() ? draftName(draft) : "";
+  const title = routine ? "Edit routine" : "New routine";
+  const message = error ?? ("problem" in read ? read.problem : null);
 
   const submit = async () => {
+    if ("problem" in read) setAttempted(true);
     if (!("input" in read) || busy) return;
     setBusy(true);
     try {
@@ -562,7 +705,7 @@ export function RoutineForm({
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
             <SettingsPage
               title={title}
-              description="An agent run on a schedule, each run a new conversation."
+              description="An agent that runs on a schedule. Each run is a new conversation in Sessions."
               searchable={false}
               compact
               sections={[
@@ -570,66 +713,59 @@ export function RoutineForm({
                   title: "Task",
                   hideTitle: true,
                   content: (
-                    <div className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-3">
                       <Field
                         label="Prompt"
-                        hint="Sent as the first message of a new conversation on every run. Lanework adds one line: with nothing to report, the agent answers NOTHING_TO_REPORT and the run ends quietly."
+                        hint="Sent as the first message of a new conversation on every run. If there's nothing to report, the run ends quietly."
                         htmlFor={`${id}-prompt`}
+                        after={
+                          name && (
+                            <p className="text-muted-foreground text-xs">
+                              Shows as{" "}
+                              <span className="text-foreground font-medium">
+                                {name}
+                              </span>
+                            </p>
+                          )
+                        }
                       >
                         <PromptBox
                           id={`${id}-prompt`}
                           draft={draft}
                           update={update}
+                          promptInvalid={invalid("prompt")}
+                          modelInvalid={invalid("model")}
                           onPermission={() => setPermissionPicked(true)}
                         />
                       </Field>
+                      {/* Under the prompt: its model pill picks the agent whose trust this is. */}
+                      <RoutineTrust slug={slug} agent={draft.agent} />
                     </div>
                   ),
                 },
                 {
-                  title: "Trust",
-                  hideTitle: true,
-                  content: <RoutineTrust slug={slug} agent={draft.agent} />,
-                },
-                {
                   title: "Schedule",
-                  content: <ScheduleEditor draft={draft} update={update} />,
+                  content: (
+                    <ScheduleEditor
+                      draft={draft}
+                      update={update}
+                      invalid={invalid}
+                      zones={zones}
+                    />
+                  ),
                 },
                 {
-                  title: "Timing",
+                  title: "Limits",
                   rows: [
-                    {
-                      label: "Time zone",
-                      description: "The clock the schedule is read in.",
-                      control: (
-                        <>
-                          <Input
-                            aria-label="Time zone"
-                            list={`${id}-zones`}
-                            value={draft.timezone}
-                            spellCheck={false}
-                            aria-invalid={!isTimeZone(draft.timezone)}
-                            onChange={(event) =>
-                              update({ timezone: event.target.value })
-                            }
-                            className="w-52"
-                          />
-                          <datalist id={`${id}-zones`}>
-                            {zones.map((zone) => (
-                              <option key={zone} value={zone} />
-                            ))}
-                          </datalist>
-                        </>
-                      ),
-                    },
                     {
                       label: "Grace",
                       description:
-                        "How late a missed run may still start, say after the Mac slept.",
+                        "How late a missed run can still start, for example after the Mac slept.",
                       control: (
                         <MinutesInput
                           label="Grace in minutes"
                           value={draft.grace}
+                          invalid={invalid("grace")}
                           onChange={(grace) => update({ grace })}
                         />
                       ),
@@ -641,6 +777,7 @@ export function RoutineForm({
                         <MinutesInput
                           label="Timeout in minutes"
                           value={draft.timeout}
+                          invalid={invalid("timeout")}
                           onChange={(timeout) => update({ timeout })}
                         />
                       ),
@@ -653,12 +790,15 @@ export function RoutineForm({
           <footer className="flex items-center justify-end gap-2 border-t px-5 py-2.5">
             <p
               role={error ? "alert" : undefined}
+              title={message ?? undefined}
               className={cn(
-                "mr-auto min-w-0 text-xs leading-snug",
+                // Two lines at most: a long error from main must not push
+                // the buttons off.
+                "mr-auto line-clamp-2 min-w-0 text-xs leading-snug",
                 error ? "text-destructive" : "text-muted-foreground",
               )}
             >
-              {error ?? ("problem" in read ? read.problem : null)}
+              {message}
             </p>
             <Button
               type="button"
@@ -674,7 +814,7 @@ export function RoutineForm({
               size="sm"
               disabled={busy || !("input" in read)}
             >
-              {busy ? "Saving…" : routine ? "Save" : "Create"}
+              {busy ? "Saving…" : routine ? "Save" : "Create routine"}
             </Button>
           </footer>
         </form>
@@ -691,38 +831,52 @@ function PromptBox({
   id,
   draft,
   update,
+  promptInvalid,
+  modelInvalid,
   onPermission,
 }: {
   id: string;
   draft: Draft;
   update: (change: Partial<Draft>) => void;
+  promptInvalid: boolean;
+  /** The model can't be saved: its pill is ringed. */
+  modelInvalid: boolean;
   /** The person picked a permission: the project's dial no longer leads. */
   onPermission: () => void;
 }) {
   return (
-    <div className="border-input focus-within:border-ring/60 bg-background flex flex-col rounded-xl border transition-colors">
+    <div
+      data-invalid={promptInvalid || undefined}
+      className="border-input focus-within:border-ring/60 bg-background data-invalid:border-destructive data-invalid:ring-destructive/20 dark:data-invalid:ring-destructive/40 flex flex-col rounded-xl border transition-colors data-invalid:ring-2"
+    >
       <Textarea
         id={id}
         value={draft.prompt}
+        aria-invalid={promptInvalid || undefined}
         maxLength={20_000}
         placeholder="Read the open issues and summarise what changed since yesterday."
         onChange={(event) => update({ prompt: event.target.value })}
-        className="max-h-80 min-h-32 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+        className="max-h-80 min-h-32 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 dark:bg-transparent"
       />
       <div className="flex flex-wrap items-center gap-0.5 px-1.5 pb-1.5">
-        <ModelMenu
-          side="top"
-          exclude={NOT_HEADLESS}
-          settings={draft.settings}
-          onChange={(next) => {
-            const settings = { ...draft.settings, ...next };
-            const agent = agentOfModel(settings.model);
-            update({
-              agent: agent === "codex" ? "codex" : "claude",
-              settings,
-            });
-          }}
-        />
+        <span
+          data-invalid={modelInvalid || undefined}
+          className="data-invalid:ring-destructive/40 flex rounded-lg data-invalid:ring-2"
+        >
+          <ModelMenu
+            side="top"
+            exclude={NOT_HEADLESS}
+            settings={draft.settings}
+            onChange={(next) => {
+              const settings = { ...draft.settings, ...next };
+              const agent = agentOfModel(settings.model);
+              update({
+                agent: agent === "codex" ? "codex" : "claude",
+                settings,
+              });
+            }}
+          />
+        </span>
         <PermissionMenu
           side="top"
           permission={draft.settings.permission}

@@ -1,12 +1,10 @@
-import {
-  PlusSignIcon,
-  Refresh01Icon,
-  TimeScheduleIcon,
-} from "@hugeicons/core-free-icons";
+import { PlusSignIcon, Refresh01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { modelName } from "#/../shared/conversation";
 import type { Routine } from "#/../shared/routines";
+import { ErrorState } from "#/components/shared/common/error-state";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
 import {
@@ -14,18 +12,23 @@ import {
   WindowTitlebar,
 } from "#/components/shared/navigation/window-titlebar";
 import { Button } from "#/components/ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Switch } from "#/components/ui/switch";
+import { shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useRoutines } from "#/stores/routines";
-import { describeSchedule, fullTime, untilTime } from "./routine-format";
+import {
+  describeSchedule,
+  duration,
+  fullTime,
+  untilTime,
+} from "./routine-format";
+import {
+  lastRun,
+  RoutineStateMark,
+  routineState,
+  shortUntil,
+} from "./routine-status";
 
 /** Re-draws every half minute, so "in 3 minutes" counts down. */
 export function useNow(every = 30_000): number {
@@ -63,7 +66,7 @@ export function EnabledSwitch({ routine }: { routine: Routine }) {
   );
 }
 
-/** One routine: its name, when it runs, when next, and its switch. */
+/** One routine: its name and when, its state, schedule and model, its switch. */
 function Row({
   routine,
   slug,
@@ -73,37 +76,77 @@ function Row({
   slug: string;
   now: number;
 }) {
+  const runs = useRoutines((state) => state.runs[routine.id]);
+  const state = routineState(routine, runs);
+  const running = runs?.find((run) => run.status === "running");
+  const last = lastRun(runs);
+  // `shortAge` says "now" under a minute, and "now ago" would not read.
+  const age = last?.startedAt ? shortAge(last.startedAt, now) : "";
+  // One time per row, the one that matters now: how long the run has been
+  // going, else when the next starts, else how long ago the last did.
+  const when = running?.startedAt
+    ? {
+        text: duration(running.startedAt, null, now),
+        title: `Started ${fullTime(running.startedAt)}`,
+        tone: "text-tone-blue",
+      }
+    : routine.enabled && routine.nextRunAt
+      ? {
+          text: shortUntil(routine.nextRunAt, now),
+          title: `Next run ${fullTime(routine.nextRunAt)}`,
+        }
+      : last?.startedAt
+        ? {
+            text: age === "now" ? "just now" : `${age} ago`,
+            title: `Last run ${fullTime(last.startedAt)}`,
+          }
+        : null;
+  const model = modelName(routine.settings.model);
+
   return (
     <li className="relative">
       <Link
         to="/w/$slug/routines/$id"
         params={{ slug, id: routine.id }}
-        className={`${RAIL_ROW} focus-visible:ring-accent-brand flex flex-col gap-0.5 rounded-lg py-2 ps-3 pe-14 outline-none focus-visible:ring-2`}
+        className={`${RAIL_ROW} focus-visible:ring-accent-brand flex flex-col gap-1 rounded-lg py-2 ps-2.5 pe-12 outline-none focus-visible:ring-2`}
         activeProps={{ className: "bg-foreground/[0.06]" }}
       >
-        <span
-          className={cn(
-            "min-w-0 truncate text-[13px] font-medium",
-            !routine.enabled && "text-muted-foreground",
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-[13px]/5 font-medium",
+              state === "paused" && "text-muted-foreground",
+            )}
+          >
+            {routine.name}
+          </span>
+          {when?.text && (
+            <span
+              className={cn(
+                "text-muted-foreground/80 shrink-0 text-[11px] tabular-nums",
+                when.tone,
+              )}
+              title={when.title}
+            >
+              {when.text}
+            </span>
           )}
-        >
-          {routine.name}
         </span>
-        {/* Under the name, set apart by space rather than "·". */}
-        <span className="text-muted-foreground flex min-w-0 items-center gap-3 text-xs">
+        {/* One line of facts, set apart by space rather than "·". A fact
+            that does not fit wraps onto a clipped second line and drops
+            whole, as the Issues rows do, rather than cutting mid-word. */}
+        <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[11.5px] leading-4">
+          <RoutineStateMark state={state} />
           <span className="min-w-0 truncate">
             {describeSchedule(routine.schedule, routine.timezone)}
           </span>
-          <span
-            className="ml-auto shrink-0 tabular-nums"
-            title={fullTime(routine.nextRunAt)}
-          >
-            {nextRunText(routine, now)}
-          </span>
+          {/* The model only: the detail names the agent beside it. */}
+          {model && <span className="shrink-0">{model}</span>}
         </span>
       </Link>
-      {/* Beside the link, not in it: flipping it must not open the row. */}
-      <span className="absolute inset-y-0 end-3 flex items-center">
+      {/* Beside the link, not in it: flipping it must not open the row.
+          10px in, so it sits 18px from the column edge as the text does. */}
+      <span className="absolute inset-y-0 end-2.5 flex items-center">
         <EnabledSwitch routine={routine} />
       </span>
     </li>
@@ -122,7 +165,10 @@ export function RoutinesList() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <WindowTitlebar className="justify-between pe-3">
+      {/* The list column's own insets, as Issues and Inbox have them: the
+          title on the rows' text (8px column + 10px row), the buttons 8px
+          from the edge. */}
+      <WindowTitlebar className="justify-between ps-4.5 pe-2">
         <h1 className={WINDOW_TITLE}>Routines</h1>
         <span className="flex items-center gap-1">
           <button
@@ -157,24 +203,32 @@ export function RoutinesList() {
         </span>
       </WindowTitlebar>
       <ScrollArea className="flex-1">
-        {error && (
-          <p className="text-destructive px-4 py-3 text-xs/relaxed">{error}</p>
+        {!routines &&
+          (error ? (
+            // Nothing loaded, so the failure is the column.
+            <ErrorState
+              title="Couldn't read routines"
+              message={error}
+              onRetry={() => void refresh()}
+            />
+          ) : (
+            <ListSkeleton label="Reading the routines" lines={2} rows={4} />
+          ))}
+        {/* A later refresh failed: the rows read before still hold. */}
+        {routines && error && (
+          <p
+            role="alert"
+            className="text-destructive px-4.5 pb-2 text-xs/relaxed"
+          >
+            {error}
+          </p>
         )}
-        {!routines && !error && (
-          <ListSkeleton label="Reading the routines" lines={2} rows={4} />
-        )}
+        {/* The right pane carries the empty state and its button; one
+            line here, so the screen does not say it twice. */}
         {routines && routines.length === 0 && (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <HugeiconsIcon icon={TimeScheduleIcon} strokeWidth={1.8} />
-              </EmptyMedia>
-              <EmptyTitle>No routines yet</EmptyTitle>
-              <EmptyDescription>
-                New adds one: a prompt, an agent and when it runs.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <p className="text-muted-foreground px-4.5 py-2 text-xs/relaxed">
+            No routines yet.
+          </p>
         )}
         {routines && routines.length > 0 && (
           <RailHover backgroundClassName="rounded-lg bg-foreground/[0.03]">
