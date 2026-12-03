@@ -13,9 +13,9 @@ import {
 } from "#/components/shared/board/glyphs";
 import {
   FilterMenu,
-  toggled,
   ValuePicker,
 } from "#/components/shared/common/filter-menu";
+import { toggled } from "#/components/shared/common/filter-menu.utils";
 import {
   Popover,
   PopoverContent,

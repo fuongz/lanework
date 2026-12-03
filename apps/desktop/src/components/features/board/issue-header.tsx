@@ -1,6 +1,6 @@
 import type { BoardCard, BoardColumn } from "#/../shared/projects";
 import { CategoryDot, StatusIcon } from "#/components/shared/board/glyphs";
-import { personName } from "#/components/shared/board/people";
+import { personName } from "#/components/shared/board/people.utils";
 import { categoryOf, columnOf } from "#/lib/board-view";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";

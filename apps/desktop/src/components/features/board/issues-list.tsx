@@ -24,7 +24,7 @@ import {
 } from "#/components/shared/board/glyphs";
 import { IssueMenu } from "#/components/shared/board/issue-menu";
 import { LabelChip } from "#/components/shared/board/label-chip";
-import { PRIORITY_LABEL } from "#/components/shared/board/properties";
+import { PRIORITY_LABEL } from "#/components/shared/board/properties.constants";
 import { IssuesListSkeleton } from "#/components/shared/board/skeletons";
 import { ListGroupHeader } from "#/components/shared/navigation/list-group-header";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";

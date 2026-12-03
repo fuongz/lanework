@@ -28,8 +28,9 @@ import type {
   BoardMember,
 } from "#/../shared/projects";
 import { IssueSection } from "#/components/shared/board/issue-section";
-import { labelOf } from "#/components/shared/board/label-chip";
-import { Avatar, memberOf, personName } from "#/components/shared/board/people";
+import { labelOf } from "#/components/shared/board/label-chip.utils";
+import { Avatar } from "#/components/shared/board/people";
+import { memberOf, personName } from "#/components/shared/board/people.utils";
 import { ComposerCard } from "#/components/shared/common/composer-card";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { MarkdownEditor } from "#/components/shared/common/markdown-editor";
@@ -637,10 +638,14 @@ export function IssueActivity({ card }: { card: BoardCard }) {
   // flight.
   const events = activity?.cardId === card.id ? activity.events : [];
   // How many of the newest entries are drawn. Reset per card for the same
-  // reason the read is: the page outlives the card under it.
+  // reason the read is: the page outlives the card under it. Reset while
+  // rendering, so a new card never paints with the last one's count.
   const [shown, setShown] = useState(RECENT);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new card
-  useEffect(() => setShown(RECENT), [card.id]);
+  const [shownFor, setShownFor] = useState(card.id);
+  if (shownFor !== card.id) {
+    setShownFor(card.id);
+    setShown(RECENT);
+  }
   // NOTE: The feed is oldest first and its cursor pages forward in time, so
   // the newest entries are on the last page. Every page is read before
   // slicing: three rows off the end of page one would be three rows from the

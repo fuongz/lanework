@@ -10,7 +10,7 @@ import {
   type ImageSource,
   ImageSourceContext,
   ImageViewerContext,
-} from "#/components/shared/common/markdown-body";
+} from "#/components/shared/common/markdown-body.context";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";

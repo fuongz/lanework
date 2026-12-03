@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import { Fragment } from "react";
 import type { AgentSession, TerminalSession } from "#/../shared/terminal";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   Tooltip,
   TooltipContent,

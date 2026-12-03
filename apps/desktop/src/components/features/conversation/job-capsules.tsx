@@ -15,7 +15,7 @@ import {
   taskLabel,
   taskStatusText,
   workflowCounts,
-} from "#/components/shared/agents/background-tasks";
+} from "#/components/shared/agents/background-tasks.utils";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
 import { useModels } from "#/components/shared/conversation/composer.models";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";

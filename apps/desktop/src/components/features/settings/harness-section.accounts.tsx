@@ -5,7 +5,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
-import { accountName } from "#/components/shared/accounts/instance-picker";
+import { accountName } from "#/components/shared/accounts/instance-picker.utils";
 import {
   HarnessAccountState,
   HarnessOrgBadge,
@@ -143,6 +143,9 @@ export function useHarnessInstancesCard(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialogs | null>(null);
+  // NOTE: each "Add account" click mounts a fresh dialog, so it opens empty
+  // instead of showing the last name and error for a frame.
+  const [addRound, setAddRound] = useState(0);
   useInstanceDetails(instances);
 
   if (!surface || !cli || instances.length === 0)
@@ -216,7 +219,10 @@ export function useHarnessInstancesCard(
         size="sm"
         variant="outline"
         disabled={busy}
-        onClick={() => setDialog({ kind: "add" })}
+        onClick={() => {
+          setAddRound((round) => round + 1);
+          setDialog({ kind: "add" });
+        }}
       >
         <HugeiconsIcon
           icon={PlusSignIcon}
@@ -237,6 +243,7 @@ export function useHarnessInstancesCard(
   const dialogs = (
     <>
       <AddAccountDialog
+        key={addRound}
         open={dialog?.kind === "add"}
         harness={cli}
         taken={instances.map((entry) => entry.label.toLocaleLowerCase())}
@@ -641,11 +648,6 @@ function AddAccountDialog({
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    setValue("");
-    setError(null);
-  }, [open]);
 
   const label = cleanProfileLabel(value);
   const duplicate = label !== null && taken.includes(label.toLocaleLowerCase());

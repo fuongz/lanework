@@ -4,15 +4,13 @@ import {
   CancelCircleIcon,
   CheckmarkCircle02Icon,
   ComputerTerminal01Icon,
-  Flowchart01Icon,
   HelpCircleIcon,
-  Radar01Icon,
   Robot02Icon,
   TaskDaily01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type {
   AgentSession,
   BackgroundTask,
@@ -20,6 +18,15 @@ import type {
   WorkflowAgent,
   WorkflowRun,
 } from "#/../shared/terminal";
+import {
+  backgroundCue,
+  canStop,
+  pidText,
+  TASK_KIND_ICONS,
+  taskLabel,
+  taskStatusText,
+  workflowCounts,
+} from "#/components/shared/agents/background-tasks.utils";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
@@ -52,49 +59,36 @@ import { ipcMessage } from "#/lib/ipc-error";
 import { relativeTime, shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 
-/**
- * Whether the app can stop `task`.
- *
- * A running shell, or a running monitor whose one process was found
- * (FE-56/D1). Never an agent.
- */
-export function canStop(task: BackgroundTask): boolean {
-  return (
-    task.status === "running" &&
-    (task.kind === "shell" || (task.kind === "monitor" && task.pid !== null))
-  );
-}
-
-/** `pid 59852`, for a running task whose process is known. */
-export function pidText(task: BackgroundTask): string | null {
-  return task.status === "running" && task.pid !== null
-    ? `pid ${task.pid}`
-    : null;
-}
+/** A value and the `project:conversation` it was set for. */
+type Tagged<T> = { identity: string; value: T };
 
 /** One confirmation flow shared by all three Stop entry points. */
 export function useStopBackgroundTask(
   project: string | null,
   conversation: string,
 ) {
-  const [confirming, setConfirming] = useState<BackgroundTask | null>(null);
-  const [pending, setPending] = useState(false);
+  const identity = `${project}:${conversation}`;
+  // NOTE: the confirmation, the stop in flight and the notice each carry the
+  // conversation they belong to and show only there: a switch starts clean.
+  const [confirmed, setConfirmed] = useState<Tagged<BackgroundTask> | null>(
+    null,
+  );
+  const [pendingFor, setPendingFor] = useState<string | null>(null);
   const pendingIdentity = useRef<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
-  const identity = `${project}:${conversation}`;
+  const [noted, setNoted] = useState<Tagged<string> | null>(null);
+  const confirming = confirmed?.identity === identity ? confirmed.value : null;
+  const pending = pendingFor === identity;
+  const notice = noted?.identity === identity ? noted.value : null;
+  const setConfirming = (value: BackgroundTask | null) =>
+    setConfirmed(value ? { identity, value } : null);
+  const setNotice = (value: string | null) =>
+    setNoted(value ? { identity, value } : null);
   // The committed identity, so a stop answered after a switch is dropped.
   const currentIdentity = useRef(identity);
   useLayoutEffect(() => {
     currentIdentity.current = identity;
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new conversation resets its confirmation and feedback
-  useEffect(() => {
-    setConfirming(null);
-    setNotice(null);
-    setPending(false);
-    pendingIdentity.current = null;
-  }, [identity]);
   const stop = async () => {
     const startedFor = identity;
     if (
@@ -105,7 +99,7 @@ export function useStopBackgroundTask(
     )
       return;
     pendingIdentity.current = identity;
-    setPending(true);
+    setPendingFor(identity);
     try {
       const result = await window.desktop.terminal.agentStopTask(
         project,
@@ -118,12 +112,13 @@ export function useStopBackgroundTask(
       if (currentIdentity.current !== startedFor) return;
       setNotice(ipcMessage(error, "Could not stop this task."));
     } finally {
-      if (currentIdentity.current === startedFor) {
+      // Cleared even after a switch, so coming back finds it settled.
+      if (pendingIdentity.current === startedFor)
         pendingIdentity.current = null;
+      setPendingFor((value) => (value === startedFor ? null : value));
+      setConfirmed((value) => (value?.identity === startedFor ? null : value));
+      if (currentIdentity.current === startedFor)
         setRevision((value) => value + 1);
-        setPending(false);
-        setConfirming(null);
-      }
     }
   };
   return {
@@ -194,14 +189,6 @@ export function useStopBackgroundTask(
   };
 }
 
-/** Each kind's icon, wherever a task is listed. */
-export const TASK_KIND_ICONS: Record<BackgroundTaskKind, IconSvgElement> = {
-  shell: ComputerTerminal01Icon,
-  agent: Robot02Icon,
-  monitor: Radar01Icon,
-  workflow: Flowchart01Icon,
-};
-
 const KIND_NOUNS: Record<BackgroundTaskKind, [string, string]> = {
   shell: ["shell", "shells"],
   agent: ["agent", "agents"],
@@ -232,31 +219,6 @@ const STATUS_LOOK: Partial<
   killed: { icon: CancelCircleIcon, tone: "text-tone-amber" },
   lost: { icon: HelpCircleIcon, tone: "text-muted-foreground" },
 };
-
-/** Where a finished task ended, as a person reads it: `failed, exit 1`. */
-export function taskStatusText(task: BackgroundTask): string {
-  if (task.status === "lost") return "lost";
-  return task.exitCode !== null && task.status !== "running"
-    ? `${task.status}, exit ${task.exitCode}`
-    : task.status;
-}
-
-/** A task's name in a list: a workflow's script name, else what it was for. */
-export function taskLabel(task: BackgroundTask): string {
-  return task.workflow?.name || task.description || task.command || task.id;
-}
-
-/** How many of a workflow run's agents are still working, of how many. */
-export function workflowCounts(workflow: WorkflowRun): {
-  working: number;
-  total: number;
-} {
-  const agents = workflow.phases.flatMap((phase) => phase.agents);
-  return {
-    working: agents.filter((agent) => agent.working).length,
-    total: agents.length,
-  };
-}
 
 /**
  * A workflow run's agents, by phase (FE-01/D3).
@@ -335,13 +297,6 @@ export function WorkflowPhases({
       })}
     </div>
   );
-}
-
-/** The cue to read a conversation's tasks again: its listing moved on. */
-export function backgroundCue(session: AgentSession | undefined): string {
-  return session
-    ? `${session.updatedAt}:${session.background.running}:${session.background.total}`
-    : "";
 }
 
 /**

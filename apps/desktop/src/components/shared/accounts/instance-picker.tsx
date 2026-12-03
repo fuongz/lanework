@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { accountName } from "#/components/shared/accounts/instance-picker.utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,11 +24,10 @@ import {
   useHarnessInstances,
   useInstances,
 } from "#/stores/instances";
-import {
-  type AccountHarness,
-  DEFAULT_PROFILE_LABEL,
-  type HarnessInstance,
-  type InstanceTarget,
+import type {
+  AccountHarness,
+  HarnessInstance,
+  InstanceTarget,
 } from "../../../../shared/accounts";
 
 /** Which account of a harness runs something, and how to change it. */
@@ -37,11 +37,6 @@ export interface InstanceChoice {
   ready: ReadonlySet<string>;
   selected: HarnessInstance;
   pick: (id: string) => void;
-}
-
-/** How an account reads in a menu: "Default", "Personal". */
-export function accountName(instance: HarnessInstance): string {
-  return instance.isDefault ? DEFAULT_PROFILE_LABEL : instance.label;
 }
 
 /**

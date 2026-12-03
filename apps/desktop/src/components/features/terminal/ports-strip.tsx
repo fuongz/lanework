@@ -66,8 +66,15 @@ function uptime(port: ListeningPort, now: number): string | null {
  *
  * Read every {@link POLL_MS} only while the window has focus, and at once
  * when it gets it back: `lsof` is cheap, not free.
+ *
+ * Keyed on the project: a new one starts empty, with no list, notice or
+ * confirmation carried over from the last.
  */
 export function PortsStrip({ project }: { project: string }) {
+  return <ProjectPorts key={project} project={project} />;
+}
+
+function ProjectPorts({ project }: { project: string }) {
   const [ports, setPorts] = useState<ListeningPort[]>([]);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState<Confirm | null>(null);
@@ -93,13 +100,6 @@ export function PortsStrip({ project }: { project: string }) {
     } finally {
       if (current.current === asked) setLoading(false);
     }
-  }, [project]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new project starts empty
-  useEffect(() => {
-    setPorts([]);
-    setNotice(null);
-    setConfirming(null);
   }, [project]);
 
   useEffect(() => {

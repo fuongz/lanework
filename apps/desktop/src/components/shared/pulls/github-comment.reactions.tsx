@@ -26,24 +26,6 @@ const FACES: Record<Reaction, { emoji: string; name: string }> = {
 };
 
 /**
- * `reactions` with the viewer's `content` added or taken back, as GitHub
- * would answer it. Drawn while the write is in flight, so a click shows at
- * once rather than after two round trips.
- */
-export function toggledReactions(
-  reactions: ReactionCount[],
-  content: Reaction,
-  on: boolean,
-): ReactionCount[] {
-  const byContent = new Map(reactions.map((group) => [group.content, group]));
-  const was = byContent.get(content);
-  const count = Math.max(0, (was?.count ?? 0) + (on ? 1 : -1));
-  if (count === 0) byContent.delete(content);
-  else byContent.set(content, { content, count, viewerReacted: on });
-  return REACTIONS.flatMap((name) => byContent.get(name) ?? []);
-}
-
-/**
  * The reaction picker and the reactions used so far, as GitHub's footer
  * draws them: a smile that opens the eight faces, then one rounded pill per
  * face with its count. The viewer's own read in the accent; a click on a

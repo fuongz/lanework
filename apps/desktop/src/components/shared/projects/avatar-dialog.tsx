@@ -26,12 +26,12 @@ import {
 import { Input } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AVATAR_EMOJI } from "./avatar-dialog.emoji";
+import { AvatarFace } from "./project-avatar";
 import {
   AVATAR_COLOR_NAMES,
   AVATAR_COLORS,
   AVATAR_ICONS,
-  AvatarFace,
-} from "./project-avatar";
+} from "./project-avatar.constants";
 
 type Kind = ConductorAvatar["kind"];
 

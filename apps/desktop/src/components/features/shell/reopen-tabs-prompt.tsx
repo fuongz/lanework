@@ -1,9 +1,7 @@
 import { useEffect } from "react";
 import type { ReopenTab } from "#/../shared/terminal";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   AlertDialog,
   AlertDialogAction,

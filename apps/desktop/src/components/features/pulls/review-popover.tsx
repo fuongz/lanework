@@ -1,6 +1,6 @@
 import { Cancel01Icon, Comment01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
   Popover,
@@ -56,21 +56,25 @@ export function ReviewPopover({
   number: number;
   authored: boolean;
 }) {
+  // A note belongs to one pull request: switching to another starts clean.
+  // NOTE: Keyed, so the note, verdict, error and open state all start over
+  // on the first frame of the new pull request.
+  return <ReviewPopoverFor key={number} number={number} authored={authored} />;
+}
+
+function ReviewPopoverFor({
+  number,
+  authored,
+}: {
+  number: number;
+  authored: boolean;
+}) {
   const review = usePulls((state) => state.review);
   const busy = usePulls((state) => state.reviewBusy);
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const [verdict, setVerdict] = useState<ReviewVerdict>("COMMENT");
   const [error, setError] = useState<string | null>(null);
-
-  // A note belongs to one pull request: switching to another starts clean.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the reset runs when the pull request changes.
-  useEffect(() => {
-    setBody("");
-    setVerdict("COMMENT");
-    setError(null);
-    setOpen(false);
-  }, [number]);
 
   const ready =
     busy === null &&

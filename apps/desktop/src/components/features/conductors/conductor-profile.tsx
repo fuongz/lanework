@@ -10,14 +10,14 @@ import {
   PERMISSION_COPY,
 } from "#/../shared/conversation";
 import { type TeamLead, withoutComments } from "#/../shared/orchestration";
-import { contextUse } from "#/components/shared/agents/conversation-facts";
-import { costText, tokenText } from "#/components/shared/agents/facts";
+import { contextUse } from "#/components/shared/agents/conversation-facts.utils";
+import { costText, tokenText } from "#/components/shared/agents/facts.utils";
 import {
   useCardRead,
   useCloseRailPreview,
 } from "#/components/shared/agents/session-preview-card";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
-import { handoffAgent } from "#/components/shared/conversation/composer.limit";
+import { handoffAgent } from "#/components/shared/conversation/composer.limit.utils";
 import {
   ModelFace,
   PermissionIcon,

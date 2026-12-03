@@ -20,20 +20,19 @@ import {
   type BackgroundTaskStatus,
 } from "#/../shared/terminal";
 import {
+  useStopBackgroundTask,
+  WorkflowPhases,
+} from "#/components/shared/agents/background-tasks";
+import {
   backgroundCue,
   canStop,
   pidText,
   TASK_KIND_ICONS,
   taskLabel,
-  useStopBackgroundTask,
-  WorkflowPhases,
   workflowCounts,
-} from "#/components/shared/agents/background-tasks";
-import {
-  durationText,
-  type Fact,
-  Facts,
-} from "#/components/shared/agents/facts";
+} from "#/components/shared/agents/background-tasks.utils";
+import { type Fact, Facts } from "#/components/shared/agents/facts";
+import { durationText } from "#/components/shared/agents/facts.utils";
 import {
   useBackgroundTasks,
   useTaskOutput,

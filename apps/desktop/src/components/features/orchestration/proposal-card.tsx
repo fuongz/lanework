@@ -36,7 +36,7 @@ import {
   ListSkeleton,
   TextSkeleton,
 } from "#/components/shared/loading/skeletons";
-import { taskWaves } from "#/components/shared/orchestration/run-steps";
+import { taskWaves } from "#/components/shared/orchestration/run-steps.utils";
 import {
   ReadOnlyBadge,
   StatusPill,

@@ -5,7 +5,7 @@ import {
   Layers01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -110,12 +110,16 @@ export function MergeControl({
   const error = usePulls((state) => state.mergeError);
   const merge = usePulls((state) => state.mergePull);
   const refresh = usePulls((state) => state.openPull);
-  const [confirm, setConfirm] = useState(false);
-  const [confirmedHead, setConfirmedHead] = useState(detail.headSha);
-  useEffect(() => {
-    setConfirmedHead(detail.headSha);
-    if (detail.pull.number) setConfirm(false);
-  }, [detail.headSha, detail.pull.number]);
+  // NOTE: the confirmation names the pull and head it was asked for; a new
+  // push or another pull closes it in the same render, before a stale
+  // "Confirm merge" can be clicked.
+  const [confirming, setConfirming] = useState<{
+    pull: number;
+    head: string;
+  } | null>(null);
+  const confirm =
+    confirming?.pull === detail.pull.number &&
+    confirming.head === detail.headSha;
   const available = detail.merge?.methods ?? [];
   const method = available.includes(selected)
     ? selected
@@ -148,8 +152,7 @@ export function MergeControl({
           disabled={busy || loading || !!reason}
           onClick={() => {
             select(method);
-            setConfirmedHead(detail.headSha);
-            setConfirm(true);
+            setConfirming({ pull: detail.pull.number, head: detail.headSha });
           }}
         >
           {busy ? (
@@ -230,7 +233,12 @@ export function MergeControl({
           {error}
         </p>
       )}
-      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+      <AlertDialog
+        open={confirm}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -247,8 +255,9 @@ export function MergeControl({
             <AlertDialogAction
               disabled={busy || loading || !!reason}
               onClick={() => {
-                void merge(detail.pull.number, confirmedHead).then((result) => {
-                  if (!result.error) setConfirm(false);
+                if (!confirming) return;
+                void merge(confirming.pull, confirming.head).then((result) => {
+                  if (!result.error) setConfirming(null);
                 });
               }}
             >

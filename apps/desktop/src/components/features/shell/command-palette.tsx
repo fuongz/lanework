@@ -12,9 +12,9 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type BoardCard, matchesSearch } from "#/../shared/projects";
-import { listedProjects } from "#/components/shared/auth/local-mode";
+import { listedProjects } from "#/components/shared/auth/local-mode.utils";
 import { StatusIcon } from "#/components/shared/board/glyphs";
-import { RAIL_SPRING } from "#/components/shared/navigation/rail-hover";
+import { RAIL_SPRING } from "#/components/shared/navigation/rail-hover.constants";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import {
   Empty,

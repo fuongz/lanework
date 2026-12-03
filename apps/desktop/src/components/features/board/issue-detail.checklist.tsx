@@ -1,11 +1,11 @@
 import { Alert02Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { BoardCard, BoardChecklistItem } from "#/../shared/projects";
 import {
-  type BoardCard,
-  type BoardChecklistItem,
-  countChecklist,
-} from "#/../shared/projects";
+  SECTION_NAME,
+  sections,
+} from "#/components/features/board/issue-detail.checklist.utils";
 import { IssueSection } from "#/components/shared/board/issue-section";
 import { InlineMarkdown } from "#/components/shared/common/markdown-body";
 import { Checkbox } from "#/components/ui/checkbox";
@@ -14,34 +14,12 @@ import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
 import { IssueStreams, StreamKey } from "./issue-streams";
 
-export const SECTION_NAME: Record<string, string> = {
-  decisions: "Decisions",
-  verify: "Verify",
-};
-
 /** One box in the checklist's card: the control, then its words. */
 const ROW =
   "flex items-start gap-3 px-3.5 text-[13px] leading-relaxed transition-colors duration-500 motion-reduce:transition-none";
 
 /** How long the rows a move was refused over stay marked (FE-119/D3). */
 const FLASH_MS = 2400;
-
-/**
- * The checklist split into its sections, in the order they were written, each
- * carrying how far through it is.
- *
- * One function for the list and the rail's counters. A rail reading `3/7`
- * beside a section headed `4/7` is the kind of disagreement nobody thinks to
- * test for.
- */
-export function sections(items: BoardChecklistItem[]) {
-  return [...new Set(items.map((item) => item.section))].map((section) => {
-    const rows = items.filter((item) => item.section === section);
-    // A "pick ONE" group is one decision, made once any option is picked.
-    const { done, total } = countChecklist(rows);
-    return { section, rows, done, total };
-  });
-}
 
 /**
  * The rows in the order they were written, with each "pick ONE" group

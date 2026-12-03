@@ -12,11 +12,11 @@ import {
   useState,
 } from "react";
 import { ListSearch } from "#/components/shared/common/list-search";
+import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
   FILE_TREE_ICONS,
-  FileTypeIcon,
   TREE_ICON_TINT_CSS,
-} from "#/components/shared/diff/diff-icons";
+} from "#/components/shared/diff/diff-icons.constants";
 import {
   COMPACT_TREE_STYLE,
   FOLDER_ICON_CSS,
@@ -37,11 +37,6 @@ interface BrowserEntry {
   id: string;
   /** Slash-separated, no leading `/`: `.claude/skills/review/SKILL.md`. */
   path: string;
-}
-
-/** A path for the tree from one shown with `~`: `~/.claude/x` → `.claude/x`. */
-export function treePath(path: string): string {
-  return path.replace(/^~\//, "").replace(/^\/+/, "");
 }
 
 /** Every folder a path sits in, as the tree names folders: `a/`, `a/b/`. */

@@ -17,18 +17,9 @@ import { Switch } from "#/components/ui/switch";
 import { shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useRoutines } from "#/stores/routines";
-import {
-  describeSchedule,
-  duration,
-  fullTime,
-  untilTime,
-} from "./routine-format";
-import {
-  lastRun,
-  RoutineStateMark,
-  routineState,
-  shortUntil,
-} from "./routine-status";
+import { describeSchedule, duration, fullTime } from "./routine-format";
+import { RoutineStateMark } from "./routine-status";
+import { lastRun, routineState, shortUntil } from "./routine-status.utils";
 
 /** Re-draws every half minute, so "in 3 minutes" counts down. */
 export function useNow(every = 30_000): number {
@@ -38,14 +29,6 @@ export function useNow(every = 30_000): number {
     return () => window.clearInterval(timer);
   }, [every]);
   return now;
-}
-
-/** When it runs next, in words; or why it does not. */
-export function nextRunText(routine: Routine, now: number): string {
-  if (!routine.enabled) return "Paused";
-  if (!routine.nextRunAt)
-    return routine.schedule.kind === "once" ? "Done" : "Not scheduled";
-  return `Next ${untilTime(routine.nextRunAt, now)}`;
 }
 
 /** The enabled switch, on a row and on the detail's header. */

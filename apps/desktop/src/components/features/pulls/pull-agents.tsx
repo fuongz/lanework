@@ -7,10 +7,8 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import { Badge } from "#/components/ui/badge";
 import { shortAge } from "#/lib/relative-time";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";

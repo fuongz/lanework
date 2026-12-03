@@ -8,26 +8,22 @@ import {
 } from "#/components/shared/board/glyphs";
 import { LabelChip } from "#/components/shared/board/label-chip";
 import { LabelPicker } from "#/components/shared/board/label-picker";
+import { RAIL, RailGroup, Row } from "#/components/shared/board/properties";
 import {
   NONE,
   PRIORITY_LABEL,
-  RAIL,
-  RailGroup,
-  Row,
-} from "#/components/shared/board/properties";
+} from "#/components/shared/board/properties.constants";
 import { MarkdownEditor } from "#/components/shared/common/markdown-editor";
 import {
-  Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
 } from "#/components/shared/navigation/select";
 import {
   WINDOW_TITLE,
   WindowTitlebar,
 } from "#/components/shared/navigation/window-titlebar";
 import { Button } from "#/components/ui/button";
+import { Select, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { categoryOf, columnOf } from "#/lib/board-view";
 import { parseIssueSearch } from "#/lib/issue-search";
 import { useBoard } from "#/stores/board";

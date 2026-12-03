@@ -2,7 +2,7 @@ import { Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
 import { HarnessAccountRow } from "#/components/shared/agents/harness-account";
-import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
+import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import { TextSkeleton } from "#/components/shared/loading/skeletons";
 import {
   SettingsCard,

@@ -6,6 +6,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { cardPrefill } from "#/components/features/github-issues/github-issue-detail.utils";
 import { githubLink } from "#/components/shared/common/github-link";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { UserAvatar } from "#/components/shared/common/user-avatar";
@@ -16,31 +17,9 @@ import { pageOf, useGitHubIssues } from "#/stores/github-issues";
 import {
   formatRepoRef,
   type GitHubIssueComment,
-  type GitHubIssueDetail as IssueDetail,
   type PullAuthor,
 } from "../../../../shared/git";
 import { GitHubIssuesProblemState } from "./github-issue-row.problem";
-
-/**
- * What "Create card from issue" fills the New issue form with.
- *
- * The issue's link goes first in the body, so the card still points at its
- * source after somebody rewrites the rest. The body is the issue's own
- * markdown; the comments stay on GitHub.
- */
-export function cardPrefill(detail: IssueDetail): {
-  title: string;
-  body: string;
-} {
-  const source = `[${formatRepoRef(detail.repo)}#${detail.issue.number}](${detail.issue.url})`;
-  const body = detail.body.trim();
-  return {
-    title: detail.issue.title,
-    body: body
-      ? `From GitHub issue ${source}\n\n${body}`
-      : `From GitHub issue ${source}`,
-  };
-}
 
 /** The moment, spelled out, with the exact one in the tooltip. */
 function When({ at }: { at: string }) {

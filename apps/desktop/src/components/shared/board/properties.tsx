@@ -6,22 +6,6 @@
 // page where it is edited is the drift a person notices first.
 
 /**
- * The value that means "this field is deliberately empty".
- *
- * NOTE: A sentinel, not `""`. An empty string is how a Select says "nothing is
- * selected", so using it for the real choice "this card has no category"
- * renders the trigger blank instead of saying so.
- */
-export const NONE = "__none__";
-
-export const PRIORITY_LABEL: Record<string, string> = {
-  [NONE]: "No priority",
-  high: "High",
-  medium: "Medium",
-  low: "Low",
-};
-
-/**
  * One row of the properties panel: what it is on the left, what it says on the
  * right.
  *

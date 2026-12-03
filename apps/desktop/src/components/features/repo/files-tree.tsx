@@ -36,7 +36,7 @@ import {
 import {
   FILE_TREE_ICONS,
   TREE_ICON_TINT_CSS,
-} from "#/components/shared/diff/diff-icons";
+} from "#/components/shared/diff/diff-icons.constants";
 import {
   COMPACT_TREE_STYLE,
   FOLDER_ICON_CSS,

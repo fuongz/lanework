@@ -23,7 +23,7 @@ import {
   BranchChip,
   ChipDivider,
 } from "#/components/shared/git/branch-chip";
-import { replyDraft } from "#/components/shared/pulls/github-comment";
+import { replyDraft } from "#/components/shared/pulls/github-comment.utils";
 import { MergeControl } from "#/components/shared/pulls/merge-control";
 import { checksLabel, checksTone } from "#/components/shared/pulls/pull-state";
 import { Skeleton } from "#/components/ui/skeleton";

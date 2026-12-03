@@ -6,10 +6,9 @@ import {
 } from "#/components/shared/board/glyphs";
 import { LabelChip } from "#/components/shared/board/label-chip";
 import { LabelPicker } from "#/components/shared/board/label-picker";
-import { Avatar, memberOf } from "#/components/shared/board/people";
+import { Avatar } from "#/components/shared/board/people";
+import { memberOf } from "#/components/shared/board/people.utils";
 import {
-  NONE,
-  PRIORITY_LABEL,
   RAIL,
   RailGroup,
   RailProgress,
@@ -17,30 +16,27 @@ import {
   Row,
 } from "#/components/shared/board/properties";
 import {
-  Select,
+  NONE,
+  PRIORITY_LABEL,
+} from "#/components/shared/board/properties.constants";
+import {
   SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
 } from "#/components/shared/navigation/select";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
+import { Select, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { categoryOf, columnOf } from "#/lib/board-view";
 import { useBoard } from "#/stores/board";
 import { presenceKind } from "#/stores/board-presence";
-import {
-  SECTION_NAME,
-  sections,
-  useChecklistTicks,
-} from "./issue-detail.checklist";
+import { useChecklistTicks } from "./issue-detail.checklist";
+import { SECTION_NAME, sections } from "./issue-detail.checklist.utils";
 
 /**
  * A moment in the rail: the day and the time of day.

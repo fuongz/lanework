@@ -79,10 +79,9 @@ export function useStopShortcut({
     return () => window.removeEventListener("keydown", onKey);
   }, [live, running, onClose]);
 
-  // The agent ended by itself: nothing left to stop.
-  useEffect(() => {
-    if (!live) setAsking(false);
-  }, [live]);
+  // The agent ended by itself: nothing left to stop. Shut while rendering,
+  // so the question never paints for a frame after the agent is gone.
+  if (!live && asking) setAsking(false);
 
   const stop = () => {
     setAsking(false);

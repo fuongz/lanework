@@ -1,6 +1,6 @@
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
+import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import { useHarness } from "#/stores/harness";
 import { CLI_MINIMUMS, type HarnessAgent } from "../../../../shared/harness";
 

@@ -8,10 +8,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { motion } from "motion/react";
 import { useCallback } from "react";
 import type { TerminalSession } from "#/../shared/terminal";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import { Badge } from "#/components/ui/badge";
 import { cn } from "#/lib/utils";
 

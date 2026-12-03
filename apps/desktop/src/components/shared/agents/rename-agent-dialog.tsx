@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AGENT_NAME_MAX, type AgentSession } from "#/../shared/terminal";
-import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,
@@ -31,17 +31,35 @@ export function RenameAgentDialog({
   session: AgentSession | null;
   onClose: () => void;
 }) {
+  return (
+    <Dialog open={session !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <RenameForm project={project} session={session} onClose={onClose} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * NOTE: mounted under the dialog's popup, which unmounts when it closes, so
+ * each opening starts a fresh field holding the name the row shows.
+ * `session` turns null while the dialog animates shut.
+ */
+function RenameForm({
+  project,
+  session,
+  onClose,
+}: {
+  project: string;
+  session: AgentSession | null;
+  onClose: () => void;
+}) {
   const rename = useAgentSessions((state) => state.rename);
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(() =>
+    !session || session.title === session.cliTitle ? "" : session.title,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // A fresh field every time it opens, holding the name the row shows.
-  useEffect(() => {
-    if (!session) return;
-    setValue(session.title === session.cliTitle ? "" : session.title);
-    setError(null);
-  }, [session]);
 
   const save = async () => {
     if (!session) return;
@@ -58,47 +76,43 @@ export function RenameAgentDialog({
   };
 
   return (
-    <Dialog open={session !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Rename session</DialogTitle>
-            <DialogDescription>
-              The name is kept in Lanework only.{" "}
-              {session
-                ? `${TERMINAL_KIND_LABELS[session.agent]} keeps its own; leave this empty to use it again.`
-                : null}
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            autoFocus
-            aria-label="Session name"
-            value={value}
-            maxLength={AGENT_NAME_MAX}
-            placeholder={session?.cliTitle}
-            onChange={(event) => setValue(event.target.value)}
-          />
-          {error && (
-            <p role="alert" className="text-destructive text-xs">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Rename session</DialogTitle>
+        <DialogDescription>
+          The name is kept in Lanework only.{" "}
+          {session
+            ? `${TERMINAL_KIND_LABELS[session.agent]} keeps its own; leave this empty to use it again.`
+            : null}
+        </DialogDescription>
+      </DialogHeader>
+      <Input
+        autoFocus
+        aria-label="Session name"
+        value={value}
+        maxLength={AGENT_NAME_MAX}
+        placeholder={session?.cliTitle}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      {error && (
+        <p role="alert" className="text-destructive text-xs">
+          {error}
+        </p>
+      )}
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

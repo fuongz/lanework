@@ -5,12 +5,8 @@
 // service accepts any tag, imports bring over tags nobody has coloured, and a
 // chip that appeared only for known labels would hide data the board stores.
 import type { BoardLabel } from "#/../shared/projects";
+import { labelOf } from "#/components/shared/board/label-chip.utils";
 import { cn } from "#/lib/utils";
-
-export const labelOf = (
-  labels: BoardLabel[],
-  tag: string,
-): BoardLabel | undefined => labels.find((label) => label.key === tag);
 
 /**
  * A tone as the dot's colour.

@@ -4,7 +4,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import type { HarnessAgent } from "#/../shared/harness";
 import type { Project } from "#/../shared/projects";
-import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
+import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import { WindowTitlebar } from "#/components/shared/navigation/window-titlebar";
 import { SettingsScope } from "#/components/shared/settings/settings-scope";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";

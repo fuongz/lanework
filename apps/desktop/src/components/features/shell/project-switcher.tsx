@@ -13,19 +13,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "#/../shared/projects";
 import type { TerminalSession } from "#/../shared/terminal";
-import {
-  LocalBadge,
-  listedProjects,
-} from "#/components/shared/auth/local-mode";
+import { LocalBadge } from "#/components/shared/auth/local-mode";
+import { listedProjects } from "#/components/shared/auth/local-mode.utils";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
 import { CreateProjectDialog } from "#/components/shared/projects/create-project-dialog";
 import { ProjectTile } from "#/components/shared/projects/project-tile";
 import { RenameProjectDialog } from "#/components/shared/projects/rename-project-dialog";
 import { SourceFoldersDialog } from "#/components/shared/projects/source-folders-dialog";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   ContextMenu,
   ContextMenuContent,

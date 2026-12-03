@@ -38,7 +38,8 @@ import type {
   Reaction,
   ReactionCount,
 } from "../../../../shared/git";
-import { CommentReactions, toggledReactions } from "./github-comment.reactions";
+import { CommentReactions } from "./github-comment.reactions";
+import { toggledReactions } from "./github-comment.reactions.utils";
 
 /** A write's answer: the failure, ready to show, or nothing. */
 type Outcome = Promise<{ error?: string }>;
@@ -422,18 +423,4 @@ export function GitHubComment({
       )}
     </div>
   );
-}
-
-/**
- * What Reply puts in the comment box: the comment quoted, as GitHub's "Quote
- * reply" does, then a mention of who wrote it.
- */
-export function replyDraft(login: string | null, body: string): string {
-  const quoted = body
-    .trim()
-    .split("\n")
-    .slice(0, 8)
-    .map((line) => `> ${line}`)
-    .join("\n");
-  return `${quoted ? `${quoted}\n\n` : ""}${login ? `@${login} ` : ""}`;
 }

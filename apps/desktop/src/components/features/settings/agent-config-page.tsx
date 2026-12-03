@@ -13,8 +13,8 @@ import { AgentConfigPane } from "#/components/shared/settings/agent-config-edito
 import {
   FileBrowserLayout,
   FileBrowserTree,
-  treePath,
 } from "#/components/shared/settings/file-browser";
+import { treePath } from "#/components/shared/settings/file-browser.utils";
 import { Button } from "#/components/ui/button";
 import {
   Empty,

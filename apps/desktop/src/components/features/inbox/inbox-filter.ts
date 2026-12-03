@@ -3,7 +3,7 @@ import {
   FolderLibraryIcon,
   Notification03Icon,
 } from "@hugeicons/core-free-icons";
-import type { MenuField } from "#/components/shared/common/filter-menu";
+import type { MenuField } from "#/components/shared/common/filter-menu.utils";
 import type { NotificationEntry } from "../../../../shared/notification-history";
 
 // The notification center's Filter menu: what an entry is about, how it

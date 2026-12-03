@@ -15,8 +15,8 @@ import {
   FileBrowserLayout,
   FileBrowserPath,
   FileBrowserTree,
-  treePath,
 } from "#/components/shared/settings/file-browser";
+import { treePath } from "#/components/shared/settings/file-browser.utils";
 import { SettingsHeader } from "#/components/shared/settings/settings-header";
 import { useAgentSetup } from "#/components/shared/settings/use-agent-setup";
 import { Alert, AlertDescription } from "#/components/ui/alert";

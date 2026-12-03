@@ -212,13 +212,20 @@ function NotificationCenter({
   // What was unread when this opening first showed it. Opening reads what it
   // shows, so main has it read at once; the dot stays while it is open, to
   // say what is new since last time.
+  // NOTE: Collected while rendering, so the first frame of a new list
+  // already has its dots; telling main they are read is the effect's part.
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  const [seen, setSeen] = useState<typeof entries>(null);
+  if (entries !== seen) {
+    setSeen(entries);
+    const unread = (entries ?? []).filter((entry) => !entry.read);
+    if (unread.length > 0)
+      setFresh((before) => new Set([...before, ...unread.map((e) => e.id)]));
+  }
   useEffect(() => {
     if (!entries) return;
     const unread = entries.filter((entry) => !entry.read).map((e) => e.id);
-    if (unread.length === 0) return;
-    setFresh((before) => new Set([...before, ...unread]));
-    markNotificationsRead(unread);
+    if (unread.length > 0) markNotificationsRead(unread);
   }, [entries]);
 
   const isUnread = (entry: NotificationEntry) =>

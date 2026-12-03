@@ -20,7 +20,8 @@ import { PriorityIcon, StatusIcon } from "#/components/shared/board/glyphs";
 import { DeleteIssueDialog } from "#/components/shared/board/issue-menu";
 import { IssueSection } from "#/components/shared/board/issue-section";
 import { LabelChip } from "#/components/shared/board/label-chip";
-import { Avatar, memberOf } from "#/components/shared/board/people";
+import { Avatar } from "#/components/shared/board/people";
+import { memberOf } from "#/components/shared/board/people.utils";
 import {
   IssueDetailSkeleton,
   PropertiesSkeleton,
@@ -75,10 +76,10 @@ export function IssueDetail() {
   const narrow = useNarrow(pane);
   // Narrow, the rail floats over the card instead of taking 288px from it,
   // and is shut until asked for: the remembered "open" is for a wide pane.
+  // NOTE: Widening shuts it while rendering, so narrowing again later starts
+  // shut rather than reopening the float left from before.
   const [floating, setFloating] = useState(false);
-  useEffect(() => {
-    if (!narrow) setFloating(false);
-  }, [narrow]);
+  if (!narrow && floating) setFloating(false);
   useEffect(() => {
     if (!floating) return;
     const onKey = (event: KeyboardEvent) => {

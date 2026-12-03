@@ -23,12 +23,14 @@ import {
   SettingsCard,
 } from "#/components/shared/settings/settings-page";
 import {
-  TRUST_AGENTS,
-  TRUST_NAME,
-  type TrustAgent,
   type TrustAsk,
   TrustDialog,
 } from "#/components/shared/settings/trust-dialog";
+import {
+  TRUST_AGENTS,
+  TRUST_NAME,
+  type TrustAgent,
+} from "#/components/shared/settings/trust-dialog.constants";
 import {
   useProjectTrust,
   useRepoTrust,

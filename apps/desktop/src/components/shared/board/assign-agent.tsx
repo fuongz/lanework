@@ -26,10 +26,8 @@ import {
 } from "#/../shared/terminal";
 import { useCardAgents } from "#/components/shared/board/card-agents";
 import { InlineMarkdown } from "#/components/shared/common/markdown-body";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   AlertDialog,
   AlertDialogCancel,

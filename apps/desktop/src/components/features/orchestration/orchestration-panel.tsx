@@ -14,7 +14,7 @@ import type {
   Turn,
 } from "#/../shared/conversation";
 import type { OrchestrationRun, TeamLead } from "#/../shared/orchestration";
-import { durationText } from "#/components/shared/agents/facts";
+import { durationText } from "#/components/shared/agents/facts.utils";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { useModels } from "#/components/shared/conversation/composer.models";
@@ -28,7 +28,6 @@ import {
   planningPrompt,
   proposalId,
   repairPrompt,
-  visibleText,
   visibleTurns,
 } from "#/lib/orchestration-prompt";
 import { cn } from "#/lib/utils";
@@ -36,8 +35,6 @@ import { withLiveContext } from "#/stores/conductor-context";
 import { proposalRun, useProposalEdits } from "./orchestration-panel.store";
 import { ProposalCard } from "./proposal-card";
 import { RunPanel } from "./run-panel";
-
-export { visibleText as orchestrationText };
 
 type Send = (
   text: string,
@@ -102,9 +99,9 @@ export function useOrchestration({
   const landed = pending
     ? proposals.some((proposal) => proposal.id === pending.id)
     : false;
-  useEffect(() => {
-    if (landed) setPending(null);
-  }, [landed]);
+  // NOTE: Dropped while rendering once its proposal lands, not derived: a
+  // later re-read of the transcript must not bring the planning card back.
+  if (landed) setPending(null);
 
   const orchestrate = useCallback(
     async (

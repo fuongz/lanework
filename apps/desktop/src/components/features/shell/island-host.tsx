@@ -11,12 +11,14 @@ import {
   ISLAND_HOST,
   ISLAND_HOST_TOP,
   ISLAND_LEAVE_MS,
-  ISLAND_MORPH,
   ISLAND_PANEL_RADIUS,
   ISLAND_PILL_RADIUS,
   ISLAND_SURFACE,
-  ISLAND_SWAP,
 } from "#/components/shared/agents/harness-island";
+import {
+  ISLAND_MORPH,
+  ISLAND_SWAP,
+} from "#/components/shared/agents/harness-island.constants";
 import { cn } from "#/lib/utils";
 import {
   type IslandContent,

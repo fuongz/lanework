@@ -120,6 +120,16 @@ function AuthorAvatar({
   );
 }
 
+/** The Git view's draft as the dialog's two fields: first line, then the rest. */
+function splitDraft(draft: string): { summary: string; description: string } {
+  const cut = draft.indexOf("\n");
+  if (cut === -1) return { summary: draft.trim(), description: "" };
+  return {
+    summary: draft.slice(0, cut).trim(),
+    description: draft.slice(cut + 1).trim(),
+  };
+}
+
 /**
  * Commit from anywhere, the way a Git client's commit panel reads: a summary
  * beside the author, a description with co-authors under it, and one button
@@ -159,14 +169,18 @@ export function CommitDialog({
 
   // Each opening starts from the Git view's box, if it holds a draft: its
   // first line is the summary, the rest the description.
-  useEffect(() => {
-    if (!open) return;
-    const draft = useWorktree.getState().message;
-    const cut = draft.indexOf("\n");
-    setSummary((cut === -1 ? draft : draft.slice(0, cut)).trim());
-    setDescription(cut === -1 ? "" : draft.slice(cut + 1).trim());
-    setCoAuthors([]);
-  }, [open]);
+  // NOTE: Seeded while rendering, on the render that opens it, so the
+  // dialog never paints a frame with the last opening's text.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      const draft = splitDraft(useWorktree.getState().message);
+      setSummary(draft.summary);
+      setDescription(draft.description);
+      setCoAuthors([]);
+    }
+  }
 
   // Read once per project and kept: who is committing rarely changes while
   // the app runs.

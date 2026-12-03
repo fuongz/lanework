@@ -36,10 +36,8 @@ import {
 import { canLead } from "#/../shared/orchestration";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
-import {
-  ContextButton,
-  contextCostNote,
-} from "#/components/shared/agents/conversation-facts";
+import { ContextButton } from "#/components/shared/agents/conversation-facts";
+import { contextCostNote } from "#/components/shared/agents/conversation-facts.utils";
 import { RenameAgentDialog } from "#/components/shared/agents/rename-agent-dialog";
 import { useConversationFacts } from "#/components/shared/agents/use-agent-facts";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
@@ -51,12 +49,12 @@ import {
   type Unqueued,
 } from "#/components/shared/conversation/composer";
 import {
-  ConductorNames,
-  promptLines,
   type TurnHandlers,
   TurnView,
   UserBubble,
 } from "#/components/shared/conversation/turn-view";
+import { ConductorNames } from "#/components/shared/conversation/turn-view.context";
+import { promptLines } from "#/components/shared/conversation/turn-view.utils";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
 import {
   type TrustAsk,
@@ -91,6 +89,7 @@ import {
   conductorTurn,
   lastConductorContext,
   lastContextFiles,
+  visibleText as orchestrationText,
   readConductorEnvelope,
   readEnvelope,
 } from "#/lib/orchestration-prompt";
@@ -119,7 +118,6 @@ import {
   AwaitingProposal,
   LeadRuns,
   OrchestrationPanel,
-  orchestrationText,
   RunsAfterTurn,
   useAwaitingProposal,
   useOrchestration,
@@ -146,10 +144,10 @@ import { RollingText } from "./conversation-view.rolling";
 import { useStopShortcut } from "./conversation-view.stop";
 import {
   ContextCostNotice,
-  freshContextEstimate,
   ModelSwitchDialog,
   useWrapUp,
 } from "./conversation-view.wrap";
+import { freshContextEstimate } from "./conversation-view.wrap.utils";
 import { FileOpenerProvider } from "./file-opener";
 import { JobCapsules } from "./job-capsules";
 import { MessageQueue } from "./message-queue";
@@ -745,8 +743,13 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     };
   }, [toBottom, locate]);
 
-  /** A folded prompt the TOC jumped to: scrolled to once it is drawn. */
-  const [pendingJump, setPendingJump] = useState<string | null>(null);
+  /**
+   * A folded prompt the TOC jumped to: scrolled to once it is drawn.
+   *
+   * NOTE: A ref, not state. Only the scroll after the unfold commits reads
+   * it, so holding it in state cost a render that drew nothing new.
+   */
+  const pendingJump = useRef<string | null>(null);
   const jump = useCallback(
     (turnId: string) => {
       const node = anchors.current.get(turnId);
@@ -761,18 +764,19 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
       while ((compactions[compactions.length - 1 - count] ?? 0) > index)
         count++;
       setUnfolded({ id, count });
-      setPendingJump(turnId);
+      pendingJump.current = turnId;
     },
     [shown, compactions, revealed, id],
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` changes once the unfolded turns are drawn.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` changes once the unfolded turns are drawn, and `unfolded` on every jump.
   useEffect(() => {
-    if (!pendingJump) return;
-    const node = anchors.current.get(pendingJump);
+    const turnId = pendingJump.current;
+    if (!turnId) return;
+    const node = anchors.current.get(turnId);
     if (!node) return;
-    setPendingJump(null);
+    pendingJump.current = null;
     node.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [pendingJump, visible]);
+  }, [visible, unfolded]);
 
   // ─── Actions ──────────────────────────────────────────────────────────────
   const answer = useCallback(
@@ -993,9 +997,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
    * handoff, as the picked model is still another agent's than the read's.
    */
   const [switchedTo, setSwitchedTo] = useState<ConversationAgent | null>(null);
-  useEffect(() => {
-    if (switchedTo && agent === switchedTo) setSwitchedTo(null);
-  }, [agent, switchedTo]);
+  // Caught up: dropped while rendering, as the read lands.
+  if (switchedTo && agent === switchedTo) setSwitchedTo(null);
 
   /**
    * The message continues the thread on the picked model's agent IN PLACE

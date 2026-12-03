@@ -2,7 +2,7 @@ import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "@tanstack/react-router";
 import type { HarnessAgent, HarnessInfo } from "#/../shared/harness";
-import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
+import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import { SettingsCard } from "#/components/shared/settings/settings-page";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Badge } from "#/components/ui/badge";

@@ -8,14 +8,6 @@ import { Opencode } from "#/components/ui/svgs/opencode";
 import { OpencodeDark } from "#/components/ui/svgs/opencodeDark";
 import { cn } from "#/lib/utils";
 
-/** What the + menu calls each kind, and what an agent tab is named after. */
-export const TERMINAL_KIND_LABELS: Record<TerminalKind, string> = {
-  shell: "Terminal",
-  claude: "Claude",
-  codex: "Codex",
-  opencode: "OpenCode",
-};
-
 /**
  * The mark for a kind of tab: a terminal glyph, or the agent's own.
  *

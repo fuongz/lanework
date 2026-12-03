@@ -37,9 +37,9 @@ import {
 import { harnessDisabledMessage } from "#/../shared/harness-enabled";
 import {
   AccountSubmenu,
-  accountName,
   type InstanceChoice,
 } from "#/components/shared/accounts/instance-picker";
+import { accountName } from "#/components/shared/accounts/instance-picker.utils";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   DropdownMenu,
@@ -62,7 +62,7 @@ import { Switch } from "#/components/ui/switch";
 import { cn } from "#/lib/utils";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { isModelOffered, usePreferences } from "#/stores/preferences";
-import { handoffAgent } from "./composer.limit";
+import { handoffAgent } from "./composer.limit.utils";
 import { arrangeModels, useModels } from "./composer.models";
 
 /** A pill in the composer's bottom row. */

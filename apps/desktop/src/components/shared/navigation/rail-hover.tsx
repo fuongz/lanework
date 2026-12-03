@@ -1,17 +1,10 @@
 import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { RAIL_SPRING } from "#/components/shared/navigation/rail-hover.constants";
 import { cn } from "#/lib/utils";
 
 /** The class every rail row carries, so the hover can find the row it is on. */
 export const RAIL_ROW = "rail-row";
-
-/** How the rail's hover slides between rows; the ⌘K palette's too. */
-export const RAIL_SPRING = {
-  type: "spring",
-  stiffness: 900,
-  damping: 50,
-  mass: 0.4,
-} as const;
 
 interface Box {
   x: number;

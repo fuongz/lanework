@@ -76,7 +76,8 @@ import {
 } from "./composer.editor";
 import { HarnessOffNote } from "./composer.harness-off";
 import { known, looked, remember } from "./composer.known";
-import { handoffAgent, LimitTab, useUsageLimit } from "./composer.limit";
+import { LimitTab, useUsageLimit } from "./composer.limit";
+import { handoffAgent } from "./composer.limit.utils";
 import { AttachMenu, ModelMenu, PermissionMenu } from "./composer.menus";
 import { QuotesTab } from "./composer.quotes";
 
@@ -801,27 +802,21 @@ export const Composer = forwardRef<
   // row under them. A wrapped line stacks it too; it unstacks once the text
   // is shorter than where it wrapped (or loses its line break), so the
   // widening it causes cannot flip it back and forth.
-  const [stacked, setStacked] = useState(false);
-  const wrappedAt = useRef<number | null>(null);
+  const multiline = shown.includes("\n");
+  /** The length the words wrapped at, measured while on one row. */
+  const [wrappedAt, setWrappedAt] = useState<number | null>(null);
+  // NOTE: a line break, or text shorter than the wrap, forgets the wrap in
+  // this render, so the row is never drawn stale first.
+  if (wrappedAt !== null && (multiline || shown.length < wrappedAt))
+    setWrappedAt(null);
+  const stacked =
+    multiline || (wrappedAt !== null && shown.length >= wrappedAt);
+  // Measured before paint: only the DOM knows whether one row still fits.
   useLayoutEffect(() => {
-    if (shown.includes("\n")) {
-      wrappedAt.current = null;
-      setStacked(true);
-      return;
-    }
-    if (stacked) {
-      if (wrappedAt.current === null || shown.length < wrappedAt.current) {
-        wrappedAt.current = null;
-        setStacked(false);
-      }
-      return;
-    }
+    if (stacked) return;
     const box = root.current?.querySelector<HTMLElement>('[role="textbox"]');
     // One line of 14px text at leading-relaxed, with its padding, is 36px.
-    if (box && box.scrollHeight > 48) {
-      wrappedAt.current = shown.length;
-      setStacked(true);
-    }
+    if (box && box.scrollHeight > 48) setWrappedAt(shown.length);
   }, [shown, stacked]);
 
   useImperativeHandle(ref, () => ({
@@ -1341,9 +1336,8 @@ export const Composer = forwardRef<
         : "mic";
   const reduceMotion = useReducedMotion() ?? false;
   // The menu goes with the row it hangs from: closed, not reopened later.
-  useEffect(() => {
-    if (suspended || dictating) setModelMenu(false);
-  }, [suspended, dictating]);
+  // NOTE: closed in this render, so it is never drawn over a hidden row.
+  if (modelMenu && (suspended || dictating)) setModelMenu(false);
 
   if (agent && !enabledHarnesses[agent])
     return <HarnessOffNote agent={agent} />;

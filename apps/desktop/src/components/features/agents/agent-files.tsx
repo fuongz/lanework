@@ -15,8 +15,8 @@ import type {
   AgentFileTouch,
   TerminalAgent,
 } from "#/../shared/terminal";
-import { linesFact } from "#/components/shared/agents/conversation-facts";
-import { splitPath } from "#/components/shared/diff/diff-file-header";
+import { linesFact } from "#/components/shared/agents/conversation-facts.utils";
+import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
   buildTree,
@@ -264,12 +264,16 @@ export function AgentFilesButton({
   }, [project, agent, id]);
 
   // Another conversation: nothing of the last one's stays on screen.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new conversation
-  useEffect(() => {
+  // NOTE: Reset while rendering, not in an effect, so the last one's files
+  // never paint for a frame under the new one.
+  const conversationKey = `${project}\n${agent}\n${id}`;
+  const [shownFor, setShownFor] = useState(conversationKey);
+  if (shownFor !== conversationKey) {
+    setShownFor(conversationKey);
     setFound(null);
     setError(null);
     setShut(new Set());
-  }, [project, agent, id]);
+  }
 
   // On a turn opening or closing too: one that closed may have edited more.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `working` is the cue

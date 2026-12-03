@@ -31,12 +31,19 @@ export function CommentBox({
   const postComment = usePulls((state) => state.postComment);
 
   // Appended, never replacing: a half-written reply survives quoting another
-  // comment into it.
+  // comment into it. Appended while rendering, so the quote is in the box on
+  // the frame it gets focus; scrolling and focusing are the effect's part.
+  // Starts empty, so a quote already there on mount is appended too.
+  const [quoted, setQuoted] = useState<typeof reply>(null);
+  if (reply !== quoted) {
+    setQuoted(reply);
+    if (reply)
+      setBody((text) =>
+        text.trim() ? `${text.trimEnd()}\n\n${reply.text}` : reply.text,
+      );
+  }
   useEffect(() => {
     if (!reply) return;
-    setBody((text) =>
-      text.trim() ? `${text.trimEnd()}\n\n${reply.text}` : reply.text,
-    );
     const box = field.current;
     if (!box) return;
     box.scrollIntoView({ block: "center", behavior: "smooth" });

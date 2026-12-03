@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { TerminalAgent } from "#/../shared/terminal";
-import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
+import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import { TextSkeleton } from "#/components/shared/loading/skeletons";
 import {
   SETTINGS_BUTTON,

@@ -90,8 +90,15 @@ const IDLE: ConductorStatus = {
  */
 function useWaitingPermissions(project: string): ReadonlySet<string> {
   const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
+  // NOTE: Another project starts empty, reset while rendering: the last
+  // one's waits never paint under the new project. Only the subscription is
+  // an effect.
+  const [waitingFor, setWaitingFor] = useState(project);
+  if (waitingFor !== project) {
+    setWaitingFor(project);
     setWaiting(new Set());
+  }
+  useEffect(() => {
     const surface = window.desktop?.conversation;
     if (!surface) return;
     return surface.onEvent((event) => {

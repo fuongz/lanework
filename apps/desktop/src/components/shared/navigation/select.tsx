@@ -6,8 +6,6 @@ import {
 import { cn } from "#/lib/utils";
 import { RAIL_ROW, RailHover } from "./rail-hover";
 
-export * from "#/components/ui/select";
-
 /** App-wide hover animation, composed outside the registry-owned primitive. */
 export function SelectContent({
   children,

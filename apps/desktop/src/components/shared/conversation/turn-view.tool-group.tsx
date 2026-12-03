@@ -28,10 +28,8 @@ import type {
   ToolKind,
   ToolOutput,
 } from "#/../shared/conversation";
-import {
-  ImageThumb,
-  ImageViewerContext,
-} from "#/components/shared/common/markdown-body";
+import { ImageThumb } from "#/components/shared/common/markdown-body";
+import { ImageViewerContext } from "#/components/shared/common/markdown-body.context";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Badge } from "#/components/ui/badge";
@@ -589,12 +587,10 @@ export const ToolGroup = memo(function ToolGroup({
   // It opens by itself as its calls start and folds as they end, while the
   // turn streams: those moves, and any while it runs, are not eased. Only a
   // click of the reader's, once it is quiet, eases the height.
-  const [clicked, setClicked] = useState(false);
-  useEffect(() => {
-    // `running` flipped: the fold that follows is the group's own.
-    void running;
-    setClicked(false);
-  }, [running]);
+  // NOTE: the click remembers what `running` was; once that flips, the fold
+  // that follows is the group's own, read so in the same render.
+  const [clickedWhile, setClickedWhile] = useState<boolean | null>(null);
+  const clicked = clickedWhile === running;
   const atOnce = running || !clicked;
   const failed = calls.some((call) => call.error);
   const live = running && calls.some((call) => call.output === null);
@@ -610,7 +606,7 @@ export const ToolGroup = memo(function ToolGroup({
     <Collapsible.Root
       open={open}
       onOpenChange={(next) => {
-        setClicked(true);
+        setClickedWhile(running);
         setChosen(next);
       }}
       className="flex min-w-0 flex-col"

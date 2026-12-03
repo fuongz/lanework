@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Project } from "#/../shared/projects";
+import { isMovedProject } from "#/components/shared/auth/local-mode.utils";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import {
@@ -20,41 +21,7 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
-import { isLocalProject, useSession } from "#/stores/session";
-
-// Everything a local board shows that a cloud one does not: the badge, the
-// one-click move to the account (FE-52/D7a), and the way back to signing in
-// (FE-52/D5).
-//
-// One file so the switcher, the rail, Settings → Projects and the board
-// itself all say "Local" the same way: a quiet outline badge, the app's own,
-// never a new colour.
-
-/** A synced local board: read-only, pointing at the cloud board (FE-52/D7a). */
-export function isMovedProject(
-  project: Pick<Project, "origin" | "movedTo"> | null | undefined,
-): boolean {
-  return isLocalProject(project) && !!project?.movedTo;
-}
-
-/**
- * The projects a picker lists (FE-142): a synced local board is left out once
- * the cloud board it moved to is on the list, so one board never shows twice.
- * Signed out, its cloud board is not listed, and it stays. The active one
- * always stays, so the picker never loses the project on screen.
- */
-export function listedProjects(
-  projects: Project[],
-  activeId: string | null = null,
-): Project[] {
-  const ids = new Set(projects.map((project) => project.id));
-  return projects.filter(
-    (project) =>
-      !isMovedProject(project) ||
-      project.id === activeId ||
-      !ids.has(project.movedTo ?? null),
-  );
-}
+import { useSession } from "#/stores/session";
 
 /**
  * The "Local" badge: saved on this machine only.

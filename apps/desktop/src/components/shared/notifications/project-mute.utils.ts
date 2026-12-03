@@ -1,0 +1,31 @@
+import {
+  isProjectMuted,
+  type ProjectNotificationPrefs,
+} from "../../../../shared/notifications";
+
+// Quick Mute (FE-201/D6): mute a project's banners for a while, or until
+// resumed, from the rail and the Inbox. A muted project still fills its
+// Inbox; only the OS banner is silenced.
+
+/**
+ * How long a project stays muted, in words: "Muted until you resume" or
+ * "Muted until 3:45 PM" (with the day when it is not today). Null when it is
+ * not muted.
+ */
+export function mutedLabel(
+  prefs: ProjectNotificationPrefs | undefined,
+  now: number,
+): string | null {
+  if (!isProjectMuted(prefs, now)) return null;
+  const until = prefs?.mutedUntil;
+  if (typeof until !== "number") return "Muted until you resume";
+  const end = new Date(until);
+  const time = end.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  if (end.toDateString() === new Date(now).toDateString())
+    return `Muted until ${time}`;
+  const day = end.toLocaleDateString(undefined, { weekday: "long" });
+  return `Muted until ${day} ${time}`;
+}

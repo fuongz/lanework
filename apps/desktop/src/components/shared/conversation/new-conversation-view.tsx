@@ -33,11 +33,8 @@ import { useAgentSessions } from "#/stores/agent-sessions";
 import { useBoard } from "#/stores/board";
 import { withLiveContext } from "#/stores/conductor-context";
 import { useNewChats } from "#/stores/new-chats";
-import {
-  BoardPicks,
-  ConductorPicks,
-  cardPrompt,
-} from "./new-conversation-view.picks";
+import { BoardPicks, ConductorPicks } from "./new-conversation-view.picks";
+import { cardPrompt } from "./new-conversation-view.picks.utils";
 import { conductorFirstTurn, startConversation } from "./start-conversation";
 
 const ROUTE = "/_app/w/$slug/agents/chat/new" as const;

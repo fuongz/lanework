@@ -3,10 +3,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import art from "#/components/features/shell/sync-banner-art.jpg";
-import {
-  isMovedProject,
-  SignInButton,
-} from "#/components/shared/auth/local-mode";
+import { SignInButton } from "#/components/shared/auth/local-mode";
+import { isMovedProject } from "#/components/shared/auth/local-mode.utils";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,

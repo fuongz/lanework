@@ -10,10 +10,8 @@ import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
 import { RenameAgentDialog } from "#/components/shared/agents/rename-agent-dialog";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   AlertDialog,
   AlertDialogAction,

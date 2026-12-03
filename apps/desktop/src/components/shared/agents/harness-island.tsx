@@ -5,8 +5,9 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { Transition } from "motion/react";
+
 import { type ReactNode, useEffect, useState } from "react";
+import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import { Button } from "#/components/ui/button";
 import { ClaudeAiIcon } from "#/components/ui/svgs/claudeAiIcon";
 import { CodexDark } from "#/components/ui/svgs/codexDark";
@@ -32,12 +33,6 @@ import {
   needsUpdate,
 } from "../../../../shared/harness";
 
-export const HARNESS_NAMES: Record<HarnessAgent, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-};
-
 /** How long "✓ Codex 0.163.0" stands before the island goes. */
 const DONE_MS = 2000;
 /**
@@ -46,23 +41,7 @@ const DONE_MS = 2000;
  * A pointer that slips off for a moment does not fold it.
  */
 export const ISLAND_LEAVE_MS = 220;
-/**
- * The pill-to-panel morph: low bounce, about half a second.
- *
- * A spring on a layout animation, so it re-targets from wherever it is when
- * the pointer changes its mind halfway.
- */
-export const ISLAND_MORPH: Transition = {
-  type: "spring",
-  bounce: 0.18,
-  duration: 0.45,
-};
-/** The content swap, faster than the container moves so it never squeezes. */
-export const ISLAND_SWAP: Transition = {
-  duration: 0.16,
-  // A strong ease-out: the new words are there at once, not eased in.
-  ease: [0.23, 1, 0.32, 1],
-};
+
 export const ISLAND_PILL_RADIUS = 14;
 export const ISLAND_PANEL_RADIUS = 24;
 /** The fixed strip an island floats in: top centre, over the title bar. */

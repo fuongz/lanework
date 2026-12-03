@@ -1,6 +1,6 @@
 // The Changes list's folder tree, shared with the agent view's Files list
 // (FE-39/D1): the same nesting, compacted chains and marks in both.
-import { splitPath } from "#/components/shared/diff/diff-file-header";
+import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
 import type {
   WorktreeFile,
   WorktreeFileStatus,

@@ -231,14 +231,23 @@ export function PatchView({
   );
 
   // Unfolding is part of the answer. Landing on a collapsed header would look
-  // exactly like a click that did nothing.
+  // exactly like a click that did nothing. NOTE: unfolded in the render that
+  // asks (or once its file arrives), so the file is never drawn folded first.
+  const focusId = focus ? idByPath.get(focus.path) : undefined;
+  const [unfoldedFor, setUnfoldedFor] = useState<{
+    focus: typeof focus;
+    id: string | undefined;
+  } | null>(null);
+  if (unfoldedFor?.focus !== focus || unfoldedFor.id !== focusId) {
+    setUnfoldedFor({ focus, id: focusId });
+    if (focusId !== undefined && collapsed[focusId] === true)
+      setCollapsed({ ...collapsed, [focusId]: false });
+  }
+  // The scroll alone stays an effect: it reaches into the virtualized view.
   useEffect(() => {
     if (!focus) return;
     const id = idByPath.get(focus.path);
     if (id === undefined) return;
-    setCollapsed((current) =>
-      current[id] === true ? { ...current, [id]: false } : current,
-    );
     view.current?.scrollTo({
       type: "item",
       id,

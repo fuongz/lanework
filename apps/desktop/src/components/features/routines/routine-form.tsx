@@ -5,7 +5,7 @@ import {
   GitBranchIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { effectiveKnobs } from "#/../shared/autonomy";
 import {
   agentOfModel,
@@ -608,6 +608,27 @@ function ScheduleEditor({
 }
 
 /**
+ * A new routine starts in the project's dial permission when it has one
+ * (PD-08), until the menu is used (`follow` off). The dial may land after
+ * the open, so it is read on every render rather than copied into the draft.
+ */
+function useDialDraft(
+  stored: Draft,
+  slug: string | null,
+  follow: boolean,
+): Draft {
+  const dial = useProjectAutonomy(slug);
+  const permission = follow && dial ? effectiveKnobs(dial).permission : null;
+  return useMemo(
+    () =>
+      permission
+        ? { ...stored, settings: { ...stored.settings, permission } }
+        : stored,
+    [stored, permission],
+  );
+}
+
+/**
  * New and Edit: one dialog. The prompt is written as in the chat's
  * composer, its model, permissions and workspace as pills under it. Save goes
  * through the check main applies, so what it sends is what main accepts.
@@ -627,22 +648,16 @@ export function RoutineForm({
   const id = useId();
   const create = useRoutines((state) => state.create);
   const save = useRoutines((state) => state.update);
-  const [draft, setDraft] = useState<Draft>(() =>
+  const [stored, setDraft] = useState<Draft>(() =>
     routine ? draftFrom(routine) : blankDraft(),
   );
-  // A new routine starts in the project's dial permission when it has
-  // one (PD-08), until the menu is used. The dial may land after the open.
   const slug = useRoutines((state) => state.slug);
-  const dial = useProjectAutonomy(routine ? null : slug);
   const [permissionPicked, setPermissionPicked] = useState(false);
-  const dialPermission = dial ? effectiveKnobs(dial).permission : null;
-  useEffect(() => {
-    if (routine || permissionPicked || !dialPermission) return;
-    setDraft((current) => ({
-      ...current,
-      settings: { ...current.settings, permission: dialPermission },
-    }));
-  }, [routine, permissionPicked, dialPermission]);
+  const draft = useDialDraft(
+    stored,
+    routine ? null : slug,
+    !routine && !permissionPicked,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A new form is not scolded before it is used: a field shows its problem

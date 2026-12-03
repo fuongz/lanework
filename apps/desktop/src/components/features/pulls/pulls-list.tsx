@@ -20,10 +20,8 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import {
-  FilterMenu,
-  type MenuField,
-} from "#/components/shared/common/filter-menu";
+import { FilterMenu } from "#/components/shared/common/filter-menu";
+import type { MenuField } from "#/components/shared/common/filter-menu.utils";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import { UserAvatar } from "#/components/shared/common/user-avatar";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";

@@ -6,15 +6,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
+import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
 import { FileTypeIcon } from "./diff-icons";
-
-/** A path split where the reader needs it: the directory, and the file. */
-export function splitPath(path: string): { dir: string; name: string } {
-  const cut = path.lastIndexOf("/");
-  return cut === -1
-    ? { dir: "", name: path }
-    : { dir: path.slice(0, cut + 1), name: path.slice(cut + 1) };
-}
 
 /**
  * Copy, with the tick that says it happened.

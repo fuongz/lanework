@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import type { PromptLine } from "#/components/shared/conversation/turn-view";
+import type { PromptLine } from "#/components/shared/conversation/turn-view.utils";
 import { cn } from "#/lib/utils";
 
 /** Fewer prompts than this and there is nothing to find: no rail (D5). */

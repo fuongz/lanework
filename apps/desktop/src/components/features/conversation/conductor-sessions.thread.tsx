@@ -12,12 +12,9 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { modelName, type ThreadPart } from "#/../shared/conversation";
 import type { AgentFacts } from "#/../shared/terminal";
-import { contextUse } from "#/components/shared/agents/conversation-facts";
-import {
-  ContextRing,
-  costText,
-  tokenText,
-} from "#/components/shared/agents/facts";
+import { contextUse } from "#/components/shared/agents/conversation-facts.utils";
+import { ContextRing } from "#/components/shared/agents/facts";
+import { costText, tokenText } from "#/components/shared/agents/facts.utils";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   PreviewCard,

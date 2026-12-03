@@ -1,7 +1,7 @@
 import { ViewIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { BoardCard } from "#/../shared/projects";
-import { personName } from "#/components/shared/board/people";
+import { personName } from "#/components/shared/board/people.utils";
 import { columnOf } from "#/lib/board-view";
 import { relativeTime } from "#/lib/relative-time";
 import { useBoard } from "#/stores/board";

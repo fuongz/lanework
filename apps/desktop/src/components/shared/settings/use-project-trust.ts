@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ProjectTrust } from "#/../shared/agent-setup";
 import type { RepoTrust } from "#/../shared/worktree";
-import type { TrustAgent } from "#/components/shared/settings/trust-dialog";
+import type { TrustAgent } from "#/components/shared/settings/trust-dialog.constants";
 import { ipcMessage } from "#/lib/ipc-error";
 
 /**

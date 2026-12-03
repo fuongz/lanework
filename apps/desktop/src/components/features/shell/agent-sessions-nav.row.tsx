@@ -14,24 +14,22 @@ import type {
   AgentSubagent,
   TerminalSession,
 } from "#/../shared/terminal";
+import { useStopBackgroundTask } from "#/components/shared/agents/background-tasks";
 import {
   backgroundCue,
   canStop,
   pidText,
   TASK_KIND_ICONS,
   taskLabel,
-  useStopBackgroundTask,
-} from "#/components/shared/agents/background-tasks";
+} from "#/components/shared/agents/background-tasks.utils";
 import {
   SessionPreviewCard,
   SessionPreviewTrigger,
 } from "#/components/shared/agents/session-preview-card";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   ContextMenu,
   ContextMenuContent,

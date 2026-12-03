@@ -18,21 +18,18 @@ import type {
   SubagentTranscript,
   TerminalAgent,
 } from "#/../shared/terminal";
+import { type Fact, Facts } from "#/components/shared/agents/facts";
 import {
   durationText,
-  type Fact,
-  Facts,
   modelLabel,
-} from "#/components/shared/agents/facts";
+} from "#/components/shared/agents/facts.utils";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import {
   WINDOW_TITLE,
   WindowTitlebar,
 } from "#/components/shared/navigation/window-titlebar";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import { WorkingMark } from "#/components/shared/terminal/working-mark";
 import { Alert, AlertDescription } from "#/components/ui/alert";
 import { Badge } from "#/components/ui/badge";

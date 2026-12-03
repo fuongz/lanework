@@ -9,7 +9,7 @@ import type {
 } from "#/../shared/conversation";
 import type { TeamLead } from "#/../shared/orchestration";
 import type { AgentSession } from "#/../shared/terminal";
-import { tokenText } from "#/components/shared/agents/facts";
+import { tokenText } from "#/components/shared/agents/facts.utils";
 import {
   conductorFirstTurn,
   startConversation,
@@ -45,7 +45,7 @@ import {
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useChatEngines } from "#/stores/chat-engines";
 import { withLiveContext } from "#/stores/conductor-context";
-import { FRESH_CONTEXT_GUESS, useContextCost } from "#/stores/context-cost";
+import { useContextCost } from "#/stores/context-cost";
 
 /** The first message of the conversation a handoff starts. */
 const CONTINUE_REQUEST = "Continue from the handoff.";
@@ -369,24 +369,6 @@ export function ContextCostNotice({
       </button>
     </div>
   );
-}
-
-/**
- * What a fresh conversation of this conductor would start near: the
- * context of this one's first reply when the page holds it (its first turn
- * carries the same rules), else a guess.
- */
-export function freshContextEstimate(
-  turns: readonly Turn[],
-  truncated: boolean,
-  tokens: number,
-): number {
-  if (truncated) return FRESH_CONTEXT_GUESS;
-  const first = turns.find((turn) => turn.role === "assistant");
-  const usage = first?.role === "assistant" ? first.usage : null;
-  const size = usage ? usage.input + usage.cached : 0;
-  // NOTE: A first turn that ran many tools may count more than its start.
-  return size > 0 && size < tokens ? size : FRESH_CONTEXT_GUESS;
 }
 
 /**

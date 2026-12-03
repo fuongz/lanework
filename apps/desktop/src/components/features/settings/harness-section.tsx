@@ -9,7 +9,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useHarnessAccounts } from "#/components/shared/agents/harness-account";
-import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
+import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import logo from "#/components/shared/common/lanework-logo.png";
 import { PoweredBy } from "#/components/shared/settings/powered-by";
 import {

@@ -9,14 +9,7 @@ import {
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  createContext,
-  memo,
-  useContext,
-  useId,
-  useMemo,
-  useState,
-} from "react";
+import { memo, useContext, useId, useMemo, useState } from "react";
 import type {
   AssistantTurn,
   Attachment,
@@ -31,13 +24,16 @@ import {
   splitHandoffText,
   splitSummary,
 } from "#/../shared/conversation";
-import type { LeadIcon } from "#/../shared/orchestration";
+
 import {
-  FileOpenerContext,
-  ImageViewerContext,
   LinkedText,
   MarkdownBody,
 } from "#/components/shared/common/markdown-body";
+import {
+  FileOpenerContext,
+  ImageViewerContext,
+} from "#/components/shared/common/markdown-body.context";
+import { ConductorNames } from "#/components/shared/conversation/turn-view.context";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
   Tooltip,
@@ -49,8 +45,6 @@ import {
   clock,
   downloadMarkdown,
   fileNameFor,
-  firstLine,
-  textLines,
   turnText,
 } from "#/lib/conversation-format";
 import { fileSize } from "#/lib/file-size";
@@ -63,13 +57,12 @@ import { useKnown } from "./composer.known";
 import { AssistantActions, UserActions } from "./turn-view.actions";
 import { CompactionDivider } from "./turn-view.compaction";
 import { HandoffDivider } from "./turn-view.handoff";
-import {
-  LaunchedSessionCard,
-  launchedSessions,
-} from "./turn-view.launched-session";
+import { LaunchedSessionCard } from "./turn-view.launched-session";
+import { launchedSessions } from "./turn-view.launched-session.utils";
 import { chatLink, liveChatLink } from "./turn-view.link-chip";
 import { PeerTurnView } from "./turn-view.peer";
-import { pullsInCalls, ToolPullCard } from "./turn-view.pull-cards";
+import { ToolPullCard } from "./turn-view.pull-cards";
+import { pullsInCalls } from "./turn-view.pull-cards.utils";
 import { SourcesButton, SourcesList } from "./turn-view.sources";
 import { ToolGroup } from "./turn-view.tool-group";
 
@@ -170,14 +163,6 @@ function mentionOf(token: string): string {
     ? rest.slice(1, -1).replace(/\\(.)/g, "$1")
     : rest;
 }
-
-/**
- * The conductors a page knows, by id (FE-95): an `@id` in a prompt shows as
- * the conductor's icon and name. Empty where no page provides it: the id.
- */
-export const ConductorNames = createContext<
-  ReadonlyMap<string, { name: string; icon: LeadIcon }>
->(new Map());
 
 /** The commands the composer names rather than spells out. */
 const COMMAND_LABELS: Record<string, string> = {
@@ -993,44 +978,4 @@ function peerOfUserTurn(turn: Turn): PeerTurn | null {
     text: read.text,
     at: turn.at,
   };
-}
-
-/** A TOC entry: a prompt, its answer's first line, and the next. */
-export interface PromptLine {
-  id: string;
-  prompt: string;
-  reply: string;
-  /** The answer's next line, quoted under the first in the hover card. */
-  more: string;
-  /** Before the latest compaction: out of the model's context. */
-  compacted?: boolean;
-  /** Folded away in the chat now: a jump unfolds it first. */
-  folded?: boolean;
-}
-
-/** The TOC's lines, one for each prompt and its answer. */
-export function promptLines(turns: Turn[]): PromptLine[] {
-  const out: PromptLine[] = [];
-  for (let i = 0; i < turns.length; i++) {
-    const turn = turns[i];
-    if (turn?.role !== "user") continue;
-    const said: string[] = [];
-    for (let j = i + 1; j < turns.length && said.length < 2; j++) {
-      const next = turns[j];
-      if (!next || next.role === "user") break;
-      said.push(...textLines(turnText(next), 2 - said.length));
-    }
-    out.push({
-      id: turn.id,
-      prompt: (() => {
-        const text = splitHandoffText(turn.text)?.message ?? turn.text;
-        // BE-06: a titled follow-up reads as its title.
-        const titled = splitSummary(text);
-        return firstLine(titled?.summary ?? text) || "(attachment)";
-      })(),
-      reply: said[0] ?? "",
-      more: said[1] ?? "",
-    });
-  }
-  return out;
 }

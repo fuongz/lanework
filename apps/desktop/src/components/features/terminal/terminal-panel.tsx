@@ -14,10 +14,8 @@ import {
   type TerminalKind,
   type TerminalSession,
 } from "#/../shared/terminal";
-import {
-  TERMINAL_KIND_LABELS,
-  TerminalKindIcon,
-} from "#/components/shared/terminal/terminal-kind-icon";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import { XtermPane } from "#/components/shared/terminal/xterm-pane";
 import { Button } from "#/components/ui/button";
 import {

@@ -9,10 +9,10 @@ import { useEffect, useId, useState } from "react";
 import type { Project } from "#/../shared/projects";
 import { ImportLocalDialog } from "#/components/features/projects/import-local-dialog";
 import {
-  isMovedProject,
   useExportToLocal,
   useSyncToCloud,
 } from "#/components/shared/auth/local-mode";
+import { isMovedProject } from "#/components/shared/auth/local-mode.utils";
 import { RenameProjectDialog } from "#/components/shared/projects/rename-project-dialog";
 import { SourceFoldersDialog } from "#/components/shared/projects/source-folders-dialog";
 import {

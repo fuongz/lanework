@@ -55,15 +55,20 @@ export function useUpdateActions(
   state: UpdaterState | null,
   setState: (next: UpdaterState) => void,
 ) {
-  const [live, setLive] = useState<UpdaterLiveWork | null>(null);
-  const [busy, setBusy] = useState(false);
   const key = `${state?.status}:${state?.version}`;
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset whenever the update changes.
-  useEffect(() => {
-    setLive(null);
-    setBusy(false);
-  }, [key]);
+  // NOTE: the question and the restart in flight name the update they were
+  // for and count only while it is the one shown: a new one starts over in
+  // the same render.
+  const [asked, setAsked] = useState<{
+    key: string;
+    live: UpdaterLiveWork;
+  } | null>(null);
+  const [busyFor, setBusyFor] = useState<string | null>(null);
+  const live = asked?.key === key ? asked.live : null;
+  const busy = busyFor === key;
+  const setLive = (next: UpdaterLiveWork | null) =>
+    setAsked(next ? { key, live: next } : null);
+  const setBusy = (next: boolean) => setBusyFor(next ? key : null);
 
   const download = () => {
     void window.desktop?.updater

@@ -11,10 +11,8 @@ import {
   parseSkillId,
   type SkillRoot,
 } from "#/../shared/agent-config";
-import {
-  FilterMenu,
-  type MenuField,
-} from "#/components/shared/common/filter-menu";
+import { FilterMenu } from "#/components/shared/common/filter-menu";
+import type { MenuField } from "#/components/shared/common/filter-menu.utils";
 import {
   LIST_ACTION,
   LIST_ACTION_ICON,

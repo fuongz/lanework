@@ -3,8 +3,13 @@ import {
   FilterIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { MenuField } from "#/components/shared/common/filter-menu.utils";
+import {
+  pickedOf,
+  toggled,
+} from "#/components/shared/common/filter-menu.utils";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
 import { Button } from "#/components/ui/button";
 import {
@@ -20,45 +25,6 @@ import {
   PopoverTrigger,
 } from "#/components/ui/popover";
 import { cn } from "#/lib/utils";
-
-/** One value a field can be filtered to. */
-export interface MenuOption {
-  value: string;
-  label: string;
-}
-
-/** One thing a list can be filtered on, and the values it offers. */
-export interface MenuField {
-  key: string;
-  label: string;
-  icon: IconSvgElement;
-  options: MenuOption[];
-  /**
-   * Several values at once, each with a checkbox. The field's selection is
-   * then a comma-separated list, and picking a value toggles it without
-   * closing the menu.
-   */
-  multiple?: boolean;
-}
-
-/** A multiple field's selection as a set. */
-const pickedOf = (selected: string | undefined) =>
-  new Set((selected ?? "").split(",").filter(Boolean));
-
-/** A multiple field's selection with `value` toggled, in the field's order. */
-export function toggled(
-  field: MenuField,
-  selected: string | undefined,
-  value: string,
-): string {
-  const picked = pickedOf(selected);
-  if (picked.has(value)) picked.delete(value);
-  else picked.add(value);
-  return field.options
-    .filter((option) => picked.has(option.value))
-    .map((option) => option.value)
-    .join(",");
-}
 
 /**
  * How many options one list will draw.

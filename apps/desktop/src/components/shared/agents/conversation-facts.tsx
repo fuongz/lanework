@@ -3,12 +3,16 @@ import {
   ArrowDataTransferVerticalIcon,
   ArrowRight01Icon,
   Coins01Icon,
-  GitCompareIcon,
   Timer02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import type { AgentFacts } from "#/../shared/terminal";
+import {
+  contextUse,
+  exact,
+  STALE_NOTE,
+} from "#/components/shared/agents/conversation-facts.utils";
 import { Button } from "#/components/ui/button";
 import {
   Popover,
@@ -17,19 +21,8 @@ import {
 } from "#/components/ui/popover";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
-import {
-  ContextRing,
-  claudeWindow,
-  costText,
-  durationText,
-  type Fact,
-  FactList,
-  Facts,
-  modelLabel,
-  tokenText,
-} from "./facts";
-
-const exact = (value: number) => value.toLocaleString("en-US");
+import { ContextRing, type Fact, FactList, Facts } from "./facts";
+import { costText, durationText, modelLabel, tokenText } from "./facts.utils";
 
 /**
  * What the cost is, wherever it is shown.
@@ -40,40 +33,11 @@ const exact = (value: number) => value.toLocaleString("en-US");
 export const COST_NOTE =
   "An estimate at API prices — not what a subscription is billed. It includes this conversation's sub-agents.";
 
-/** Why a Claude total lags its transcript: it is saved now and then. */
-const STALE_NOTE =
-  "As Claude last saved it: it saves when it is left or quit, so the turns since are not counted yet.";
-
-/** The context's window and how full it is: Claude's guessed from its model. */
-export function contextUse(
-  facts: AgentFacts,
-): { window: number | null; share: number | null; guessed: boolean } | null {
-  if (!facts.context) return null;
-  const known = facts.context.window;
-  const window = known ?? claudeWindow(facts.model, facts.context.tokens);
-  return {
-    window,
-    share: window ? facts.context.tokens / window : null,
-    guessed: !known && window !== null,
-  };
-}
-
 /** The context, short: `142k`, and its share of the window when known. */
 function contextText(facts: AgentFacts): string {
   if (!facts.context) return "";
   const share = contextUse(facts)?.share;
   return `${tokenText(facts.context.tokens)}${share != null ? ` (${Math.round(share * 100)}%)` : ""}`;
-}
-
-/**
- * What a long conversation costs (FE-178), one short paragraph: each reply
- * re-reads about `tokens`; a fresh one starts near `fresh`, and a long pause
- * makes the next reply write the whole cache again.
- */
-export function contextCostNote(tokens: number, fresh: number): string {
-  const ratio = fresh > 0 ? Math.round(tokens / fresh) : 0;
-  const less = ratio >= 2 ? `, about ${ratio}× less` : "";
-  return `Each reply re-reads about ${tokenText(tokens)} tokens. A fresh conversation starts near ${tokenText(fresh)}${less}. After a long pause, the next reply rewrites the whole cache.`;
 }
 
 /** Why a Claude window is a guess: the CLI writes none down (FE-38/D2). */
@@ -125,19 +89,6 @@ function modelFacts(facts: AgentFacts): Fact[] {
         : `Context: ${exact(facts.context.tokens)} tokens. Codex did not record its window, so no share is shown.`,
     });
   return out;
-}
-
-/** What it wrote, by Claude's own count; null when the CLI wrote none. */
-export function linesFact(facts: AgentFacts): Fact | null {
-  if (!facts.lines) return null;
-  const stale = facts.stale ? `\n${STALE_NOTE}` : "";
-  return {
-    key: "lines",
-    label: "Lines added and removed",
-    icon: GitCompareIcon,
-    text: `+${exact(facts.lines.added)} −${exact(facts.lines.removed)}`,
-    title: `${exact(facts.lines.added)} lines added, ${exact(facts.lines.removed)} removed by Claude's own count, all along — committed ones too${stale}`,
-  };
 }
 
 /** The header's own row: how long it ran. Claude's alone. */

@@ -1,6 +1,6 @@
 import type { GitStatus, GitStatusEntry } from "@pierre/trees";
 import type { CSSProperties } from "react";
-import { TREE_ICON_TONES } from "./diff-icons";
+import { TREE_ICON_TONES } from "./diff-icons.constants";
 
 /**
  * App tokens, poured into `@pierre/trees`' own variables.

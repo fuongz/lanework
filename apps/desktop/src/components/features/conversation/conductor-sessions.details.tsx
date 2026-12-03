@@ -44,23 +44,23 @@ import {
 import type { WorktreeFile } from "#/../shared/worktree";
 import {
   BackgroundTaskRow,
-  backgroundCue,
   useOpenBackgroundTask,
   useStopBackgroundTask,
 } from "#/components/shared/agents/background-tasks";
+import { backgroundCue } from "#/components/shared/agents/background-tasks.utils";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
-import { FileOpenerContext } from "#/components/shared/common/markdown-body";
+import { FileOpenerContext } from "#/components/shared/common/markdown-body.context";
 import {
   PanelPages,
   usePanelPage,
 } from "#/components/shared/common/panel-pages";
 import {
   PeerAvatar,
-  toneOf,
   useConductorOf,
   useSessionTitle,
 } from "#/components/shared/conversation/turn-view.peer";
-import { splitPath } from "#/components/shared/diff/diff-file-header";
+import { toneOf } from "#/components/shared/conversation/turn-view.peer.utils";
+import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { stateIcon, stateLabel } from "#/components/shared/pulls/pull-state";

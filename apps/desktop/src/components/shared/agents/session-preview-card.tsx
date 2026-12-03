@@ -26,7 +26,7 @@ import {
 } from "#/../shared/conversation";
 import type { TierModel } from "#/../shared/orchestration";
 import type { AgentFacts, AgentSession } from "#/../shared/terminal";
-import { handoffAgent } from "#/components/shared/conversation/composer.limit";
+import { handoffAgent } from "#/components/shared/conversation/composer.limit.utils";
 import {
   ModelFace,
   PermissionIcon,
@@ -42,8 +42,10 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { cn } from "#/lib/utils";
 import { useAgentFacts } from "#/stores/agent-facts";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
-import { COST_NOTE, contextUse } from "./conversation-facts";
-import { ContextRing, costText, tokenText } from "./facts";
+import { COST_NOTE } from "./conversation-facts";
+import { contextUse } from "./conversation-facts.utils";
+import { ContextRing } from "./facts";
+import { costText, tokenText } from "./facts.utils";
 
 /** How long a pointer rests on a row before its card opens. */
 const OPEN_MS = 500;
