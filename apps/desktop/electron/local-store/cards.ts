@@ -22,6 +22,7 @@ import {
   WORK_ITEM_TYPES,
   type WorkItemType,
 } from "@lanework/contracts";
+import { countChecklist } from "../../shared/projects";
 import { type LocalBoardConfig, LocalStoreError } from "./types";
 
 // Pure shaping: input validation, and rows → `@lanework/contracts` shapes.
@@ -518,10 +519,7 @@ export function toCard(row: WorkItemRow): Card {
     categoryKey: row.category,
     taskId: row.task_id,
     tags: parseJson<string[]>(row.tags, []),
-    checklistProgress: {
-      done: checklist.filter((item) => item.checked).length,
-      total: checklist.length,
-    },
+    checklistProgress: countChecklist(checklist),
     streams: parseJson<Stream[]>(row.streams, []),
     metadata: null,
     source: null,

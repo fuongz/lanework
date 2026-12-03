@@ -1,22 +1,16 @@
 import { NotifyIcon } from "#/components/shared/common/notify-icon";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
-import type {
-  NotificationEntry,
-  NotificationSource,
-} from "../../../../shared/notification-history";
-
-/** Where an entry was shown first, as the row names it. */
-const SOURCE_LABELS: Record<NotificationSource, string> = {
-  toast: "Toast",
-  island: "Island",
-  os: "System",
-};
+import type { NotificationEntry } from "../../../../shared/notification-history";
 
 /**
  * One entry in the notification center: its tone in a round tile, its title
- * and description, then how long ago, where it belongs and where it came
- * from; unread, a tinted row with a dot.
+ * and description, then how long ago and, for an app-wide one, "General";
+ * unread, a tinted row with a dot.
+ *
+ * - No project name: the panel is opened inside one, so naming it on every
+ *   row says nothing. No source (toast, island, system) either: where it was
+ *   first shown is the app's business, not the reader's.
  *
  * A button: a press marks it read and opens its route when it has one.
  */
@@ -33,14 +27,15 @@ export function InboxRow({
   onOpen: (entry: NotificationEntry) => void;
 }) {
   const iso = new Date(entry.updatedAt).toISOString();
-  const source = SOURCE_LABELS[entry.source];
   const age = relativeTime(iso, now);
-  const where = entry.projectSlug ?? "Lanework";
+  // Inside a project every entry is that project's or the app's: only the
+  // app-wide ones are named, as General.
+  const where = entry.projectSlug === null ? "General" : null;
   const label = [
     unread ? "Unread." : "",
     `${entry.title}.`,
     entry.description ?? "",
-    `${age}, ${where}, ${source}.`,
+    `${[age, where].filter(Boolean).join(", ")}.`,
     entry.count > 1 ? `${entry.count} times.` : "",
     entry.route ? "Open." : "",
   ]
@@ -82,10 +77,15 @@ export function InboxRow({
             >
               {age}
             </time>
-            <span aria-hidden="true" className="bg-border h-3 w-px shrink-0" />
-            <span className="truncate">{where}</span>
-            <span aria-hidden="true" className="bg-border h-3 w-px shrink-0" />
-            <span className="shrink-0">{source}</span>
+            {where && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="bg-border h-3 w-px shrink-0"
+                />
+                <span className="truncate">{where}</span>
+              </>
+            )}
             {entry.count > 1 && (
               <span className="bg-foreground/[0.06] shrink-0 rounded-full px-1.5 tabular-nums">
                 ×{entry.count}

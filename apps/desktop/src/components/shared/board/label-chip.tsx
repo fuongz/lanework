@@ -36,18 +36,26 @@ export function LabelChip({
   tag,
   labels,
   onRemove,
+  size = "default",
   className,
 }: {
   tag: string;
   labels: BoardLabel[];
   onRemove?: () => void;
+  /**
+   * `sm` is the quiet chip a list row's meta line carries: no outline, the
+   * height of the text around it, as a GitHub label is drawn in Inbox.
+   */
+  size?: "default" | "sm";
   className?: string;
 }) {
   const label = labelOf(labels, tag);
   return (
     <span
       className={cn(
-        "border-border bg-foreground/[0.02] inline-flex h-[22px] max-w-full items-center gap-1.5 rounded-full border pr-2 pl-2 text-xs",
+        size === "sm"
+          ? "bg-foreground/[0.05] text-muted-foreground inline-flex max-w-28 min-w-0 items-center gap-1.5 rounded px-1.5 text-[11px] leading-[15px]"
+          : "border-border bg-foreground/[0.03] inline-flex h-[22px] max-w-full items-center gap-1.5 rounded-full border pr-2 pl-2 text-xs",
         className,
       )}
     >

@@ -2,6 +2,7 @@ import {
   Delete02Icon,
   Notification03Icon,
   NotificationOff02Icon,
+  TickDouble02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -195,7 +196,6 @@ function NotificationCenter({
   onClose: () => void;
 }) {
   useNotificationHistoryWatch(slug, { list: true });
-  const mutedLabel = useMutedLabel(slug);
   const navigate = useNavigate();
   const now = useMinuteClock();
   const ready = useNotificationHistory((state) => state.slug === slug);
@@ -282,25 +282,6 @@ function NotificationCenter({
 
   return (
     <>
-      <header className="flex items-center justify-between gap-3 px-4 pt-3 pb-1">
-        <span className="flex min-w-0 items-baseline gap-2">
-          <h2 className="text-sm font-semibold">Notifications</h2>
-          {/* Muted (FE-201): banners are off, entries still land here. */}
-          {mutedLabel && (
-            <span className="text-muted-foreground truncate text-xs">
-              {mutedLabel}
-            </span>
-          )}
-        </span>
-        <button
-          type="button"
-          onClick={markAll}
-          disabled={unreadCount === 0}
-          className="text-muted-foreground hover:text-foreground shrink-0 text-[12.5px] transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50"
-        >
-          Mark all as read
-        </button>
-      </header>
       <div className="border-border flex items-center gap-4 border-b pr-2 pl-4">
         <div role="tablist" aria-label="Notifications" className="flex gap-4">
           {tabButton("unread", "Unread", unreadCount)}
@@ -309,6 +290,21 @@ function NotificationCenter({
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
           {entries && entries.length > 0 && (
             <>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7"
+                aria-label="Mark all as read"
+                title="Mark all as read"
+                disabled={unreadCount === 0}
+                onClick={markAll}
+              >
+                <HugeiconsIcon
+                  icon={TickDouble02Icon}
+                  className="text-muted-foreground size-3.5"
+                  strokeWidth={1.8}
+                />
+              </Button>
               {/* NOTE: Keyed on the filters, as the issue list's is: a
                   remount is the one close a re-render cannot race. */}
               <FilterMenu
@@ -396,7 +392,7 @@ function NotificationCenter({
             </EmptyTitle>
             <EmptyDescription>
               {entries.length === 0
-                ? "Toasts, island notices and system notifications about this project or the whole app are kept here."
+                ? "Notifications about this project or the whole app are kept here."
                 : filtering
                   ? "Nothing here passes the filters. Clear them to see everything."
                   : "Nothing unread. All has every notification kept."}

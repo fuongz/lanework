@@ -2,11 +2,12 @@
 // about how it looks and no React. Grouping and filtering are easy to get
 // subtly wrong and impossible to see wrong in a screenshot, so they live here
 // where a test can hold them still.
-import type {
-  BoardCard,
-  BoardCategory,
-  BoardColumn,
-  BoardView,
+import {
+  type BoardCard,
+  type BoardCategory,
+  type BoardColumn,
+  type BoardView,
+  countChecklist,
 } from "../../shared/projects";
 
 /** The axes a board can be grouped along. All three are fields cards carry. */
@@ -257,10 +258,7 @@ export function checklistProgress(
 ): { done: number; total: number } | null {
   if (card.checklistProgress) return card.checklistProgress;
   if (!card.checklist) return null;
-  return {
-    done: card.checklist.filter((item) => item.checked).length,
-    total: card.checklist.length,
-  };
+  return countChecklist(card.checklist);
 }
 
 /**

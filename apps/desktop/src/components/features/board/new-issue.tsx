@@ -12,6 +12,7 @@ import {
   NONE,
   PRIORITY_LABEL,
   RAIL,
+  RailGroup,
   Row,
 } from "#/components/shared/board/properties";
 import { MarkdownEditor } from "#/components/shared/common/markdown-editor";
@@ -27,7 +28,6 @@ import {
   WindowTitlebar,
 } from "#/components/shared/navigation/window-titlebar";
 import { Button } from "#/components/ui/button";
-import { Input } from "#/components/ui/input";
 import { categoryOf, columnOf } from "#/lib/board-view";
 import { parseIssueSearch } from "#/lib/issue-search";
 import { useBoard } from "#/stores/board";
@@ -160,41 +160,60 @@ export function NewIssue() {
           </div>
         </WindowTitlebar>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-6">
-          <Input
-            aria-label="Issue title"
-            placeholder="Issue title"
-            value={title}
-            // The service's own `MAX_TITLE`. Anything longer only buys a
-            // refusal at the far end of a round trip.
-            maxLength={200}
-            autoFocus
-            disabled={stale}
-            // No ground on focus, unlike every other borderless field in this
-            // app. Those sit in a row of controls where a field has to say
-            // which one you are in; these two are the panel, and a slab across
-            // its whole width reads as a form on a surface meant to read as a
-            // document. The caret carries it, and it is always in one of these
-            // two, because the title takes focus on arrival.
-            className="h-auto rounded-md border-0 bg-transparent px-1.5 text-xl font-semibold tracking-tight shadow-none focus-visible:border-0 focus-visible:ring-0 md:text-xl dark:bg-transparent"
-            onChange={(event) => setTitle(event.target.value)}
-          />
-          {/* NOTE: `min-h-0` on a flex child that scrolls. Without it the
-              editor grows with its content and pushes the panel instead of
-              scrolling inside it. */}
-          <MarkdownEditor
-            label="Description"
-            placeholder="Add description…"
-            value={body}
-            onChange={setBody}
-            // ⌘↵ and Escape are bound inside the editor: CodeMirror's default
-            // keymap claims both, so the form's own handler never sees them
-            // from the field a person is most likely to be typing in.
-            onSubmit={() => void save()}
-            onCancel={leave}
-            readOnly={stale}
-            className="min-h-0 flex-1"
-          />
+        {/* The detail page's column: one reading width, the title large,
+            the description in its card. What is written here is what the
+            issue looks like once it is saved. */}
+        <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 px-5 pt-5 pb-8 @lg:px-8">
+            <textarea
+              aria-label="Issue title"
+              placeholder="Issue title"
+              value={title}
+              // The service's own `MAX_TITLE`. Anything longer only buys a
+              // refusal at the far end of a round trip.
+              maxLength={200}
+              rows={1}
+              // biome-ignore lint/a11y/noAutofocus: the page exists to write this field; arriving anywhere else is a click wasted
+              autoFocus
+              disabled={stale}
+              // No ground on focus, unlike every other borderless field in
+              // this app. Those sit in a row of controls where a field has to
+              // say which one you are in; this is the page's heading, and the
+              // caret carries it. A textarea so a long title wraps, as the
+              // saved issue's does.
+              className="placeholder:text-muted-foreground/70 field-sizing-content -mx-1.5 block w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[18px] leading-snug font-semibold tracking-tight text-balance outline-none @lg:text-[22px]"
+              onChange={(event) =>
+                setTitle(event.target.value.replace(/\n/g, " "))
+              }
+              onKeyDown={(event) => {
+                // Enter saves, as it did when this was a one-line field: a
+                // title is one line of meaning, however many it wraps to.
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  void save();
+                }
+              }}
+            />
+            {/* NOTE: `min-h-0` on a flex child that scrolls. Without it the
+                editor grows with its content and pushes the panel instead of
+                scrolling inside it. */}
+            <div className="border-sidebar-border focus-within:border-accent-brand flex min-h-60 flex-1 flex-col rounded-xl border px-4 py-3 transition-colors">
+              <MarkdownEditor
+                label="Description"
+                placeholder="Add description…"
+                value={body}
+                onChange={setBody}
+                // ⌘↵ and Escape are bound inside the editor: CodeMirror's
+                // default keymap claims both, so the form's own handler never
+                // sees them from the field a person is most likely to be
+                // typing in.
+                onSubmit={() => void save()}
+                onCancel={leave}
+                readOnly={stale}
+                className="-mx-1.5 min-h-0 flex-1 text-[13px]"
+              />
+            </div>
+          </div>
         </div>
       </section>
 
@@ -208,132 +227,134 @@ export function NewIssue() {
           <span className="text-[13px] font-medium">Details</span>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
-          <Row label="Status">
-            <StatusIcon column={columnOf(columns, column)} />
-            <Select value={column} onValueChange={setColumnKey}>
-              <SelectTrigger
-                size="sm"
-                aria-label="Status"
-                disabled={stale || !columns.length}
-                className={RAIL}
-              >
-                <SelectValue>
-                  {(value: string) => columnOf(columns, value)?.name ?? value}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {columns.map((entry) => (
-                  <SelectItem key={entry.key} value={entry.key}>
-                    {entry.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Row>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <RailGroup title="Properties">
+            <Row label="Status">
+              <StatusIcon column={columnOf(columns, column)} />
+              <Select value={column} onValueChange={setColumnKey}>
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Status"
+                  disabled={stale || !columns.length}
+                  className={RAIL}
+                >
+                  <SelectValue>
+                    {(value: string) => columnOf(columns, value)?.name ?? value}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {columns.map((entry) => (
+                    <SelectItem key={entry.key} value={entry.key}>
+                      {entry.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Row>
 
-          <Row label="Priority">
-            <PriorityIcon
-              priority={
-                priority === NONE ? null : (priority as BoardCard["priority"])
-              }
-            />
-            <Select
-              value={priority}
-              onValueChange={(value) => setPriority(value ?? NONE)}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-label="Priority"
-                disabled={stale}
-                className={RAIL}
+            <Row label="Priority">
+              <PriorityIcon
+                priority={
+                  priority === NONE ? null : (priority as BoardCard["priority"])
+                }
+              />
+              <Select
+                value={priority}
+                onValueChange={(value) => setPriority(value ?? NONE)}
               >
-                <SelectValue>
-                  {(value: string) => PRIORITY_LABEL[value] ?? value}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>No priority</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="low">Low</SelectItem>
-              </SelectContent>
-            </Select>
-          </Row>
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Priority"
+                  disabled={stale}
+                  className={RAIL}
+                >
+                  <SelectValue>
+                    {(value: string) => PRIORITY_LABEL[value] ?? value}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>No priority</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="low">Low</SelectItem>
+                </SelectContent>
+              </Select>
+            </Row>
 
-          <Row label="Category">
-            <CategoryDot
-              category={
-                categoryKey === NONE
-                  ? undefined
-                  : categoryOf(categories, categoryKey)
-              }
-            />
-            <Select
-              value={categoryKey}
-              onValueChange={(value) => setCategoryKey(value ?? NONE)}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-label="Category"
-                disabled={stale}
-                className={RAIL}
+            <Row label="Category">
+              <CategoryDot
+                category={
+                  categoryKey === NONE
+                    ? undefined
+                    : categoryOf(categories, categoryKey)
+                }
+              />
+              <Select
+                value={categoryKey}
+                onValueChange={(value) => setCategoryKey(value ?? NONE)}
               >
-                <SelectValue>
-                  {(value: string) =>
-                    value === NONE
-                      ? "No category"
-                      : (categoryOf(categories, value)?.name ?? value)
-                  }
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>No category</SelectItem>
-                {categories.map((entry) => (
-                  <SelectItem key={entry.key} value={entry.key}>
-                    {entry.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Row>
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Category"
+                  disabled={stale}
+                  className={RAIL}
+                >
+                  <SelectValue>
+                    {(value: string) =>
+                      value === NONE
+                        ? "No category"
+                        : (categoryOf(categories, value)?.name ?? value)
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>No category</SelectItem>
+                  {categories.map((entry) => (
+                    <SelectItem key={entry.key} value={entry.key}>
+                      {entry.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Row>
 
-          <Row label="Labels">
-            {/* The same control and the same word the detail rail uses. The
+            <Row label="Labels">
+              {/* The same control and the same word the detail rail uses. The
                 two rails read as one panel to anyone who creates a card and
                 then opens it, and a field that changes name between them is a
                 field they look for twice. */}
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-              {tags.map((tag) => (
-                <LabelChip
-                  key={tag}
-                  tag={tag}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                {tags.map((tag) => (
+                  <LabelChip
+                    key={tag}
+                    tag={tag}
+                    labels={view?.labels ?? []}
+                    onRemove={
+                      stale
+                        ? undefined
+                        : () => setTags(tags.filter((entry) => entry !== tag))
+                    }
+                  />
+                ))}
+                <LabelPicker
+                  tags={tags}
                   labels={view?.labels ?? []}
-                  onRemove={
-                    stale
-                      ? undefined
-                      : () => setTags(tags.filter((entry) => entry !== tag))
-                  }
+                  disabled={stale}
+                  onChange={setTags}
                 />
-              ))}
-              <LabelPicker
-                tags={tags}
-                labels={view?.labels ?? []}
-                disabled={stale}
-                onChange={setTags}
-              />
-            </div>
-          </Row>
+              </div>
+            </Row>
 
-          {/* Said in the rail rather than discovered afterwards. Without a
+            {/* Said in the rail rather than discovered afterwards. Without a
               category the board mints no `FE-06`, and a key is not something a
               card can be given later without every link to it changing. */}
-          {categoryKey === NONE && (
-            <p className="text-muted-foreground px-1 pt-1 text-xs leading-relaxed">
-              No category means no issue key, so this card cannot be opened by
-              key or found in ⌘K.
-            </p>
-          )}
+            {categoryKey === NONE && (
+              <p className="text-muted-foreground px-2 pt-2 text-xs leading-relaxed">
+                No category means no issue key, so this card cannot be opened by
+                key or found in ⌘K.
+              </p>
+            )}
+          </RailGroup>
         </div>
       </aside>
     </form>

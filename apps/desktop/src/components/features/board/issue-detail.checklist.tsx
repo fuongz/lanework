@@ -1,12 +1,17 @@
 import { Alert02Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { BoardCard, BoardChecklistItem } from "#/../shared/projects";
+import {
+  type BoardCard,
+  type BoardChecklistItem,
+  countChecklist,
+} from "#/../shared/projects";
 import { InlineMarkdown } from "#/components/shared/common/markdown-body";
 import { Checkbox } from "#/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "#/components/ui/radio-group";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
+import { IssueSection } from "./issue-section";
 import { IssueStreams, StreamKey } from "./issue-streams";
 
 export const SECTION_NAME: Record<string, string> = {
@@ -14,8 +19,9 @@ export const SECTION_NAME: Record<string, string> = {
   verify: "Verify",
 };
 
+/** One box in the checklist's card: the control, then its words. */
 const ROW =
-  "flex items-start gap-2.5 rounded-md text-[13px] leading-relaxed transition-colors duration-500 motion-reduce:transition-none";
+  "flex items-start gap-3 px-3.5 text-[13px] leading-relaxed transition-colors duration-500 motion-reduce:transition-none";
 
 /** How long the rows a move was refused over stay marked (FE-119/D3). */
 const FLASH_MS = 2400;
@@ -31,11 +37,9 @@ const FLASH_MS = 2400;
 export function sections(items: BoardChecklistItem[]) {
   return [...new Set(items.map((item) => item.section))].map((section) => {
     const rows = items.filter((item) => item.section === section);
-    return {
-      section,
-      rows,
-      done: rows.filter((item) => item.checked).length,
-    };
+    // A "pick ONE" group is one decision, made once any option is picked.
+    const { done, total } = countChecklist(rows);
+    return { section, rows, done, total };
   });
 }
 
@@ -123,7 +127,7 @@ function ItemProof({ item }: { item: BoardChecklistItem }) {
   if (!evidence && !by) return null;
   const who = agent ? (by.agent ?? "an agent") : "a person";
   return (
-    <div className="text-muted-foreground mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+    <div className="text-muted-foreground mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
       {evidence ? (
         <span className="flex min-w-0 items-center gap-1.5">
           <HugeiconsIcon
@@ -178,7 +182,7 @@ function RowLabel({
   item: BoardChecklistItem;
 }) {
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <RowText htmlFor={htmlFor} item={item} />
       <ItemProof item={item} />
     </div>
@@ -198,8 +202,10 @@ function RowText({
     // in the rendered markdown) inside the scrolled pane. Without a
     // positioned ancestor it is placed against the page, below the window's
     // bottom edge, and the whole app scrolls up under a grey band.
-    <label htmlFor={htmlFor} className="relative cursor-pointer">
-      <span className="text-muted-foreground mr-1.5 font-mono text-xs">
+    <label htmlFor={htmlFor} className="relative block cursor-pointer">
+      {/* The key as a quiet tag: what an agent's note says ("D1"), never
+          the first thing read. */}
+      <span className="bg-foreground/[0.05] text-muted-foreground mr-2 inline-flex rounded px-1 align-[1px] font-mono text-[10.5px] leading-4">
         {item.key}
       </span>
       {/* The stream this row proves; untagged rows are the lead's. */}
@@ -213,7 +219,7 @@ function RowText({
           and backticks is noise around the one sentence being approved. */}
       <InlineMarkdown source={item.text} />
       {item.note && (
-        <span className="text-muted-foreground mt-0.5 block text-xs">
+        <span className="text-muted-foreground mt-1 block text-xs leading-relaxed">
           {item.note.split("\n").map((line, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a note's lines are positional and never reorder.
             <span key={index} className="block">
@@ -280,8 +286,9 @@ export function Checklist({ card }: { card: BoardCard }) {
   }, [flash]);
 
   if (!items.length) return null;
-  const rowClass = (key: string) =>
-    cn(ROW, flash.includes(key) && "bg-tone-amber/15");
+  // The flash comes last so it wins over a picked row's tint.
+  const rowClass = (key: string, extra?: string | false) =>
+    cn(ROW, extra, flash.includes(key) && "bg-tone-amber/15");
 
   // NOTE: Prefixed, not the bare `item.key`. Every card's checklist starts at
   // `D1`, and the detail pane is not the only thing on the page: a duplicated
@@ -295,88 +302,96 @@ export function Checklist({ card }: { card: BoardCard }) {
     stale || busy === `${card.id}:checklist`;
 
   return (
-    <div ref={list} className="flex flex-col gap-4">
-      {sections(items).map(({ section, rows, done }) => {
-        return (
-          <section key={section} className="flex flex-col gap-1.5">
-            <div className="flex items-baseline gap-2">
-              <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                {SECTION_NAME[section] ?? section}
-              </h2>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                {done}/{rows.length}
-              </span>
-            </div>
-            <ul className="flex flex-col gap-1.5">
-              {alternatives(rows).map((run) => {
-                const [first] = run.items;
-                if (run.group === null)
-                  return (
-                    <li
-                      key={first.key}
-                      data-checklist-key={first.key}
-                      className={rowClass(first.key)}
-                    >
-                      <Checkbox
-                        // Saved the moment it is ticked, shown at once, put
-                        // back if the service refuses it. Waiting for a Save
-                        // button (FE-13/D7) left the row saying who ticked
-                        // it before, until somebody pressed it.
-                        id={rowId(first)}
-                        checked={first.checked}
-                        disabled={rowBusy(first)}
-                        className="mt-0.5"
-                        onCheckedChange={(checked) =>
-                          void tick(card.id, first.key, checked)
-                        }
-                      />
-                      <RowLabel htmlFor={rowId(first)} item={first} />
-                    </li>
-                  );
+    <div ref={list} className="flex flex-col gap-8">
+      {sections(items).map(({ section, rows, done, total }) => (
+        <IssueSection
+          key={section}
+          title={SECTION_NAME[section] ?? section}
+          count={`${done}/${total}`}
+        >
+          {/* One card per section, a hairline between its rows, the way a
+              pull request lists what its agents wrote. */}
+          <ul className="divide-border flex flex-col divide-y overflow-hidden rounded-xl border">
+            {alternatives(rows).map((run) => {
+              const [first] = run.items;
+              if (run.group === null)
                 return (
-                  <li key={run.group}>
-                    <RadioGroup
-                      aria-label={run.group}
-                      // NOTE: `null` while nothing is picked, never
-                      // `undefined`. Base UI reads an undefined `value` as
-                      // "uncontrolled", and the group would track a selection
-                      // of its own instead of the one the server confirmed.
-                      value={
-                        run.items.find((item) => item.checked)?.key ?? null
-                      }
+                  <li
+                    key={first.key}
+                    data-checklist-key={first.key}
+                    className={rowClass(first.key, "py-2.5")}
+                  >
+                    <Checkbox
+                      // Saved the moment it is ticked, shown at once, put
+                      // back if the service refuses it. Waiting for a Save
+                      // button (FE-13/D7) left the row saying who ticked
+                      // it before, until somebody pressed it.
+                      id={rowId(first)}
+                      checked={first.checked}
                       disabled={rowBusy(first)}
-                      className="gap-1.5"
-                      onValueChange={(value) =>
-                        void pick(
-                          card.id,
-                          run.items.map((item) => item.key),
-                          String(value),
-                        )
+                      className="mt-[3px]"
+                      onCheckedChange={(checked) =>
+                        void tick(card.id, first.key, checked)
                       }
-                    >
-                      {run.items.map((item) => (
-                        <div
-                          key={item.key}
-                          data-checklist-key={item.key}
-                          className={rowClass(item.key)}
-                        >
-                          <RadioGroupItem
-                            id={rowId(item)}
-                            value={item.key}
-                            disabled={rowBusy(item)}
-                            className="mt-0.5"
-                          />
-                          <RowLabel htmlFor={rowId(item)} item={item} />
-                        </div>
-                      ))}
-                    </RadioGroup>
+                    />
+                    <RowLabel htmlFor={rowId(first)} item={first} />
                   </li>
                 );
-              })}
-            </ul>
-          </section>
-        );
-      })}
+              return (
+                <li key={run.group} className="flex flex-col pt-2.5 pb-1.5">
+                  {/* Said, not only shaped: round controls alone do not
+                      tell everyone that ticking one unticks the rest. */}
+                  <span
+                    aria-hidden="true"
+                    className="text-muted-foreground px-3.5 pt-1 pb-1 text-[11px] font-medium"
+                  >
+                    Pick one
+                  </span>
+                  <RadioGroup
+                    aria-label={run.group}
+                    // NOTE: `null` while nothing is picked, never
+                    // `undefined`. Base UI reads an undefined `value` as
+                    // "uncontrolled", and the group would track a selection
+                    // of its own instead of the one the server confirmed.
+                    value={run.items.find((item) => item.checked)?.key ?? null}
+                    disabled={rowBusy(first)}
+                    className="gap-0"
+                    onValueChange={(value) =>
+                      void pick(
+                        card.id,
+                        run.items.map((item) => item.key),
+                        String(value),
+                      )
+                    }
+                  >
+                    {run.items.map((item) => (
+                      <div
+                        key={item.key}
+                        data-checklist-key={item.key}
+                        className={rowClass(
+                          item.key,
+                          cn(
+                            "py-1.5",
+                            item.checked && "bg-accent-brand/[0.05]",
+                          ),
+                        )}
+                      >
+                        <RadioGroupItem
+                          id={rowId(item)}
+                          value={item.key}
+                          disabled={rowBusy(item)}
+                          className="mt-[3px]"
+                        />
+                        <RowLabel htmlFor={rowId(item)} item={item} />
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </li>
+              );
+            })}
+          </ul>
+        </IssueSection>
+      ))}
     </div>
   );
 }

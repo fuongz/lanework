@@ -53,7 +53,7 @@ export function ListSearch({
           }}
           placeholder={label}
           aria-label={label}
-          className="pl-7"
+          className="pl-7 text-ellipsis"
         />
       </div>
       {actions}

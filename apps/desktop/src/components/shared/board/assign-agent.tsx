@@ -648,7 +648,8 @@ export function AssignAgentButton({
       disabled={assign.disabled || unsaved}
       render={<Button variant="ghost" size="sm" className="gap-1" />}
     >
-      Assign to agent
+      <span className="@max-[520px]/issue-detail:hidden">Assign to agent</span>
+      <span className="hidden @max-[520px]/issue-detail:inline">Assign</span>
       <HugeiconsIcon
         icon={ArrowDown01Icon}
         className="text-muted-foreground size-3.5"
@@ -673,7 +674,7 @@ export function AssignAgentButton({
         ) : (
           trigger
         )}
-        <DropdownMenuContent align="end" className="min-w-48">
+        <DropdownMenuContent align="end" className="w-56">
           <AgentItems
             agents={assign.agents}
             onPick={assign.assign}
@@ -810,7 +811,9 @@ function AgentItems({
           {icons && (
             <TerminalKindIcon kind={agent} className="size-4 shrink-0" />
           )}
-          {label(TERMINAL_KIND_LABELS[agent])}
+          <span className="min-w-0 truncate">
+            {label(TERMINAL_KIND_LABELS[agent])}
+          </span>
         </Item>,
       ];
     return instances.map((instance) => (
@@ -826,7 +829,9 @@ function AgentItems({
         }}
       >
         {icons && <TerminalKindIcon kind={agent} className="size-4 shrink-0" />}
-        {label(instance.displayName)}
+        <span className="min-w-0 truncate" title={instance.displayName}>
+          {label(instance.displayName)}
+        </span>
       </Item>
     ));
   });

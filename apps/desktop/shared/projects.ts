@@ -614,6 +614,32 @@ export interface BoardAttachment {
 }
 
 /** A card's checklist as one fraction. */
+/**
+ * A checklist's progress, counting each "pick ONE" group as one item: done
+ * once any of its rows is ticked. Two alternatives with one picked is one
+ * decision made, 1/1, not 1/2.
+ */
+export function countChecklist(
+  items: readonly { checked: boolean; group?: string | null }[],
+): BoardChecklistProgress {
+  const groups = new Map<string, boolean>();
+  let done = 0;
+  let total = 0;
+  for (const item of items) {
+    if (item.group) {
+      groups.set(item.group, (groups.get(item.group) ?? false) || item.checked);
+      continue;
+    }
+    total += 1;
+    if (item.checked) done += 1;
+  }
+  for (const picked of groups.values()) {
+    total += 1;
+    if (picked) done += 1;
+  }
+  return { done, total };
+}
+
 export interface BoardChecklistProgress {
   done: number;
   total: number;

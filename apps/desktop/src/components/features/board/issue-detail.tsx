@@ -1,17 +1,18 @@
 import {
   ArrowDown01Icon,
   ArrowExpand01Icon,
-  ArrowRight01Icon,
   Attachment01Icon,
+  Copy01Icon,
   GitBranchIcon,
-  Link01Icon,
   MoreHorizontalIcon,
   SidebarRight01Icon,
   StarIcon,
+  Tag01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BoardAttachment, BoardCard } from "#/../shared/projects";
 import { AssignAgentButton } from "#/components/shared/board/assign-agent";
 import { CardAgentsLine } from "#/components/shared/board/card-agents";
@@ -37,7 +38,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
-import { Input } from "#/components/ui/input";
 import { useCopy } from "#/hooks/use-copy";
 import { columnOf, subIssueProgress, subIssues } from "#/lib/board-view";
 import { fileSize } from "#/lib/file-size";
@@ -56,6 +56,8 @@ import {
   WorkBreakdown,
 } from "./issue-detail.checklist";
 import { Fields } from "./issue-detail.properties";
+import { IssueHeader } from "./issue-header";
+import { IssueSection } from "./issue-section";
 
 export function IssueDetail() {
   const { slug, taskId } = useParams({ from: "/_app/w/$slug/issues/$taskId" });
@@ -68,6 +70,24 @@ export function IssueDetail() {
   // Just the list's filters: the URL can carry keys of other pages too.
   const filters = parseIssueSearch(useSearch({ from: "/_app/w/$slug/issues" }));
   const propertiesOpen = useIssueView((state) => state.propertiesOpen);
+  const toggleProperties = useIssueView((state) => state.toggleProperties);
+  const pane = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(pane);
+  // Narrow, the rail floats over the card instead of taking 288px from it,
+  // and is shut until asked for: the remembered "open" is for a wide pane.
+  const [floating, setFloating] = useState(false);
+  useEffect(() => {
+    if (!narrow) setFloating(false);
+  }, [narrow]);
+  useEffect(() => {
+    if (!floating) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFloating(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [floating]);
+  const railShown = narrow ? floating : propertiesOpen;
 
   // NOTE: Keyed on the project too. Opening `FE-06` in one project and then
   // the same id in another would otherwise reuse the first project's card
@@ -85,8 +105,8 @@ export function IssueDetail() {
   // with a body that can run for pages puts the rail off screen exactly when a
   // long card is being read.
   return (
-    <div className="flex min-h-0 flex-1">
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref={pane} className="relative flex min-h-0 flex-1">
+      <section className="@container/issue-detail flex min-h-0 min-w-0 flex-1 flex-col">
         {/* The breadcrumb and the card's actions live in the window's title
             bar, the way Codex has it, so the pane is the card's body from its
             first line. Portalled out of this tree, but React still delivers
@@ -96,24 +116,36 @@ export function IssueDetail() {
             to="/w/$slug/issues"
             params={{ slug }}
             search={filters}
-            className="hover:bg-foreground/[0.05] -ml-2 flex h-7 min-w-0 items-center rounded-md px-2 transition-colors"
+            className="hover:bg-foreground/[0.05] -ml-2 flex h-7 min-w-0 items-center rounded-md px-2 transition-colors @max-[520px]/issue-detail:hidden"
           >
             <span className={WINDOW_TITLE}>{active?.name ?? "Issues"}</span>
           </Link>
-          <span className="text-muted-foreground shrink-0 text-[13px]">›</span>
-          <span className="text-muted-foreground shrink-0 px-1 font-mono text-xs">
+          <span className="text-muted-foreground shrink-0 text-[13px] @max-[520px]/issue-detail:hidden">
+            ›
+          </span>
+          {/* The id is under the title too: in a narrow pane it gives its
+              room to the actions rather than have them run over the rail. */}
+          <span className="text-muted-foreground shrink-0 px-1 font-mono text-xs @max-[520px]/issue-detail:hidden">
             {shownId(card, taskId)}
           </span>
           {card && <CardAgentsLine card={card} />}
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             {card && <HeaderActions card={card} />}
-            <PaneToggles />
+            <PaneToggles
+              propertiesShown={railShown}
+              onProperties={
+                narrow ? () => setFloating((open) => !open) : toggleProperties
+              }
+            />
           </div>
         </WindowTitlebar>
         {/* Keyed on the card: the pane stays mounted while j/k move through
             the list, and the next card must open at its top. `relative` so
             a checklist box's hidden input scrolls with the card. */}
-        <div key={taskId} className="relative min-h-0 flex-1 overflow-y-auto">
+        <div
+          key={taskId}
+          className="@container relative min-h-0 flex-1 overflow-y-auto"
+        >
           {loading && !card && <IssueDetailSkeleton />}
           {error && !card && (
             <ErrorState
@@ -130,11 +162,25 @@ export function IssueDetail() {
           is 288px of the pane; mounting it on load would shove a body that
           had already been laid out and read. It is a panel somebody can put
           away (FE-75/D3), and the choice is remembered app-wide. */}
-      {propertiesOpen && (
+      {railShown && narrow && (
+        // A click beside the floating rail puts it away, as a sheet's does.
+        <button
+          type="button"
+          aria-label="Hide properties"
+          tabIndex={-1}
+          onClick={() => setFloating(false)}
+          className="absolute inset-0 z-20 cursor-default bg-transparent"
+        />
+      )}
+      {railShown && (
         <aside
           id={PROPERTIES_ID}
           aria-label="Card properties"
-          className="border-border flex w-72 shrink-0 flex-col border-l"
+          className={cn(
+            "border-border bg-background flex w-72 shrink-0 flex-col border-l",
+            narrow &&
+              "absolute inset-y-0 right-0 z-30 max-w-[calc(100%-2rem)] shadow-xl",
+          )}
         >
           {/* The rail's own header band: its id and actions belong to this
             rail, not to the page. Not a drag region, since it does not sit
@@ -145,13 +191,39 @@ export function IssueDetail() {
             </span>
             {card && <RailActions card={card} />}
           </header>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
-            {card ? <Fields card={card} /> : !error && <PropertiesSkeleton />}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {card ? (
+              <Fields card={card} />
+            ) : (
+              !error && (
+                <div className="p-4">
+                  <PropertiesSkeleton />
+                </div>
+              )
+            )}
           </div>
         </aside>
       )}
     </div>
   );
+}
+
+/** Below this, the card and a docked 288px rail no longer both fit. */
+const DOCKED_MIN = 760;
+
+/** Whether the detail pane is too narrow to dock the properties rail. */
+function useNarrow(ref: React.RefObject<HTMLDivElement | null>): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < DOCKED_MIN);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref]);
+  return narrow;
 }
 
 /** The Properties panel's id, which its toggle names in `aria-controls`. */
@@ -163,9 +235,13 @@ const PROPERTIES_ID = "issue-properties";
  * - Properties shows or hides the card's properties panel (FE-75/D3).
  * - Focus hides the rail and the issue list, as it does for a pull request.
  */
-function PaneToggles() {
-  const propertiesOpen = useIssueView((state) => state.propertiesOpen);
-  const toggleProperties = useIssueView((state) => state.toggleProperties);
+function PaneToggles({
+  propertiesShown: propertiesOpen,
+  onProperties: toggleProperties,
+}: {
+  propertiesShown: boolean;
+  onProperties: () => void;
+}) {
   const focusMode = useLayout((state) => state.focusMode);
   const toggleFocusMode = useLayout((state) => state.toggleFocusMode);
   return (
@@ -311,56 +387,78 @@ function HeaderActions({ card }: { card: BoardCard }) {
 }
 
 /**
- * The two copy buttons at the top of the rail.
+ * The rail's one copy button: a menu of what can be copied, each named, its
+ * value beside it.
  *
- * Neither copies a URL. This app registers no deep-link scheme, so a "copy
- * link" would hand somebody a string that opens nothing. The issue id is what
- * people say to each other and what every agent tool takes; the branch name is
- * what the id is for next.
+ * - One button that says "copy", not two bare icons to guess at. A link icon
+ *   read as "copy a link", which this was not.
+ * - Neither copies a URL. This app registers no deep-link scheme, so a link
+ *   would hand somebody a string that opens nothing. The issue id is what
+ *   people say to each other and what every agent tool takes; the branch name
+ *   is what the id is for next.
  */
 function RailActions({ card }: { card: BoardCard }) {
   const [copied, copy] = useCopy();
   const id = card.taskId;
+  const branch = branchName(card);
+  const items = [
+    ...(id
+      ? [{ key: "id", label: "Copy ID", value: id, icon: Tag01Icon }]
+      : []),
+    {
+      key: "branch",
+      label: "Copy branch name",
+      value: branch,
+      icon: GitBranchIcon,
+    },
+  ];
   return (
-    <div className="ml-auto flex items-center gap-0.5">
-      {id && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          aria-label={`Copy issue id ${id}`}
-          title={copied === "id" ? "Copied" : `Copy ${id}`}
-          onClick={() => copy("id", id)}
+    <div className="ml-auto flex items-center">
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground h-7 gap-1 px-2"
+              aria-label={copied ? "Copied" : "Copy the ID or branch name"}
+            />
+          }
         >
           <HugeiconsIcon
-            icon={Link01Icon}
-            className={
-              copied === "id"
-                ? "text-tone-emerald size-4"
-                : "text-muted-foreground size-4"
-            }
+            icon={copied ? Tick02Icon : Copy01Icon}
+            className={cn("size-4", copied && "text-tone-emerald")}
             strokeWidth={1.8}
           />
-        </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="icon"
-        className="size-7"
-        aria-label="Copy branch name"
-        title={copied === "branch" ? "Copied" : branchName(card)}
-        onClick={() => copy("branch", branchName(card))}
-      >
-        <HugeiconsIcon
-          icon={GitBranchIcon}
-          className={
-            copied === "branch"
-              ? "text-tone-emerald size-4"
-              : "text-muted-foreground size-4"
-          }
-          strokeWidth={1.8}
-        />
-      </Button>
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            className="size-3.5"
+            strokeWidth={2}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-72">
+          {items.map((item) => (
+            <DropdownMenuItem
+              key={item.key}
+              className="gap-2.5 text-[13px]"
+              onClick={() => copy(item.key, item.value)}
+            >
+              <HugeiconsIcon
+                icon={item.icon}
+                className="text-muted-foreground size-4 shrink-0"
+                strokeWidth={1.8}
+              />
+              <span className="shrink-0">{item.label}</span>
+              <span
+                className="text-muted-foreground ml-auto min-w-0 truncate font-mono text-[11.5px]"
+                title={item.value}
+              >
+                {item.value}
+              </span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -383,56 +481,47 @@ function Article({ card, slug }: { card: BoardCard; slug: string }) {
   const parent = view?.cards.find((entry) => entry.id === card.parentId);
 
   return (
-    <article className="flex min-w-0 flex-1 flex-col gap-5 px-6 py-6">
-      {parent && (
-        <Link
-          to="/w/$slug/issues/$taskId"
-          params={{ slug, taskId: parent.taskId ?? parent.id }}
-          className="text-muted-foreground hover:text-foreground -mb-3 flex items-center gap-1.5 text-xs transition-colors"
-        >
-          <StatusIcon
-            column={columnOf(view?.columns ?? [], parent.columnKey)}
-          />
-          {parent.taskId && <span className="font-mono">{parent.taskId}</span>}
-          <span className="truncate">{parent.title}</span>
-        </Link>
-      )}
-      {/* Stuck to the top of the pane once the page scrolls, right under the
-          window's title bar: the title stays in view over frosted glass (the
-          page showing through, blurred, as the app's popovers do). It is its
-          own row rather than part of the title bar, so the bar keeps one
-          height on every screen.
-
-          One size, scrolled or not. A title that shrinks once it sticks
-          moves the page under the pointer the moment it starts to scroll. */}
-      <div className="bg-background/70 sticky top-0 z-10 -mx-6 px-6 py-1.5 backdrop-blur-xl backdrop-saturate-150">
-        <Input
-          aria-label="Card title"
-          value={title}
-          maxLength={500}
-          disabled={stale}
-          // NOTE: `dark:bg-transparent` as well as `bg-transparent`. The base
-          // Input carries `dark:bg-input/30`, a different variant that class
-          // merging does not cancel, so without it this field keeps a filled
-          // box in dark mode only.
-          className={cn(
-            "h-auto rounded-md border-0 bg-transparent px-1.5 text-[15px] font-semibold tracking-tight shadow-none transition-[color,background-color] duration-150 focus-visible:border-0 focus-visible:bg-foreground/[0.04] focus-visible:ring-0 md:text-[15px] dark:bg-transparent dark:focus-visible:bg-foreground/[0.06]",
-          )}
-          onChange={(event) => setTitle(event.target.value)}
-          onBlur={() => {
-            const next = title.trim();
+    // One column at a reading width, centred once the pane is wider: the
+    // shape of a pull request's Overview, so the two read as one app.
+    <article className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 px-5 pt-5 pb-10 @lg:px-8">
+      <div className="flex flex-col gap-2">
+        {parent && (
+          <Link
+            to="/w/$slug/issues/$taskId"
+            params={{ slug, taskId: parent.taskId ?? parent.id }}
+            className="text-muted-foreground hover:text-foreground flex min-w-0 items-center gap-1.5 self-start text-xs transition-colors"
+          >
+            <StatusIcon
+              column={columnOf(view?.columns ?? [], parent.columnKey)}
+            />
+            {parent.taskId && (
+              <span className="font-mono">{parent.taskId}</span>
+            )}
+            <span className="truncate">{parent.title}</span>
+          </Link>
+        )}
+        <IssueHeader
+          card={card}
+          title={title}
+          stale={stale}
+          onTitle={setTitle}
+          onSave={(draft) => {
+            const next = draft.trim();
             if (next && next !== card.title) save({ title: next });
             else setTitle(card.title);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-            if (event.key === "Escape") setTitle(card.title);
           }}
         />
       </div>
       <IssueChangesRequested card={card} />
-      <MarkdownBody source={card.body} />
-      {attachments && <Attachments card={card} />}
+      <IssueSection title="Description">
+        <div className="flex flex-col gap-3">
+          {/* `MarkdownBody` draws its own empty state for a blank body. */}
+          <div className="rounded-xl border px-4 py-3 text-[13px] [&>div>:first-child]:mt-0">
+            <MarkdownBody source={card.body} />
+          </div>
+          {attachments && <Attachments card={card} />}
+        </div>
+      </IssueSection>
       <Checklist card={card} />
       <WorkBreakdown card={card} />
       <SubIssues card={card} slug={slug} />
@@ -487,7 +576,7 @@ function AttachmentRow({
         type="button"
         onClick={onCopy}
         title={file.reference}
-        className="border-border hover:bg-foreground/[0.03] flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors"
+        className="border-border hover:bg-foreground/[0.03] flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors"
       >
         <FileTypeIcon path={file.name} className="size-5 shrink-0" />
         <span className="flex min-w-0 flex-col">
@@ -512,14 +601,13 @@ function AttachmentRow({
 /**
  * The cards filed under this one.
  *
- * Collapsible, per card, for as long as the card is open. A card with fourteen
- * sub-issues pushes its own activity off the screen; a card with two does
- * not, and one preference applied to both would be wrong for one of them
- * every time.
+ * A section that folds, per card, for as long as the card is open. A card
+ * with fourteen sub-issues pushes its own activity off the screen; a card
+ * with two does not, and one preference applied to both would be wrong for
+ * one of them every time.
  */
 function SubIssues({ card, slug }: { card: BoardCard; slug: string }) {
   const view = useBoard((state) => state.view);
-  const [collapsed, setCollapsed] = useState(false);
   const children = view ? subIssues(view.cards, card.id) : [];
   const progress = view
     ? subIssueProgress(view.cards, card.id, view.columns)
@@ -530,69 +618,61 @@ function SubIssues({ card, slug }: { card: BoardCard; slug: string }) {
   const labels = view?.labels ?? [];
 
   return (
-    <section className="border-border flex flex-col gap-1 rounded-lg border p-2">
-      <div className="flex items-center gap-2 px-1">
-        <button
-          type="button"
-          onClick={() => setCollapsed((value) => !value)}
-          aria-expanded={!collapsed}
-          className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-xs font-medium transition-colors"
-        >
-          {/* The app's one disclosure arrow: a second shape for "this
-              collapses" is a second thing to learn. */}
-          <HugeiconsIcon
-            icon={collapsed ? ArrowRight01Icon : ArrowDown01Icon}
-            className="size-3.5"
-            strokeWidth={2}
-            aria-hidden="true"
-          />
-          Sub-issues
-        </button>
-        {progress && (
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {progress.done}/{progress.total}
-          </span>
-        )}
-      </div>
-      {!collapsed && (
-        <ul className="flex flex-col">
-          {children.map((child) => (
-            <li key={child.id}>
-              <Link
-                to="/w/$slug/issues/$taskId"
-                params={{ slug, taskId: child.taskId ?? child.id }}
-                className="hover:bg-foreground/[0.03] flex h-9 items-center gap-2.5 rounded-md px-2 text-[13px]"
-              >
-                <StatusIcon
-                  column={columnOf(view?.columns ?? [], child.columnKey)}
-                />
+    <IssueSection
+      title="Sub-issues"
+      count={progress ? `${progress.done}/${progress.total}` : children.length}
+    >
+      <ul className="divide-border flex flex-col divide-y overflow-hidden rounded-xl border">
+        {children.map((child) => (
+          <li key={child.id}>
+            <Link
+              to="/w/$slug/issues/$taskId"
+              params={{ slug, taskId: child.taskId ?? child.id }}
+              className="hover:bg-foreground/[0.03] focus-visible:outline-ring flex min-h-10 items-center gap-2.5 px-3.5 py-2 text-[13px] outline-none transition-colors focus-visible:-outline-offset-2 focus-visible:outline-2"
+            >
+              <StatusIcon
+                column={columnOf(view?.columns ?? [], child.columnKey)}
+                className="size-4"
+              />
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {child.title}
+              </span>
+              {/* The title keeps the room: in a narrow pane the labels go
+                  first, then the key, never the words. */}
+              <span className="text-muted-foreground flex shrink-0 items-center gap-2">
+                {/* Two at most: a row is not a place to read six labels, and
+                    the card's own page is one click away. */}
+                {child.tags.length > 0 && (
+                  <span className="hidden items-center gap-1 @xl:flex">
+                    {child.tags.slice(0, 2).map((tag) => (
+                      <LabelChip
+                        key={tag}
+                        tag={tag}
+                        labels={labels}
+                        size="sm"
+                      />
+                    ))}
+                  </span>
+                )}
                 {child.taskId && (
-                  <span className="text-muted-foreground w-14 shrink-0 font-mono text-xs">
+                  <span className="hidden font-mono text-[11px] tabular-nums @md:inline">
                     {child.taskId}
                   </span>
                 )}
-                <span className="truncate">{child.title}</span>
-                <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {/* Two at most: a row is not a place to read six labels, and
-                      the card's own page is one click away. */}
-                  {child.tags.slice(0, 2).map((tag) => (
-                    <LabelChip key={tag} tag={tag} labels={labels} />
-                  ))}
-                  <PriorityIcon priority={child.priority} />
-                  {/* `assignees` is null on a board read, and every card here
-                      came from one, so this can draw the unassigned outline
-                      for a card somebody is on. */}
-                  <Avatar
-                    member={memberOf(members, child.assignees?.users[0])}
-                    size="sm"
-                  />
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+                <PriorityIcon priority={child.priority} />
+                {/* `assignees` is null on a board read, and every card here
+                    came from one, so this can draw the unassigned outline
+                    for a card somebody is on. */}
+                <Avatar
+                  member={memberOf(members, child.assignees?.users[0])}
+                  size="sm"
+                />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </IssueSection>
   );
 }
 

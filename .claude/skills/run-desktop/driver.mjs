@@ -183,6 +183,19 @@ const COMMANDS = {
     if (!label) throw new Error('usage: fill "<label>" <value>');
     await page.getByLabel(label).fill(value);
   },
+  async size(rest) {
+    const [width, height] = rest.split(/\s+/).map(Number);
+    if (!width || !height) throw new Error("usage: size <width> <height>");
+    await app.evaluate(
+      ({ BrowserWindow }, [w, h]) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        win?.setMinimumSize(400, 300);
+        win?.setSize(w, h);
+      },
+      [width, height],
+    );
+    await page.waitForTimeout(300);
+  },
   async press(key) {
     await page.keyboard.press(key);
   },

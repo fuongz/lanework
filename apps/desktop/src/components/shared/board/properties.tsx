@@ -37,12 +37,66 @@ export function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-8 items-center gap-2 px-1">
-      <span className="text-muted-foreground w-20 shrink-0 text-xs">
+    // Top-aligned with the label on the first line's height, so a value that
+    // wraps (a row of labels) keeps its name beside its first line.
+    <div className="flex min-h-8 items-start gap-2 px-2">
+      <span className="text-muted-foreground w-[76px] shrink-0 text-xs leading-8">
         {label}
       </span>
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">{children}</div>
+      <div className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5">
+        {children}
+      </div>
     </div>
+  );
+}
+
+/**
+ * A titled run of rows in the rail: Properties, Checklist, Dates. A hairline
+ * above every group but the first, so the rail reads as three short tables
+ * rather than one long one.
+ */
+export function RailGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border-border flex flex-col gap-0.5 border-t px-2 py-3 first:border-t-0">
+      <span className="text-muted-foreground/80 px-2 pb-1 text-[11px] font-medium">
+        {title}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * How far through a checklist section the card is: a thin bar and the count.
+ * Emerald once every box is ticked, so a finished section reads at a glance.
+ */
+export function RailProgress({ done, total }: { done: number; total: number }) {
+  const share = total > 0 ? Math.min(1, done / total) : 0;
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-2.5 px-1.5">
+      <span
+        aria-hidden="true"
+        className="bg-foreground/[0.08] h-1 min-w-0 flex-1 overflow-hidden rounded-full"
+      >
+        <span
+          className={
+            share >= 1
+              ? "bg-tone-emerald block h-full rounded-full"
+              : "bg-foreground/40 block h-full rounded-full"
+          }
+          style={{ width: `${share * 100}%` }}
+        />
+      </span>
+      <span className="shrink-0 text-[13px] tabular-nums">
+        {done}/{total}
+      </span>
+    </span>
   );
 }
 

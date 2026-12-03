@@ -31,11 +31,11 @@ export function IssueChangesRequested({ card }: { card: BoardCard }) {
   );
 
   return (
-    // A slim teal rule and an inline header, the way the activity feed quotes
-    // a send-back reason: the same pattern, one weight, no box or tint.
+    // A teal-tinted card above the description: the first thing whoever
+    // picks the card up reads, in the tone the feed quotes the reason in.
     <section
       aria-label="Changes requested"
-      className="border-tone-teal/60 flex flex-col gap-1 border-l-2 pl-3"
+      className="border-tone-teal/30 bg-tone-teal/[0.05] flex flex-col gap-1.5 rounded-xl border px-4 py-3"
     >
       <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
         <HugeiconsIcon

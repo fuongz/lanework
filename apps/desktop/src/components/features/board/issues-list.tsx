@@ -1,4 +1,8 @@
-import { Add01Icon, FilterIcon } from "@hugeicons/core-free-icons";
+import {
+  Add01Icon,
+  CheckListIcon,
+  FilterIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Link,
@@ -19,6 +23,7 @@ import {
   StatusIcon,
 } from "#/components/shared/board/glyphs";
 import { IssueMenu } from "#/components/shared/board/issue-menu";
+import { LabelChip } from "#/components/shared/board/label-chip";
 import { PRIORITY_LABEL } from "#/components/shared/board/properties";
 import { IssuesListSkeleton } from "#/components/shared/board/skeletons";
 import { ListGroupHeader } from "#/components/shared/navigation/list-group-header";
@@ -39,6 +44,7 @@ import {
 } from "#/lib/board-view";
 import { type IssueSearch, parseIssueSearch } from "#/lib/issue-search";
 import { relativeTime, shortAge } from "#/lib/relative-time";
+import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
 import { attentionField } from "./filter-bar.fields";
 import { ChangesRequestedMark, DiagnosisMark } from "./issues-list.diagnosis";
@@ -109,8 +115,10 @@ const roleRank = (role: string | null) => {
 const FOLDED_ROLES = new Set(["done", "archive"]);
 
 /**
- * One card as two lines: its lane's mark and what it is, then its id,
- * priority, checklist and age in quiet text under the title.
+ * One card as two lines, the pull request list's shape: its lane's mark in a
+ * column of its own, the title with its age on the right, then its id,
+ * priority, checklist and labels in quiet text, with its warnings on the
+ * right. Parts sit apart by space, never by "·".
  */
 function CardRow({
   card,
@@ -133,11 +141,16 @@ function CardRow({
   const counted = progress && progress.total > 0 ? progress : null;
   const mark =
     column?.role === "active" && counted ? (
-      <ProgressRing column={column} done={counted.done} total={counted.total} />
+      <ProgressRing
+        column={column}
+        done={counted.done}
+        total={counted.total}
+        className="size-4"
+      />
     ) : (
-      <StatusIcon column={column} />
+      <StatusIcon column={column} className="size-4" />
     );
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const finished = counted !== null && counted.done === counted.total;
   return (
     // NOTE: The menu renders the `li` rather than wrapping it: a `ul` whose
     // children are divs reports the wrong number of items to a screen reader.
@@ -149,42 +162,86 @@ function CardRow({
         search={search}
         activeOptions={{ includeSearch: false }}
         activeProps={{ className: "bg-foreground/[0.06]" }}
-        className={`${RAIL_ROW} group focus-visible:ring-accent-brand relative flex flex-col gap-0.5 rounded-lg px-3 py-2 outline-none focus-visible:ring-2`}
+        className={`${RAIL_ROW} group focus-visible:ring-accent-brand relative flex items-start gap-2.5 rounded-lg px-2.5 py-2 outline-none focus-visible:ring-2`}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          {/* While an agent works on the card, its presence takes the
-              mark's place. */}
+        {/* While an agent works on the card, its presence takes the mark's
+            place. */}
+        <span className="flex h-5 shrink-0 items-center">
           <CardAgentsMark card={card}>{mark}</CardAgentsMark>
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-            {card.title}
-          </span>
-          <ChangesRequestedMark request={card.changesRequested} />
-          {diagnoses && <DiagnosisMark diagnoses={diagnoses} />}
         </span>
-        {/* Under the title, set apart by space rather than pills or "·". */}
-        <span className="text-muted-foreground flex min-w-0 items-center gap-3 ps-[22px] text-xs">
-          {card.taskId && (
-            <span className="shrink-0 tabular-nums">{card.taskId}</span>
-          )}
-          {card.priority && (
-            <span className="flex shrink-0 items-center gap-1">
-              <PriorityIcon priority={card.priority} className="size-3" />
-              {PRIORITY_LABEL[card.priority]}
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate text-[13px]/5 font-medium">
+              {card.title}
             </span>
-          )}
-          {counted && (
             <span
-              className="shrink-0 tabular-nums"
-              title={`${counted.done} of ${counted.total} checked`}
+              className="text-muted-foreground/80 shrink-0 text-[11px] tabular-nums"
+              title={relativeTime(card.updatedAt ?? card.createdAt, now)}
             >
-              {pad(counted.done)}/{pad(counted.total)}
+              {shortAge(card.updatedAt ?? card.createdAt, now)}
             </span>
-          )}
-          <span
-            className="ml-auto shrink-0 tabular-nums"
-            title={relativeTime(card.updatedAt ?? card.createdAt, now)}
-          >
-            {shortAge(card.updatedAt ?? card.createdAt, now)}
+          </span>
+          {/* One line, never clipped mid-word: in a narrow list whatever does
+              not fit wraps onto a hidden second line, so the row loses its
+              last facts (labels, then the count) whole. */}
+          <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[11.5px] leading-4">
+            {card.taskId && (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                {card.taskId}
+              </span>
+            )}
+            {card.priority && (
+              <span
+                className="flex shrink-0 items-center gap-1"
+                title={`${PRIORITY_LABEL[card.priority]} priority`}
+              >
+                <PriorityIcon priority={card.priority} className="size-3" />
+                {PRIORITY_LABEL[card.priority]}
+              </span>
+            )}
+            {counted && (
+              <span
+                className={cn(
+                  "flex shrink-0 items-center gap-1 tabular-nums",
+                  finished && "text-tone-emerald",
+                )}
+                title={`${counted.done} of ${counted.total} checked`}
+              >
+                <HugeiconsIcon
+                  icon={CheckListIcon}
+                  className="size-3"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                {counted.done}/{counted.total}
+              </span>
+            )}
+            {/* Two at most: a row is not where six labels are read, and
+                the card is one click away. When the pane is narrow a chip
+                that does not fit wraps onto a hidden second line rather than
+                shrinking to a bare dot, so the id and the count always fit. */}
+            {card.tags.length > 0 && (
+              <span className="flex h-[15px] min-w-0 flex-wrap content-start gap-x-1 overflow-hidden">
+                {card.tags.slice(0, 2).map((tag) => (
+                  <LabelChip
+                    key={tag}
+                    tag={tag}
+                    labels={view.labels ?? []}
+                    size="sm"
+                    className="max-w-[min(7rem,100%)] shrink-0"
+                  />
+                ))}
+                {card.tags.length > 2 && (
+                  <span className="shrink-0 text-[11px] tabular-nums">
+                    +{card.tags.length - 2}
+                  </span>
+                )}
+              </span>
+            )}
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 empty:hidden">
+              <ChangesRequestedMark request={card.changesRequested} />
+              {diagnoses && <DiagnosisMark diagnoses={diagnoses} />}
+            </span>
           </span>
         </span>
       </Link>

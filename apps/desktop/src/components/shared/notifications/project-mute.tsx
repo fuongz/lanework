@@ -1,6 +1,6 @@
 import {
-  Notification03Icon,
   NotificationOff02Icon,
+  NotificationSnooze01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -194,7 +194,7 @@ export function ProjectMuteMenu({
             )}
           >
             <HugeiconsIcon
-              icon={label ? NotificationOff02Icon : Notification03Icon}
+              icon={label ? NotificationOff02Icon : NotificationSnooze01Icon}
               className="size-3.5"
               strokeWidth={1.8}
               aria-hidden="true"

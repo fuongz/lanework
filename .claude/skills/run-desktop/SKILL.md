@@ -64,6 +64,7 @@ What setup does (skip with `--no-setup`):
 | `click <text>` | first element with that text (`/regex/i` works) |
 | `button <name>` / `tab <name>` | by ARIA role and accessible name |
 | `fill "<label>" <value>` | type into a labelled field |
+| `size <w> <h>` | resize the window, to check a narrow layout |
 | `press <key>` | e.g. `ControlOrMeta+n` |
 | `wait <ms>` | `gh` reads take seconds; wait before `shot` |
 | `shot <name>` | screenshot to `--shots` (default `/tmp/run-desktop`). Read the PNG |

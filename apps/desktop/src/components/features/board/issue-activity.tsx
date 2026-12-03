@@ -5,12 +5,21 @@
 // page; past that the seam silently drops whatever fell between them.
 // Everything in this file renders an already-ordered list.
 import {
+  Add01Icon,
+  ArrowDataTransferHorizontalIcon,
+  Attachment01Icon,
+  CheckListIcon,
   Delete02Icon,
+  Link01Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
+  Refresh01Icon,
+  Settings02Icon,
+  ViewIcon,
 } from "@hugeicons/core-free-icons";
+import type { IconSvgElement } from "@hugeicons/react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   BoardActivity,
   BoardCard,
@@ -32,9 +41,11 @@ import {
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { columnOf } from "#/lib/board-view";
-import { relativeTime } from "#/lib/relative-time";
+import { relativeTime, shortAge } from "#/lib/relative-time";
+import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
 import { useCloudFeatures } from "#/stores/session";
+import { IssueSection } from "./issue-section";
 
 const PRIORITY_NAME: Record<string, string> = {
   high: "High",
@@ -270,17 +281,98 @@ function Names({ names }: { names: string[] }) {
 }
 
 /** The moment, spelled out, with the exact one in the tooltip. */
-function When({ at }: { at: string }) {
+function When({ at, short = false }: { at: string; short?: boolean }) {
   const stamp = new Date(at);
   if (Number.isNaN(stamp.getTime())) return null;
   return (
     <time
       dateTime={stamp.toISOString()}
       title={stamp.toString()}
-      className="text-muted-foreground shrink-0 text-xs"
+      className="text-muted-foreground shrink-0 text-xs tabular-nums"
     >
-      {relativeTime(at, Date.now())}
+      {short ? shortAge(at, Date.now()) : relativeTime(at, Date.now())}
     </time>
+  );
+}
+
+/** The glyph an audit row sits on the rail with, by what it did. */
+function verbIcon(
+  event: Extract<BoardActivity, { kind: "audit" }>,
+): IconSvgElement {
+  switch (event.verb) {
+    case "created":
+    case "imported":
+      return Add01Icon;
+    case "moved":
+      return movedReason(event) ? ViewIcon : ArrowDataTransferHorizontalIcon;
+    case "checklist":
+      return CheckListIcon;
+    case "attached":
+    case "detached":
+      return Attachment01Icon;
+    case "linked":
+    case "unlinked":
+      return Link01Icon;
+    case "archived":
+      return Delete02Icon;
+    case "restored":
+      return Refresh01Icon;
+    case "config":
+      return Settings02Icon;
+    default:
+      return PencilEdit02Icon;
+  }
+}
+
+/** The rail joining an entry to the next; the last has none. */
+function Rail() {
+  return (
+    <span
+      aria-hidden="true"
+      className="bg-border absolute top-8 bottom-1 left-[13.5px] w-px group-last/entry:hidden"
+    />
+  );
+}
+
+/**
+ * One event on the timeline: a glyph in a ring on the rail, the sentence, and
+ * when on the right. The shape of a pull request's Activity
+ * (`pull-activity.tsx`), not its code: this one speaks the board's language.
+ */
+function Entry({
+  icon,
+  tone = "text-muted-foreground",
+  at,
+  children,
+  below,
+}: {
+  icon: IconSvgElement;
+  tone?: string;
+  at: string;
+  children: ReactNode;
+  below?: ReactNode;
+}) {
+  return (
+    <li className="group/entry relative flex gap-3 pb-5 last:pb-0">
+      <Rail />
+      <span className="bg-muted/60 grid size-7 shrink-0 place-items-center rounded-full border">
+        <HugeiconsIcon
+          icon={icon}
+          className={cn("size-3.5", tone)}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-1">
+        <div className="flex min-w-0 items-baseline gap-3">
+          <p className="text-muted-foreground min-w-0 flex-1 text-[13px] leading-5">
+            {children}
+          </p>
+          <When at={at} short />
+        </div>
+        {below}
+      </div>
+    </li>
   );
 }
 
@@ -298,7 +390,6 @@ function AuditEntry({
   const said = sentence(event, columns, labels, members);
   if (!said) return null;
   const reason = movedReason(event);
-  const member = memberOf(members, event.actorUserId);
   // An agent or a machine has no directory row; the ref it acted under is the
   // honest name for it.
   const who = personName(
@@ -307,24 +398,29 @@ function AuditEntry({
     event.actorMachineId ?? event.actorKind,
   );
   return (
-    <li className="flex items-baseline gap-2.5">
-      <span className="flex w-5 shrink-0 justify-center self-start pt-0.5">
-        <Avatar member={member} name={who} size="sm" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-muted-foreground text-[13px] leading-relaxed">
-          <Strong>{who}</Strong> {said} <When at={event.at} />
-        </p>
-        {reason && (
-          <blockquote className="border-tone-teal/50 text-foreground mt-1 border-l-2 pl-3 text-[13px] leading-relaxed whitespace-pre-wrap">
+    <Entry
+      icon={verbIcon(event)}
+      tone={reason ? "text-tone-teal" : undefined}
+      at={event.at}
+      below={
+        reason && (
+          <blockquote className="border-tone-teal/50 text-foreground border-l-2 pl-3 text-[13px] leading-relaxed whitespace-pre-wrap">
             {reason}
           </blockquote>
-        )}
-      </div>
-    </li>
+        )
+      }
+    >
+      <Strong>{who}</Strong> {said}
+    </Entry>
   );
 }
 
+/**
+ * A comment on the rail, as a thread reads (`GitHubComment`'s shape): the
+ * author's face in the rail's ring, their name, the words as prose rather
+ * than a boxed card, then when. The `…` fades in on hover or focus and stays
+ * in the tab order all along.
+ */
 function CommentEntry({
   event,
   card,
@@ -346,29 +442,35 @@ function CommentEntry({
 
   if (event.deletedAt) {
     return (
-      <li className="flex items-baseline gap-2.5">
-        <span className="flex w-5 shrink-0 justify-center self-start pt-0.5">
-          <Avatar size="sm" />
+      <Entry icon={Delete02Icon} at={event.at}>
+        <span className="italic">
+          <Strong>{who}</Strong> deleted a comment.
         </span>
-        <p className="text-muted-foreground min-w-0 flex-1 text-[13px] italic">
-          <Strong>{who}</Strong> deleted a comment. <When at={event.at} />
-        </p>
-      </li>
+      </Entry>
     );
   }
 
+  const save = () => {
+    if (draft === null) return;
+    const next = draft.trim();
+    if (!next || next === event.body) return setDraft(null);
+    void editComment(card.id, event.id, next).then((result) => {
+      if (!result.error) setDraft(null);
+    });
+  };
+
   return (
-    <li className="flex gap-2.5">
-      <span className="flex w-5 shrink-0 justify-center self-start pt-0.5">
-        <Avatar member={member} name={who} size="sm" />
+    <li className="group/entry group/comment relative flex gap-3 pb-5 last:pb-0">
+      <Rail />
+      <span className="grid size-7 shrink-0 place-items-center">
+        <Avatar member={member} name={who} size="lg" className="size-7" />
       </span>
-      <div className="border-border bg-foreground/[0.02] min-w-0 flex-1 rounded-lg border px-3 py-2">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[13px] font-medium">{who}</span>
-          <When at={event.at} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-7 min-w-0 items-center gap-2">
+          <span className="truncate text-[13px] font-semibold">{who}</span>
           {event.editedAt && (
             <span
-              className="text-muted-foreground text-xs"
+              className="text-muted-foreground shrink-0 text-xs"
               title={new Date(event.editedAt).toString()}
             >
               (edited)
@@ -381,12 +483,11 @@ function CommentEntry({
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button
-                  variant="ghost"
-                  size="icon"
+                <button
+                  type="button"
                   aria-label="Comment actions"
                   disabled={writing}
-                  className="ml-auto size-6"
+                  className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] focus-visible:outline-ring ml-auto grid size-6 shrink-0 place-items-center rounded-md opacity-0 transition-[opacity,background-color,color] outline-none group-focus-within/comment:opacity-100 group-hover/comment:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 disabled:pointer-events-none aria-expanded:opacity-100"
                 />
               }
             >
@@ -394,9 +495,10 @@ function CommentEntry({
                 icon={MoreHorizontalIcon}
                 className="size-4"
                 strokeWidth={1.8}
+                aria-hidden="true"
               />
             </DropdownMenuTrigger>
-            <DropdownMenuContent>
+            <DropdownMenuContent align="end" className="w-max min-w-36">
               <DropdownMenuItem onClick={() => setDraft(event.body ?? "")}>
                 <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={1.8} />
                 Edit
@@ -413,27 +515,21 @@ function CommentEntry({
           </DropdownMenu>
         </div>
         {draft === null ? (
-          <div className="mt-1">
+          <div className="text-[13px]">
             <MarkdownBody source={event.body ?? ""} />
           </div>
         ) : (
-          <div className="mt-2 flex flex-col gap-2">
+          // Framed like the comment box below, so an edit reads as writing.
+          <div className="border-sidebar-border focus-within:border-accent-brand mt-1 flex flex-col gap-2 rounded-xl border px-3 pt-2.5 pb-2 transition-colors">
             <MarkdownEditor
               value={draft}
               onChange={setDraft}
               label="Edit comment"
               onCancel={() => setDraft(null)}
-              onSubmit={() => {
-                const next = draft.trim();
-                if (next && next !== event.body)
-                  void editComment(card.id, event.id, next).then((result) => {
-                    if (!result.error) setDraft(null);
-                  });
-                else setDraft(null);
-              }}
-              className="min-h-20"
+              onSubmit={save}
+              className="-mx-1.5 min-h-12"
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-1.5">
               <Button
                 variant="ghost"
                 size="sm"
@@ -445,19 +541,16 @@ function CommentEntry({
               <Button
                 size="sm"
                 disabled={writing || !draft.trim()}
-                onClick={() => {
-                  const next = draft.trim();
-                  if (!next || next === event.body) return setDraft(null);
-                  void editComment(card.id, event.id, next).then((result) => {
-                    if (!result.error) setDraft(null);
-                  });
-                }}
+                onClick={save}
               >
                 Save
               </Button>
             </div>
           </div>
         )}
+        <div className="mt-1.5 flex items-center">
+          <When at={event.at} />
+        </div>
       </div>
     </li>
   );
@@ -489,28 +582,23 @@ function Composer({ card }: { card: BoardCard }) {
   };
 
   return (
-    <div className="flex gap-2.5 pt-1">
-      <span className="w-5 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <ComposerCard
-          ready={draft.trim() !== "" && !writing && !stale}
-          sending={writing}
-          onSend={send}
-        >
-          {/* `-mx-1.5` cancels CodeMirror's own 6px content padding, so the
-              text starts where the pull request's textarea does. */}
-          <MarkdownEditor
-            value={draft}
-            onChange={setDraft}
-            onSubmit={send}
-            label="Leave a comment"
-            placeholder="Leave a comment"
-            readOnly={stale}
-            className="-mx-1.5 min-h-12"
-          />
-        </ComposerCard>
-      </div>
-    </div>
+    <ComposerCard
+      ready={draft.trim() !== "" && !writing && !stale}
+      sending={writing}
+      onSend={send}
+    >
+      {/* `-mx-1.5` cancels CodeMirror's own 6px content padding, so the
+          text starts where the pull request's textarea does. */}
+      <MarkdownEditor
+        value={draft}
+        onChange={setDraft}
+        onSubmit={send}
+        label="Leave a comment"
+        placeholder="Leave a comment"
+        readOnly={stale}
+        className="-mx-1.5 min-h-12"
+      />
+    </ComposerCard>
   );
 }
 
@@ -577,78 +665,91 @@ export function IssueActivity({ card }: { card: BoardCard }) {
   const hidden = rows.length - visible.length;
   const subscribers = card.subscribers ?? [];
 
-  return (
-    <section className="flex flex-col gap-3 pt-2">
-      <div className="flex items-center gap-2">
-        <h2 className="text-[13px] font-medium">Activity</h2>
-        <div className="ml-auto flex items-center gap-2">
-          {/* `subscribed === null` means a list read, which never reaches
-              this page. It is still not `false`, so no button is drawn rather
-              than one inviting a click that would do the opposite. */}
-          {canSubscribe && card.subscribed !== null && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground h-7 text-xs"
-              onClick={() => void setSubscribed(card.id, !card.subscribed)}
-            >
-              {card.subscribed ? "Unsubscribe" : "Subscribe"}
-            </Button>
-          )}
-          {canSubscribe && subscribers.length > 0 && (
-            <span className="flex items-center">
-              {subscribers.slice(0, 3).map((userId) => (
-                <Avatar
-                  key={userId}
-                  member={memberOf(members, userId)}
-                  name={userId}
-                  size="sm"
-                  className="ring-background -mr-1 ring-2 last:mr-0"
-                />
-              ))}
-              {subscribers.length > 3 && (
-                <span className="text-muted-foreground ml-2 text-xs tabular-nums">
-                  +{subscribers.length - 3}
-                </span>
-              )}
-            </span>
-          )}
-        </div>
-      </div>
+  const actions =
+    canSubscribe && (card.subscribed !== null || subscribers.length > 0) ? (
+      <>
+        {subscribers.length > 0 && (
+          <span className="flex items-center">
+            {subscribers.slice(0, 3).map((userId) => (
+              <Avatar
+                key={userId}
+                member={memberOf(members, userId)}
+                name={userId}
+                size="sm"
+                className="ring-background -mr-1 ring-2 last:mr-0"
+              />
+            ))}
+            {subscribers.length > 3 && (
+              <span className="text-muted-foreground ml-2 text-xs tabular-nums">
+                +{subscribers.length - 3}
+              </span>
+            )}
+          </span>
+        )}
+        {/* `subscribed === null` means a list read, which never reaches
+            this page. It is still not `false`, so no button is drawn rather
+            than one inviting a click that would do the opposite. */}
+        {card.subscribed !== null && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground h-7 text-xs"
+            onClick={() => void setSubscribed(card.id, !card.subscribed)}
+          >
+            {card.subscribed ? "Unsubscribe" : "Subscribe"}
+          </Button>
+        )}
+      </>
+    ) : undefined;
 
+  return (
+    <IssueSection
+      title="Activity"
+      count={rows.length > 0 ? rows.length : undefined}
+      actions={actions}
+    >
       {hidden > 0 && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-muted-foreground self-start text-xs"
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground focus-visible:outline-ring -mt-1 self-start rounded-md text-xs font-medium outline-none transition-colors focus-visible:outline-2"
           onClick={() => setShown((n) => n + MORE)}
         >
           Show {Math.min(hidden, MORE)} more
-        </Button>
+        </button>
       )}
 
-      <ul className="flex flex-col gap-2.5">
-        {visible.map((event) =>
-          event.kind === "comment" ? (
-            <CommentEntry
-              key={event.id}
-              event={event}
-              card={card}
-              members={members}
-            />
-          ) : (
-            <AuditEntry
-              key={event.id}
-              event={event}
-              columns={columns}
-              labels={labels}
-              members={members}
-            />
-          ),
-        )}
-      </ul>
+      {visible.length > 0 && (
+        <ol className="flex flex-col">
+          {visible.map((event) =>
+            event.kind === "comment" ? (
+              <CommentEntry
+                key={event.id}
+                event={event}
+                card={card}
+                members={members}
+              />
+            ) : (
+              <AuditEntry
+                key={event.id}
+                event={event}
+                columns={columns}
+                labels={labels}
+                members={members}
+              />
+            ),
+          )}
+        </ol>
+      )}
+
+      {/* Said rather than drawn as a heading over nothing. Only once the
+          feed is read, so a slow read never claims an empty history. */}
+      {loaded && !loading && rows.length === 0 && !comments && (
+        <p className="text-muted-foreground text-[13px]">
+          Nothing has happened here yet.
+        </p>
+      )}
 
       {comments && <Composer card={card} />}
-    </section>
+    </IssueSection>
   );
 }

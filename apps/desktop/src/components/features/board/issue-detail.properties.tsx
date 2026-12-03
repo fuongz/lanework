@@ -11,6 +11,8 @@ import {
   NONE,
   PRIORITY_LABEL,
   RAIL,
+  RailGroup,
+  RailProgress,
   RailValue,
   Row,
 } from "#/components/shared/board/properties";
@@ -31,7 +33,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
-import { Separator } from "#/components/ui/separator";
 import { categoryOf, columnOf } from "#/lib/board-view";
 import { useBoard } from "#/stores/board";
 import { presenceKind } from "#/stores/board-presence";
@@ -185,174 +186,183 @@ export function Fields({ card }: { card: BoardCard }) {
   const save = (patch: Parameters<typeof update>[1]) =>
     void update(card.id, patch, card.revision);
 
+  const checks = sections(checklist);
+
   return (
     <>
-      <Row label="Status">
-        <StatusIcon column={columnOf(view?.columns ?? [], card.columnKey)} />
-        <Select
-          value={card.columnKey}
-          onValueChange={(value) =>
-            void useBoard.getState().move(card.id, value)
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="Status"
-            disabled={writing}
-            className={RAIL}
+      <RailGroup title="Properties">
+        <Row label="Status">
+          <StatusIcon column={columnOf(view?.columns ?? [], card.columnKey)} />
+          <Select
+            value={card.columnKey}
+            onValueChange={(value) =>
+              void useBoard.getState().move(card.id, value)
+            }
           >
-            <SelectValue>
-              {(value: string) =>
-                columnOf(view?.columns ?? [], value)?.name ?? value
-              }
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {(view?.columns ?? []).map((column) => (
-              <SelectItem key={column.key} value={column.key}>
-                {column.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Row>
+            <SelectTrigger
+              size="sm"
+              aria-label="Status"
+              disabled={writing}
+              className={RAIL}
+            >
+              <SelectValue>
+                {(value: string) =>
+                  columnOf(view?.columns ?? [], value)?.name ?? value
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {(view?.columns ?? []).map((column) => (
+                <SelectItem key={column.key} value={column.key}>
+                  {column.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Row>
 
-      <Row label="Priority">
-        <PriorityIcon priority={card.priority} />
-        <Select
-          value={card.priority ?? NONE}
-          onValueChange={(value) =>
-            save({
-              priority:
-                value === NONE ? null : (value as BoardCard["priority"]),
-            })
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="Priority"
-            disabled={writing}
-            className={RAIL}
+        <Row label="Priority">
+          <PriorityIcon priority={card.priority} />
+          <Select
+            value={card.priority ?? NONE}
+            onValueChange={(value) =>
+              save({
+                priority:
+                  value === NONE ? null : (value as BoardCard["priority"]),
+              })
+            }
           >
-            <SelectValue>
-              {(value: string) => PRIORITY_LABEL[value] ?? value}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>No priority</SelectItem>
-            <SelectItem value="high">High</SelectItem>
-            <SelectItem value="medium">Medium</SelectItem>
-            <SelectItem value="low">Low</SelectItem>
-          </SelectContent>
-        </Select>
-      </Row>
+            <SelectTrigger
+              size="sm"
+              aria-label="Priority"
+              disabled={writing}
+              className={RAIL}
+            >
+              <SelectValue>
+                {(value: string) => PRIORITY_LABEL[value] ?? value}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>No priority</SelectItem>
+              <SelectItem value="high">High</SelectItem>
+              <SelectItem value="medium">Medium</SelectItem>
+              <SelectItem value="low">Low</SelectItem>
+            </SelectContent>
+          </Select>
+        </Row>
 
-      <Row label="Assignee">
-        <AssigneeRow
-          card={card}
-          members={members}
-          disabled={writing}
-          onChange={(users) =>
-            save({
-              assignees: { users, agents: card.assignees?.agents ?? [] },
-            })
-          }
-        />
-      </Row>
+        <Row label="Assignee">
+          <AssigneeRow
+            card={card}
+            members={members}
+            disabled={writing}
+            onChange={(users) =>
+              save({
+                assignees: { users, agents: card.assignees?.agents ?? [] },
+              })
+            }
+          />
+        </Row>
 
-      <Row label="Labels">
-        {/* Disabled by `stale` only, unlike the menus above it. Bound to
+        <Row label="Labels">
+          {/* Disabled by `stale` only, unlike the menus above it. Bound to
             `busy` as well, the control goes dead for each round trip, which
             on a board being edited is most of the time. A second label chosen
             before the first write lands can still lose the revision race;
             that is what the conflict banner is for. */}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-          {card.tags.map((tag) => (
-            <LabelChip
-              key={tag}
-              tag={tag}
-              labels={labels}
-              onRemove={
-                stale
-                  ? undefined
-                  : () => save({ tags: card.tags.filter((t) => t !== tag) })
-              }
-            />
-          ))}
-          <LabelPicker
-            tags={card.tags}
-            labels={labels}
-            disabled={stale}
-            onChange={(tags) => save({ tags })}
-          />
-        </div>
-      </Row>
-
-      <Row label="Category">
-        <CategoryDot
-          category={categoryOf(view?.categories ?? [], card.categoryKey)}
-        />
-        <Select
-          value={card.categoryKey ?? NONE}
-          onValueChange={(value) =>
-            save({ categoryKey: value === NONE ? null : value })
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="Category"
-            disabled={writing}
-            className={RAIL}
-          >
-            <SelectValue>
-              {(value: string) =>
-                value === NONE
-                  ? "No category"
-                  : (categoryOf(view?.categories ?? [], value)?.name ?? value)
-              }
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {/* A sentinel, not `""`: see `NONE`. */}
-            <SelectItem value={NONE}>No category</SelectItem>
-            {(view?.categories ?? []).map((category) => (
-              <SelectItem key={category.key} value={category.key}>
-                {category.name}
-              </SelectItem>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            {card.tags.map((tag) => (
+              <LabelChip
+                key={tag}
+                tag={tag}
+                labels={labels}
+                onRemove={
+                  stale
+                    ? undefined
+                    : () => save({ tags: card.tags.filter((t) => t !== tag) })
+                }
+              />
             ))}
-          </SelectContent>
-        </Select>
-      </Row>
+            <LabelPicker
+              tags={card.tags}
+              labels={labels}
+              disabled={stale}
+              onChange={(tags) => save({ tags })}
+            />
+          </div>
+        </Row>
 
-      {/* Facts, not fields, but read as the same table, so they keep the
-          row. */}
-      <Separator className="my-1.5" />
+        <Row label="Category">
+          <CategoryDot
+            category={categoryOf(view?.categories ?? [], card.categoryKey)}
+          />
+          <Select
+            value={card.categoryKey ?? NONE}
+            onValueChange={(value) =>
+              save({ categoryKey: value === NONE ? null : value })
+            }
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label="Category"
+              disabled={writing}
+              className={RAIL}
+            >
+              <SelectValue>
+                {(value: string) =>
+                  value === NONE
+                    ? "No category"
+                    : (categoryOf(view?.categories ?? [], value)?.name ?? value)
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {/* A sentinel, not `""`: see `NONE`. */}
+              <SelectItem value={NONE}>No category</SelectItem>
+              {(view?.categories ?? []).map((category) => (
+                <SelectItem key={category.key} value={category.key}>
+                  {category.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Row>
+
+        {card.estimate !== null && (
+          <Row label="Estimate">
+            <RailValue>{card.estimate}</RailValue>
+          </Row>
+        )}
+      </RailGroup>
+
       {/* In the rail, not only above the list. The rail is a pane of its
           own, so this is the one place a card's progress stays on screen
           while a body that runs for pages is being read. */}
-      {sections(checklist).map(({ section, rows, done }) => (
-        <Row key={section} label={SECTION_NAME[section] ?? section}>
-          <RailValue>
-            {done}/{rows.length}
-          </RailValue>
-        </Row>
-      ))}
-      <Row label="Created">
-        <Stamp value={card.createdAt} />
-      </Row>
-      <Row label="Updated">
-        <Stamp value={card.updatedAt} />
-      </Row>
-      {card.dueAt && (
-        <Row label="Due">
-          <Stamp value={card.dueAt} />
-        </Row>
+      {checks.length > 0 && (
+        <RailGroup title="Checklist">
+          {checks.map(({ section, done, total }) => (
+            <Row key={section} label={SECTION_NAME[section] ?? section}>
+              <RailProgress done={done} total={total} />
+            </Row>
+          ))}
+        </RailGroup>
       )}
-      {card.estimate !== null && (
-        <Row label="Estimate">
-          <RailValue>{card.estimate}</RailValue>
+
+      {/* Facts, not fields, but read as the same table, so they keep the
+          row. */}
+      <RailGroup title="Dates">
+        <Row label="Created">
+          <Stamp value={card.createdAt} />
         </Row>
-      )}
+        <Row label="Updated">
+          <Stamp value={card.updatedAt} />
+        </Row>
+        {card.dueAt && (
+          <Row label="Due">
+            <Stamp value={card.dueAt} />
+          </Row>
+        )}
+      </RailGroup>
     </>
   );
 }
