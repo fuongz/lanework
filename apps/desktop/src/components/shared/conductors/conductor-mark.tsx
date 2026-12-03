@@ -27,6 +27,10 @@ export function ConductorMark({
         className={cn(
           className,
           "rounded-[28%] text-[0.6em] font-semibold text-white",
+          // A mascot has no tile behind it, so at an icon's size it reads
+          // smaller than a line icon or a coloured tile beside it. Drawn a
+          // quarter larger, past its box, so the row keeps its layout.
+          lead.avatar.kind === "pixels" && "scale-125",
         )}
       />
     );

@@ -715,8 +715,9 @@ html[data-window-inactive] .text-shimmer {
   /* The session tabs (FE-144) start on the page card's left edge, not at
      the slot's 17px inset that lines a page's title up with its content.
      Not with the rail folded: the slot then starts after back and forward,
-     and the tabs would slide under them. */
-  html:not([data-rail-mini="true"]) .session-tabs {
+     and the tabs would slide under them. On macOS the tabs follow back and
+     forward instead (below). */
+  html:not([data-vibrancy="true"]):not([data-rail-mini="true"]) .session-tabs {
     margin-left: -17px;
   }
   /* Settings' bar: its card starts 6px (`my-1.5`) under the bar, so what
@@ -742,28 +743,29 @@ html[data-window-inactive] .text-shimmer {
     display: grid;
     position: fixed;
     z-index: 60;
-    left: var(--sidebar-toggle-left, 94px);
+    left: var(--window-nav-left);
     top: var(--sidebar-toggle-top, 10px);
     app-region: no-drag;
   }
-  /* Folded, the sidebar button is the mini rail's first slot. */
-  html[data-vibrancy="true"][data-rail-mini="true"] .window-sidebar-toggle {
-    display: none;
+  /* Folded, the sidebar button stays in the title bar, so the mini rail's
+     own (the way back on other platforms) is not drawn.
+     NOTE: `!important` because this is the base layer and the slot's `grid`
+     utility outranks it. */
+  html[data-vibrancy="true"] .mini-rail-sidebar-toggle {
+    display: none !important;
   }
-  /* Against the rail's right edge while it is open, clear of the sidebar
-     button beside the window controls (24px and a 2px gap past it); folded,
-     where that button was, as the mini rail holds it. 76px is the group —
-     three 24px buttons (back, forward, the notification bell) and two 2px
-     gaps — and 10px the rail's inset. */
+  /* The sidebar button, back and forward, one tight group over the content
+     side, just before the session tabs: at the page card's edge while the
+     rail is open, beside the window controls once it is folded (the mini
+     rail ends under them). Back and forward follow the button, 24px and a
+     2px gap past it; 50px is their group: two 24px buttons and a 2px gap. */
   html[data-vibrancy="true"] {
-    --sidebar-nav-width: 76px;
-    --sidebar-nav-left: max(
-      calc(var(--sidebar-toggle-left, 94px) + 26px),
-      calc(var(--rail-width, 240px) - 76px - 10px)
+    --window-nav-left: max(
+      var(--sidebar-toggle-left, 94px),
+      calc(var(--rail-width, 240px) + 4px)
     );
-  }
-  html[data-vibrancy="true"][data-rail-mini="true"] {
-    --sidebar-nav-left: var(--sidebar-toggle-left, 94px);
+    --sidebar-nav-width: 50px;
+    --sidebar-nav-left: calc(var(--window-nav-left) + 26px);
   }
   html[data-vibrancy="true"] .sidebar-nav {
     display: flex;
@@ -773,14 +775,10 @@ html[data-window-inactive] .text-shimmer {
     top: var(--sidebar-toggle-top, 10px);
     app-region: no-drag;
   }
-  /* NOTE: The page's header clears the group as well as the rail: folded,
-     the rail ends at 56px, under the window controls, and a slot starting
-     there would put the page's title under back and forward. */
-  html[data-vibrancy="true"] .app-titlebar {
-    --titlebar-slot-start: max(
-      var(--titlebar-split),
-      calc(var(--sidebar-nav-left) + var(--sidebar-nav-width))
-    );
+  /* The shell's bar holds only the session tabs, so they follow back and
+     forward with a 12px gap, open or folded. */
+  html[data-vibrancy="true"] .app-titlebar .window-titlebar-slot {
+    left: calc(var(--sidebar-nav-left) + var(--sidebar-nav-width) + 12px);
   }
 }
 

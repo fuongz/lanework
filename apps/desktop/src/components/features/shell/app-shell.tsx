@@ -475,9 +475,9 @@ export function AppShell() {
       </ResizablePanelGroup>
       <CommandPalette />
       {/* In the window's title bar, the way Codex has it, in both states:
-          against the rail's edge while it is open, beside the window
-          controls once it is folded, so the way back is always where the way
-          out was. Drawn on macOS only (app.css), where those controls are.
+          right after the sidebar button beside the window controls, so the
+          way back is always where the way out was. Drawn on macOS only
+          (app.css), where those controls are.
 
           NOTE: Last in the shell, after every title bar it floats over.
           Window drag regions are laid down in document order and a later one
@@ -486,11 +486,10 @@ export function AppShell() {
       <nav aria-label="Window" className="sidebar-nav items-center gap-0.5">
         <HistoryButtons />
       </nav>
-      {/* The sidebar button, beside the window controls, apart from the group
-        at the rail's edge. Folded, it is the mini rail's first slot
-        (FE-57/D5a) and this one is hidden by app.css, off the same
-        `data-rail-mini` the title bar's slot reads, so the two never
-        disagree for a frame. Drawn on macOS only, as the group is. */}
+      {/* The sidebar button, beside the window controls, open or folded;
+        back and forward follow it. Folded, app.css hides the mini rail's own
+        slot (FE-57/D5a) on macOS so there is one button. Drawn on macOS only,
+        as the group is. */}
       <button
         type="button"
         onClick={toggleRail}

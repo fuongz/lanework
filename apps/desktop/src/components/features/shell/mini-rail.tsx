@@ -105,7 +105,9 @@ export function MiniRail({
         className={`app-sidebar flex min-h-0 w-14 flex-1 flex-col items-center ${appear ? "motion-safe:animate-in motion-safe:fade-in-0 duration-200" : ""}`}
       >
         {/* No spacer for the window controls: folded, the window's title bar
-            above the rail holds them. */}
+            above the rail holds them. On macOS the sidebar button stays there
+            too, beside back and forward, so app.css hides this slot there;
+            elsewhere the title bar draws no button and this is the way back. */}
         <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden pt-2 pb-2.5">
           <Slot
             label="Show sidebar"
@@ -116,7 +118,7 @@ export function MiniRail({
                 type="button"
                 onClick={onExpand}
                 aria-label="Show sidebar"
-                className={SLOT}
+                className={`mini-rail-sidebar-toggle ${SLOT}`}
               />
             }
           />
