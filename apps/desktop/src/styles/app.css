@@ -752,6 +752,7 @@ html[data-window-inactive] .text-shimmer {
      NOTE: `!important` because this is the base layer and the slot's `grid`
      utility outranks it. */
   html[data-vibrancy="true"] .mini-rail-sidebar-toggle {
+    /* biome-ignore lint/complexity/noImportantStyles: the slot's `grid` utility outranks the base layer. */
     display: none !important;
   }
   /* The sidebar button, back and forward, one tight group over the content

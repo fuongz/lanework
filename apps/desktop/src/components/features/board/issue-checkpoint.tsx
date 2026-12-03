@@ -9,13 +9,13 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BoardCard, CardCheckpoint } from "#/../shared/projects";
 import type { TerminalAgent } from "#/../shared/terminal";
+import { IssueSection } from "#/components/shared/board/issue-section";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Button } from "#/components/ui/button";
 import { useCopy } from "#/hooks/use-copy";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
-import { IssueSection } from "./issue-section";
 
 /** How often an open card re-asks where its agent stopped. */
 const REFRESH_MS = 30_000;

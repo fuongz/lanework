@@ -18,6 +18,7 @@ import { AssignAgentButton } from "#/components/shared/board/assign-agent";
 import { CardAgentsLine } from "#/components/shared/board/card-agents";
 import { PriorityIcon, StatusIcon } from "#/components/shared/board/glyphs";
 import { DeleteIssueDialog } from "#/components/shared/board/issue-menu";
+import { IssueSection } from "#/components/shared/board/issue-section";
 import { LabelChip } from "#/components/shared/board/label-chip";
 import { Avatar, memberOf } from "#/components/shared/board/people";
 import {
@@ -57,7 +58,6 @@ import {
 } from "./issue-detail.checklist";
 import { Fields } from "./issue-detail.properties";
 import { IssueHeader } from "./issue-header";
-import { IssueSection } from "./issue-section";
 
 export function IssueDetail() {
   const { slug, taskId } = useParams({ from: "/_app/w/$slug/issues/$taskId" });

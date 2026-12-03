@@ -6,12 +6,12 @@ import {
   type BoardChecklistItem,
   countChecklist,
 } from "#/../shared/projects";
+import { IssueSection } from "#/components/shared/board/issue-section";
 import { InlineMarkdown } from "#/components/shared/common/markdown-body";
 import { Checkbox } from "#/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "#/components/ui/radio-group";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
-import { IssueSection } from "./issue-section";
 import { IssueStreams, StreamKey } from "./issue-streams";
 
 export const SECTION_NAME: Record<string, string> = {

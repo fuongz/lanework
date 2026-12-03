@@ -27,6 +27,7 @@ import type {
   BoardLabel,
   BoardMember,
 } from "#/../shared/projects";
+import { IssueSection } from "#/components/shared/board/issue-section";
 import { labelOf } from "#/components/shared/board/label-chip";
 import { Avatar, memberOf, personName } from "#/components/shared/board/people";
 import { ComposerCard } from "#/components/shared/common/composer-card";
@@ -45,7 +46,6 @@ import { relativeTime, shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
 import { useCloudFeatures } from "#/stores/session";
-import { IssueSection } from "./issue-section";
 
 const PRIORITY_NAME: Record<string, string> = {
   high: "High",
