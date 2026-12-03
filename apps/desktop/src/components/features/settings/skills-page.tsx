@@ -170,9 +170,10 @@ function GlobalSkills({ scope }: { scope: ReactNode }) {
         ROOTS[rootOf(a)].order - ROOTS[rootOf(b)].order,
     );
   const needle = query.trim().toLowerCase();
+  const pickedAgents = picked ? new Set(picked.split(",")) : null;
   const shown = skills.filter(
     (file) =>
-      (!picked || picked.split(",").includes(file.agent)) &&
+      (!pickedAgents || pickedAgents.has(file.agent)) &&
       (!needle ||
         file.label.toLowerCase().includes(needle) ||
         file.description.toLowerCase().includes(needle)),

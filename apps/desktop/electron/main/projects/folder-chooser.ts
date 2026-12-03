@@ -111,11 +111,14 @@ export async function chooseFolders(title: string): Promise<PickedFolder[]> {
 export async function registerDropped(
   paths: readonly string[],
 ): Promise<PickedFolder[]> {
+  const unique = [...new Set(paths)];
+  // Each check is its own stat: all at once, then the ids in drop order.
+  const folders = await Promise.all(
+    unique.map((path) => isAbsolute(path) && folderExists(path)),
+  );
   const picked: PickedFolder[] = [];
-  for (const path of new Set(paths)) {
-    if (isAbsolute(path) && (await folderExists(path)))
-      picked.push(registerFolder(path));
-  }
+  for (const [at, path] of unique.entries())
+    if (folders[at]) picked.push(registerFolder(path));
   return picked;
 }
 

@@ -30,6 +30,7 @@ import {
   isPreviewUrl,
   type LinkPreview,
 } from "../../../shared/conversation";
+import { inPool } from "../in-pool";
 
 /** The most of a page read, in bytes: enough for its `<head>`. */
 const PAGE_MAX = 512 * 1024;
@@ -493,9 +494,12 @@ export function createLinkPreviews(options: LinkPreviewOptions) {
   const purgeLegacy = () => {
     purged ??= (async () => {
       try {
-        for (const name of await readdir(options.dir))
-          if (LEGACY_FILE.test(name))
-            await unlink(join(options.dir, name)).catch(() => {});
+        const legacy = (await readdir(options.dir)).filter((name) =>
+          LEGACY_FILE.test(name),
+        );
+        await inPool(legacy, 8, (name) =>
+          unlink(join(options.dir, name)).catch(() => {}),
+        );
       } catch {
         // No folder yet: nothing to remove.
       }

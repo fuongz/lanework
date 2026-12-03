@@ -568,12 +568,10 @@ function filesChangedBlock(
   leadAgent: ConversationAgent,
 ): string {
   const lines = ["Your context files changed."];
-  const added = previous
-    ? current.filter((path) => !previous.includes(path))
-    : [];
-  const removed = previous
-    ? previous.filter((path) => !current.includes(path))
-    : [];
+  const before = new Set(previous);
+  const now = new Set(current);
+  const added = previous ? current.filter((path) => !before.has(path)) : [];
+  const removed = previous ? previous.filter((path) => !now.has(path)) : [];
   if (added.length)
     lines.push("Added (read each once now):", contextLines(added, leadAgent));
   if (removed.length)
@@ -742,11 +740,14 @@ export function lastContextFiles(turns: readonly Turn[]): string[] | null {
   }
   if (!base) return null;
   let files: string[] = base;
-  for (const delta of deltas.reverse())
+  for (const delta of deltas.reverse()) {
+    const removed = new Set(delta.removed);
+    const have = new Set(files);
     files = [
-      ...files.filter((path) => !delta.removed.includes(path)),
-      ...delta.added.filter((path) => !files.includes(path)),
+      ...files.filter((path) => !removed.has(path)),
+      ...delta.added.filter((path) => !have.has(path)),
     ];
+  }
   return files;
 }
 

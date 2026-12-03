@@ -9,6 +9,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isAgentSessionId } from "../../../shared/terminal";
+import { inPool } from "../in-pool";
 
 /** Whether process `pid` is alive, ours or another user's. */
 function alive(pid: number): boolean {
@@ -30,20 +31,20 @@ export async function claudePidsOn(
   if (!isAgentSessionId(conversation)) return [];
   const dir = join(home, ".claude", "sessions");
   const names = await readdir(dir).catch(() => [] as string[]);
-  const out: number[] = [];
-  for (const name of names) {
+  const found = await inPool(names, 8, async (name) => {
     const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
-    if (!Number.isInteger(pid) || pid <= 0 || ours.has(pid)) continue;
+    if (!Number.isInteger(pid) || pid <= 0 || ours.has(pid)) return null;
     try {
       const value = JSON.parse(await readFile(join(dir, name), "utf8")) as {
         pid?: unknown;
         sessionId?: unknown;
       };
-      if (value.pid !== pid || value.sessionId !== conversation) continue;
-      if (alive(pid)) out.push(pid);
+      if (value.pid !== pid || value.sessionId !== conversation) return null;
+      return alive(pid) ? pid : null;
     } catch {
       // Being written, or not ours.
+      return null;
     }
-  }
-  return out;
+  });
+  return found.filter((pid): pid is number => pid !== null);
 }

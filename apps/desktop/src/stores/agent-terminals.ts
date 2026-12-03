@@ -144,7 +144,8 @@ export const useAgentTerminals = create<AgentTerminalsState>()((set, get) => {
           void desktopSurface("terminal")
             .kill(session.id)
             .catch(() => {});
-        const listed = all.filter((session) => !ended.includes(session));
+        const gone = new Set(ended);
+        const listed = all.filter((session) => !gone.has(session));
         set((state) => ({
           sessions: { ...state.sessions, [project]: listed },
         }));

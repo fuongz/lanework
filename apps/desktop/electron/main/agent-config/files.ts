@@ -159,29 +159,29 @@ const sha256 = (bytes: Buffer | string) =>
   createHash("sha256").update(bytes).digest("hex");
 
 export async function listConfigFiles(where: AgentHome): Promise<ConfigFile[]> {
-  const fixed = await Promise.all(
-    CONFIG_FILE_IDS.map(async (id) => {
-      const spec = SPECS[id];
-      const path = spec.path(where);
-      const info = await stat(path).catch(() => null);
-      const isFile = !!info?.isFile();
-      return {
-        id,
-        agent: spec.agent,
-        kind: "config" as const,
-        label: spec.label ?? basename(path),
-        description: spec.description,
-        path: shown(path, where.home),
-        format: spec.format,
-        exists: isFile,
-        size: isFile ? (info?.size ?? null) : null,
-        modifiedAt: isFile && info ? info.mtime.toISOString() : null,
-      };
-    }),
-  );
-  const skills = await Promise.all(
-    SKILL_ROOTS.map((root) => skillsIn(root, where)),
-  );
+  const [fixed, skills] = await Promise.all([
+    Promise.all(
+      CONFIG_FILE_IDS.map(async (id) => {
+        const spec = SPECS[id];
+        const path = spec.path(where);
+        const info = await stat(path).catch(() => null);
+        const isFile = !!info?.isFile();
+        return {
+          id,
+          agent: spec.agent,
+          kind: "config" as const,
+          label: spec.label ?? basename(path),
+          description: spec.description,
+          path: shown(path, where.home),
+          format: spec.format,
+          exists: isFile,
+          size: isFile ? (info?.size ?? null) : null,
+          modifiedAt: isFile && info ? info.mtime.toISOString() : null,
+        };
+      }),
+    ),
+    Promise.all(SKILL_ROOTS.map((root) => skillsIn(root, where))),
+  ]);
   return [...fixed, ...skills.flat()];
 }
 

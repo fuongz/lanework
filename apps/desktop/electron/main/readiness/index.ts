@@ -128,8 +128,8 @@ async function opencodeFacts(folder: string | null) {
 }
 
 async function gather(slug: string): Promise<ReadinessFacts> {
-  const { record, project, path } = await resolve(slug);
-  const [claudeUsed, codexUsed] = await Promise.all([
+  const [{ record, project, path }, claudeUsed, codexUsed] = await Promise.all([
+    resolve(slug),
     Promise.all([exists(claudeDir()), exists(claudeJsonPath())]).then((found) =>
       found.some(Boolean),
     ),

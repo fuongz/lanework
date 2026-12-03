@@ -55,6 +55,7 @@ import {
   type TeamLead,
   type TeamLeadInput,
 } from "../../../../shared/orchestration";
+import { inPool } from "../../in-pool";
 import { splitFrontmatter } from "./frontmatter";
 
 /** Where a project keeps its leads, relative to its folder. */
@@ -348,8 +349,10 @@ export async function contextPickIn(
   const root = await realpath(folder);
   const paths: string[] = [];
   let outside = 0;
-  for (const path of chosen) {
-    const real = await realpath(path).catch(() => null);
+  const reals = await inPool(chosen, 8, (path) =>
+    realpath(path).catch(() => null),
+  );
+  for (const real of reals) {
     if (!real || !inside(root, real) || real === root) {
       outside++;
       continue;

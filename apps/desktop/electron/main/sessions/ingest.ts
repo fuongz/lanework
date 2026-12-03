@@ -19,6 +19,7 @@ import type {
   IngestState,
   SessionUpsert,
 } from "../../session-store/types";
+import { inPool } from "../in-pool";
 import {
   agentKey,
   claudeImagePrompt,
@@ -715,6 +716,9 @@ export async function ingestClaude(
 type CodexRole = ReturnType<typeof codexRole>;
 type SpawnedRole = Extract<CodexRole, { kind: "spawned" }>;
 
+/** How many of the rollout tree's folders are listed at once. */
+const LIST_AHEAD = 8;
+
 /**
  * Every Codex rollout under `root`, newest first.
  *
@@ -723,19 +727,23 @@ type SpawnedRole = Extract<CodexRole, { kind: "spawned" }>;
  * a Pull reads them all.
  */
 export async function allCodexRollouts(root: string): Promise<string[]> {
-  const out: string[] = [];
-  const down = async (dir: string, depth: number): Promise<void> => {
-    const names = (await readdir(dir).catch(() => [] as string[]))
-      .sort()
-      .reverse();
-    for (const name of names) {
-      if (depth < 3) await down(join(dir, name), depth + 1);
-      else if (name.startsWith("rollout-") && name.endsWith(".jsonl"))
-        out.push(join(dir, name));
-    }
-  };
-  await down(root, 0);
-  return out;
+  const names = async (dir: string) =>
+    (await readdir(dir).catch(() => [] as string[])).sort().reverse();
+  // A level at a time, a few folders at once; flattened in order, the paths
+  // come out as a walk down each sorted level would give them.
+  let dirs = [root];
+  for (let depth = 0; depth < 3; depth++) {
+    const listed = await inPool(dirs, LIST_AHEAD, names);
+    dirs = dirs.flatMap((dir, at) =>
+      (listed[at] ?? []).map((name) => join(dir, name)),
+    );
+  }
+  const files = await inPool(dirs, LIST_AHEAD, names);
+  return dirs.flatMap((dir, at) =>
+    (files[at] ?? [])
+      .filter((name) => name.startsWith("rollout-") && name.endsWith(".jsonl"))
+      .map((name) => join(dir, name)),
+  );
 }
 
 /**

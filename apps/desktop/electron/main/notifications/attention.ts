@@ -14,6 +14,7 @@ import {
   orchestrationChannels,
   type RunReport,
 } from "../../../shared/orchestration";
+import { inPool } from "../in-pool";
 import { handle, onBroadcast } from "../ipc";
 import { arity, id, slug } from "../ipc-args";
 import { setAttentionItems } from "../menu-bar";
@@ -195,9 +196,12 @@ export function observeRun(event: OrchestrationEvent): void {
  * old is not news.
  */
 async function loadStoredRuns(): Promise<void> {
-  for (const project of await menuBarProjects())
-    for (const run of await orchestrationMain.runs(project.slug))
-      observeRun({ project: run.project, run });
+  // NOTE: Read a few projects at a time; observed in order.
+  const byProject = await inPool(await menuBarProjects(), 8, (project) =>
+    orchestrationMain.runs(project.slug),
+  );
+  for (const runs of byProject)
+    for (const run of runs) observeRun({ project: run.project, run });
 }
 
 /** Register the channels that mark a report seen and list the proposals. */

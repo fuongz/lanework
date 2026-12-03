@@ -650,13 +650,16 @@ class Engine implements ConversationEngine {
     // FE-166: the connectors this process starts without, from stored names
     // only. A worker's `--strict-mcp-config` drops the user's own `lanework`
     // and `lanework-kit` entries too, so it needs both of ours in the args.
-    const connectors = await connectorPlan(target, "claude", {
-      conductor: asConductor,
-      inherited,
-      strictOk: Boolean(localMcp && kit),
-    });
-    // FE-179: the conductor's own process only; never its sessions' or workers'.
-    const denied = await conductorToolDeny(target, "claude", asConductor);
+    // FE-179: the denied tools are the conductor's own process only; never
+    // its sessions' or workers'.
+    const [connectors, denied] = await Promise.all([
+      connectorPlan(target, "claude", {
+        conductor: asConductor,
+        inherited,
+        strictOk: Boolean(localMcp && kit),
+      }),
+      conductorToolDeny(target, "claude", asConductor),
+    ]);
     const child = spawn(
       cli.file,
       engineArgs(

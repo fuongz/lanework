@@ -414,8 +414,9 @@ export function useTeamLeads(
 function leadItems(leads: TeamLead[], query: string): Item[] {
   const q = query.toLowerCase();
   const byId = leads.filter((lead) => lead.id.startsWith(q));
+  const first = new Set(byId);
   const byName = leads.filter(
-    (lead) => !byId.includes(lead) && lead.name.toLowerCase().includes(q),
+    (lead) => !first.has(lead) && lead.name.toLowerCase().includes(q),
   );
   return [...byId, ...byName]
     .slice(0, 12)

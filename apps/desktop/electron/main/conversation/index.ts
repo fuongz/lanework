@@ -1143,10 +1143,12 @@ async function imageScope(
     path.includes("\0")
   )
     throw new Error("A valid path is required");
-  const folder = await folderOf(project);
   // NOTE: A thread's every session: an image attached before a handoff is
   // still the conversation's own.
-  const turns = await turnsOf(project, conversation).catch(() => []);
+  const [folder, turns] = await Promise.all([
+    folderOf(project),
+    turnsOf(project, conversation).catch(() => []),
+  ]);
   const attachments = turns.flatMap((turn) =>
     turn.role === "user"
       ? turn.attachments.flatMap((entry) => (entry.path ? [entry.path] : []))
@@ -2075,18 +2077,13 @@ export function registerConversation(
           ? `"${input.to}" is no other conductor of this project with a conversation. Call conversations.list for whom you may message.`
           : 'A session may message only its own conductor: "to":"conductor".',
       );
-    const from = await endpointOf(
-      project,
-      native,
-      conductor
-        ? await conductorName(project, conductor)
-        : (sessionTitleOf(native) ?? "A session"),
-    );
-    const to = await endpointOf(
-      project,
-      handoffs.now.newestOf(target.head),
-      target.name,
-    );
+    const [from, to] = await Promise.all([
+      (conductor
+        ? conductorName(project, conductor)
+        : Promise.resolve(sessionTitleOf(native) ?? "A session")
+      ).then((name) => endpointOf(project, native, name)),
+      endpointOf(project, handoffs.now.newestOf(target.head), target.name),
+    ]);
     await messagingPolicy.admit(
       from,
       to,
@@ -2889,8 +2886,10 @@ export function registerConversation(
     // FE-202: no new session on a disabled harness; its past ones still
     // read and continue.
     assertHarnessEnabled(agentOfModel(request.settings.model));
-    const folder = await folderOf(request.project);
-    const out = await outgoingOf(request);
+    const [folder, out] = await Promise.all([
+      folderOf(request.project),
+      outgoingOf(request),
+    ]);
     // The model picks the CLI: Codex and OpenCode name their conversation
     // themselves.
     const agent = agentOfModel(request.settings.model);
@@ -3069,8 +3068,10 @@ export function registerConversation(
    * @throws When the conversation is not in this project.
    */
   async function handoffSource(project: string, id: string) {
-    const folder = await folderOf(project);
-    const thread = await threadOf(project, id);
+    const [folder, thread] = await Promise.all([
+      folderOf(project),
+      threadOf(project, id),
+    ]);
     const newest = thread.newest;
     const pending = engines.pending(project, newest);
     const written = await agentOf(folder, newest);
@@ -3635,8 +3636,10 @@ export function registerConversation(
       throw new Error(
         `${agent === "opencode" ? "An" : "A"} ${AGENT_LABELS[agent]} conversation cannot be forked here yet.`,
       );
-    const fork = await forkConversation(agentHome(), folder, conversation);
-    const settings = await store.of(conversation);
+    const [fork, settings] = await Promise.all([
+      forkConversation(agentHome(), folder, conversation),
+      store.of(conversation),
+    ]);
     if (settings) await store.remember(fork, settings);
     // FE-112: the fork is Lanework's own, titled from the start, so it is
     // listed as soon as this answers.

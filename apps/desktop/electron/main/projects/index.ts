@@ -1658,8 +1658,10 @@ export function registerProjects(devUrl?: string): void {
     devUrl,
     async (args): Promise<ProjectRoots> => {
       const [slug] = requireId(args, 1);
-      const primary = await terminalFolder(slug);
-      const all = await projectFolders(slug);
+      const [primary, all] = await Promise.all([
+        terminalFolder(slug),
+        projectFolders(slug),
+      ]);
       return { primary, others: all.filter((folder) => folder !== primary) };
     },
   );

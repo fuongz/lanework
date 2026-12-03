@@ -17,6 +17,7 @@ import {
   type AgentSubagent,
   isAgentSessionId,
 } from "../../../shared/terminal";
+import { inPool } from "../in-pool";
 import {
   claudeSubagentGoing,
   claudeWorkingAt,
@@ -69,6 +70,11 @@ export {
 const PROMPT_SCAN = 16 * 1024 * 1024;
 /** Codex keeps every folder's rollouts in one tree; stop looking after this. */
 const CODEX_SCAN = 400;
+/**
+ * How many rollout heads {@link codexStarts} reads at once. NOTE: The same
+ * as `HEAD_READS` in `agent-delete.ts`, which imports this file.
+ */
+const START_READS = 8;
 /** A conversation's newest sub-agents read, at most (FE-33/D4). */
 export const SUBAGENT_LIMIT = 20;
 /**
@@ -660,29 +666,40 @@ export async function codexStarts(
     0,
     scan,
   );
-  const out: { id: string; startedAt: number; file: string }[] = [];
-  for (const file of files) {
-    try {
-      // Not written since `since`: no tab asking could be its, and not worth
-      // opening, as this runs on every write of a turn.
-      if ((await stat(file)).mtimeMs < since) continue;
-      const head = lines(await readRange(file, 0, META_CHUNK), { head: true });
-      const meta = head.find((line) => line.type === "session_meta")?.payload as
-        | { id?: unknown; cwd?: unknown; timestamp?: unknown }
-        | undefined;
-      if (meta?.cwd !== folder || !isAgentSessionId(meta.id)) continue;
-      // NOTE: A thread Codex started for itself starts after the tab too, and
-      // is never the conversation a tab is on.
-      if (codexRole(meta).kind !== "conversation") continue;
-      const startedAt =
-        typeof meta.timestamp === "string" ? Date.parse(meta.timestamp) : NaN;
-      if (Number.isFinite(startedAt))
-        out.push({ id: meta.id, startedAt, file });
-    } catch {
-      // A rollout being written, or gone.
-    }
-  }
-  return out;
+  // Each head is its own small read: a few at a time, in the listing's order.
+  const found = await inPool(
+    files,
+    START_READS,
+    async (
+      file,
+    ): Promise<{ id: string; startedAt: number; file: string } | null> => {
+      try {
+        // Not written since `since`: no tab asking could be its, and not worth
+        // opening, as this runs on every write of a turn.
+        if ((await stat(file)).mtimeMs < since) return null;
+        const head = lines(await readRange(file, 0, META_CHUNK), {
+          head: true,
+        });
+        const meta = head.find((line) => line.type === "session_meta")
+          ?.payload as
+          | { id?: unknown; cwd?: unknown; timestamp?: unknown }
+          | undefined;
+        if (meta?.cwd !== folder || !isAgentSessionId(meta.id)) return null;
+        // NOTE: A thread Codex started for itself starts after the tab too, and
+        // is never the conversation a tab is on.
+        if (codexRole(meta).kind !== "conversation") return null;
+        const startedAt =
+          typeof meta.timestamp === "string" ? Date.parse(meta.timestamp) : NaN;
+        return Number.isFinite(startedAt)
+          ? { id: meta.id, startedAt, file }
+          : null;
+      } catch {
+        // A rollout being written, or gone.
+        return null;
+      }
+    },
+  );
+  return found.filter((start) => start !== null);
 }
 
 /**

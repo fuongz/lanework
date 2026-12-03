@@ -228,8 +228,10 @@ async function pullCodex(
   out: Outbox,
   progress: Progress,
 ): Promise<void> {
-  const files = await allCodexRollouts(join(job.home, ".codex", "sessions"));
-  const names = await codexNames(job.home);
+  const [files, names] = await Promise.all([
+    allCodexRollouts(join(job.home, ".codex", "sessions")),
+    codexNames(job.home),
+  ]);
   progress.total = files.length;
   progress.report("read", true);
   // The threads each conversation spawned, by its id.

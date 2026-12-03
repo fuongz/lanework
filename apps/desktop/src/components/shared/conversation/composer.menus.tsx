@@ -141,13 +141,12 @@ function ModelPanel({
   const toggle = (id: string) => setFavorite(id, !favorites.includes(id));
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const starred = new Set(favorites);
     return models.filter(
       (entry) =>
         (isModelOffered(entry, hidden, optedIn) || entry.id === model) &&
         (!agent || entry.agent === agent) &&
-        (only === "favorites"
-          ? favorites.includes(entry.id)
-          : entry.agent === only) &&
+        (only === "favorites" ? starred.has(entry.id) : entry.agent === only) &&
         (!q ||
           entry.label.toLowerCase().includes(q) ||
           entry.id.includes(q) ||

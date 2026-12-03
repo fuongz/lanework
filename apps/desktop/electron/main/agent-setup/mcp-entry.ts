@@ -1094,8 +1094,10 @@ export function withoutOpencodeKit(text: string, path: string): string | null {
 async function kitEntryStatus(agent: LaneworkMcpAgent): Promise<KitEntryRead> {
   const configPath = configPathOf(agent);
   const shim = kitShimPath();
-  const on = await kitMcpPref(agent);
-  const text = await readOptional(configPath).catch(() => null);
+  const [on, text] = await Promise.all([
+    kitMcpPref(agent),
+    readOptional(configPath).catch(() => null),
+  ]);
   if (agent === "codex") {
     const { ours } = splitCodex(text ?? "", KIT_TABLE);
     return {

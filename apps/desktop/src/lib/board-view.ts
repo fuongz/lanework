@@ -114,9 +114,10 @@ export function filterCards(
   cards: BoardCard[],
   filters: IssueFilters,
 ): BoardCard[] {
+  const statuses = filters.status ? new Set(filters.status.split(",")) : null;
   return cards.filter(
     (card) =>
-      (!filters.status || filters.status.split(",").includes(card.columnKey)) &&
+      (!statuses || statuses.has(card.columnKey)) &&
       (!filters.category || card.categoryKey === filters.category) &&
       (!filters.priority ||
         (filters.priority === "none"

@@ -98,6 +98,7 @@ import {
 import { redact } from "../../hook/redact";
 import type { Outgoing } from "../conversation/queue";
 import { type LimitStop, onLimitStop } from "../conversation/usage-limits";
+import { inPool } from "../in-pool";
 import { JUDGE_TIMEOUT_MS } from "../jev/judge";
 import { appHomeDir } from "../paths";
 import { recordAutoAllow, subjectOf, verdictFor } from "../permissions/gate";
@@ -736,9 +737,13 @@ export class Orchestrator {
     const drives = this.drives();
     const dir = join(this.deps.dataDir, "runs");
     const names = await readdir(dir).catch(() => [] as string[]);
-    for (const name of names) {
-      if (!name.endsWith(".json")) continue;
-      const record = await this.readRecord(join(dir, name));
+    // NOTE: Read a few at a time; recovered and placed in order.
+    const records = await inPool(
+      names.filter((name) => name.endsWith(".json")),
+      8,
+      (name) => this.readRecord(join(dir, name)),
+    );
+    for (const record of records) {
       if (!record) continue;
       // NOTE: Only the instance that drives the runs recovers them: in a
       // follower, an active run is active in the owner, not abandoned

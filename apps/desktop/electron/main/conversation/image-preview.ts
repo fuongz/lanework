@@ -118,10 +118,12 @@ export async function openableImage(
   if (!candidate) return null;
   const real = await realpath(candidate).catch(() => null);
   if (!real || !IMAGE_TYPES[extname(real).toLowerCase()]) return null;
-  const folder = await realpath(scope.folder).catch(() => scope.folder);
-  const attached = await Promise.all(
-    scope.attachments.map((entry) => realpath(entry).catch(() => null)),
-  );
+  const [folder, attached] = await Promise.all([
+    realpath(scope.folder).catch(() => scope.folder),
+    Promise.all(
+      scope.attachments.map((entry) => realpath(entry).catch(() => null)),
+    ),
+  ]);
   if (!inside(folder, real) && !attached.includes(real)) return null;
   const info = await stat(real).catch(() => null);
   if (!info?.isFile() || info.size > IMAGE_MAX) return null;

@@ -18,6 +18,8 @@ import {
   isTerminalAgent,
   type TerminalAgent,
 } from "../../../shared/terminal";
+import { inPool } from "../in-pool";
+import { HEAD_READS } from "./agent-delete";
 import {
   claudeProjectDir,
   codexRolloutOf,
@@ -33,6 +35,9 @@ import { opencodeDataDirOf } from "./opencode-sessions";
 const CHUNK = 64 * 1024;
 /** One day, in ms. */
 const DAY = 24 * 60 * 60_000;
+
+/** How many Claude transcripts the usage totals read at once. */
+const FACT_READS = 8;
 
 /** What the agent view asks for, checked. */
 interface FactsRequest {
@@ -827,43 +832,69 @@ export async function readAgentUsage(
     for (const window of windows) if (at >= window.from) put(window[agent]);
   };
 
-  const dir = join(home, ".claude", "projects", claudeProjectDir(folder));
-  for (const name of await readdir(dir).catch(() => [] as string[])) {
-    const id = name.slice(0, -".jsonl".length);
-    if (!name.endsWith(".jsonl") || !isAgentSessionId(id)) continue;
-    const file = join(dir, name);
-    try {
-      const info = await stat(file);
-      if (!info.isFile() || info.mtimeMs < oldest) continue;
-      const cwd = await claudeCwd(file);
-      if (cwd !== undefined && cwd !== folder) continue;
-      const facts = await claudeFacts(file, { full: false });
-      if (facts.tokens === null && facts.costUSD === null) {
-        if (facts.partial) skipped++;
-        continue;
-      }
-      add("claude", info.mtimeMs, facts, true);
-    } catch {
-      // Gone, or being written: the next one.
-    }
-  }
+  // What one file adds: its facts, "skipped" for a partial one with none, or
+  // null for nothing.
+  type Read = {
+    agent: "claude" | "codex";
+    at: number;
+    facts: Pick<AgentFacts, "tokens" | "costUSD">;
+    conversation: boolean;
+  };
+  type Found = Read | "skipped" | null;
+  const tally = (reads: Found[]) => {
+    for (const read of reads)
+      if (read === "skipped") skipped++;
+      else if (read) add(read.agent, read.at, read.facts, read.conversation);
+  };
 
-  for (const file of await codexRollouts(join(home, ".codex", "sessions"))) {
-    try {
-      const info = await stat(file);
-      if (info.mtimeMs < oldest) continue;
-      const rollout = await codexRolloutOf(file, folder);
-      if (!rollout) continue;
-      const facts = await codexFacts(file);
-      if (facts.tokens === null) {
-        if (facts.partial) skipped++;
-        continue;
+  // Each file is its own read: a few at a time, added up in order.
+  const dir = join(home, ".claude", "projects", claudeProjectDir(folder));
+  const names = (await readdir(dir).catch(() => [] as string[])).filter(
+    (name) =>
+      name.endsWith(".jsonl") &&
+      isAgentSessionId(name.slice(0, -".jsonl".length)),
+  );
+  tally(
+    await inPool(names, FACT_READS, async (name): Promise<Found> => {
+      const file = join(dir, name);
+      try {
+        const info = await stat(file);
+        if (!info.isFile() || info.mtimeMs < oldest) return null;
+        const cwd = await claudeCwd(file);
+        if (cwd !== undefined && cwd !== folder) return null;
+        const facts = await claudeFacts(file, { full: false });
+        if (facts.tokens === null && facts.costUSD === null)
+          return facts.partial ? "skipped" : null;
+        return { agent: "claude", at: info.mtimeMs, facts, conversation: true };
+      } catch {
+        // Gone, or being written: the next one.
+        return null;
       }
-      add("codex", info.mtimeMs, facts, rollout.parent === null);
-    } catch {
-      // Gone, or being written: the next one.
-    }
-  }
+    }),
+  );
+
+  const rollouts = await codexRollouts(join(home, ".codex", "sessions"));
+  tally(
+    await inPool(rollouts, HEAD_READS, async (file): Promise<Found> => {
+      try {
+        const info = await stat(file);
+        if (info.mtimeMs < oldest) return null;
+        const rollout = await codexRolloutOf(file, folder);
+        if (!rollout) return null;
+        const facts = await codexFacts(file);
+        if (facts.tokens === null) return facts.partial ? "skipped" : null;
+        return {
+          agent: "codex",
+          at: info.mtimeMs,
+          facts,
+          conversation: rollout.parent === null,
+        };
+      } catch {
+        // Gone, or being written: the next one.
+        return null;
+      }
+    }),
+  );
 
   // NOTE: The environment's data folder counts only for the real home, so a
   // spec's fake home never reads this machine's OpenCode.

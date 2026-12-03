@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { inPool } from "../in-pool";
 import { folderExists, listCardFiles, REVIEW_ROOT } from "./local-folder";
 import {
   buildReviewFileCard,
@@ -131,6 +132,9 @@ interface MigrationPlan {
 
 /** Links in a card's markdown that point at a file in this repo. */
 const LINK = /\[[^\]]*\]\(([^)\s]+)\)/g;
+
+/** How many cards have their links checked at once. */
+const LINK_CHECKS = 8;
 
 /**
  * List the repo files a card links to, as references. Nothing is read or
@@ -271,10 +275,12 @@ async function readReviewCards(root: string): Promise<{
  * the board's fractional-index code, and the two would have to agree forever.
  */
 export async function planMigration(root: string): Promise<MigrationPlan> {
-  const { cards, problems } = await readReviewCards(root);
-  const hasConfig = await stat(join(root, ...REVIEW_ROOT, "config.json"))
-    .then((entry) => entry.isFile())
-    .catch(() => false);
+  const [{ cards, problems }, hasConfig] = await Promise.all([
+    readReviewCards(root),
+    stat(join(root, ...REVIEW_ROOT, "config.json"))
+      .then((entry) => entry.isFile())
+      .catch(() => false),
+  ]);
 
   const sorted = [...cards].sort((a, b) => {
     if (a.column !== b.column) return a.column < b.column ? -1 : 1;
@@ -291,7 +297,12 @@ export async function planMigration(root: string): Promise<MigrationPlan> {
   let groups = 0;
   let dropped = 0;
 
-  for (const card of sorted) {
+  // Each card's links are its own stats: a few cards at a time, up front.
+  const referenced = await inPool(sorted, LINK_CHECKS, (card) =>
+    referencedFiles(root, card.markdown),
+  );
+
+  for (const [index, card] of sorted.entries()) {
     byColumn[card.column] = (byColumn[card.column] ?? 0) + 1;
     const category = card.category
       ? DEFAULT_CATEGORIES.find((entry) => entry.key === card.category)
@@ -342,7 +353,7 @@ export async function planMigration(root: string): Promise<MigrationPlan> {
       };
     });
 
-    const files = await referencedFiles(root, card.markdown);
+    const files = referenced[index] ?? [];
     attachments += files.length;
 
     records.push({

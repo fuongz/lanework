@@ -27,8 +27,9 @@ import {
   type TerminalAgent,
 } from "../../../shared/terminal";
 import { type SessionStore, sessionKey } from "../../session-store";
+import { inPool } from "../in-pool";
 import { CHUNK } from "../transcripts/jsonl";
-import { dropCodexIndex } from "./agent-delete";
+import { dropCodexIndex, HEAD_READS } from "./agent-delete";
 import {
   claudeProjectDir,
   claudeSession,
@@ -184,33 +185,38 @@ async function codexArchived(
 ): Promise<CodexArchived[]> {
   const dir = codexArchive(home);
   const names = await readdir(dir).catch(() => [] as string[]);
-  const out: CodexArchived[] = [];
-  for (const name of names) {
-    if (
-      !name.startsWith("rollout-") ||
-      !(name.endsWith(".jsonl") || name.endsWith(".jsonl.zst"))
-    )
-      continue;
-    const file = join(dir, name);
-    try {
-      const head = lines(await rolloutHead(file), { head: true });
-      const meta = head.find((line) => line.type === "session_meta")?.payload as
-        | Record<string, unknown>
-        | undefined;
-      if (!meta || meta.cwd !== folder || !isAgentSessionId(meta.id)) continue;
-      const role = codexRole(meta);
-      if (role.kind === "helper") continue;
-      out.push({
-        file,
-        id: meta.id,
-        parent: role.kind === "spawned" ? role.root : null,
-        head,
-      });
-    } catch {
-      // Being written, gone, or not a rollout: the next one.
-    }
-  }
-  return out;
+  const rollouts = names.filter(
+    (name) =>
+      name.startsWith("rollout-") &&
+      (name.endsWith(".jsonl") || name.endsWith(".jsonl.zst")),
+  );
+  // Each head is its own small read: a few at a time, in the archive's order.
+  const found = await inPool(
+    rollouts,
+    HEAD_READS,
+    async (name): Promise<CodexArchived | null> => {
+      const file = join(dir, name);
+      try {
+        const head = lines(await rolloutHead(file), { head: true });
+        const meta = head.find((line) => line.type === "session_meta")
+          ?.payload as Record<string, unknown> | undefined;
+        if (!meta || meta.cwd !== folder || !isAgentSessionId(meta.id))
+          return null;
+        const role = codexRole(meta);
+        if (role.kind === "helper") return null;
+        return {
+          file,
+          id: meta.id,
+          parent: role.kind === "spawned" ? role.root : null,
+          head,
+        };
+      } catch {
+        // Being written, gone, or not a rollout: the next one.
+        return null;
+      }
+    },
+  );
+  return found.filter((entry) => entry !== null);
 }
 
 /**

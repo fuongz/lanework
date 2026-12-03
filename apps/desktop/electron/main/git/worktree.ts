@@ -39,6 +39,7 @@ import {
   type WorktreePatch,
   type WorktreeState,
 } from "../../../shared/worktree";
+import { inPool } from "../in-pool";
 import {
   GitMissingError,
   type GitProgress,
@@ -100,7 +101,7 @@ const MAX_UNTRACKED_READS = 200;
  */
 const MAX_UNTRACKED_LISTED = 1000;
 
-/** How many `diff --no-index` run at once for the untracked files' patch. */
+/** How many untracked files are read, or `diff --no-index`ed, at once. */
 const UNTRACKED_DIFFS_AT_ONCE = 8;
 
 /** The largest file read in full for the viewer. A diff needs no more. */
@@ -547,28 +548,34 @@ export async function status(top: string): Promise<WorktreeState> {
   ]);
   const ahead = head ? await unpushedCount(top, names) : 0;
 
+  // The first untracked files are read for their line counts, a few at a
+  // time; the rest keep numstat's answer.
   let reads = 0;
-  const files: WorktreeFile[] = [];
-  for (const entry of entries) {
-    let counts = numstat.get(entry.path) ?? {
-      additions: 0,
-      deletions: 0,
-      binary: false,
-    };
-    if (
+  const counted = entries.map(
+    (entry) =>
       entry.status === "untracked" &&
       !isFolderEntry(entry) &&
-      reads < MAX_UNTRACKED_READS
-    ) {
-      reads++;
-      const text = await readText(join(top, entry.path));
-      counts =
-        text === null
-          ? { additions: 0, deletions: 0, binary: true }
-          : { additions: lineCount(text), deletions: 0, binary: false };
-    }
-    files.push({ ...entry, ...counts });
-  }
+      reads++ < MAX_UNTRACKED_READS,
+  );
+  const files = await inPool(
+    entries.map((entry, at) => ({ entry, read: counted[at] })),
+    UNTRACKED_DIFFS_AT_ONCE,
+    async ({ entry, read }): Promise<WorktreeFile> => {
+      let counts = numstat.get(entry.path) ?? {
+        additions: 0,
+        deletions: 0,
+        binary: false,
+      };
+      if (read) {
+        const text = await readText(join(top, entry.path));
+        counts =
+          text === null
+            ? { additions: 0, deletions: 0, binary: true }
+            : { additions: lineCount(text), deletions: 0, binary: false };
+      }
+      return { ...entry, ...counts };
+    },
+  );
   files.sort((a, b) => a.path.localeCompare(b.path));
   return {
     kind: "ready",
@@ -609,34 +616,16 @@ export async function patch(top: string): Promise<WorktreePatch> {
   const shown = untracked.slice(0, MAX_UNTRACKED_READS);
   // A few at a time, not one after another: each is a process, and two
   // hundred in a row kept the diff waiting for seconds.
-  const diffs = new Array<string>(shown.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < shown.length) {
-      const at = next++;
-      // NOTE: Exit 1 is the answer here, not a failure. `--no-index` reports
-      // "these differ" the way `diff(1)` does.
-      const { stdout } = await read(
-        top,
-        [
-          "diff",
-          "--no-index",
-          "--no-ext-diff",
-          "--",
-          "/dev/null",
-          shown[at].path,
-        ],
-        { ok: [1] },
-      );
-      diffs[at] = stdout;
-    }
-  };
-  await Promise.all(
-    Array.from(
-      { length: Math.min(UNTRACKED_DIFFS_AT_ONCE, shown.length) },
-      worker,
-    ),
-  );
+  const diffs = await inPool(shown, UNTRACKED_DIFFS_AT_ONCE, async (entry) => {
+    // NOTE: Exit 1 is the answer here, not a failure. `--no-index` reports
+    // "these differ" the way `diff(1)` does.
+    const { stdout } = await read(
+      top,
+      ["diff", "--no-index", "--no-ext-diff", "--", "/dev/null", entry.path],
+      { ok: [1] },
+    );
+    return stdout;
+  });
   parts.push(...diffs);
   return {
     patch: parts.filter(Boolean).join(""),

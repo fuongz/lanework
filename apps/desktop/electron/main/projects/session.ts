@@ -172,8 +172,10 @@ async function localKnown(
 
 /** Local mode's `load`: the local list, and the selection filed under it. */
 export async function loadLocal(id?: string): Promise<ProjectSnapshot> {
-  const projects = await localList();
-  const saved = await readActive(LOCAL_RECORD);
+  const [projects, saved] = await Promise.all([
+    localList(),
+    readActive(LOCAL_RECORD),
+  ]);
   const selector = id ?? saved?.value;
   const active =
     (selector

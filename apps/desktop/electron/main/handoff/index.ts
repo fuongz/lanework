@@ -58,6 +58,7 @@ import {
   isHarnessEnabled,
   whenHarnessesKnown,
 } from "../harness/enabled";
+import { inPool } from "../in-pool";
 import { handle } from "../ipc";
 import { appHomeDir } from "../paths";
 import { agentHomeDir, isTestRun, testAgentHome } from "../test-seams";
@@ -224,11 +225,17 @@ const complete = (
 async function lastCheckpoint(): Promise<HandoffStatus["last"]> {
   const names = await readdir(HOOK_STATE_DIR).catch(() => [] as string[]);
   let best: { taskId: string; at: number } | null = null;
-  for (const name of names) {
-    if (!name.startsWith("session-") || !name.endsWith(".json")) continue;
-    const state = await readFile(join(HOOK_STATE_DIR, name), "utf8")
-      .then((text) => JSON.parse(text) as { at?: unknown; taskId?: unknown })
-      .catch(() => null);
+  const states = await inPool(
+    names.filter(
+      (name) => name.startsWith("session-") && name.endsWith(".json"),
+    ),
+    8,
+    (name) =>
+      readFile(join(HOOK_STATE_DIR, name), "utf8")
+        .then((text) => JSON.parse(text) as { at?: unknown; taskId?: unknown })
+        .catch(() => null),
+  );
+  for (const state of states) {
     if (typeof state?.at !== "number" || typeof state.taskId !== "string")
       continue;
     if (!best || state.at > best.at)
@@ -277,14 +284,17 @@ async function opencodeStatus(config: HookConfig): Promise<AgentHookStatus> {
 }
 
 async function handoffStatus(): Promise<HandoffStatus> {
-  const record = await readRecord();
-  const config = await readConfig();
-  const stored = record
-    ? await readHookSecret(resolveApi(record.apiUrl))
-    : null;
-  const { position: _, ...claude } = await agentStatus("claude-code", config);
-  const { position, ...codex } = await agentStatus("codex", config);
-  const codexConfig = await readCodexConfig();
+  const [record, config, codexConfig] = await Promise.all([
+    readRecord(),
+    readConfig(),
+    readCodexConfig(),
+  ]);
+  const [stored, { position: _, ...claude }, { position, ...codex }] =
+    await Promise.all([
+      record ? readHookSecret(resolveApi(record.apiUrl)) : null,
+      agentStatus("claude-code", config),
+      agentStatus("codex", config),
+    ]);
   return {
     supported: secretStoreAvailable(),
     signedIn: record !== null,

@@ -16,6 +16,7 @@ import type {
   ConductorStopRun,
   ConductorStopSummary,
 } from "../../../shared/conductor-sessions";
+import { inPool } from "../in-pool";
 
 /** What a conductor's Stop needs of the app. */
 export interface ConductorStopDeps {
@@ -68,10 +69,13 @@ async function planOf(
   ]);
   const conversations: string[] = [];
   const sessions: string[] = [];
-  for (const id of deps.alive(project)) {
+  const alive = deps.alive(project);
+  const owners = await inPool(alive, 8, async (id) =>
+    launched.has(id) ? null : deps.conductorOf(project, id).catch(() => null),
+  );
+  for (const [at, id] of alive.entries()) {
     if (launched.has(id)) sessions.push(id);
-    else if ((await deps.conductorOf(project, id).catch(() => null)) === lead)
-      conversations.push(id);
+    else if (owners[at] === lead) conversations.push(id);
   }
   return { conversations, sessions, runs };
 }

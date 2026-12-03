@@ -173,13 +173,12 @@ export async function worktreeGitDir(
   root: string,
   tree: string,
 ): Promise<string> {
-  const realTree = await realpath(tree);
-  const common = await realpath(
-    resolve(
-      root,
-      (await gitText(root, ["rev-parse", "--git-common-dir"])).trim(),
+  const [realTree, common] = await Promise.all([
+    realpath(tree),
+    gitText(root, ["rev-parse", "--git-common-dir"]).then((dir) =>
+      realpath(resolve(root, dir.trim())),
     ),
-  );
+  ]);
   const target = await pointerOf(realTree);
   const back = target
     ? await readFile(join(target, "gitdir"), "utf8")

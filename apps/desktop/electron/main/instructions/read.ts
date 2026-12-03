@@ -447,9 +447,15 @@ class ClaudeReader {
       entry.hasClaudeMdExternalIncludesWarningShown === true
     )
       this.approval = "declined";
-    for (const dir of ancestors(folder))
-      for (const name of [...CLAUDE_FILES, "CLAUDE.local.md"])
-        if (await isFile(join(dir, name))) this.counting = true;
+    // Any one of them counts, so every folder is asked at once.
+    const present = await Promise.all(
+      ancestors(folder).flatMap((dir) =>
+        [...CLAUDE_FILES, "CLAUDE.local.md"].map((name) =>
+          isFile(join(dir, name)),
+        ),
+      ),
+    );
+    if (present.some(Boolean)) this.counting = true;
   }
 
   private excluded(path: string): boolean {

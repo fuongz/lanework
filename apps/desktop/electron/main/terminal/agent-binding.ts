@@ -93,9 +93,13 @@ export async function agentBindings(
   const out: AgentBinding[] = [];
   const now = new Map(terminals.map((entry) => [entry.id, entry.resume]));
 
-  for (const entry of live) {
-    if (entry.kind !== "claude") continue;
-    const current = await claudeConversation(home, entry.pid, entry.createdAt);
+  // One small pid file per tab: all read at once, then taken in tab order.
+  const claude = live.filter((entry) => entry.kind === "claude");
+  const currents = await Promise.all(
+    claude.map((entry) => claudeConversation(home, entry.pid, entry.createdAt)),
+  );
+  for (const [at, entry] of claude.entries()) {
+    const current = currents[at];
     if (current && current !== entry.resume) {
       out.push({ id: entry.id, resume: current });
       now.set(entry.id, current);

@@ -199,12 +199,16 @@ export async function trust(slug: string): Promise<ProjectTrust> {
   const at = await trustFolders(slug);
   if (!at) return { folder: null, claude: NO_TRUST, codex: NO_TRUST };
   const home = where();
-  const claude = await readClaudeTrust(at.folder, home.claudeJson);
-  const codex = await readCodexTrust(
-    [at.folder, at.real],
-    await projectRoot(at.folder),
-    join(home.codexDir, "config.toml"),
-  );
+  const [claude, codex] = await Promise.all([
+    readClaudeTrust(at.folder, home.claudeJson),
+    projectRoot(at.folder).then((root) =>
+      readCodexTrust(
+        [at.folder, at.real],
+        root,
+        join(home.codexDir, "config.toml"),
+      ),
+    ),
+  ]);
   return {
     folder: shortened(at.folder),
     claude: {

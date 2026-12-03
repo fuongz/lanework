@@ -697,12 +697,14 @@ export async function readSubagentTranscript(
     ...(run ? ["workflows", run] : []),
   );
   const file = join(dir, `agent-${sub}.jsonl`);
-  const { rows, truncated, mtimeMs } = await readTranscript(file).catch(() => {
-    throw new Error("That sub-agent is not one of this conversation's.");
-  });
-  const meta = await readRange(join(dir, `agent-${sub}.meta.json`), 0, META_MAX)
-    .then((text) => JSON.parse(text) as unknown)
-    .catch(() => null);
+  const [{ rows, truncated, mtimeMs }, meta] = await Promise.all([
+    readTranscript(file).catch(() => {
+      throw new Error("That sub-agent is not one of this conversation's.");
+    }),
+    readRange(join(dir, `agent-${sub}.meta.json`), 0, META_MAX)
+      .then((text) => JSON.parse(text) as unknown)
+      .catch(() => null),
+  ]);
   // The same check as the capsules: its conversation's word on its end, and
   // for a workflow's agent its run's.
   const working =

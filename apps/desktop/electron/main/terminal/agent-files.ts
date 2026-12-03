@@ -517,8 +517,10 @@ interface RepoRoots {
 
 /** `folder`'s repository, as the agent files are reckoned against it. */
 async function repoRoots(folder: string): Promise<RepoRoots> {
-  const real = await realpath(folder).catch(() => folder);
-  const found = await locate(folder);
+  const [real, found] = await Promise.all([
+    realpath(folder).catch(() => folder),
+    locate(folder),
+  ]);
   if (found.kind !== "ready")
     return { folder, real, top: real, others: [], headAt: null, repo: false };
   const facts = await repoFacts(found.top).catch(() => ({

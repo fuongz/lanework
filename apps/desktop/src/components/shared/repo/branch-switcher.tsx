@@ -65,6 +65,7 @@ export function BranchSwitcher({
 
   if (!branches) return null;
   const label = switching ?? branches.current ?? "Detached";
+  const remotes = new Set(branches.remote);
 
   const pick = (name: string) => {
     if (name === branches.current) {
@@ -148,7 +149,7 @@ export function BranchSwitcher({
           // One list, locals first; a remote one named without its remote,
           // which is its tag.
           branches={[...branches.local, ...branches.remote].map((name) => {
-            const remote = branches.remote.includes(name)
+            const remote = remotes.has(name)
               ? name.slice(0, name.indexOf("/"))
               : null;
             return {

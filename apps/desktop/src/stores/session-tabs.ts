@@ -83,7 +83,8 @@ export const useSessionTabs = create<SessionTabs>()(
       },
       reorder: (slug, order) => {
         const tabs = get().bySlug[slug] ?? [];
-        const next = order.filter((id) => tabs.includes(id));
+        const open = new Set(tabs);
+        const next = order.filter((id) => open.has(id));
         if (next.length !== tabs.length) return;
         set({ bySlug: { ...get().bySlug, [slug]: next } });
       },

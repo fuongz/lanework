@@ -107,6 +107,7 @@ import {
 } from "../../../shared/orchestration";
 import type { SessionLauncher } from "../../../shared/terminal";
 import { redact } from "../../hook/redact";
+import { inPool } from "../in-pool";
 import type { EngineTarget } from "../orchestration/engine-tap";
 import { visibleText } from "../orchestration/prompts";
 import {
@@ -1073,11 +1074,17 @@ export class ConductorSessions {
   adopt(): Promise<void> {
     this.adopting ??= (async () => {
       let moved = false;
-      for (const launch of await this.all()) {
-        if (launch.conductorId || this.unresolved.has(launch)) continue;
-        const id = await this.deps
+      const open = (await this.all()).filter(
+        (launch) => !launch.conductorId && !this.unresolved.has(launch),
+      );
+      // NOTE: Lookups only: asked a few at a time, applied in order.
+      const ids = await inPool(open, 8, (launch) =>
+        this.deps
           .conductorOf(launch.project, launch.conductorAgent, launch.conductor)
-          .catch(() => null);
+          .catch(() => null),
+      );
+      for (const [at, launch] of open.entries()) {
+        const id = ids[at];
         if (id) {
           launch.conductorId = id;
           moved = true;
@@ -1251,14 +1258,14 @@ export class ConductorSessions {
   /** How many of the conductor's (newest) sessions work now. */
   private async workingCount(conductor: ChainConductor): Promise<number> {
     const engines = this.deps.engines();
-    let working = 0;
-    for (const launch of (await this.mine(conductor)).slice(
-      -SESSIONS_LIST_MAX,
-    )) {
-      const state = await engines.state(conductor.project, launch.session);
-      if (state.state === "running" || state.state === "starting") working++;
-    }
-    return working;
+    const states = await inPool(
+      (await this.mine(conductor)).slice(-SESSIONS_LIST_MAX),
+      8,
+      (launch) => engines.state(conductor.project, launch.session),
+    );
+    return states.filter(
+      (state) => state.state === "running" || state.state === "starting",
+    ).length;
   }
 
   /**
@@ -1409,9 +1416,10 @@ export class ConductorSessions {
     const mine = (await this.mine(conductor))
       .slice(-SESSIONS_LIST_MAX)
       .reverse();
-    const sessions: SessionSummary[] = [];
-    for (const launch of mine)
-      sessions.push({
+    const sessions: SessionSummary[] = await inPool(
+      mine,
+      8,
+      async (launch) => ({
         sessionId: launch.session,
         title: launch.title,
         agent: launch.agent,
@@ -1421,7 +1429,8 @@ export class ConductorSessions {
           keyOf(launch.project, launch.session),
         ),
         createdAt: launch.createdAt,
-      });
+      }),
+    );
     return { sessions };
   }
 
@@ -1470,8 +1479,10 @@ export class ConductorSessions {
         `Session ${launch.session} is open in a terminal, which Lanework cannot send to. Ask the user to continue it there.`,
       );
     const engines = this.deps.engines();
-    const settings = await this.settingsOf(launch.session, launch.agent);
-    const folder = await this.deps.folderOf(launch.project);
+    const [settings, folder] = await Promise.all([
+      this.settingsOf(launch.session, launch.agent),
+      this.deps.folderOf(launch.project),
+    ]);
     if (input.notifyOnComplete) this.arm(launch, false);
     try {
       const next = await engines.send(
@@ -2069,8 +2080,9 @@ export class ConductorSessions {
       }
       // A request answered, or one the user may answer now, is not news.
       const taken: Report[] = [];
-      for (const report of due) {
-        if (await this.stillOwed(report)) taken.push(report);
+      const owing = await inPool(due, 8, (report) => this.stillOwed(report));
+      for (const [at, report] of due.entries()) {
+        if (owing[at]) taken.push(report);
         else if (report.waiting)
           this.telling.delete(
             this.toldKey(report.launch, report.waiting.requestId),
@@ -2161,8 +2173,11 @@ Read what each asks with sessions_read (or ${cli} sessions.read), then answer it
     cli: string,
   ): Promise<string> {
     const lines: string[] = [];
-    for (const { launch, error, cut: wasCut } of reports) {
-      const turns = await this.turnsOf(launch).catch(() => []);
+    const turnsEach = await inPool(reports, 8, ({ launch }) =>
+      this.turnsOf(launch).catch((): Turn[] => []),
+    );
+    for (const [at, { launch, error, cut: wasCut }] of reports.entries()) {
+      const turns = turnsEach[at] ?? [];
       const last = [...turns].reverse().find((turn) => replyOf(turn));
       const reply = last ? cut(replyOf(last), REPORT_REPLY_MAX, true) : "";
       lines.push(

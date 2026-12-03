@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { BoardView } from "../../../shared/projects";
 import { resolveApi } from "../auth/client";
 import type { MachineRecord } from "../auth/store";
+import { inPool } from "../in-pool";
 import { projectsDir } from "../paths";
 
 /**
@@ -354,6 +355,9 @@ function parsePaths(data: unknown): string[] {
   );
 }
 
+/** How many projects' folder files {@link readFolders} reads at once. */
+const FOLDER_READS = 8;
+
 /**
  * Which folders on this machine each project is made of, by slug.
  *
@@ -385,21 +389,25 @@ export async function readFolders(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return out;
     throw new Error("Could not read your linked folders. Try again.");
   }
-  for (const slug of entries) {
-    if (!isSlug(slug)) continue;
+  // Each project's file is its own read: a few at a time, kept in order.
+  const slugs = entries.filter(isSlug);
+  const read = await inPool(slugs, FOLDER_READS, async (slug) => {
     try {
-      const paths = parsePaths(
+      return parsePaths(
         JSON.parse(await readFile(foldersFile(record, slug), "utf8")),
       );
-      if (paths.length) out[slug] = paths;
     } catch (error) {
       if (
         error instanceof SyntaxError ||
         (error as NodeJS.ErrnoException).code === "ENOENT"
       )
-        continue;
+        return [];
       throw new Error("Could not read your linked folders. Try again.");
     }
+  });
+  for (const [at, slug] of slugs.entries()) {
+    const paths = read[at] ?? [];
+    if (paths.length) out[slug] = paths;
   }
   return out;
 }

@@ -15,6 +15,7 @@ import {
   type TerminalAgent,
 } from "../../../shared/terminal";
 import { type SessionStore, sessionKey } from "../../session-store";
+import { inPool } from "../in-pool";
 import {
   claudeProjectDir,
   codexRolloutOf,
@@ -22,6 +23,9 @@ import {
   lines,
 } from "./agent-sessions";
 import { opencodeDataDirOf, opencodeOwns } from "./opencode-sessions";
+
+/** Rollout heads read at once: each is a small file read, and there may be thousands. */
+export const HEAD_READS = 8;
 
 /**
  * Delete a conversation main has checked is one of `folder`'s.
@@ -81,11 +85,15 @@ async function deleteFiles(
     return;
   }
   const codex = join(home, ".codex");
-  const doomed: string[] = [];
-  for (const file of await codexRollouts(join(codex, "sessions"))) {
-    const of = await codexRolloutOf(file, folder);
-    if (of && (of.id === id || of.parent === id)) doomed.push(file);
-  }
+  const files = await codexRollouts(join(codex, "sessions"));
+  // Each rollout's head is its own read: a few at a time, not one by one.
+  const owners = await inPool(files, HEAD_READS, (file) =>
+    codexRolloutOf(file, folder),
+  );
+  const doomed = files.filter((_, at) => {
+    const of = owners[at];
+    return of && (of.id === id || of.parent === id);
+  });
   if (doomed.length === 0)
     throw new Error("That conversation has no file here.");
   for (const file of doomed) await rm(file, { force: true });

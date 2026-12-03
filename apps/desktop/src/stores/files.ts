@@ -757,7 +757,8 @@ export const useFiles = create<FilesStore>((set, get) => {
         // A folder made while this read was out is not in its answer. One
         // git lists a file in needs no keeping: it shows anyway, and goes
         // when it is deleted.
-        const since = get().madeDirs.filter((dir) => !made.includes(dir));
+        const madeBefore = new Set(made);
+        const since = get().madeDirs.filter((dir) => !madeBefore.has(dir));
         const listed = filedFolders(base.paths);
         set({
           base,
@@ -994,8 +995,10 @@ export const useFiles = create<FilesStore>((set, get) => {
       const paths = Object.entries(get().buffers)
         .filter(([, buffer]) => buffer.dirty)
         .map(([path]) => path);
-      const results = await Promise.all(paths.map((p) => get().save(p)));
-      const elsewhere = await saveRemembered();
+      const [results, elsewhere] = await Promise.all([
+        Promise.all(paths.map((p) => get().save(p))),
+        saveRemembered(),
+      ]);
       return elsewhere && results.every(Boolean);
     },
 

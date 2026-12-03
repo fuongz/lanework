@@ -96,10 +96,11 @@ export function SessionTabs() {
   useEffect(() => {
     if (!slug || !project || !byProject[project] || !tabs?.length) return;
     const own = new Set(byProject[project].map((session) => session.id));
+    const open = new Set(tabs);
     for (const [key, list] of Object.entries(byProject)) {
       if (key === project) continue;
       for (const session of list)
-        if (tabs.includes(session.id) && !own.has(session.id))
+        if (open.has(session.id) && !own.has(session.id))
           useSessionTabs.getState().close(slug, session.id);
     }
   }, [slug, project, byProject, tabs]);

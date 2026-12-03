@@ -4,6 +4,7 @@ import type {
   LocalFolderCard,
   LocalFolderSummary,
 } from "../../../shared/projects";
+import { inPool } from "../in-pool";
 import { resolveCardLocation } from "./review-location";
 
 // Reads a project folder well enough to say what is in it, and no further.
@@ -37,6 +38,9 @@ const MAX_FILES = 2_000;
 
 /** How much of a card to read. Only the head is needed. */
 const HEAD_BYTES = 8 * 1024;
+
+/** How many folders are listed, or card heads read, at once. */
+const LIST_AHEAD = 8;
 
 const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
 const FRONT_LINE = /^([a-z_]+):[ \t]*(.*)$/;
@@ -132,11 +136,12 @@ export async function listCardFiles(
   let queue: { dir: string; depth: number }[] = [{ dir: root, depth: 0 }];
   while (queue.length) {
     const next: typeof queue = [];
-    for (const { dir, depth } of queue) {
-      const entries = await readdir(dir, { withFileTypes: true }).catch(
-        () => [],
-      );
-      for (const entry of entries) {
+    // One level's folders are listed a few at a time, then walked in order.
+    const listed = await inPool(queue, LIST_AHEAD, ({ dir }) =>
+      readdir(dir, { withFileTypes: true }).catch(() => []),
+    );
+    for (const [at, { dir, depth }] of queue.entries()) {
+      for (const entry of listed[at] ?? []) {
         if (entry.name.startsWith(".")) continue;
         const path = join(dir, entry.name);
         if (entry.isDirectory()) {
@@ -183,12 +188,16 @@ export async function readLocalFolder(
   const { files, capped } = await listCardFiles(root);
   const cards: LocalFolderCard[] = [];
   let unreadable = 0;
-  for (const file of files) {
-    // The head only: front matter and the first heading sit in the first few
-    // hundred bytes, and this screen does not read a card's body.
-    const head = await readFile(file, "utf8")
+  // The head only: front matter and the first heading sit in the first few
+  // hundred bytes, and this screen does not read a card's body. A few files
+  // at a time, counted in order.
+  const heads = await inPool(files, LIST_AHEAD, (file) =>
+    readFile(file, "utf8")
       .then((text) => text.slice(0, HEAD_BYTES))
-      .catch(() => null);
+      .catch(() => null),
+  );
+  for (const [at, file] of files.entries()) {
+    const head = heads[at] ?? null;
     if (head === null) {
       unreadable += 1;
       continue;

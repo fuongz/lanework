@@ -687,13 +687,13 @@ export function createSessions(options: SessionsOptions = {}) {
       .filter((session) => session.info.project === project)
       .sort((a, b) => a.seq - b.seq);
     const byId = new Map(mine.map((session) => [session.info.id, session]));
-    const ordered: Session[] = [];
+    // In the renderer's order, each once, then any it left out.
+    const ordered = new Set<Session>();
     for (const id of ids) {
       const session = typeof id === "string" ? byId.get(id) : undefined;
-      if (session && !ordered.includes(session)) ordered.push(session);
+      if (session) ordered.add(session);
     }
-    for (const session of mine)
-      if (!ordered.includes(session)) ordered.push(session);
+    for (const session of mine) ordered.add(session);
     for (const session of ordered) session.seq = seq++;
     changed(project);
     return true;

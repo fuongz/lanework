@@ -76,6 +76,7 @@ import {
   resolve,
   sep,
 } from "node:path";
+import { inPool } from "./in-pool";
 // Types only: the lwk client is handed in, so tests can give their own.
 import type { LwkAnswer, LwkToolMethod } from "./lwk-serve";
 import { appHomeDir } from "./paths";
@@ -232,15 +233,17 @@ async function tooBroad(path: string): Promise<boolean> {
  * @throws {KitError} `invalid` when a root is not absolute.
  */
 export async function realRoots(roots: readonly string[]): Promise<string[]> {
-  const out = new Set<string>();
-  for (const root of roots) {
+  for (const root of roots)
     if (!isAbsolute(root))
       throw new KitError("invalid", `A root must be an absolute path: ${root}`);
+  const kept = await inPool(roots, 8, async (root) => {
     const found = await real(root);
-    if (!found) continue;
+    if (!found) return null;
     const info = await stat(found).catch(() => null);
-    if (info?.isDirectory() && !(await tooBroad(found))) out.add(found);
-  }
+    return info?.isDirectory() && !(await tooBroad(found)) ? found : null;
+  });
+  const out = new Set<string>();
+  for (const found of kept) if (found) out.add(found);
   return [...out];
 }
 
@@ -490,9 +493,14 @@ async function answerChats(
   const allowed = await realRoots(scope.roots);
   const inside: KitChat[] = [];
   const failed: KitChatsMoved["failed"] = [];
-  for (const chat of listed) {
-    // A folder gone since keeps its recorded path: compared as written.
-    const where = (await real(chat.cwd)) ?? resolve(chat.cwd);
+  // A folder gone since keeps its recorded path: compared as written.
+  const wheres = await inPool(
+    listed,
+    8,
+    async (chat) => (await real(chat.cwd)) ?? resolve(chat.cwd),
+  );
+  for (const [at, chat] of listed.entries()) {
+    const where = wheres[at] ?? resolve(chat.cwd);
     if (allowed.some((root) => isWithin(root, where))) inside.push(chat);
     else
       failed.push({

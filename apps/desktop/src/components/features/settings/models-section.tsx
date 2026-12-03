@@ -234,6 +234,7 @@ function GroupList({
   const optedSet = useMemo(() => new Set(optedIn), [optedIn]);
   const offered = (entry: AgentModel) =>
     isModelOffered(entry, hiddenSet, optedSet);
+  const favoriteIds = useMemo(() => new Set(favorites), [favorites]);
   const ids = group.entries.map((entry) => entry.id);
   const q = query.trim().toLowerCase();
   const shown = q
@@ -316,11 +317,11 @@ function GroupList({
               first={entry.id === ids[0]}
               last={entry.id === ids[ids.length - 1]}
               searching={Boolean(q)}
-              favorite={favorites.includes(entry.id)}
+              favorite={favoriteIds.has(entry.id)}
               shown={offered(entry)}
               onMove={(step) => move(entry.id, step)}
               onFavorite={() =>
-                setFavorite(entry.id, !favorites.includes(entry.id))
+                setFavorite(entry.id, !favoriteIds.has(entry.id))
               }
               onShown={(on) => setModelsShown([entry], on)}
             />
