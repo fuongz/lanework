@@ -422,7 +422,14 @@ export function SessionRow({
         <SessionPreviewCard
           project={project}
           title={session.title}
-          icon={BubbleChatIcon}
+          titleMark={
+            <HugeiconsIcon
+              icon={BubbleChatIcon}
+              className="size-3.5"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          }
           session={session}
         >
           <ContextMenu>

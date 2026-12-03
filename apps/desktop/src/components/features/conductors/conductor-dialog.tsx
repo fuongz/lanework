@@ -8,6 +8,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useMemo, useState } from "react";
+import type { ConductorAvatar } from "#/../shared/conductor-avatar";
 import { allModels } from "#/../shared/conversation";
 import type {
   LeadIcon,
@@ -15,7 +16,6 @@ import type {
   TeamLead,
   TeamLeadInput,
 } from "#/../shared/orchestration";
-import type { ProjectAvatar } from "#/../shared/project-avatar";
 import { ConductorContext } from "#/components/shared/conductors/conductor-context";
 import { AvatarEditor } from "#/components/shared/projects/avatar-dialog";
 import { AvatarFace } from "#/components/shared/projects/project-avatar";
@@ -399,9 +399,9 @@ function Identity({
   onName,
 }: {
   icon: LeadIcon;
-  avatar: ProjectAvatar | null;
+  avatar: ConductorAvatar | null;
   name: string;
-  onAvatar: (avatar: ProjectAvatar | null) => void;
+  onAvatar: (avatar: ConductorAvatar | null) => void;
   onName: (name: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -447,6 +447,7 @@ function Identity({
         <PopoverContent className="flex w-[26rem] flex-col gap-4 p-4">
           <AvatarEditor
             key={opened}
+            pixels
             name={name}
             start={avatar}
             saveLabel="Done"

@@ -431,7 +431,7 @@ function ModelLine({
 function CardBody({
   project,
   title,
-  icon,
+  titleMark,
   session: given,
   conversation,
   defaultModel,
@@ -470,7 +470,7 @@ function CardBody({
         <span
           className={`text-muted-foreground flex h-5 ${SLOT} shrink-0 items-center justify-center`}
         >
-          {mark(icon)}
+          {titleMark}
         </span>
         <p className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 font-semibold break-words">
           {title}
@@ -590,7 +590,7 @@ interface SessionPreviewCardProps {
   /** The card's first line, bold. */
   title: string;
   /** The title's mark. */
-  icon: IconSvgElement;
+  titleMark: ReactNode;
   /** The conversation it reads; null before one exists. */
   session?: AgentSession | null;
   /**

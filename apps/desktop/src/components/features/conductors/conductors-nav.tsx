@@ -47,7 +47,6 @@ import {
 import { useOpenInTerminal } from "#/hooks/use-open-in-terminal";
 import { orderConductors } from "#/lib/conductors";
 import { ipcMessage } from "#/lib/ipc-error";
-import { leadIcon } from "#/lib/orchestration-prompt";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useChatEngines } from "#/stores/chat-engines";
@@ -548,7 +547,13 @@ export function ConductorsNav({
             <SessionPreviewCard
               project={project}
               title={lead.name}
-              icon={leadIcon(lead.icon)}
+              titleMark={
+                <ConductorMark
+                  lead={lead}
+                  className="size-3.5"
+                  strokeWidth={1.8}
+                />
+              }
               conversation={status.conversation}
               defaultModel={lead.lead}
             >

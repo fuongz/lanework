@@ -27,6 +27,7 @@
 // worker's ({@link WORKER_AGENTS}) take it, with a `provider/model` id.
 
 import { isInstanceId } from "./accounts";
+import { type ConductorAvatar, parseConductorAvatar } from "./conductor-avatar";
 import type { ConductorMemory } from "./conductor-sessions";
 import {
   type ConversationAgent,
@@ -37,7 +38,6 @@ import {
   type Permission,
   SUMMARY_MAX,
 } from "./conversation";
-import { type ProjectAvatar, parseProjectAvatar } from "./project-avatar";
 
 // ─── Limits ─────────────────────────────────────────────────────────────────
 
@@ -1593,10 +1593,9 @@ export interface TeamLead {
   name: string;
   icon: LeadIcon;
   /**
-   * The avatar chosen for it, as a project's (FE-162 shape): an icon, emoji
-   * or letter on a palette colour. Absent wears {@link TeamLead.icon}.
+   * A project-style avatar or a pixel mascot. Absent wears {@link TeamLead.icon}.
    */
-  avatar?: ProjectAvatar;
+  avatar?: ConductorAvatar;
   /** The lead's own CLI (Claude or Codex, never OpenCode: FE-105), model and effort. */
   lead: TierModel;
   /**
@@ -2039,7 +2038,8 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       !/^[A-Za-z0-9._-]{1,200}$/.test(input.instance))
   )
     fail("instance must be an account id");
-  const avatar = input.avatar == null ? null : parseProjectAvatar(input.avatar);
+  const avatar =
+    input.avatar == null ? null : parseConductorAvatar(input.avatar);
   if (input.avatar != null && !avatar) fail("avatar is not a valid avatar");
   return {
     id,

@@ -79,11 +79,18 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type {
-  ProjectAvatar,
+  ConductorAvatar,
+  PixelMascot,
+} from "#/../shared/conductor-avatar";
+import type {
   ProjectAvatarColor,
   ProjectAvatarIcon,
 } from "#/../shared/project-avatar";
 import { cn } from "#/lib/utils";
+import assistant from "./pixels/assistant.svg?url";
+import engineer from "./pixels/engineer.svg?url";
+import qa from "./pixels/qa.svg?url";
+import qc from "./pixels/qc.svg?url";
 
 /** Each curated name's icon; typed by the shared list so none goes missing. */
 export const AVATAR_ICONS: Record<
@@ -209,6 +216,13 @@ export const AVATAR_COLOR_NAMES: Record<ProjectAvatarColor, string> = {
   aurora: "Aurora",
 };
 
+const MASCOT_IMAGES: Record<PixelMascot, string> = {
+  engineer,
+  assistant,
+  qa,
+  qc,
+};
+
 /**
  * A chosen avatar, drawn at whatever size `className` gives the tile (FE-162):
  * its letter, emoji or icon centred on its colour. The mark scales with the
@@ -218,9 +232,21 @@ export function AvatarFace({
   avatar,
   className,
 }: {
-  avatar: ProjectAvatar;
+  avatar: ConductorAvatar;
   className?: string;
 }) {
+  if (avatar.kind === "pixels") {
+    return (
+      <img
+        alt=""
+        src={MASCOT_IMAGES[avatar.mascot]}
+        className={cn(
+          "shrink-0 object-contain [image-rendering:pixelated]",
+          className,
+        )}
+      />
+    );
+  }
   return (
     <span
       aria-hidden="true"

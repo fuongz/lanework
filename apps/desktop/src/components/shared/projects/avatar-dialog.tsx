@@ -2,6 +2,11 @@ import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMemo, useState } from "react";
 import {
+  type ConductorAvatar,
+  PIXEL_MASCOTS,
+  type PixelMascot,
+} from "#/../shared/conductor-avatar";
+import {
   PROJECT_AVATAR_GRADIENTS,
   PROJECT_AVATAR_ICONS,
   PROJECT_AVATAR_SOLIDS,
@@ -28,12 +33,13 @@ import {
   AvatarFace,
 } from "./project-avatar";
 
-type Kind = ProjectAvatar["kind"];
+type Kind = ConductorAvatar["kind"];
 
 const KINDS: { kind: Kind; label: string }[] = [
   { kind: "icon", label: "Icon" },
   { kind: "emoji", label: "Emoji" },
   { kind: "letter", label: "Letter" },
+  { kind: "pixels", label: "Pixels" },
 ];
 
 /** "Rocket01Icon" → "rocket", the words an icon is searched by. */
@@ -46,15 +52,16 @@ const iconWords = (name: string) =>
 const CELL =
   "grid size-8 place-items-center rounded-md transition-colors hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-foreground/10 aria-pressed:ring-1 aria-pressed:ring-foreground/30";
 
-/**
- * The avatar picker's body and its buttons (FE-162): an icon, an emoji or a letter, on a colour from the
- * fixed palette (solid or gradient; no custom colours). A project's and a
- * conductor's use the same one.
- *
- * `onSave` gets the avatar, or null for "Use default", and answers an error
- * to show, or null when saved (the dialog then closes).
- */
+type SaveResult = Promise<string | null> | string | null;
+type AvatarSelection<T> = {
+  start: T | null;
+  onSave: (avatar: T | null) => SaveResult;
+};
+type ProjectSelection = AvatarSelection<ProjectAvatar> & { pixels?: false };
+type ConductorSelection = AvatarSelection<ConductorAvatar> & { pixels: true };
+
 export function AvatarEditor({
+  pixels,
   onClose,
   name,
   start,
@@ -67,19 +74,17 @@ export function AvatarEditor({
   onClose: () => void;
   /** Its name: the letter avatar starts from its first character. */
   name: string;
-  /** The avatar it wears now; null for its default mark. */
-  start: ProjectAvatar | null;
   busy?: boolean;
   /** Nothing can be saved (e.g. a project with no id yet). */
   disabled?: boolean;
   saveLabel?: string;
-  onSave: (
-    avatar: ProjectAvatar | null,
-  ) => Promise<string | null> | string | null;
-}) {
+} & (ProjectSelection | ConductorSelection)) {
   const initial = (name || "?").slice(0, 1).toUpperCase();
 
   const [kind, setKind] = useState<Kind>(start?.kind ?? "letter");
+  const [mascot, setMascot] = useState<PixelMascot>(
+    start?.kind === "pixels" ? start.mascot : "engineer",
+  );
   const [icon, setIcon] = useState<ProjectAvatarIcon>(
     start?.kind === "icon" ? start.icon : "Rocket01Icon",
   );
@@ -90,18 +95,21 @@ export function AvatarEditor({
     start?.kind === "letter" ? start.text : initial,
   );
   const [color, setColor] = useState<ProjectAvatarColor>(
-    start?.color ?? "violet",
+    start && start.kind !== "pixels" ? start.color : "violet",
   );
   const [query, setQuery] = useState("");
   const [failed, setFailed] = useState<string | null>(null);
 
-  const draft: ProjectAvatar | null = parseProjectAvatar(
-    kind === "icon"
-      ? { kind, icon, color }
-      : kind === "emoji"
-        ? { kind, emoji: emoji.trim(), color }
-        : { kind, text: text.trim(), color },
-  );
+  const draft: ConductorAvatar | null =
+    kind === "pixels"
+      ? { kind, mascot }
+      : parseProjectAvatar(
+          kind === "icon"
+            ? { kind, icon, color }
+            : kind === "emoji"
+              ? { kind, emoji: emoji.trim(), color }
+              : { kind, text: text.trim(), color },
+        );
 
   const q = query.trim().toLowerCase();
   const icons = useMemo(
@@ -114,10 +122,16 @@ export function AvatarEditor({
     [q],
   );
 
-  const save = async (avatar: ProjectAvatar | null) => {
+  const save = async (avatar: ConductorAvatar | null) => {
     if (disabled) return;
     setFailed(null);
-    const error = await onSave(avatar);
+    let error: string | null;
+    if (avatar?.kind === "pixels") {
+      if (!pixels) return;
+      error = await onSave(avatar);
+    } else {
+      error = await onSave(avatar);
+    }
     if (error) setFailed(error);
     else onClose();
   };
@@ -136,25 +150,47 @@ export function AvatarEditor({
             aria-label="Avatar kind"
             className="bg-muted inline-flex rounded-lg p-0.5"
           >
-            {KINDS.map((entry) => (
-              <button
-                key={entry.kind}
-                type="button"
-                role="tab"
-                aria-selected={kind === entry.kind}
-                onClick={() => {
-                  setKind(entry.kind);
-                  setQuery("");
-                }}
-                className="text-muted-foreground aria-selected:bg-background aria-selected:text-foreground h-7 rounded-md px-3 text-[13px] font-medium transition-colors aria-selected:shadow-sm"
-              >
-                {entry.label}
-              </button>
-            ))}
+            {KINDS.filter((entry) => pixels || entry.kind !== "pixels").map(
+              (entry) => (
+                <button
+                  key={entry.kind}
+                  type="button"
+                  role="tab"
+                  aria-selected={kind === entry.kind}
+                  onClick={() => {
+                    setKind(entry.kind);
+                    setQuery("");
+                  }}
+                  className="text-muted-foreground aria-selected:bg-background aria-selected:text-foreground h-7 rounded-md px-3 text-[13px] font-medium transition-colors aria-selected:shadow-sm"
+                >
+                  {entry.label}
+                </button>
+              ),
+            )}
           </div>
         </div>
 
-        {kind === "letter" ? (
+        {kind === "pixels" ? (
+          <div className="grid grid-cols-4 gap-2">
+            {PIXEL_MASCOTS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={id === mascot}
+                onClick={() => setMascot(id)}
+                className={cn(CELL, "h-auto w-full gap-1 py-2 text-xs")}
+              >
+                <AvatarFace
+                  avatar={{ kind: "pixels", mascot: id }}
+                  className="size-10"
+                />
+                {id.length === 2
+                  ? id.toUpperCase()
+                  : id[0]?.toUpperCase() + id.slice(1)}
+              </button>
+            ))}
+          </div>
+        ) : kind === "letter" ? (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="avatar-letter" className="text-[13px] font-medium">
               Letters
@@ -240,37 +276,39 @@ export function AvatarEditor({
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <span id="avatar-color" className="text-[13px] font-medium">
-            Color
-          </span>
-          <div
-            role="radiogroup"
-            aria-labelledby="avatar-color"
-            className="flex flex-col gap-2"
-          >
-            {[PROJECT_AVATAR_SOLIDS, PROJECT_AVATAR_GRADIENTS].map((row) => (
-              <div key={row[0]} className="flex flex-wrap gap-2">
-                {row.map((id) => (
-                  // biome-ignore lint/a11y/useSemanticElements: colour swatches, not a column of radio inputs.
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={color === id}
-                    aria-label={AVATAR_COLOR_NAMES[id]}
-                    title={AVATAR_COLOR_NAMES[id]}
-                    onClick={() => setColor(id)}
-                    className={cn(
-                      "ring-offset-background size-6 rounded-full transition-shadow focus-visible:outline-2 focus-visible:outline-ring aria-checked:ring-2 aria-checked:ring-foreground aria-checked:ring-offset-2",
-                      AVATAR_COLORS[id],
-                    )}
-                  />
-                ))}
-              </div>
-            ))}
+        {kind !== "pixels" && (
+          <div className="flex flex-col gap-1.5">
+            <span id="avatar-color" className="text-[13px] font-medium">
+              Color
+            </span>
+            <div
+              role="radiogroup"
+              aria-labelledby="avatar-color"
+              className="flex flex-col gap-2"
+            >
+              {[PROJECT_AVATAR_SOLIDS, PROJECT_AVATAR_GRADIENTS].map((row) => (
+                <div key={row[0]} className="flex flex-wrap gap-2">
+                  {row.map((id) => (
+                    // biome-ignore lint/a11y/useSemanticElements: colour swatches, not a column of radio inputs.
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={color === id}
+                      aria-label={AVATAR_COLOR_NAMES[id]}
+                      title={AVATAR_COLOR_NAMES[id]}
+                      onClick={() => setColor(id)}
+                      className={cn(
+                        "ring-offset-background size-6 rounded-full transition-shadow focus-visible:outline-2 focus-visible:outline-ring aria-checked:ring-2 aria-checked:ring-foreground aria-checked:ring-offset-2",
+                        AVATAR_COLORS[id],
+                      )}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {(failed || (!draft && kind !== "icon")) && (
           <p role="alert" className="text-destructive text-xs">
@@ -325,11 +363,15 @@ export function AvatarDialog({
   onOpenChange,
   description,
   ...editor
-}: Omit<Parameters<typeof AvatarEditor>[0], "onClose"> & {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  description: string;
-}) {
+}: Omit<
+  Parameters<typeof AvatarEditor>[0],
+  "onClose" | "pixels" | "start" | "onSave"
+> &
+  ProjectSelection & {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    description: string;
+  }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
