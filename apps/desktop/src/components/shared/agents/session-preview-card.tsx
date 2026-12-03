@@ -39,6 +39,7 @@ import {
   PreviewCardTrigger,
 } from "#/components/ui/preview-card";
 import { Skeleton } from "#/components/ui/skeleton";
+import { cn } from "#/lib/utils";
 import { useAgentFacts } from "#/stores/agent-facts";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { COST_NOTE, contextUse } from "./conversation-facts";
@@ -278,7 +279,7 @@ function cardRead(project: string, session: AgentSession): Promise<CardRead> {
  * The card's read, from mount: its content mounts only while it is open, so
  * once per open.
  */
-function useCardRead(
+export function useCardRead(
   project: string,
   session: AgentSession | null,
 ): CardRead | null {
@@ -320,6 +321,8 @@ function useCardRead(
 
 /** Closes the card: a press or a right click on its row. */
 const CloseCard = createContext<() => void>(() => {});
+
+export const useCloseRailPreview = () => useContext(CloseCard);
 
 /**
  * The row's trigger, for a `render` inside its context menu's trigger.
@@ -614,22 +617,39 @@ export function SessionPreviewCard({
   children,
   ...props
 }: SessionPreviewCardProps & { children: ReactNode }) {
+  return (
+    <RailPreviewCard body={<CardBody {...props} />}>{children}</RailPreviewCard>
+  );
+}
+
+export function RailPreviewCard({
+  body,
+  children,
+  className,
+}: {
+  body: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <PreviewCard open={open} onOpenChange={setOpen}>
       <CloseCard.Provider value={() => setOpen(false)}>
         {children}
+        <PreviewCardContent
+          side="right"
+          align="start"
+          sideOffset={8}
+          // A lighter rim and a softer shadow than the popover's default: the
+          // card shows on every hover, so it should not shout.
+          className={cn(
+            "ring-foreground/[0.06] shadow-[0_6px_20px_-6px_rgb(0_0_0/0.14)] dark:ring-foreground/10",
+            className,
+          )}
+        >
+          {body}
+        </PreviewCardContent>
       </CloseCard.Provider>
-      <PreviewCardContent
-        side="right"
-        align="start"
-        sideOffset={8}
-        // A lighter rim and a softer shadow than the popover's default: the
-        // card shows on every hover, so it should not shout.
-        className="ring-foreground/[0.06] shadow-[0_6px_20px_-6px_rgb(0_0_0/0.14)] dark:ring-foreground/10"
-      >
-        <CardBody {...props} />
-      </PreviewCardContent>
     </PreviewCard>
   );
 }

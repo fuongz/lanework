@@ -3,12 +3,10 @@ import {
   ArrowDown01Icon,
   ArrowLeft02Icon,
   CheckmarkCircle02Icon,
-  Copy01Icon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
-  Tick02Icon,
   ViewIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
@@ -20,6 +18,11 @@ import {
 } from "#/components/shared/common/github-link";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { UserAvatar } from "#/components/shared/common/user-avatar";
+import {
+  BRANCH_CHIP,
+  BranchChip,
+  ChipDivider,
+} from "#/components/shared/git/branch-chip";
 import { replyDraft } from "#/components/shared/pulls/github-comment";
 import { MergeControl } from "#/components/shared/pulls/merge-control";
 import { checksLabel, checksTone } from "#/components/shared/pulls/pull-state";
@@ -81,62 +84,6 @@ function Fact({
   );
 }
 
-/** The chip's frame: tinted in the accent the user picked in Appearance. */
-const CHIP =
-  "bg-accent-brand/10 text-accent-brand inline-flex h-6 max-w-64 min-w-0 items-center rounded-md font-mono text-[11.5px]";
-
-/** The hairline between a chip's name and its button. */
-function ChipDivider() {
-  return (
-    <span
-      aria-hidden="true"
-      className="bg-accent-brand/25 h-3.5 w-px shrink-0"
-    />
-  );
-}
-
-/**
- * The branch a pull request comes from, with a button that copies its name:
- * the next thing someone does with it is check it out.
- */
-function HeadChip({ name }: { name: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1200);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return (
-    <span className={CHIP}>
-      <span className="truncate px-1.5" title={name}>
-        {name}
-      </span>
-      <ChipDivider />
-      <button
-        type="button"
-        aria-label={copied ? "Branch name copied" : `Copy “${name}”`}
-        title={copied ? "Copied" : "Copy branch name"}
-        onClick={() => {
-          void navigator.clipboard
-            .writeText(name)
-            .then(() => setCopied(true))
-            .catch(() => {
-              // Refused: the icon not turning into a tick already says so.
-            });
-        }}
-        className="hover:bg-accent-brand/15 focus-visible:outline-ring grid h-full w-6 shrink-0 place-items-center rounded-r-md outline-none transition-colors focus-visible:outline-2"
-      >
-        <HugeiconsIcon
-          icon={copied ? Tick02Icon : Copy01Icon}
-          className="size-3.5"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </button>
-    </span>
-  );
-}
-
 /**
  * The branch a pull request goes into; while it is open, with a chevron that
  * switches it to another branch.
@@ -155,7 +102,7 @@ function BaseChip({
   editable: boolean;
 }) {
   return (
-    <span className={CHIP}>
+    <span className={BRANCH_CHIP}>
       <span className="truncate px-1.5" title={name}>
         {name}
       </span>
@@ -367,7 +314,7 @@ export function PullSummary({ detail }: { detail: PullDetail }) {
                 strokeWidth={1.8}
                 aria-label="from"
               />
-              <HeadChip name={pull.headRef} />
+              <BranchChip name={pull.headRef} />
             </span>
             {opened && <span className="ml-1">opened {opened}</span>}
           </div>

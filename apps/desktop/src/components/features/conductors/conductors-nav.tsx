@@ -8,7 +8,7 @@ import {
 } from "#/../shared/conductor-sessions";
 import type { TeamLead } from "#/../shared/orchestration";
 import {
-  SessionPreviewCard,
+  RailPreviewCard,
   SessionPreviewTrigger,
 } from "#/components/shared/agents/session-preview-card";
 import { StatusPing } from "#/components/shared/agents/status-ping";
@@ -54,6 +54,7 @@ import { useContextCost } from "#/stores/context-cost";
 import { notify } from "#/stores/notify";
 import { useSessionTabs } from "#/stores/session-tabs";
 import { ConductorDialog, type ConductorDialogMode } from "./conductor-dialog";
+import { ConductorProfile } from "./conductor-profile";
 import {
   type ConductorState,
   type ConductorStatus,
@@ -544,18 +545,52 @@ export function ConductorsNav({
           <div key={lead.id} className="group/row relative">
             {/* Its conversation's facts on hover, as a session row's; its
                 own model until it has one. */}
-            <SessionPreviewCard
-              project={project}
-              title={lead.name}
-              titleMark={
-                <ConductorMark
+            <RailPreviewCard
+              className="w-72 max-w-[calc(100vw-1rem)] max-h-(--available-height) overflow-y-auto rounded-2xl p-4"
+              body={
+                <ConductorProfile
                   lead={lead}
-                  className="size-3.5"
-                  strokeWidth={1.8}
+                  project={project}
+                  conversation={status.conversation}
+                  status={status.reason}
+                  onProfile={() =>
+                    openDialog({
+                      kind: lead.source === "personal" ? "edit" : "connectors",
+                      lead,
+                    })
+                  }
+                  onChat={() => open(lead)}
+                  menu={
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={`Actions for ${lead.name}`}
+                            className="text-muted-foreground hover:bg-muted grid size-7 place-items-center rounded-md"
+                          />
+                        }
+                      >
+                        <HugeiconsIcon
+                          icon={MoreHorizontalIcon}
+                          className="size-4"
+                        />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        align="end"
+                        className="w-max min-w-40 whitespace-nowrap"
+                      >
+                        {items(
+                          lead,
+                          status,
+                          DropdownMenuItem,
+                          DropdownMenuSeparator,
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  }
                 />
               }
-              conversation={status.conversation}
-              defaultModel={lead.lead}
             >
               <ContextMenu>
                 <ContextMenuTrigger
@@ -599,7 +634,7 @@ export function ConductorsNav({
                   {items(lead, status, ContextMenuItem, ContextMenuSeparator)}
                 </ContextMenuContent>
               </ContextMenu>
-            </SessionPreviewCard>
+            </RailPreviewCard>
             <div className="pointer-events-none absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100">
               <DropdownMenu>
                 <DropdownMenuTrigger
