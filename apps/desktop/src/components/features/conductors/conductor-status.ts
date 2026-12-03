@@ -263,7 +263,12 @@ export function useConductorStatuses(
     for (const entry of sessions ?? []) {
       if (entry.launchedBy?.conductor !== conductor.id) continue;
       if (awaiting[awaitingKey(project, entry.id)]) launchedWaiting = true;
-      else if (live[agentKey(entry)] ?? entry.working) launchedWorking += 1;
+      else if (
+        (live[agentKey(entry)] ?? entry.working) ||
+        // A finished turn that left a background task running is not done.
+        (entry.agent === "claude" && entry.background.running > 0)
+      )
+        launchedWorking += 1;
     }
     // Its background tasks still running; only Claude counts them (FE-42/D1).
     const background =

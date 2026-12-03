@@ -10,8 +10,22 @@ import type { SessionActivity } from "./conductor-sessions.item";
 const NONE: AgentSession[] = [];
 
 /**
+ * How many background tasks (a shell left running, a Monitor) `session`
+ * still has going: its turn can end with them running. Only Claude counts
+ * them (FE-42/D1).
+ */
+export function backgroundRunning(session: AgentSession): number {
+  return session.agent === "claude" ? session.background.running : 0;
+}
+
+/**
  * `conductor`'s sessions in `project` and where each stands: the active
- * (working or waiting for the user) first, then newest first.
+ * (working, waiting for the user, or with a background task still going)
+ * first, then newest first.
+ *
+ * NOTE: `activity` is the turn's, and Stop acts on it; `background` counts
+ * the tasks a finished turn left running, so a session is not "done" while
+ * one is.
  */
 export function useConductorSessions(
   project: string,
@@ -38,10 +52,15 @@ export function useConductorSessions(
         (session) =>
           session.launchedBy?.conductor === conductor && !session.chainStep,
       )
-      .map((session) => ({ session, activity: activity(session) }))
+      .map((session) => ({
+        session,
+        activity: activity(session),
+        background: backgroundRunning(session),
+      }))
       .sort(
         (a, b) =>
-          Number(b.activity !== "idle") - Number(a.activity !== "idle") ||
+          Number(b.activity !== "idle" || b.background > 0) -
+            Number(a.activity !== "idle" || a.background > 0) ||
           b.session.updatedAt.localeCompare(a.session.updatedAt),
       );
   }, [all, conductor, live, waiting, project]);

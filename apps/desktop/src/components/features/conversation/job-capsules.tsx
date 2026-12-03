@@ -253,6 +253,7 @@ export function JobCapsules({
   const launched = started.filter(
     (entry) =>
       entry.activity !== "idle" ||
+      entry.background > 0 ||
       (since !== null && entry.session.updatedAt >= since),
   );
   const settingsById = useSessionSettings(project, launched);
@@ -304,7 +305,9 @@ export function JobCapsules({
 
   const going = subagents.filter((entry) => entry.working).length;
   const runningJobs = jobs.filter((task) => task.status === "running").length;
-  const busy = launched.filter((entry) => entry.activity !== "idle").length;
+  const busy = launched.filter(
+    (entry) => entry.activity !== "idle" || entry.background > 0,
+  ).length;
   return (
     <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
       {launched.length > 0 && (
@@ -315,7 +318,7 @@ export function JobCapsules({
               ? `${busy} of ${launched.length} working`
               : `${launched.length} session${launched.length === 1 ? "" : "s"}`
           }
-          rows={launched.map(({ session: started, activity }) => {
+          rows={launched.map(({ session: started, activity, background }) => {
             const settings = settingsById[started.id];
             return {
               key: started.id,
@@ -328,8 +331,11 @@ export function JobCapsules({
                   ? "waiting for you"
                   : activity === "working"
                     ? "working"
-                    : "done",
-              running: activity !== "idle",
+                    : // Its turn ended, but a job it left is still going.
+                      background > 0
+                      ? `${background} background ${background === 1 ? "job" : "jobs"}`
+                      : "done",
+              running: activity !== "idle" || background > 0,
               icon: (
                 <TerminalKindIcon
                   kind={started.agent}

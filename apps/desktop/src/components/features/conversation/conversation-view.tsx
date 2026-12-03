@@ -1186,8 +1186,11 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
       : "") ||
     `${label} conversation`;
 
+  // What the user last sent, from the turns as drawn: a note Lanework sends
+  // (a conductor's `<lanework_sessions>` report) is not a prompt, and taking
+  // its time would hide the session that ended just before it.
   const lastPromptAt =
-    [...turns].reverse().find((turn) => turn.role === "user")?.at ?? null;
+    [...shown].reverse().find((turn) => turn.role === "user")?.at ?? null;
   const last = shown[shown.length - 1];
   const lastOpen = last?.role === "assistant" && last.open ? last : null;
   // What waits on the user, drawn in the composer's place, not the turn: a

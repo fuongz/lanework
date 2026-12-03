@@ -175,6 +175,12 @@ export interface ConductorSessionsDeps {
   engines: () => SessionEngines;
   /** The project's checkout; throws when it has none here. */
   folderOf: (project: string) => Promise<string>;
+  /**
+   * How many background tasks (a shell left running, a Monitor) Claude
+   * conversation `id` of `folder` still has going: its turn can end with
+   * them running. Absent, none are counted.
+   */
+  backgroundRunning?: (folder: string, id: string) => Promise<number>;
   /** Which CLI wrote a conversation of `folder`, or null for neither. */
   agentOf: (folder: string, id: string) => Promise<ConversationAgent | null>;
   /** A conversation of `folder`, as the chat reads it. */
@@ -2167,6 +2173,18 @@ ${lines.join("\n")}
 Read what each asks with sessions_read (or ${cli} sessions.read), then answer it with sessions_answer (or ${cli} sessions.answer): allow only what its task needs, deny with a reason otherwise. A question cannot be allowed: deny it, or give the user access with sessions_access.`;
   }
 
+  /** How many background tasks a Claude session still has running. */
+  private async backgroundOf(launch: Launch): Promise<number> {
+    const count = this.deps.backgroundRunning;
+    if (!count || launch.agent !== "claude") return 0;
+    try {
+      const folder = await this.deps.folderOf(launch.project);
+      return await count(folder, this.newest(launch.session));
+    } catch {
+      return 0;
+    }
+  }
+
   /** The sessions whose turn ended, with their last reply. */
   private async endedPart(
     reports: readonly Report[],
@@ -2176,15 +2194,25 @@ Read what each asks with sessions_read (or ${cli} sessions.read), then answer it
     const turnsEach = await inPool(reports, 8, ({ launch }) =>
       this.turnsOf(launch).catch((): Turn[] => []),
     );
+    const jobsEach = await inPool(reports, 8, ({ launch }) =>
+      this.backgroundOf(launch),
+    );
     for (const [at, { launch, error, cut: wasCut }] of reports.entries()) {
       const turns = turnsEach[at] ?? [];
       const last = [...turns].reverse().find((turn) => replyOf(turn));
       const reply = last ? cut(replyOf(last), REPORT_REPLY_MAX, true) : "";
+      const jobs = jobsEach[at] ?? 0;
       lines.push(
         `- ${launch.session} "${launch.title}": ${wasCut ? `stopped: the app restarted while it ran; its last turn may be incomplete${error ? ` (${cut(error, 300)})` : ""}` : error ? `failed: ${cut(error, 300)}` : "finished its turn"}`,
         reply
           ? `  Its last reply:\n<session_reply>\n${reply}\n</session_reply>`
           : "  It wrote no reply.",
+        // NOTE: Its turn ended, but what it left running did not: not done.
+        ...(jobs > 0
+          ? [
+              `  ${jobs} background ${jobs === 1 ? "job it started is" : "jobs it started are"} still running, so its work is not finished. Do not report it done: check on it again with sessions_read (or ${cli} sessions.read) later.`,
+            ]
+          : []),
       );
     }
     return `${reports.length === 1 ? "A session you started has" : "Sessions you started have"} stopped:
