@@ -285,11 +285,7 @@ export function FilesLayout() {
           <ResizablePanel id="file" minSize="40%">
             <div className="flex h-full min-h-0 flex-col">
               <FileTabs changes={state.files} />
-              <FileView
-                slug={slug}
-                changes={state.files}
-                changesLink={folder === 0}
-              />
+              <FileView slug={slug} changes={state.files} />
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>

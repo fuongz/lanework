@@ -130,6 +130,24 @@ function rowPath(event: Event): string | undefined {
   return row?.dataset.itemPath;
 }
 
+/**
+ * Select `path` alone. The library's `select()` ADDS to the selection: a
+ * second file opened would leave both selected, and the first of them is
+ * the one opened. The others go first, so no step selects two.
+ */
+function selectOnly(
+  model: {
+    getSelectedPaths(): readonly string[];
+    getItem(path: string): FileTreeItemHandle | null;
+  },
+  path: string,
+): void {
+  for (const other of model.getSelectedPaths())
+    if (other !== path) model.getItem(other)?.deselect();
+  const item = model.getItem(path);
+  if (item && !item.isSelected()) item.select();
+}
+
 /** Whether a key went to a text field: a new row's name, a rename. */
 function typingIn(event: Event): boolean {
   return event
@@ -572,7 +590,7 @@ export function FilesTree({
         void surface
           .create(slug, to, folderIndex)
           .then(() => {
-            model.getItem(to)?.select();
+            selectOnly(model, to);
             model.focusPath(to);
             model.scrollToPath(to, { offset: "nearest" });
             openRef.current(to);
@@ -596,7 +614,7 @@ export function FilesTree({
           addDir(dir);
           const parent = parentDir(dir);
           if (parent) folder(model.getItem(parent))?.expand();
-          model.getItem(dir)?.select();
+          selectOnly(model, dir);
           model.focusPath(dir);
           model.scrollToPath(dir, { offset: "nearest" });
         })
@@ -781,16 +799,16 @@ export function FilesTree({
   // folder at a time: expanding the unread one has the watcher above read it,
   // `unread` changes when it lands, and this runs again a level deeper.
   useEffect(() => {
-    if (!active || model.getSelectedPaths()[0] === active) return;
+    const selected = model.getSelectedPaths();
+    if (!active || (selected.length === 1 && selected[0] === active)) return;
     for (const dir of parents(active)) {
       const item = folder(model.getItem(dir));
       if (!item) return;
       if (!item.isExpanded()) item.expand();
       if (unread.has(dir)) return;
     }
-    const item = model.getItem(active);
-    if (!item) return;
-    item.select();
+    if (!model.getItem(active)) return;
+    selectOnly(model, active);
     model.scrollToPath(active, { offset: "nearest" });
   }, [model, active, unread]);
 
@@ -969,7 +987,10 @@ export function FilesTree({
           onKeyDown={(event) => {
             if (event.key !== "Backspace" && event.key !== "Delete") return;
             if (creating.current || typingIn(event.nativeEvent)) return;
-            const targets = deleteTargets();
+            // The row the arrows moved to, not the one last clicked: the
+            // selection when that row is in it, else that row alone.
+            const focused = model.getFocusedPath();
+            const targets = deleteTargets(focused ?? undefined);
             if (targets.length === 0) return;
             event.preventDefault();
             setDeleting(targets);

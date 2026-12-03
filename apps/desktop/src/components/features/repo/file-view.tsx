@@ -3,28 +3,26 @@
 // demand); images, binaries and files too large stay read-only.
 import {
   Alert02Icon,
-  Copy01Icon,
-  Folder01Icon,
-  GitCompareIcon,
-  Tick02Icon,
+  FileViewIcon,
   UndoIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
-import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { EditorTabs } from "#/components/shared/editor/editor-tabs";
 import { DocumentSkeleton } from "#/components/shared/loading/skeletons";
 import { RepoMessage } from "#/components/shared/repo/repo-empty";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
-import { useCopy } from "#/hooks/use-copy";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { fileSize } from "#/lib/file-size";
 import { isMarkdown, useFiles } from "#/stores/files";
-import { useWorktree } from "#/stores/worktree";
 import type {
   WorktreeFile,
   WorktreeFileStatus,
@@ -94,26 +92,21 @@ export function FileTabs({ changes }: { changes: WorktreeFile[] }) {
 }
 
 function FileHeader({
-  slug,
   path,
   status,
   markdown,
-  changesLink,
+  size,
 }: {
-  slug: string;
   path: string;
   status: WorktreeFileStatus | undefined;
   markdown: boolean;
-  /** False for a non-primary folder: Changes shows the primary's (FE-71/D1). */
-  changesLink: boolean;
+  /** The file's size on disk, in bytes; null until it is read. */
+  size: number | null;
 }) {
-  const navigate = useNavigate();
-  const focusFile = useWorktree((state) => state.focusFile);
   const rendered = useFiles((state) => state.rendered[path] === true);
   const toggleRendered = useFiles((state) => state.toggleRendered);
   const dirty = useFiles((state) => state.buffers[path]?.dirty === true);
   const revert = useFiles((state) => state.revert);
-  const [copied, copy] = useCopy();
   const segments = path.split("/");
 
   return (
@@ -142,81 +135,69 @@ function FileHeader({
           );
         })}
         {status && (
-          <span
-            className={cn("shrink-0 font-medium", STATUS_TONE[status])}
-            title={status}
-          >
-            {STATUS_LETTER[status]}
-          </span>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  className={cn("shrink-0 font-medium", STATUS_TONE[status])}
+                />
+              }
+            >
+              {STATUS_LETTER[status]}
+            </TooltipTrigger>
+            <TooltipContent className="capitalize">{status}</TooltipContent>
+          </Tooltip>
         )}
       </nav>
       {dirty && (
-        <Button
-          variant="ghost"
-          size="sm"
-          title="Drop the unsaved edits"
-          onClick={() => revert(path)}
-        >
-          <HugeiconsIcon icon={UndoIcon} strokeWidth={1.8} aria-hidden="true" />
-          Revert File
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button variant="ghost" size="sm" onClick={() => revert(path)} />
+            }
+          >
+            <HugeiconsIcon
+              icon={UndoIcon}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            Revert File
+          </TooltipTrigger>
+          <TooltipContent>Drop the unsaved edits</TooltipContent>
+        </Tooltip>
       )}
+      {/* Reveal, Copy Path and the file's changes live in the tree's menu;
+          the header keeps what acts on the view. */}
       {markdown && (
-        <SegmentedControl
-          label="Markdown view"
-          semantics="tabs"
-          options={[
-            { value: "source", label: "Source" },
-            { value: "preview", label: "Preview" },
-          ]}
-          value={rendered ? "preview" : "source"}
-          onChange={() => toggleRendered(path)}
-        />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Preview"
+                aria-pressed={rendered}
+                onClick={() => toggleRendered(path)}
+                className={cn(rendered && "bg-accent text-accent-foreground")}
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={FileViewIcon}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          </TooltipTrigger>
+          <TooltipContent>
+            {rendered ? "Show the source" : "Preview the Markdown"}
+          </TooltipContent>
+        </Tooltip>
       )}
-      {status && changesLink && (
-        // The file's change, on the screen that shows changes (FE-66/D7).
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            focusFile(path);
-            void navigate({ to: "/w/$slug/changes", params: { slug } });
-          }}
-        >
-          <HugeiconsIcon
-            icon={GitCompareIcon}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          View Changes
-        </Button>
+      {size !== null && (
+        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+          {fileSize(size)}
+        </span>
       )}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Copy path"
-        title={copied === "path" ? "Copied" : "Copy path"}
-        onClick={() => copy("path", path)}
-      >
-        <HugeiconsIcon
-          icon={copied === "path" ? Tick02Icon : Copy01Icon}
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Reveal in Finder"
-        title="Reveal in Finder"
-        onClick={() => void window.desktop?.worktree.reveal(slug, path)}
-      >
-        <HugeiconsIcon
-          icon={Folder01Icon}
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </Button>
     </div>
   );
 }
@@ -324,11 +305,9 @@ function ImageBody({
 export function FileView({
   slug,
   changes,
-  changesLink = true,
 }: {
   slug: string;
   changes: WorktreeFile[];
-  changesLink?: boolean;
 }) {
   const active = useFiles((state) => state.active);
   const view = useFiles((state) => (active ? state.views[active] : undefined));
@@ -410,11 +389,10 @@ export function FileView({
   return (
     <div className="bg-editor flex min-h-0 min-w-0 flex-1 flex-col">
       <FileHeader
-        slug={slug}
         path={active}
         status={status}
         markdown={markdown && view?.kind === "text"}
-        changesLink={changesLink}
+        size={view && view.kind !== "missing" ? view.size : null}
       />
       {view?.kind === "text" && <ConflictBanner path={active} />}
       {body}
