@@ -1,4 +1,6 @@
 import {
+  AlertCircleIcon,
+  CheckmarkCircle02Icon,
   FilterIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
@@ -116,9 +118,37 @@ function PullFilterGlyph({ value }: { value: string }) {
   );
 }
 
+/** The review decision as a quiet word with its tone; null when none. */
+function reviewMark(
+  pull: PullRequest,
+): { label: string; icon: IconSvgElement; tone: string } | null {
+  if (pull.state !== "open") return null;
+  if (pull.reviewDecision === "APPROVED")
+    return {
+      label: "Approved",
+      icon: CheckmarkCircle02Icon,
+      tone: "text-emerald-600 dark:text-emerald-400",
+    };
+  if (pull.reviewDecision === "CHANGES_REQUESTED")
+    return {
+      label: "Changes requested",
+      icon: AlertCircleIcon,
+      tone: "text-amber-600 dark:text-amber-400",
+    };
+  if (pull.reviewRequested && !pull.authored)
+    return {
+      label: "Review requested",
+      icon: ViewIcon,
+      tone: "text-accent-brand",
+    };
+  return null;
+}
+
 /**
- * One pull request as two lines, the shape of an issue's row: its state,
- * number and title, then its author, branch, size and age in quiet text.
+ * One pull request as two lines, GitHub's own shape: the state mark in a
+ * column of its own, the title with its age on the right, then the number,
+ * author and branch, with where review stands and the change's size on the
+ * right. Parts sit apart by space, never by "·".
  */
 function Row({
   pull,
@@ -133,57 +163,88 @@ function Row({
   search: PullSearch;
 }) {
   const mark = stateIcon(pull);
+  const review = reviewMark(pull);
   return (
     <li>
       <Link
-        to="/w/$slug/issues/pulls/$number"
+        to="/w/$slug/inbox/pulls/$number"
         params={{ slug, number: String(pull.number) }}
         search={search}
-        className={`${RAIL_ROW} focus-visible:ring-accent-brand flex flex-col gap-0.5 rounded-lg px-3 py-2 outline-none focus-visible:ring-2`}
+        className={`${RAIL_ROW} group/pull focus-visible:ring-accent-brand flex items-start gap-2.5 rounded-lg px-2.5 py-2 outline-none focus-visible:ring-2`}
         activeProps={{ className: "bg-foreground/[0.06]" }}
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex h-5 shrink-0 items-center">
           <HugeiconsIcon
             icon={mark.icon}
-            className={cn("size-3.5 shrink-0", mark.tone)}
+            className={cn("size-4", mark.tone)}
             strokeWidth={1.8}
             aria-hidden="true"
           />
-          {/* The number leads the title, quiet, so the line under it has
-              room for the rest. */}
-          <span className="text-muted-foreground shrink-0 text-[13px] tabular-nums">
-            #{pull.number}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-            {pull.title}
-          </span>
         </span>
-        {/* Under the title, set apart by space rather than pills or "·". */}
-        <span className="text-muted-foreground flex min-w-0 items-center gap-3 ps-[22px] text-xs">
-          {pull.author && (
-            <span className="flex min-w-0 items-center gap-1">
-              <UserAvatar
-                src={pull.author.avatarUrl}
-                seed={pull.author.login}
-                className="size-3.5"
-              />
-              <span className="max-w-24 truncate">{pull.author.login}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-[13px]/5 font-medium",
+                pull.draft && "text-muted-foreground",
+              )}
+            >
+              {pull.title}
             </span>
-          )}
-          <span className="min-w-0 truncate font-mono">{pull.headRef}</span>
-          <span className="ml-auto shrink-0 tabular-nums">
-            <span className="text-emerald-600 dark:text-emerald-400">
-              +{pull.additions}
-            </span>{" "}
-            <span className="text-rose-600 dark:text-rose-400">
-              −{pull.deletions}
+            <span
+              className="text-muted-foreground/80 shrink-0 text-[11px] tabular-nums"
+              title={relativeTime(pull.updatedAt, now)}
+            >
+              {shortAge(pull.updatedAt, now)}
             </span>
           </span>
-          <span
-            className="shrink-0 tabular-nums"
-            title={relativeTime(pull.updatedAt, now)}
-          >
-            {shortAge(pull.updatedAt, now)}
+          <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-[11.5px]">
+            <span className="shrink-0 tabular-nums">#{pull.number}</span>
+            {pull.author && (
+              <span className="flex max-w-28 shrink-0 items-center gap-1">
+                <UserAvatar
+                  src={pull.author.avatarUrl}
+                  seed={pull.author.login}
+                  className="size-3.5"
+                />
+                <span className="max-w-24 truncate">{pull.author.login}</span>
+              </span>
+            )}
+            <span
+              className="bg-foreground/[0.05] min-w-0 truncate rounded px-1.5 py-px font-mono text-[10.5px]"
+              title={`${pull.headRef} into ${pull.baseRef}`}
+            >
+              {pull.headRef}
+            </span>
+            <span className="ml-auto flex shrink-0 items-center gap-2">
+              {pull.draft && pull.state === "open" && (
+                <span className="border-border rounded border px-1 text-[10.5px] leading-4">
+                  Draft
+                </span>
+              )}
+              {review && (
+                <span title={review.label} className="flex items-center">
+                  <HugeiconsIcon
+                    icon={review.icon}
+                    className={cn("size-3.5", review.tone)}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  <span className="sr-only">{review.label}</span>
+                </span>
+              )}
+              <span
+                className="font-mono text-[10.5px] tabular-nums"
+                title={`${pull.changedFiles} ${pull.changedFiles === 1 ? "file" : "files"} changed`}
+              >
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  +{pull.additions}
+                </span>{" "}
+                <span className="text-rose-600 dark:text-rose-400">
+                  −{pull.deletions}
+                </span>
+              </span>
+            </span>
           </span>
         </span>
       </Link>
@@ -236,15 +297,15 @@ function Group({
  *
  * The issue list's Filter menu ({@link FilterMenu}), with two fields: Show
  * (All, Reviewing, Authored) and State. Show is not a row of tabs because
- * Issues and Pull requests are already tabs above the list (FE-75), and a
- * second row would read as a third level of navigation.
+ * Pull requests and Issues are already Inbox's tabs above the list (FE-203),
+ * and a second row would read as a third level of navigation.
  *
  * Nothing until `gh` is signed in and the folder is a GitHub repo: there is
  * no list to filter.
  */
 function PullsListControls() {
-  const { slug } = useParams({ from: "/_app/w/$slug/issues_/pulls" });
-  const { tab, status } = useSearch({ from: "/_app/w/$slug/issues_/pulls" });
+  const { slug } = useParams({ from: "/_app/w/$slug/inbox/pulls" });
+  const { tab, status } = useSearch({ from: "/_app/w/$slug/inbox/pulls" });
   const navigate = useNavigate();
   const account = usePulls((state) => state.account);
   const repo = usePulls((state) => state.repo);
@@ -266,7 +327,7 @@ function PullsListControls() {
         active={(tab !== "all" ? 1 : 0) + (status !== "open" ? 1 : 0)}
         onPick={(key, value) =>
           void navigate({
-            to: "/w/$slug/issues/pulls",
+            to: "/w/$slug/inbox/pulls",
             params: { slug },
             search:
               key === "tab"
@@ -309,8 +370,8 @@ function PullsListControls() {
  * leaves any open pull request, because its number belongs to the other repo.
  */
 function ForkSwitch() {
-  const { slug } = useParams({ from: "/_app/w/$slug/issues_/pulls" });
-  const { tab, status } = useSearch({ from: "/_app/w/$slug/issues_/pulls" });
+  const { slug } = useParams({ from: "/_app/w/$slug/inbox/pulls" });
+  const { tab, status } = useSearch({ from: "/_app/w/$slug/inbox/pulls" });
   const navigate = useNavigate();
   const repo = usePulls((state) => state.repo);
   const selectRepo = usePulls((state) => state.selectRepo);
@@ -327,7 +388,7 @@ function ForkSwitch() {
         ]}
         onChange={(side) => {
           void navigate({
-            to: "/w/$slug/issues/pulls",
+            to: "/w/$slug/inbox/pulls",
             params: { slug },
             search: { tab, status },
             replace: true,
@@ -348,8 +409,8 @@ function ForkSwitch() {
  * list to be filtered out of.
  */
 export function PullsList() {
-  const { slug } = useParams({ from: "/_app/w/$slug/issues_/pulls" });
-  const search = useSearch({ from: "/_app/w/$slug/issues_/pulls" });
+  const { slug } = useParams({ from: "/_app/w/$slug/inbox/pulls" });
+  const search = useSearch({ from: "/_app/w/$slug/inbox/pulls" });
   const { tab, status } = search;
   const account = usePulls((state) => state.account);
   const repo = usePulls((state) => state.repo);
@@ -437,7 +498,7 @@ export function PullsList() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <SourceHeader
         slug={slug}
-        value="pulls"
+        tab="pulls"
         search={
           connected
             ? { query, onQuery: setQuery, label: "Search pull requests" }

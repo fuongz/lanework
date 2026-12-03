@@ -1,5 +1,6 @@
 import {
   GitCompareIcon,
+  InboxIcon,
   ListViewIcon,
   PencilEdit02Icon,
   Search01Icon,
@@ -164,6 +165,20 @@ export function MiniRail({
                     params={{ slug }}
                     search={{}}
                     aria-label="Issues"
+                    className={SLOT}
+                    activeOptions={{ includeSearch: false }}
+                    activeProps={ACTIVE}
+                  />
+                }
+              />
+              <Slot
+                label="Inbox"
+                icon={InboxIcon}
+                render={
+                  <Link
+                    to="/w/$slug/inbox"
+                    params={{ slug }}
+                    aria-label="Inbox"
                     className={SLOT}
                     activeOptions={{ includeSearch: false }}
                     activeProps={ACTIVE}

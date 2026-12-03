@@ -15,7 +15,6 @@ import { usePersistedLayout } from "#/hooks/use-persisted-layout";
 import { parseIssueSearch } from "#/lib/issue-search";
 import { useBoard } from "#/stores/board";
 import { usePresencePoll } from "#/stores/board-presence";
-import { useGitHubIssues } from "#/stores/github-issues";
 import { useLayout } from "#/stores/layout";
 import { useCloudFeatures } from "#/stores/session";
 import { IssuesList } from "./issues-list";
@@ -26,10 +25,6 @@ import { RequestChangesDialog } from "./request-changes-dialog";
  *
  * The same shape as {@link PullsLayout}. The list lives here, not in a child
  * route, so moving between issues never remounts it and it keeps its scroll.
- *
- * NOTE: GitHub issues are re-read on focus, never on a timer (FE-75/D7). A
- * window nobody is looking at has nobody to show a change to, and a poll
- * would spend the user's `gh` budget per interval per open window.
  */
 export function IssuesLayout() {
   const { slug } = useParams({ from: "/_app/w/$slug/issues" });
@@ -40,8 +35,6 @@ export function IssuesLayout() {
   const { presence } = useCloudFeatures(project);
   usePresencePoll(presence ? (project?.id ?? null) : null);
 
-  const openGitHub = useGitHubIssues((state) => state.open);
-  const refreshGitHub = useGitHubIssues((state) => state.refresh);
   const focusMode = useLayout((state) => state.focusMode);
   const exitFocusMode = useLayout((state) => state.exitFocusMode);
   const listRef = usePanelRef();
@@ -50,10 +43,6 @@ export function IssuesLayout() {
     "lanework:issues",
     ["list", "detail"],
   );
-
-  useEffect(() => {
-    void openGitHub(slug);
-  }, [openGitHub, slug]);
 
   // A move into Review or Done refused for evidence (FE-119/D3), whichever
   // control made it: open that card, where the checklist scrolls to the
@@ -72,12 +61,6 @@ export function IssuesLayout() {
       search: parseIssueSearch(rawSearch),
     });
   }, [evidenceFocus, clearEvidenceFocus, navigate, slug]);
-
-  useEffect(() => {
-    const onFocus = () => void refreshGitHub(slug);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refreshGitHub, slug]);
 
   // NOTE: Focus mode is left behind when this screen is. It collapses the
   // rail, which has no control of its own; a mode that outlived the screen
@@ -108,8 +91,6 @@ export function IssuesLayout() {
           collapsedSize="0px"
           groupResizeBehavior="preserve-pixel-size"
         >
-          {/* The list column's ground is the Pull requests list's, so the
-              two tabs read as one column. */}
           <aside aria-label="Issues" className="flex h-full min-h-0 flex-col">
             <IssuesList />
           </aside>

@@ -31,7 +31,7 @@ export function useNotificationRouting(): void {
           });
         else
           void navigate({
-            to: "/w/$slug/issues/pulls/$number",
+            to: "/w/$slug/inbox/pulls/$number",
             params: { slug: target.slug, number: String(target.number) },
             search: { tab: "all", status: "open" },
           });

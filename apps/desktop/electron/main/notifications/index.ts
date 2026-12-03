@@ -93,7 +93,7 @@ function targetPath(target: NotificationTarget): string {
   const slug = encodeURIComponent(target.slug);
   // A run opens its lead's chat, where the run panel lives (FE-136/D6).
   return target.kind === "pull"
-    ? `/w/${slug}/issues/pulls/${target.number}`
+    ? `/w/${slug}/inbox/pulls/${target.number}`
     : `/w/${slug}/agents/chat/${encodeURIComponent(target.conversation)}`;
 }
 

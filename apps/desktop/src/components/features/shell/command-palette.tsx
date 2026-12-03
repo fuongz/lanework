@@ -1,6 +1,7 @@
 import {
   Add01Icon,
   Grid2X2Icon,
+  InboxIcon,
   ListViewIcon,
   Search01Icon,
   Settings01Icon,
@@ -141,6 +142,14 @@ export function CommandPalette() {
               params: { slug },
               search: {},
             }),
+        },
+        {
+          id: "nav:inbox",
+          label: "Go to inbox",
+          group: "This project",
+          detail: "The repo's pull requests and GitHub issues",
+          icon: InboxIcon,
+          run: () => void navigate({ to: "/w/$slug/inbox", params: { slug } }),
         },
         {
           id: "card:new",

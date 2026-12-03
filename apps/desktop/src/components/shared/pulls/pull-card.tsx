@@ -13,7 +13,7 @@ function useOpenPull(slug: string, number: number) {
   const navigate = useNavigate();
   return () =>
     void navigate({
-      to: "/w/$slug/issues/pulls/$number",
+      to: "/w/$slug/inbox/pulls/$number",
       params: { slug, number: String(number) },
       search: { tab: "all", status: "all" },
     });

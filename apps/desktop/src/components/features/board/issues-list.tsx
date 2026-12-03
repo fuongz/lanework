@@ -1,4 +1,4 @@
-import { Add01Icon, FilterIcon, GithubIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, FilterIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Link,
@@ -40,12 +40,6 @@ import {
 import { type IssueSearch, parseIssueSearch } from "#/lib/issue-search";
 import { relativeTime, shortAge } from "#/lib/relative-time";
 import { useBoard } from "#/stores/board";
-import { listOf, useGitHubIssues } from "#/stores/github-issues";
-import {
-  GitHubIssueRow,
-  GitHubIssuesProblemState,
-  GitHubIssuesSkeleton,
-} from "../github-issues/github-issue-row";
 import { attentionField } from "./filter-bar.fields";
 import { ChangesRequestedMark, DiagnosisMark } from "./issues-list.diagnosis";
 import {
@@ -57,12 +51,6 @@ import {
 } from "./issues-list.diagnostics";
 import { LoadMore } from "./load-more";
 import { ViewToolbar } from "./view-toolbar";
-
-/**
- * One row j/k can land on: a card by the ref its URL carries, or a GitHub
- * issue.
- */
-type Entry = { kind: "card"; ref: string } | { kind: "gh"; number: number };
 
 /**
  * What a card's URL is addressed by: its task id, or its card id when it has
@@ -84,9 +72,6 @@ const stamp = (iso: string | null | undefined) => {
   const at = iso ? Date.parse(iso) : Number.NaN;
   return Number.isFinite(at) ? at : 0;
 };
-
-const entryKey = (entry: Entry) =>
-  entry.kind === "card" ? `card:${entry.ref}` : `gh:${entry.number}`;
 
 /**
  * Whether a key press belongs to something else on screen.
@@ -122,8 +107,6 @@ const roleRank = (role: string | null) => {
 };
 /** Lanes that start folded: what is finished is rarely what is looked for. */
 const FOLDED_ROLES = new Set(["done", "archive"]);
-
-const GITHUB_GROUP = "github";
 
 /**
  * One card as two lines: its lane's mark and what it is, then its id,
@@ -210,14 +193,13 @@ function CardRow({
 }
 
 /**
- * The issue list: the board's cards grouped by lane, then the repo's GitHub
- * issues as a group of their own.
+ * The issue list: the board's cards grouped by lane. The repo's GitHub issues
+ * live under Inbox (FE-203).
  *
  * - Lanes under way first (In Progress, To-Do), done and archived last and
  *   folded until opened. Newest activity first within each.
- * - The board's filters (status, category, priority, tag) cut the cards
- *   only. A GitHub issue has none of those fields (FE-75/D5a).
- * - The search box cuts both, and hides a group left empty.
+ * - The board's filters (status, category, priority, tag) and the search
+ *   box cut the cards; a search hides a lane left empty.
  * - j/k and ↑/↓ move the selection down the rows as drawn, skipping folded
  *   groups (FE-75/D8).
  */
@@ -228,15 +210,11 @@ export function IssuesList() {
   // `?view=board`), and the list's links would carry them along.
   const raw = useSearch({ from: "/_app/w/$slug/issues" });
   const search = useMemo(() => parseIssueSearch(raw), [raw]);
-  const selected = useParams({ strict: false }) as {
-    taskId?: string;
-    number?: string;
-  };
+  const selected = useParams({ strict: false }) as { taskId?: string };
   const navigate = useNavigate();
   const view = useBoard((state) => state.view);
   const loading = useBoard((state) => state.loading);
   const setQuery = useBoard((state) => state.setQuery);
-  const github = useGitHubIssues((state) => listOf(state, slug));
   const [query, setText] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -264,13 +242,10 @@ export function IssuesList() {
       replace: true,
     });
 
-  // Ages are measured from when each list was read, not from now. A row that
+  // Ages are measured from when the list was read, not from now. A row that
   // says "2h" next to a badge saying the copy is from this morning would be
   // two clocks disagreeing on one screen.
   const now = view ? new Date(view.fetchedAt).getTime() : Date.now();
-  const githubNow = github.view
-    ? new Date(github.view.fetchedAt).getTime()
-    : Date.now();
 
   // The board diagnostics (FE-116): read-only, over every card loaded, not
   // just the ones a filter leaves on screen. A parent filtered out of sight
@@ -305,19 +280,6 @@ export function IssuesList() {
       ),
     }));
   }, [view, search, needle, attention, diagnoses]);
-  const issues = useMemo(() => {
-    // A GitHub issue is not a card, so no diagnostic ever flags one.
-    if (attention) return [];
-    const all = github.view?.issues ?? [];
-    return needle
-      ? all.filter((issue) =>
-          matchesSearch(
-            { title: issue.title, taskId: String(issue.number) },
-            needle,
-          ),
-        )
-      : all;
-  }, [github.view, needle, attention]);
 
   // NOTE: The service's counts when it sent them. A group holds one page of
   // its cards, and counting those would say "20" for 226. A search is the
@@ -353,21 +315,13 @@ export function IssuesList() {
       .filter((group) => group.cards.length > 0)
       .sort((left, right) => roleRank(left.role) - roleRank(right.role));
   }, [view, groups, search.status]);
-  const ghIssues = useMemo(
-    () => [...issues].sort((l, r) => stamp(r.updatedAt) - stamp(l.updatedAt)),
-    [issues],
-  );
-  const ghOpen = fold[GITHUB_GROUP] ?? true;
 
-  // j/k walk the rows as drawn, past folded groups (FE-75/D8).
-  const entries: Entry[] = [];
+  // j/k walk the rows as drawn, past folded groups (FE-75/D8), by the ref
+  // each card's URL carries.
+  const entries: string[] = [];
   for (const lane of lanes)
     if (isOpen(lane.key, lane.role))
-      for (const card of lane.cards)
-        entries.push({ kind: "card", ref: cardRef(card) });
-  if (ghOpen)
-    for (const issue of ghIssues)
-      entries.push({ kind: "gh", number: issue.number });
+      for (const card of lane.cards) entries.push(cardRef(card));
 
   /** The cards a lane has on the service and not on screen, if it pages. */
   const leftIn = (key: string, shown: number) =>
@@ -375,26 +329,14 @@ export function IssuesList() {
       ? Math.max((counts?.[key] ?? 0) - shown, 0)
       : null;
 
-  const current: string | null = selected.taskId
-    ? `card:${selected.taskId}`
-    : selected.number
-      ? `gh:${selected.number}`
-      : null;
+  const current: string | null = selected.taskId ?? null;
 
-  const go = (entry: Entry) =>
-    void navigate(
-      entry.kind === "card"
-        ? {
-            to: "/w/$slug/issues/$taskId",
-            params: { slug, taskId: entry.ref },
-            search,
-          }
-        : {
-            to: "/w/$slug/issues/gh/$number",
-            params: { slug, number: String(entry.number) },
-            search,
-          },
-    );
+  const go = (ref: string) =>
+    void navigate({
+      to: "/w/$slug/issues/$taskId",
+      params: { slug, taskId: ref },
+      search,
+    });
 
   // j/k anywhere a letter is not being typed; the arrows only while the list
   // or nothing has focus, so they still scroll the issue being read.
@@ -415,7 +357,7 @@ export function IssuesList() {
       }
       const { entries, current, go } = keys.current;
       if (!entries.length) return;
-      const at = entries.findIndex((entry) => entryKey(entry) === current);
+      const at = entries.indexOf(current ?? "");
       const next =
         at === -1
           ? down
@@ -438,8 +380,7 @@ export function IssuesList() {
     row?.scrollIntoView({ block: "nearest" });
   }, [current]);
 
-  const nothing =
-    view && lanes.length === 0 && ghIssues.length === 0 && !github.loading;
+  const nothing = view && lanes.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -528,65 +469,7 @@ export function IssuesList() {
                 </section>
               );
             })}
-            {(ghIssues.length > 0 || (!github.view && github.loading)) && (
-              <section aria-label="GitHub issues">
-                <ListGroupHeader
-                  name="GitHub"
-                  count={ghIssues.length}
-                  open={ghOpen}
-                  onToggle={() =>
-                    setFold((state) => ({ ...state, [GITHUB_GROUP]: !ghOpen }))
-                  }
-                  icon={
-                    <HugeiconsIcon
-                      icon={GithubIcon}
-                      className="size-3 shrink-0"
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                  }
-                />
-                {ghOpen && ghIssues.length > 0 && (
-                  <ul className="flex flex-col gap-0.5">
-                    {ghIssues.map((issue) => (
-                      <GitHubIssueRow
-                        key={issue.number}
-                        issue={issue}
-                        now={githubNow}
-                        selected={current === `gh:${issue.number}`}
-                        onSelect={() =>
-                          go({ kind: "gh", number: issue.number })
-                        }
-                      />
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
           </div>
-          {!github.view && github.loading && <GitHubIssuesSkeleton rows={2} />}
-          {/* A project with no folder or no GitHub remote has no GitHub
-              issues to read, and saying so on every open would be noise. */}
-          {!github.view &&
-            !github.loading &&
-            github.problem &&
-            github.problem.kind !== "no-folder" &&
-            github.problem.kind !== "not-github" && (
-              <GitHubIssuesProblemState
-                slug={slug}
-                problem={github.problem}
-                className="py-6"
-              />
-            )}
-          {github.view && github.problem && (
-            // A failed re-read over a list already here: said, not drawn over
-            // the issues somebody is reading.
-            <p className="text-destructive px-4 py-1.5 text-xs/relaxed">
-              {github.problem.kind === "failed"
-                ? github.problem.message
-                : "Could not refresh GitHub issues."}
-            </p>
-          )}
         </RailHover>
       </ScrollArea>
     </div>

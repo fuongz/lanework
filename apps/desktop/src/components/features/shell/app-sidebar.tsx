@@ -1,6 +1,7 @@
 import {
   FolderFileStorageIcon,
   GitCompareIcon,
+  InboxIcon,
   ListViewIcon,
   Search01Icon,
   Settings01Icon,
@@ -165,8 +166,8 @@ export function AppSidebar({
     unpushed === 1
       ? "1 commit not pushed yet"
       : `${unpushed} commits not pushed yet`;
-  // New pull requests nobody has looked at, beside Issues: Pull requests is
-  // a tab under it (FE-76).
+  // New pull requests nobody has looked at, beside Inbox: Pull requests is
+  // a tab of it (FE-76, FE-203).
   const unseenPulls = useUnseenPulls(slug);
   const unseenPullsLabel =
     unseenPulls === 1
@@ -188,12 +189,11 @@ export function AppSidebar({
   const openHistory = useWorktree((state) => state.openHistory);
   const reloadBoard = useBoard((state) => state.reload);
   const refreshGitHubIssues = useGitHubIssues((state) => state.refresh);
-  // Issues holds the board, the repo's GitHub issues and its pull requests;
-  // Refresh reads all three. The open list is read even when the Pull
-  // requests screen shows another state, so the count beside Issues is
-  // read again with it (FE-76).
-  const refreshIssues = (slug: string) => {
-    void reloadBoard();
+  // Inbox holds the repo's pull requests and its GitHub issues; Refresh
+  // reads both. The open list is read even when the Pull requests screen
+  // shows another state, so the count beside Inbox is read again with it
+  // (FE-76).
+  const refreshInbox = (slug: string) => {
     void refreshGitHubIssues(slug);
     const pulls = usePulls.getState();
     if (pulls.slug === slug) void pulls.refresh();
@@ -336,7 +336,7 @@ export function AppSidebar({
         {slug && (
           <nav aria-label="Project" className="flex flex-col gap-0.5">
             <SectionLabel>Project</SectionLabel>
-            <RefreshMenu onRefresh={() => refreshIssues(slug)}>
+            <RefreshMenu onRefresh={() => void reloadBoard()}>
               <Link
                 to="/w/$slug/issues"
                 params={{ slug }}
@@ -346,8 +346,7 @@ export function AppSidebar({
                 // no visible reason why.
                 search={{}}
                 className={ROW}
-                // Active on an open issue too, and on the Pull requests tab
-                // (`/issues/pulls`): both open under this path.
+                // Active on an open issue too, which opens under this path.
                 activeOptions={{ includeSearch: false }}
                 activeProps={ACTIVE}
               >
@@ -358,6 +357,26 @@ export function AppSidebar({
                   aria-hidden="true"
                 />
                 <span className="min-w-0 truncate">Issues</span>
+              </Link>
+            </RefreshMenu>
+            {/* Everything from GitHub for this project's repo: its pull
+                requests and its issues, as two tabs (FE-203). */}
+            <RefreshMenu onRefresh={() => refreshInbox(slug)}>
+              <Link
+                to="/w/$slug/inbox"
+                params={{ slug }}
+                className={ROW}
+                // Active on either tab and on anything open under them.
+                activeOptions={{ includeSearch: false }}
+                activeProps={ACTIVE}
+              >
+                <HugeiconsIcon
+                  icon={InboxIcon}
+                  className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 truncate">Inbox</span>
                 {unseenPulls > 0 && (
                   <Badge
                     role="img"
@@ -428,7 +447,7 @@ export function AppSidebar({
           </nav>
         )}
         {/* The repository, not the board: its changes and its history.
-            Pull requests are a tab under Issues. */}
+            Pull requests are a tab of Inbox. */}
         {slug && (
           <nav aria-label="Repository" className="flex flex-col gap-0.5">
             {/* The row takes the label's vertical padding, so the label and

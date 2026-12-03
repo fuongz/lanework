@@ -157,7 +157,10 @@ function Tree({ files }: { files: PullFile[] }) {
       <FileTree
         model={model}
         className="min-h-0 flex-1"
-        style={{ ...treeHostStyle(dark), ...COMPACT_TREE_STYLE }}
+        style={{
+          ...treeHostStyle(dark, "var(--color-background)"),
+          ...COMPACT_TREE_STYLE,
+        }}
       />
     </>
   );
@@ -180,7 +183,7 @@ export function FilesPanel() {
   return (
     <aside
       aria-label="Files changed"
-      className="bg-sidebar flex min-h-0 flex-1 flex-col overflow-hidden"
+      className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       {/* NOTE: Keyed by what it lists. The model is built once per mount and
           fed new paths afterwards, but its expansion and selection belong to

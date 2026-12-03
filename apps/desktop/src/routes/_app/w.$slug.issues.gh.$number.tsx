@@ -1,10 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { GitHubIssuePage } from "#/components/features/board/github-issue-page";
-/**
- * One of the repo's GitHub issues.
- *
- * Under `gh/` so its number can never be read as a card's task id.
- */
+import { createFileRoute, redirect } from "@tanstack/react-router";
 export const Route = createFileRoute("/_app/w/$slug/issues/gh/$number")({
-  component: GitHubIssuePage,
+  // Kept as a redirect, not deleted (FE-203): a GitHub issue's old address
+  // lands on the same issue under Inbox. The list's filters are the board's,
+  // so none are carried.
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/w/$slug/inbox/issues/$number",
+      params,
+      replace: true,
+    });
+  },
 });

@@ -1,16 +1,13 @@
 import {
   ArrowExpand01Icon,
-  CheckmarkCircle02Icon,
-  Comment01Icon,
   ExternalLinkIcon,
   GitPullRequestIcon,
-  SidebarRight01Icon,
+  SidebarLeft01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { usePanelRef } from "react-resizable-panels";
-import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import {
   DocumentSkeleton,
   SplitSkeleton,
@@ -20,23 +17,23 @@ import {
   WindowTitlebar,
 } from "#/components/shared/navigation/window-titlebar";
 import { MergeControl } from "#/components/shared/pulls/merge-control";
-import { Button } from "#/components/ui/button";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "#/components/ui/resizable";
-import { Textarea } from "#/components/ui/textarea";
 import { usePersistedLayout } from "#/hooks/use-persisted-layout";
 import type { PullView } from "#/lib/pull-search";
 import { cn } from "#/lib/utils";
 import { useLayout } from "#/stores/layout";
 import { diffSource, usePulls } from "#/stores/pulls";
-import type { ReviewVerdict } from "../../../../shared/git";
 import { CommitPicker } from "./commit-picker";
 import { DiffView } from "./diff-view";
 import { FilesPanel } from "./file-tree";
+import { PullChecksTab, PullCommits } from "./pull-commits";
 import { PullSummary } from "./pull-summary";
+import { PullTabs } from "./pull-tabs";
+import { ReviewPopover } from "./review-popover";
 
 /**
  * The screen's name in the window's title bar, until a pull request has a
@@ -53,42 +50,6 @@ function PullsTitlebar() {
   );
 }
 
-function Verdict({
-  verdict,
-  label,
-  body,
-  number,
-  onDone,
-}: {
-  verdict: ReviewVerdict;
-  label: string;
-  body: string;
-  number: number;
-  onDone: (error: string | null) => void;
-}) {
-  const review = usePulls((state) => state.review);
-  const busy = usePulls((state) => state.reviewBusy);
-  const authored = usePulls((state) => state.detail?.pull.authored);
-  return (
-    <Button
-      size="sm"
-      variant={verdict === "APPROVE" ? "default" : "outline"}
-      disabled={
-        busy !== null ||
-        (verdict !== "COMMENT" && authored) ||
-        (verdict !== "APPROVE" && !body.trim())
-      }
-      onClick={() => {
-        void review(number, verdict, body).then((result) =>
-          onDone(result.error ?? null),
-        );
-      }}
-    >
-      {busy === verdict ? "Submitting…" : label}
-    </Button>
-  );
-}
-
 /**
  * One pull request: what it is, and what changed in it.
  *
@@ -98,13 +59,12 @@ function Verdict({
  */
 export function PullDetail() {
   const { slug, number } = useParams({
-    from: "/_app/w/$slug/issues_/pulls/$number",
+    from: "/_app/w/$slug/inbox/pulls/$number",
   });
-  const navigate = useNavigate({ from: "/w/$slug/issues/pulls/$number" });
+  const navigate = useNavigate({ from: "/w/$slug/inbox/pulls/$number" });
   // Absent means `summary`; see `parsePullDetailSearch`.
   const view: PullView =
-    useSearch({ from: "/_app/w/$slug/issues_/pulls/$number" }).view ??
-    "summary";
+    useSearch({ from: "/_app/w/$slug/inbox/pulls/$number" }).view ?? "summary";
   const focusMode = useLayout((state) => state.focusMode);
   const toggleFocusMode = useLayout((state) => state.toggleFocusMode);
   const parsed = Number(number);
@@ -112,9 +72,6 @@ export function PullDetail() {
   const loading = usePulls((state) => state.detailLoading);
   const error = usePulls((state) => state.detailError);
   const openPull = usePulls((state) => state.openPull);
-  const [body, setBody] = useState("");
-  const [composing, setComposing] = useState(false);
-  const [reviewError, setReviewError] = useState<string | null>(null);
   /**
    * Whether the file tree shares the pane with the diff.
    *
@@ -129,18 +86,16 @@ export function PullDetail() {
   const commit = usePulls((state) => state.commit);
   const filesRef = usePanelRef();
   const { defaultLayout, onLayoutChanged } = usePersistedLayout(
-    "lanework:pull-detail",
-    ["diff", "files"],
+    // A new key since the tree moved to the left (the saved sizes are by
+    // position, and the old ones would give the diff the tree's width).
+    "lanework:pull-detail-v2",
+    ["files", "diff"],
   );
   const commitDiff = usePulls((state) => state.commitDiff);
+  const commits = usePulls((state) => state.commits);
+  const activity = usePulls((state) => state.activity);
+  const selectCommit = usePulls((state) => state.selectCommit);
   const commitDiffError = usePulls((state) => state.commitDiffError);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the reset runs when the pull request changes.
-  useEffect(() => {
-    setBody("");
-    setReviewError(null);
-    setComposing(false);
-  }, [parsed, slug]);
 
   // NOTE: Waits for the store to be on this project. `openPull` reads the
   // store's slug, which the list layout sets after this pane mounts on a
@@ -221,49 +176,14 @@ export function PullDetail() {
           <h1 className={WINDOW_TITLE} title={pull.title}>
             {pull.title}
           </h1>
-        </div>
-
-        {/* Tabs and merge actions keep their space; the title truncates as
-            the bar narrows, so the actions stay reachable. */}
-        <SegmentedControl
-          label="Pull request view"
-          semantics="tabs"
-          className="shrink-0"
-          value={view}
-          options={[
-            { value: "summary", label: "Summary" },
-            { value: "code", label: "Code" },
-          ]}
-          onChange={(value) =>
-            void navigate({
-              to: ".",
-              // NOTE: An updater, not a literal. This route's search
-              // inherits the list's `tab` and `status` from the parent; a
-              // plain object drops them, and switching tab would reset which
-              // pull requests the list beside it shows.
-              search: (prev) => ({
-                ...prev,
-                view: value === "code" ? "code" : undefined,
-              }),
-              // Not `replace`: Back should undo the switch, which is why
-              // this tab is in the URL, rather than leave the pull request.
-            })
-          }
-        />
-
-        <div className="window-no-drag flex shrink-0 items-center justify-end gap-2">
-          <MergeControl
-            key={`${slug}/${pull.number}`}
-            detail={detail}
-            compact
-          />
+          {/* Beside the name it opens, not among the merge controls. */}
           <a
             href={pull.url}
             target="_blank"
             rel="noreferrer"
             aria-label="Open on GitHub"
             title="Open on GitHub"
-            className="hover:bg-foreground/[0.06] flex size-6 items-center justify-center rounded-md transition-colors"
+            className="hover:bg-foreground/[0.06] window-no-drag flex size-6 shrink-0 items-center justify-center rounded-md transition-colors"
           >
             <HugeiconsIcon
               icon={ExternalLinkIcon}
@@ -272,6 +192,20 @@ export function PullDetail() {
               aria-hidden="true"
             />
           </a>
+        </div>
+
+        <div className="window-no-drag flex shrink-0 items-center justify-end gap-2">
+          {/* Open pull requests only: a verdict on merged or closed work
+              cannot change what shipped. A plain comment stays possible on
+              Overview, since people ask about merged work all the time. */}
+          {pull.state === "open" && (
+            <ReviewPopover number={pull.number} authored={pull.authored} />
+          )}
+          <MergeControl
+            key={`${slug}/${pull.number}`}
+            detail={detail}
+            compact
+          />
           {/* Collapses the project rail and the pull request list, which
               sit in two panel groups (see `stores/layout.ts`). A shortcut for
               two drags, not a mode with rules of its own. */}
@@ -296,17 +230,85 @@ export function PullDetail() {
         </div>
       </WindowTitlebar>
 
+      <PullTabs
+        value={view}
+        counts={{
+          commits: commits?.length ?? null,
+          checks:
+            activity?.number === pull.number
+              ? activity.checks.checks.length
+              : null,
+          code: pull.changedFiles,
+        }}
+        onChange={(value) =>
+          void navigate({
+            to: ".",
+            // NOTE: An updater, not a literal. This route's search inherits
+            // the list's `tab` and `status` from the parent; a plain object
+            // drops them, and switching tab would reset which pull requests
+            // the list beside it shows.
+            search: (prev) => ({
+              ...prev,
+              view: value === "summary" ? undefined : value,
+            }),
+            // Not `replace`: Back should undo the switch, which is why the
+            // tab is in the URL, rather than leave the pull request.
+          })
+        }
+      />
+
       {view === "summary" ? (
         <PullSummary detail={detail} />
+      ) : view === "commits" ? (
+        <PullCommits
+          number={pull.number}
+          onOpen={(sha) => {
+            void selectCommit(sha);
+            void navigate({
+              to: ".",
+              search: (prev) => ({ ...prev, view: "code" }),
+            });
+          }}
+        />
+      ) : view === "checks" ? (
+        <PullChecksTab number={pull.number} />
       ) : (
         /* A group inside the detail pane, so the file tree starts below the
-           title, level with the row that describes the diff, and the title
-           bar spans the width it describes. */
+           tabs, level with the row that describes the diff. The tree is on
+           the left, where a code editor keeps its explorer. */
         <ResizablePanelGroup
-          id="lanework:pull-detail"
+          id="lanework:pull-detail-v2"
           defaultLayout={defaultLayout}
           onLayoutChanged={onLayoutChanged}
         >
+          <ResizablePanel
+            id="files"
+            panelRef={filesRef}
+            defaultSize="240px"
+            minSize="12%"
+            maxSize="35%"
+            collapsible
+            collapsedSize="0px"
+            groupResizeBehavior="preserve-pixel-size"
+            disabled={!showFiles}
+            // Dragging the handle onto the edge is the same act as pressing
+            // the toggle, so it reports back and the two never disagree.
+            //
+            // NOTE: Only while the diff is on screen. Switching to the summary
+            // collapses this panel too, and reporting that back would record
+            // "closed the file tree" for someone who read a description.
+            onResize={(size) => {
+              if (view !== "code") return;
+              const collapsed = size.asPercentage <= 0.01;
+              if (collapsed === filesOpen) setFilesOpen(!collapsed);
+            }}
+          >
+            {showFiles && <FilesPanel />}
+          </ResizablePanel>
+          <ResizableHandle
+            aria-label="Resize file tree"
+            disabled={!showFiles}
+          />
           <ResizablePanel id="diff" minSize="45%">
             <div className="border-sidebar-border flex h-9 shrink-0 items-center gap-2 border-b px-3">
               {/* A breadcrumb rather than two badges with an arrow between
@@ -338,7 +340,7 @@ export function PullDetail() {
                   )}
                 >
                   <HugeiconsIcon
-                    icon={SidebarRight01Icon}
+                    icon={SidebarLeft01Icon}
                     className="text-muted-foreground size-3.5"
                     strokeWidth={1.8}
                     aria-hidden="true"
@@ -384,140 +386,7 @@ export function PullDetail() {
               )}
             </div>
           </ResizablePanel>
-          <ResizableHandle
-            aria-label="Resize file tree"
-            disabled={!showFiles}
-          />
-          <ResizablePanel
-            id="files"
-            panelRef={filesRef}
-            defaultSize="240px"
-            minSize="12%"
-            maxSize="35%"
-            collapsible
-            collapsedSize="0px"
-            groupResizeBehavior="preserve-pixel-size"
-            disabled={!showFiles}
-            // Dragging the handle onto the edge is the same act as pressing
-            // the toggle, so it reports back and the two never disagree.
-            //
-            // NOTE: Only while the diff is on screen. Switching to the summary
-            // collapses this panel too, and reporting that back would record
-            // "closed the file tree" for someone who read a description.
-            onResize={(size) => {
-              if (view !== "code") return;
-              const collapsed = size.asPercentage <= 0.01;
-              if (collapsed === filesOpen) setFilesOpen(!collapsed);
-            }}
-          >
-            {showFiles && <FilesPanel />}
-          </ResizablePanel>
         </ResizablePanelGroup>
-      )}
-
-      {/* Open pull requests only. A verdict on merged or closed work cannot
-          change what shipped, and a button whose outcome is nothing is worse
-          than no button. A UI judgement, not an API limit: GitHub may still
-          accept the call.
-
-          Commenting stays: people ask about merged work all the time, and the
-          comment box on the summary is where that goes. */}
-      {pull.state === "open" && (
-        <footer className="border-sidebar-border shrink-0 border-t px-4 py-2.5">
-          {composing ? (
-            <div className="flex flex-col gap-2">
-              {pull.authored && (
-                <p className="text-muted-foreground text-xs">
-                  GitHub does not allow approving or requesting changes on your
-                  own pull request. You can leave a comment.
-                </p>
-              )}
-              <Textarea
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                placeholder="Leave a note for the author…"
-                rows={3}
-                aria-label="Review note"
-              />
-              <div className="flex items-center gap-2">
-                <Verdict
-                  verdict="APPROVE"
-                  label="Approve"
-                  body={body}
-                  number={pull.number}
-                  onDone={(failure) => {
-                    setReviewError(failure);
-                    if (!failure) {
-                      setBody("");
-                      setComposing(false);
-                    }
-                  }}
-                />
-                <Verdict
-                  verdict="REQUEST_CHANGES"
-                  label="Request changes"
-                  body={body}
-                  number={pull.number}
-                  onDone={(failure) => {
-                    setReviewError(failure);
-                    if (!failure) {
-                      setBody("");
-                      setComposing(false);
-                    }
-                  }}
-                />
-                <Verdict
-                  verdict="COMMENT"
-                  label="Comment"
-                  body={body}
-                  number={pull.number}
-                  onDone={(failure) => {
-                    setReviewError(failure);
-                    if (!failure) {
-                      setBody("");
-                      setComposing(false);
-                    }
-                  }}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="ml-auto"
-                  onClick={() => setComposing(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
-              {reviewError && (
-                <p className="text-destructive text-xs/relaxed">
-                  {reviewError}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setComposing(true)}
-              >
-                <HugeiconsIcon icon={Comment01Icon} aria-hidden="true" />
-                Review
-              </Button>
-              {pull.reviewDecision === "APPROVED" && (
-                <span className="flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400">
-                  <HugeiconsIcon
-                    icon={CheckmarkCircle02Icon}
-                    className="size-3.5"
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                  Approved
-                </span>
-              )}
-            </div>
-          )}
-        </footer>
       )}
     </div>
   );

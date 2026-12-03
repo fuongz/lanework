@@ -1,11 +1,18 @@
+import {
+  ArrowRight01Icon,
+  InformationCircleIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
+import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
   TERMINAL_KIND_LABELS,
   TerminalKindIcon,
 } from "#/components/shared/terminal/terminal-kind-icon";
 import { Badge } from "#/components/ui/badge";
+import { shortAge } from "#/lib/relative-time";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useBoard } from "#/stores/board";
 import { usePulls } from "#/stores/pulls";
@@ -222,9 +229,22 @@ export function useAgentContribution(
   return { rows, partial: found?.key === readKey && found.partial };
 }
 
+/** A path as its folder, quiet, then its name. */
+function PathLabel({ path }: { path: string }) {
+  const cut = path.lastIndexOf("/");
+  return (
+    <span className="min-w-0 truncate font-mono text-xs" title={path}>
+      {cut >= 0 && (
+        <span className="text-muted-foreground">{path.slice(0, cut + 1)}</span>
+      )}
+      <span className="text-foreground font-medium">{path.slice(cut + 1)}</span>
+    </span>
+  );
+}
+
 /**
- * The files agents wrote, one row per file, each conversation that edited it
- * under its name with a link that opens it (FE-171/D2).
+ * The files agents wrote, as one card: each file as a header, and under it
+ * each conversation that edited it as a row that opens it (FE-171/D2).
  */
 export function AgentContributionList({
   slug,
@@ -235,45 +255,59 @@ export function AgentContributionList({
   rows: AgentContribution[];
   partial: boolean;
 }) {
+  const now = Date.now();
   return (
-    <div className="flex flex-col gap-3">
-      <ul className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
+      <ul className="divide-border divide-y overflow-hidden rounded-xl border">
         {rows.map((row) => (
-          <li key={row.path} className="flex min-w-0 flex-col gap-1.5">
-            <span className="truncate font-mono text-xs" title={row.path}>
-              {row.path}
-            </span>
-            <ul className="flex flex-col gap-1">
+          <li key={row.path} className="flex min-w-0 flex-col">
+            <div className="bg-foreground/[0.025] border-border flex min-w-0 items-center gap-2 border-b px-4 py-2">
+              <FileTypeIcon path={row.path} className="size-3.5 shrink-0" />
+              <PathLabel path={row.path} />
+              <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tabular-nums">
+                {row.by.length === 1
+                  ? "1 conversation"
+                  : `${row.by.length} conversations`}
+              </span>
+            </div>
+            <ul className="flex flex-col p-1">
               {row.by.map((who) => (
-                <li
-                  key={`${who.agent}:${who.id}`}
-                  className="flex items-start gap-2 text-xs"
-                >
-                  <TerminalKindIcon
-                    kind={who.agent}
-                    className="mt-px size-3.5 shrink-0"
-                  />
-                  <span className="text-muted-foreground shrink-0">
-                    {TERMINAL_KIND_LABELS[who.agent]}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate" title={who.title}>
-                    {who.title}
-                  </span>
-                  {who.card && (
-                    <Badge
-                      variant="outline"
-                      className="shrink-0 self-center font-mono"
-                    >
-                      {who.card}
-                    </Badge>
-                  )}
+                <li key={`${who.agent}:${who.id}`}>
                   <Link
                     to="/w/$slug/agents/chat/$conversation"
                     params={{ slug, conversation: who.id }}
-                    aria-label={`Open “${who.title}”`}
-                    className="text-accent-brand shrink-0 self-center hover:underline"
+                    aria-label={`Open “${who.title}”, ${TERMINAL_KIND_LABELS[who.agent]}`}
+                    className="group/who hover:bg-foreground/[0.04] focus-visible:outline-ring flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
                   >
-                    Open
+                    <span
+                      title={TERMINAL_KIND_LABELS[who.agent]}
+                      className="bg-muted grid size-6 shrink-0 place-items-center rounded-full"
+                    >
+                      <TerminalKindIcon kind={who.agent} className="size-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate" title={who.title}>
+                      {who.title}
+                    </span>
+                    {who.card && (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 font-mono text-[10.5px]"
+                      >
+                        {who.card}
+                      </Badge>
+                    )}
+                    <span
+                      className="text-muted-foreground shrink-0 text-xs tabular-nums"
+                      title={new Date(who.lastAt).toLocaleString()}
+                    >
+                      {shortAge(who.lastAt, now)}
+                    </span>
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      className="text-muted-foreground group-hover/who:text-foreground size-3.5 shrink-0 transition-colors"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
                   </Link>
                 </li>
               ))}
@@ -281,11 +315,19 @@ export function AgentContributionList({
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground text-xs/relaxed">
-        Counts edits agents made with their file tools in this project's
-        conversations. Edits made through a shell are not counted.
-        {partial &&
-          " Some long conversations were read only in part, so older edits may be missing."}
+      <p className="text-muted-foreground flex items-start gap-1.5 text-[11.5px]/relaxed">
+        <HugeiconsIcon
+          icon={InformationCircleIcon}
+          className="mt-0.5 size-3.5 shrink-0"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        <span>
+          Counts edits agents made with their file tools in this project's
+          conversations. Edits made through a shell are not counted.
+          {partial &&
+            " Some long conversations were read only in part, so older edits may be missing."}
+        </span>
       </p>
     </div>
   );

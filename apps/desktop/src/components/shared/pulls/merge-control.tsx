@@ -1,5 +1,10 @@
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  ArrowDown01Icon,
+  GitCommitIcon,
+  GitMergeIcon,
+  Layers01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import {
   AlertDialog,
@@ -27,24 +32,42 @@ import {
   type PullDetail,
 } from "../../../../shared/git";
 
-const methods = {
+const methods: Record<
+  MergeMethod,
+  {
+    title: string;
+    button: string;
+    /** In the pull request's header, where room is short. */
+    header: string;
+    compact: string;
+    description: string;
+    /** What the method does to the commits, drawn beside its title. */
+    icon: IconSvgElement;
+  }
+> = {
   merge: {
     title: "Create a merge commit",
     button: "Merge pull request",
+    header: "Merge PR",
     compact: "Merge",
     description: "Add all commits to the base branch with a merge commit.",
+    icon: GitMergeIcon,
   },
   squash: {
     title: "Squash and merge",
     button: "Squash and merge",
+    header: "Squash and merge",
     compact: "Squash",
     description: "Combine all commits into one commit on the base branch.",
+    icon: Layers01Icon,
   },
   rebase: {
     title: "Rebase and merge",
     button: "Rebase and merge",
+    header: "Rebase and merge",
     compact: "Rebase",
     description: "Rebase each commit and add it to the base branch.",
+    icon: GitCommitIcon,
   },
 };
 
@@ -134,7 +157,7 @@ export function MergeControl({
           ) : compact ? (
             <>
               <span className="@max-[420px]/pull-detail:hidden">
-                {methods[method].button}
+                {methods[method].header}
               </span>
               <span className="hidden @max-[420px]/pull-detail:inline">
                 {methods[method].compact}
@@ -164,9 +187,18 @@ export function MergeControl({
                     value={value}
                     closeOnClick
                     disabled={!available.includes(value)}
+                    className="items-start gap-2.5"
                   >
+                    <HugeiconsIcon
+                      icon={methods[value].icon}
+                      className="text-muted-foreground mt-0.5 size-4 shrink-0 self-start"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
                     <div className="flex flex-col gap-1">
-                      <span>{methods[value].title}</span>
+                      <span className="text-foreground font-medium">
+                        {methods[value].title}
+                      </span>
                       <span className="text-muted-foreground text-xs">
                         {methods[value].description}
                         {!available.includes(value)

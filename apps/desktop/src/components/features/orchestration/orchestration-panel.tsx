@@ -577,8 +577,21 @@ export function OrchestrationPanel({
       />,
     );
 
+  // Where the transcript this page holds begins. A settled run started
+  // before it belongs to history the page has not read (the read sends only
+  // the newest turns, so a long chat's older proposals are not derived): its
+  // reply is not here, and drawing it at the end made finished runs from
+  // hours ago appear under the latest turn, untitled. It still lists in the
+  // Sessions panel, and shows in place once "Load earlier turns" reads it.
+  const firstTurn = orchestration.turns[0];
+  const heldSince = firstTurn ? Date.parse(firstTurn.at) : Number.NaN;
+  const beforeHeld = (run: OrchestrationRun) =>
+    SETTLED_RUNS.includes(run.status) &&
+    Number.isFinite(heldSince) &&
+    run.createdAt < heldSince;
+
   for (const run of runs ?? [])
-    if (!linked.has(run.id))
+    if (!linked.has(run.id) && !beforeHeld(run))
       items.push(
         <RunPanel
           key={run.id}

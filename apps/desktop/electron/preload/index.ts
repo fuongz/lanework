@@ -773,6 +773,9 @@ const git: DesktopGitApi = {
     ipcRenderer.invoke(gitChannels.commitDiff, slug, sha),
   fileText: (slug, path, sha) =>
     ipcRenderer.invoke(gitChannels.fileText, slug, path, sha),
+  branches: (slug) => ipcRenderer.invoke(gitChannels.branches, slug),
+  changeBase: (slug, number, base) =>
+    ipcRenderer.invoke(gitChannels.changeBase, slug, number, base),
   merge: (slug, number, method, headSha) =>
     ipcRenderer.invoke(gitChannels.merge, slug, number, method, headSha),
   review: (slug, number, verdict, body) =>
@@ -781,6 +784,12 @@ const git: DesktopGitApi = {
     ipcRenderer.invoke(gitChannels.activity, slug, number),
   comment: (slug, number, body) =>
     ipcRenderer.invoke(gitChannels.comment, slug, number, body),
+  react: (slug, id, content, on) =>
+    ipcRenderer.invoke(gitChannels.react, slug, id, content, on),
+  editComment: (slug, id, body) =>
+    ipcRenderer.invoke(gitChannels.editComment, slug, id, body),
+  deleteComment: (slug, id) =>
+    ipcRenderer.invoke(gitChannels.deleteComment, slug, id),
   issues: (slug, refresh) =>
     ipcRenderer.invoke(gitChannels.issues, slug, refresh === true),
   issue: (slug, number) => ipcRenderer.invoke(gitChannels.issue, slug, number),

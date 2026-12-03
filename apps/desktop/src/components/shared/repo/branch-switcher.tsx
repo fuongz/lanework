@@ -137,66 +137,118 @@ export function BranchSwitcher({
         align={variant === "composer" ? "start" : "end"}
         side={variant === "composer" ? "top" : undefined}
       >
-        <Command>
-          <CommandInput placeholder="Switch branch…" />
-          <CommandList className="max-h-80">
-            <CommandEmpty>No branch matches.</CommandEmpty>
-            <CommandGroup>
-              {/* One list, locals first: the current one ticked, a remote
-                  one named without its remote, which is its tag. */}
-              {[...branches.local, ...branches.remote].map((name) => {
-                const remote = branches.remote.includes(name)
-                  ? name.slice(0, name.indexOf("/"))
-                  : null;
-                const shown = remote ? name.slice(remote.length + 1) : name;
-                const current = name === branches.current;
-                return (
-                  <CommandItem
-                    key={name}
-                    value={name}
-                    disabled={switching !== null}
-                    onSelect={() => pick(name)}
-                    className="gap-2.5"
-                  >
-                    <HugeiconsIcon
-                      icon={current ? Tick02Icon : GitBranchIcon}
-                      className={cn(
-                        "size-3.5",
-                        !current && "text-muted-foreground",
-                      )}
-                      strokeWidth={current ? 2 : 1.8}
-                      aria-hidden="true"
-                    />
-                    <span
-                      className={cn(
-                        // Branch names in mono, as git prints them.
-                        "min-w-0 flex-1 truncate font-mono text-[12px]",
-                        current && "font-medium",
-                      )}
-                      title={name}
-                    >
-                      {shown}
-                    </span>
-                    {remote && (
-                      <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[11px]">
-                        {remote}
-                      </span>
-                    )}
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          </CommandList>
-          {switchError && (
-            <p
-              role="alert"
-              className="text-destructive max-w-80 px-3 py-2 text-xs/relaxed break-words whitespace-pre-wrap"
-            >
-              {switchError}
-            </p>
-          )}
-        </Command>
+        <BranchMenu
+          placeholder="Switch branch…"
+          current={branches.current}
+          disabled={switching !== null}
+          error={switchError}
+          onPick={pick}
+          // One list, locals first; a remote one named without its remote,
+          // which is its tag.
+          branches={[...branches.local, ...branches.remote].map((name) => {
+            const remote = branches.remote.includes(name)
+              ? name.slice(0, name.indexOf("/"))
+              : null;
+            return {
+              name,
+              label: remote ? name.slice(remote.length + 1) : name,
+              tag: remote,
+            };
+          })}
+        />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** One row of a {@link BranchMenu}. */
+export interface BranchMenuItem {
+  /** What a pick reports, and what the search matches. */
+  name: string;
+  /** What the row shows, when it differs from `name`. */
+  label?: string;
+  /** A quiet tag at the row's end: a remote's name, or "default". */
+  tag?: string | null;
+}
+
+/**
+ * A searchable list of branches, the current one ticked: the inside of every
+ * branch picker in the app (the rail's switcher, a pull request's base), so
+ * they read as one control.
+ */
+export function BranchMenu({
+  branches,
+  current,
+  placeholder,
+  disabled = false,
+  error,
+  loading = false,
+  onPick,
+}: {
+  branches: BranchMenuItem[];
+  current: string | null;
+  placeholder: string;
+  disabled?: boolean;
+  error?: string | null;
+  /** True while the list is still being read. */
+  loading?: boolean;
+  onPick: (name: string) => void;
+}) {
+  return (
+    <Command>
+      <CommandInput placeholder={placeholder} />
+      <CommandList className="max-h-80">
+        <CommandEmpty>
+          {loading ? "Reading the branches…" : "No branch matches."}
+        </CommandEmpty>
+        <CommandGroup>
+          {branches.map((branch) => {
+            const isCurrent = branch.name === current;
+            return (
+              <CommandItem
+                key={branch.name}
+                value={branch.name}
+                disabled={disabled}
+                onSelect={() => onPick(branch.name)}
+                className="gap-2.5"
+              >
+                <HugeiconsIcon
+                  icon={isCurrent ? Tick02Icon : GitBranchIcon}
+                  className={cn(
+                    "size-3.5",
+                    !isCurrent && "text-muted-foreground",
+                  )}
+                  strokeWidth={isCurrent ? 2 : 1.8}
+                  aria-hidden="true"
+                />
+                <span
+                  className={cn(
+                    // Branch names in mono, as git prints them.
+                    "min-w-0 flex-1 truncate font-mono text-[12px]",
+                    isCurrent && "font-medium",
+                  )}
+                  title={branch.name}
+                >
+                  {branch.label ?? branch.name}
+                </span>
+                {branch.tag && (
+                  <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[11px]">
+                    {branch.tag}
+                  </span>
+                )}
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+      </CommandList>
+      {error && (
+        <p
+          role="alert"
+          className="text-destructive max-w-80 px-3 py-2 text-xs/relaxed break-words whitespace-pre-wrap"
+        >
+          {error}
+        </p>
+      )}
+    </Command>
   );
 }

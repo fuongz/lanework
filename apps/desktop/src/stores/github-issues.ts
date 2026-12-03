@@ -2,9 +2,12 @@ import { create } from "zustand";
 import { ipcMessage } from "#/lib/ipc-error";
 import { desktopSurface } from "#/server/desktop";
 import type {
+  CommentUpdate,
   GitAccount,
+  GitHubIssueComment,
   GitHubIssueDetail,
   GitHubIssuesView,
+  Reaction,
   RepoState,
 } from "../../shared/git";
 
@@ -179,6 +182,31 @@ interface GitHubIssuesState {
   check: (slug: string) => Promise<void>;
   /** Reads one issue with its body and comments. */
   openIssue: (slug: string, number: number) => Promise<void>;
+  /**
+   * Adds or takes back the viewer's reaction on one of an issue's comments.
+   *
+   * @returns The failure, ready to show.
+   */
+  reactComment: (
+    slug: string,
+    number: number,
+    id: string,
+    content: Reaction,
+    on: boolean,
+  ) => Promise<{ error?: string }>;
+  /** Replaces one of an issue's comments' text in place. */
+  editComment: (
+    slug: string,
+    number: number,
+    id: string,
+    body: string,
+  ) => Promise<{ error?: string }>;
+  /** Deletes one of an issue's comments and drops it from the page. */
+  deleteComment: (
+    slug: string,
+    number: number,
+    id: string,
+  ) => Promise<{ error?: string }>;
 }
 
 export const useGitHubIssues = create<GitHubIssuesState>((set, get) => {
@@ -196,6 +224,40 @@ export const useGitHubIssues = create<GitHubIssuesState>((set, get) => {
         [key]: { ...(state.pages[key] ?? EMPTY_PAGE), ...patch },
       },
     }));
+
+  /**
+   * Change an open issue's comments with `change`.
+   *
+   * The comment count on the issue follows, so its row says the same.
+   */
+  const patchComments = (
+    key: string,
+    change: (comments: GitHubIssueComment[]) => GitHubIssueComment[],
+  ) =>
+    set((state) => {
+      const page = state.pages[key];
+      if (!page?.detail) return {};
+      const comments = change(page.detail.comments);
+      return {
+        pages: {
+          ...state.pages,
+          [key]: {
+            ...page,
+            detail: {
+              ...page.detail,
+              issue: { ...page.detail.issue, comments: comments.length },
+              comments,
+            },
+          },
+        },
+      };
+    });
+  const applyUpdate = (key: string, update: CommentUpdate) =>
+    patchComments(key, (comments) =>
+      comments.map((comment) =>
+        comment.id === update.id ? { ...comment, ...update } : comment,
+      ),
+    );
 
   /** The list read, shared by `open` and `refresh`. */
   const read = async (slug: string, refresh: boolean) => {
@@ -288,6 +350,38 @@ export const useGitHubIssues = create<GitHubIssuesState>((set, get) => {
             message: ipcMessage(error, "Could not load that issue."),
           },
         });
+      }
+    },
+
+    reactComment: async (slug, number, id, content, on) => {
+      try {
+        const update = await desktopSurface("git").react(slug, id, content, on);
+        applyUpdate(issueKey(slug, number), update);
+        return {};
+      } catch (error) {
+        return { error: ipcMessage(error, "Could not change that reaction.") };
+      }
+    },
+
+    editComment: async (slug, number, id, body) => {
+      try {
+        const update = await desktopSurface("git").editComment(slug, id, body);
+        applyUpdate(issueKey(slug, number), update);
+        return {};
+      } catch (error) {
+        return { error: ipcMessage(error, "Could not save that comment.") };
+      }
+    },
+
+    deleteComment: async (slug, number, id) => {
+      try {
+        await desktopSurface("git").deleteComment(slug, id);
+        patchComments(issueKey(slug, number), (comments) =>
+          comments.filter((comment) => comment.id !== id),
+        );
+        return {};
+      } catch (error) {
+        return { error: ipcMessage(error, "Could not delete that comment.") };
       }
     },
   };

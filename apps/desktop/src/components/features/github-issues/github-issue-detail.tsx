@@ -6,8 +6,10 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { githubLink } from "#/components/shared/common/github-link";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { UserAvatar } from "#/components/shared/common/user-avatar";
+import { GitHubComment } from "#/components/shared/pulls/github-comment";
 import { Skeleton } from "#/components/ui/skeleton";
 import { relativeTime } from "#/lib/relative-time";
 import { pageOf, useGitHubIssues } from "#/stores/github-issues";
@@ -68,22 +70,34 @@ function Person({ person }: { person: PullAuthor | null }) {
   );
 }
 
-function Comment({ comment }: { comment: GitHubIssueComment }) {
-  const login = comment.author?.login ?? "ghost";
+/** One of the issue's comments, with its reactions, edit and delete. */
+function Comment({
+  slug,
+  number,
+  comment,
+}: {
+  slug: string;
+  number: number;
+  comment: GitHubIssueComment;
+}) {
+  const reactComment = useGitHubIssues((state) => state.reactComment);
+  const editComment = useGitHubIssues((state) => state.editComment);
+  const deleteComment = useGitHubIssues((state) => state.deleteComment);
   return (
-    <li className="flex gap-2.5">
-      <span className="flex w-5 shrink-0 justify-center self-start pt-0.5">
-        <Person person={comment.author} />
-      </span>
-      <div className="border-border bg-foreground/[0.02] min-w-0 flex-1 rounded-lg border px-3 py-2">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[13px] font-medium">{login}</span>
-          <When at={comment.createdAt} />
-        </div>
-        <div className="mt-1">
-          <MarkdownBody source={comment.body} empty="No text." />
-        </div>
-      </div>
+    <li>
+      <GitHubComment
+        login={comment.author?.login ?? null}
+        avatarUrl={comment.author?.avatarUrl}
+        at={comment.createdAt}
+        body={comment.body}
+        actions={{
+          meta: comment,
+          onReact: (content, on) =>
+            reactComment(slug, number, comment.id, content, on),
+          onEdit: (body) => editComment(slug, number, comment.id, body),
+          onDelete: () => deleteComment(slug, number, comment.id),
+        }}
+      />
     </li>
   );
 }
@@ -130,12 +144,13 @@ function GitHubIssueDetailSkeleton() {
 }
 
 /**
- * One GitHub issue, read-only (FE-75/D6a): its body, its comments, and two
- * ways out — to GitHub, or into a card on this board.
+ * One GitHub issue: its body, its comments, and two ways out — to GitHub,
+ * or into a card on this board.
  *
- * Nothing here writes to GitHub. "Create card from issue" opens the New issue
- * form filled from the issue; the card is the board's write, made when
- * somebody saves that form.
+ * The issue itself is read-only (FE-75/D6a); only its comments are written
+ * to (reactions, edit, delete, through {@link GitHubComment}). "Create card
+ * from issue" opens the New issue form filled from the issue; the card is
+ * the board's write, made when somebody saves that form.
  */
 export function GitHubIssueDetail({
   slug,
@@ -260,7 +275,7 @@ export function GitHubIssueDetail({
             </p>
           )}
 
-          <MarkdownBody source={detail.body} />
+          <MarkdownBody source={detail.body} link={githubLink} />
 
           <section className="flex flex-col gap-3 pt-2">
             <h2 className="text-[13px] font-medium">
@@ -272,7 +287,12 @@ export function GitHubIssueDetail({
             {detail.comments.length > 0 && (
               <ul className="flex flex-col gap-3">
                 {detail.comments.map((comment) => (
-                  <Comment key={comment.id} comment={comment} />
+                  <Comment
+                    key={comment.id}
+                    slug={slug}
+                    number={number}
+                    comment={comment}
+                  />
                 ))}
               </ul>
             )}

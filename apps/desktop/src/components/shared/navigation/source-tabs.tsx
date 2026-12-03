@@ -1,22 +1,22 @@
-import { GitPullRequestIcon, ListViewIcon } from "@hugeicons/core-free-icons";
+import { GitPullRequestIcon, RecordIcon } from "@hugeicons/core-free-icons";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { ListSearch } from "#/components/shared/common/list-search";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
 
-type Source = "issues" | "pulls";
+type Source = "pulls" | "issues";
 
 const SOURCES = [
-  { value: "issues", label: "Issues", icon: ListViewIcon },
   { value: "pulls", label: "Pull requests", icon: GitPullRequestIcon },
+  { value: "issues", label: "Issues", icon: RecordIcon },
 ] as const;
 
 /**
- * Issues and Pull requests as two tabs over one list column.
+ * Inbox's two tabs: the repo's pull requests and its GitHub issues (FE-203).
  *
  * Each tab is its own screen with its own route, and the bar is drawn at the
- * top of both lists. Switching keeps nothing of the other's filters: a filter
- * on cards means nothing to a pull request.
+ * top of both lists. Switching keeps nothing of the other's filters: a pull
+ * request's Show and State mean nothing to an issue.
  */
 function SourceTabs({ slug, value }: { slug: string; value: Source }) {
   const navigate = useNavigate();
@@ -31,9 +31,9 @@ function SourceTabs({ slug, value }: { slug: string; value: Source }) {
       layoutId="source-tabs-pill"
       onChange={(next) =>
         void navigate(
-          next === "issues"
-            ? { to: "/w/$slug/issues", params: { slug } }
-            : { to: "/w/$slug/issues/pulls", params: { slug } },
+          next === "pulls"
+            ? { to: "/w/$slug/inbox/pulls", params: { slug } }
+            : { to: "/w/$slug/inbox/issues", params: { slug } },
         )
       }
     />
@@ -41,22 +41,23 @@ function SourceTabs({ slug, value }: { slug: string; value: Source }) {
 }
 
 /**
- * The top of either list: the tabs, then the search box and whatever acts on
- * the list beside it.
+ * The top of a list column: Inbox's tabs when it has them, then the search box
+ * and whatever acts on the list beside it.
  *
- * NOTE: One component for both, not two copies that look alike. Switching tab
- * swaps the screen under this header, and any pixel the two disagree on (a
- * gap, the search box's height) makes the whole header jump.
+ * NOTE: One component for every list, not copies that look alike. Switching
+ * Inbox's tab swaps the screen under this header, and any pixel the two
+ * disagree on (a gap, the search box's height) makes the whole header jump.
  */
 export function SourceHeader({
   slug,
-  value,
+  tab,
   search,
   actions,
   children,
 }: {
   slug: string;
-  value: Source;
+  /** Inbox's tab on screen; Issues, the board's cards only, has none. */
+  tab?: Source;
   /** The search box, or nothing while there is no list to search. */
   search?: {
     query: string;
@@ -70,7 +71,7 @@ export function SourceHeader({
 }) {
   return (
     <div className="flex shrink-0 flex-col gap-1.5 px-2 pt-2 pb-2">
-      <SourceTabs slug={slug} value={value} />
+      {tab && <SourceTabs slug={slug} value={tab} />}
       {search && (
         <ListSearch
           query={search.query}

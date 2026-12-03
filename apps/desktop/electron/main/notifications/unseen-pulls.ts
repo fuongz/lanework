@@ -157,7 +157,7 @@ export async function observePulls(
 
 /** The project a path shows the Pull requests tab of, or null. */
 function pullsSlug(path: string): string | null {
-  const match = /^\/w\/([^/]+)\/issues\/pulls(?:\/|$)/.exec(path);
+  const match = /^\/w\/([^/]+)\/inbox\/pulls(?:\/|$)/.exec(path);
   if (!match) return null;
   try {
     return decodeURIComponent(match[1]);

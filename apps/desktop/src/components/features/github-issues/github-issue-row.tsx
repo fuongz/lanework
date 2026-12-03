@@ -41,7 +41,7 @@ function _GitHubLabel({ label }: { label: IssueLabel }) {
 }
 
 /**
- * One GitHub issue in the issue list, the shape and spacing of a card's row.
+ * One GitHub issue in Inbox's list, the shape and spacing of a card's row.
  *
  * A button, not a link. The list decides what selecting it means (the route
  * it opens), so the row cannot name a URL of its own.
@@ -103,10 +103,8 @@ export function GitHubIssueRow({
 }
 
 /**
- * The GitHub group's rows while the first read is in flight.
- *
- * The rows only, no group header, sized to {@link GitHubIssueRow}. The list
- * draws the header itself, and it is there before the read answers.
+ * The list's rows while the first read is in flight, sized to
+ * {@link GitHubIssueRow}.
  */
 export function GitHubIssuesSkeleton({ rows = 3 }: { rows?: number }) {
   return (

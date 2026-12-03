@@ -19,10 +19,10 @@ import { PullsList } from "./pulls-list";
  * poll costs a request per interval per window against an hourly budget.
  */
 export function PullsLayout() {
-  const { slug } = useParams({ from: "/_app/w/$slug/issues_/pulls" });
+  const { slug } = useParams({ from: "/_app/w/$slug/inbox/pulls" });
   // The state filter goes from the URL into the read, not over what came
   // back: a merged pull request is not in the open list to be filtered out of.
-  const { status } = useSearch({ from: "/_app/w/$slug/issues_/pulls" });
+  const { status } = useSearch({ from: "/_app/w/$slug/inbox/pulls" });
   const open = usePulls((state) => state.open);
   const refresh = usePulls((state) => state.refresh);
   const watch = usePulls((state) => state.watch);
@@ -30,11 +30,11 @@ export function PullsLayout() {
   const exitFocusMode = useLayout((state) => state.exitFocusMode);
   const listRef = usePanelRef();
 
-  // NOTE: The issue list's layout, not one of its own. Issues and Pull
-  // requests are two tabs over one list column (FE-75), so the column keeps
+  // NOTE: Inbox's layout, shared with its Issues tab. Pull requests and
+  // Issues are two tabs over one list column (FE-203), so the column keeps
   // its width when the tab changes.
   const { defaultLayout, onLayoutChanged } = usePersistedLayout(
-    "lanework:issues",
+    "lanework:inbox",
     ["list", "detail"],
   );
 
@@ -52,7 +52,7 @@ export function PullsLayout() {
 
   // NOTE: Focus mode ends when this screen does. It collapses the rail, which
   // has no control of its own, so a mode that outlived the screen offering the
-  // toggle would strand someone on Issues with no sidebar and nothing to
+  // toggle would strand someone on Inbox with no sidebar and nothing to
   // click.
   useEffect(() => exitFocusMode, [exitFocusMode]);
 
@@ -65,7 +65,7 @@ export function PullsLayout() {
 
   return (
     <ResizablePanelGroup
-      id="lanework:issues"
+      id="lanework:inbox"
       defaultLayout={defaultLayout}
       onLayoutChanged={onLayoutChanged}
     >

@@ -13,7 +13,6 @@ import {
 import type { GroupBy } from "#/lib/board-view";
 import type { IssueSearch } from "#/lib/issue-search";
 import { useBoard } from "#/stores/board";
-import { useGitHubIssues } from "#/stores/github-issues";
 import { type AttentionControl, FilterButton, FilterChips } from "./filter-bar";
 
 const when = (iso: string): string => {
@@ -65,9 +64,8 @@ function Freshness({ stale, at }: { stale: boolean; at: string }) {
  * It sits at the top of the list's own column, sized for a column a third of
  * the window wide. The window's title bar belongs to the issue beside it.
  *
- * - The search box answers both the board's cards and the GitHub issues.
- * - The filters are the board's own, so they cut the cards only.
- * - Refresh reads both again.
+ * The board's cards only: the repo's GitHub issues and pull requests live
+ * under Inbox (FE-203).
  */
 export function ViewToolbar({
   slug,
@@ -89,12 +87,10 @@ export function ViewToolbar({
   const view = useBoard((state) => state.view);
   const loading = useBoard((state) => state.loading);
   const reload = useBoard((state) => state.reload);
-  const refreshGitHub = useGitHubIssues((state) => state.refresh);
 
   return (
     <SourceHeader
       slug={slug}
-      value="issues"
       search={{ query, onQuery, label: "Search issues" }}
       actions={
         <>
@@ -120,10 +116,7 @@ export function ViewToolbar({
                       : "Refresh board"
                   }
                   disabled={loading}
-                  onClick={() => {
-                    void reload();
-                    void refreshGitHub(slug);
-                  }}
+                  onClick={() => void reload()}
                 />
               }
             >

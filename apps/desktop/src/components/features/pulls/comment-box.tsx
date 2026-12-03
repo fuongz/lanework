@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ComposerCard } from "#/components/shared/common/composer-card";
 import { usePulls } from "#/stores/pulls";
 
@@ -13,13 +13,38 @@ import { usePulls } from "#/stores/pulls";
  * - The frame (outline, initial, send button) is {@link ComposerCard}, shared
  *   with an issue's Activity so both comment boxes are one shape.
  */
-export function CommentBox({ number }: { number: number }) {
+export function CommentBox({
+  number,
+  reply,
+}: {
+  number: number;
+  /**
+   * A quote to start a reply with, from a comment's Reply. `at` tells two
+   * presses of the same comment apart, so the second one still lands.
+   */
+  reply?: { text: string; at: number } | null;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const busy = usePulls((state) => state.commentBusy);
   const postComment = usePulls((state) => state.postComment);
-  const account = usePulls((state) => state.account);
-  const login = account.kind === "ok" ? account.login : null;
+
+  // Appended, never replacing: a half-written reply survives quoting another
+  // comment into it.
+  useEffect(() => {
+    if (!reply) return;
+    setBody((text) =>
+      text.trim() ? `${text.trimEnd()}\n\n${reply.text}` : reply.text,
+    );
+    const box = field.current;
+    if (!box) return;
+    box.scrollIntoView({ block: "center", behavior: "smooth" });
+    box.focus();
+    requestAnimationFrame(() => {
+      box.selectionStart = box.selectionEnd = box.value.length;
+    });
+  }, [reply]);
 
   const ready = body.trim() !== "" && !busy;
 
@@ -33,14 +58,9 @@ export function CommentBox({ number }: { number: number }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <ComposerCard
-        initial={login}
-        who={login}
-        ready={ready}
-        sending={busy}
-        onSend={send}
-      >
+      <ComposerCard ready={ready} sending={busy} onSend={send}>
         <textarea
+          ref={field}
           value={body}
           onChange={(event) => setBody(event.target.value)}
           onKeyDown={(event) => {
@@ -54,7 +74,7 @@ export function CommentBox({ number }: { number: number }) {
           placeholder="Leave a comment"
           rows={2}
           aria-label="Leave a comment"
-          className="placeholder:text-muted-foreground w-full resize-none bg-transparent text-sm outline-none"
+          className="placeholder:text-muted-foreground field-sizing-content max-h-80 min-h-12 w-full resize-none bg-transparent text-sm outline-none"
         />
       </ComposerCard>
       {error && <p className="text-destructive text-xs/relaxed">{error}</p>}

@@ -34,14 +34,15 @@ export function parsePullSearch(raw: Record<string, unknown>): PullSearch {
 }
 
 /**
- * Which half of a pull request is on screen.
+ * Which tab of a pull request is on screen: Overview (`summary`), Commits,
+ * Checks, or Files changed (`code`, the name older links carry).
  *
  * `summary` is the default and is spelled by absence: the parser returns no
  * `view` for it. A pull request opens on what it is before what changed in
- * it, and `view` in a link means someone chose the code, not that a default
+ * it, and `view` in a link means someone chose a tab, not that a default
  * got written down.
  */
-export type PullView = "summary" | "code";
+export type PullView = "summary" | "commits" | "checks" | "code";
 export interface PullDetailSearch {
   view?: PullView;
 }
@@ -49,5 +50,7 @@ export interface PullDetailSearch {
 export function parsePullDetailSearch(
   raw: Record<string, unknown>,
 ): PullDetailSearch {
-  return raw.view === "code" ? { view: "code" } : {};
+  return raw.view === "code" || raw.view === "commits" || raw.view === "checks"
+    ? { view: raw.view }
+    : {};
 }

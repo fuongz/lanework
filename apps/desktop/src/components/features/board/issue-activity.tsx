@@ -34,7 +34,7 @@ import {
 import { columnOf } from "#/lib/board-view";
 import { relativeTime } from "#/lib/relative-time";
 import { useBoard } from "#/stores/board";
-import { useCloudFeatures, useSession } from "#/stores/session";
+import { useCloudFeatures } from "#/stores/session";
 
 const PRIORITY_NAME: Record<string, string> = {
   high: "High",
@@ -477,13 +477,6 @@ function Composer({ card }: { card: BoardCard }) {
   const stale = useBoard((state) => state.view?.stale ?? false);
   const [draft, setDraft] = useState("");
   const writing = busy === `${card.id}:comment`;
-  // Whose reply it is: the account that owns this machine, as the control
-  // plane named it. Null when it never said, and the card draws "?".
-  const owner = useSession((state) =>
-    state.session?.principal.kind === "machine"
-      ? state.session.principal.owner
-      : null,
-  );
 
   const send = () => {
     const body = draft.trim();
@@ -500,8 +493,6 @@ function Composer({ card }: { card: BoardCard }) {
       <span className="w-5 shrink-0" />
       <div className="min-w-0 flex-1">
         <ComposerCard
-          initial={owner?.name ?? owner?.email ?? null}
-          who={owner?.name ?? owner?.email}
           ready={draft.trim() !== "" && !writing && !stale}
           sending={writing}
           onSend={send}

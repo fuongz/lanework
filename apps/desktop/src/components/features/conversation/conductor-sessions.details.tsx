@@ -618,7 +618,7 @@ function PullRequestRow({
       type="button"
       onClick={() =>
         void navigate({
-          to: "/w/$slug/issues/pulls/$number",
+          to: "/w/$slug/inbox/pulls/$number",
           params: { slug, number: String(number) },
           search: { tab: "all", status: "all" },
         })

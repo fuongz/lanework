@@ -328,8 +328,16 @@ export interface PullCommit {
   /** The first line of the message. */
   subject: string;
   authorLogin: string | null;
+  /**
+   * The coding agents among its co-authors (a `Co-Authored-By:` trailer
+   * naming Claude or Codex), as GitHub shows their logos beside the author.
+   */
+  agents: CommitAgent[];
   committedAt: string;
 }
+
+/** A coding agent GitHub can name as a commit's co-author. */
+export type CommitAgent = "claude" | "codex";
 
 /**
  * One commit's own diff: what it changed, against its parent.
@@ -400,6 +408,55 @@ export const MAX_TIMELINE_ITEMS = 100;
  * - `commits` is grouped: a run of pushes becomes one `N commits` entry. The
  *   commit menu in the diff header is where single commits are picked.
  */
+/**
+ * GitHub's eight reactions, in the order its picker shows them.
+ *
+ * The GraphQL `ReactionContent` names: what `gh` reads back and what
+ * `addReaction` takes, so nothing translates between the two.
+ */
+export const REACTIONS = [
+  "THUMBS_UP",
+  "THUMBS_DOWN",
+  "LAUGH",
+  "HOORAY",
+  "CONFUSED",
+  "HEART",
+  "ROCKET",
+  "EYES",
+] as const;
+
+export type Reaction = (typeof REACTIONS)[number];
+
+/** One reaction on a comment: how many, and whether the viewer is one. */
+export interface ReactionCount {
+  content: Reaction;
+  count: number;
+  viewerReacted: boolean;
+}
+
+/**
+ * What a comment carries beyond its words: where it lives, its reactions and
+ * what the signed-in login may do to it.
+ *
+ * - `id` (on the item) is GitHub's node id, the one every mutation takes.
+ * - ⚠️ `viewerCanDelete` is always false for a review: GitHub deletes only a
+ *   pending one, and pending reviews are never shown.
+ */
+export interface CommentMeta {
+  /** The comment on github.com; empty when GitHub gave none. */
+  url: string;
+  /** Only the reactions somebody used, in {@link REACTIONS} order. */
+  reactions: ReactionCount[];
+  viewerCanEdit: boolean;
+  viewerCanDelete: boolean;
+}
+
+/** A comment as one write left it, to patch in place. */
+export interface CommentUpdate extends CommentMeta {
+  id: string;
+  body: string;
+}
+
 export type PullTimelineItem =
   | { kind: "opened"; id: string; actor: string | null; at: string }
   | {
@@ -409,7 +466,7 @@ export type PullTimelineItem =
       at: string;
       count: number;
     }
-  | {
+  | ({
       kind: "review";
       id: string;
       actor: string | null;
@@ -417,14 +474,14 @@ export type PullTimelineItem =
       /** The verdict as GitHub states it, or null for a plain review. */
       verdict: string | null;
       body: string;
-    }
-  | {
+    } & CommentMeta)
+  | ({
       kind: "comment";
       id: string;
       actor: string | null;
       at: string;
       body: string;
-    };
+    } & CommentMeta);
 
 /**
  * A pull request's activity and CI, as of one read.
@@ -485,19 +542,18 @@ export interface GitHubIssuesView {
   stale: boolean;
 }
 
-export interface GitHubIssueComment {
+export interface GitHubIssueComment extends CommentMeta {
   id: string;
   author: PullAuthor | null;
   body: string;
   createdAt: string;
-  url: string;
 }
 
 /**
  * One issue with what its page shows: the body and the comments under it.
  *
- * Read-only (FE-75/D6a). The one action on this screen makes a card from the
- * issue, which is the board's write, not GitHub's.
+ * The issue itself is read-only (FE-75/D6a); its comments take reactions,
+ * edits and deletes through {@link DesktopGitApi}, like a pull request's.
  */
 export interface GitHubIssueDetail {
   repo: RepoRef;
@@ -519,8 +575,13 @@ export const gitChannels = {
   fileText: "git:pull:file",
   review: "git:pull:review",
   merge: "git:pull:merge",
+  branches: "git:branches",
+  changeBase: "git:pull:base",
   activity: "git:pull:activity",
   comment: "git:pull:comment",
+  react: "git:comment:react",
+  editComment: "git:comment:edit",
+  deleteComment: "git:comment:delete",
   issues: "git:issues",
   issue: "git:issue",
 } as const;
@@ -610,6 +671,12 @@ export interface DesktopGitApi {
     verdict: ReviewVerdict,
     body: string,
   ) => Promise<void>;
+  /** The repo's branches and its default one: what a base can become. */
+  branches: (
+    slug: string,
+  ) => Promise<{ branches: string[]; defaultBranch: string | null }>;
+  /** Point an open pull request at another base branch. */
+  changeBase: (slug: string, number: number, base: string) => Promise<void>;
   /** Merge the head commit the user reviewed; GitHub rejects a newer head. */
   merge: (
     slug: string,
@@ -632,6 +699,28 @@ export interface DesktopGitApi {
    * requested" is how someone blocks a pull request by accident.
    */
   comment: (slug: string, number: number, body: string) => Promise<void>;
+  /**
+   * Add or take back the viewer's reaction on a comment or a review.
+   *
+   * Keyed by GitHub's node id. Main checks the node belongs to this project's
+   * repo before writing: the renderer names a comment, never a repo.
+   *
+   * @returns The comment as it stands after the write.
+   */
+  react: (
+    slug: string,
+    id: string,
+    content: Reaction,
+    on: boolean,
+  ) => Promise<CommentUpdate>;
+  /** Replace a comment's or a review's text; answers it as it now stands. */
+  editComment: (
+    slug: string,
+    id: string,
+    body: string,
+  ) => Promise<CommentUpdate>;
+  /** Delete a comment. A submitted review cannot be deleted. */
+  deleteComment: (slug: string, id: string) => Promise<void>;
   /**
    * This project's open issues, the {@link MAX_ISSUES} most recently updated.
    *

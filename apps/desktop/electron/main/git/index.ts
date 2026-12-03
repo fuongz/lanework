@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { app, BrowserWindow, dialog, type MessageBoxOptions } from "electron";
 import {
+  type CommentUpdate,
   type CommitDiff,
   type FileText,
   formatRepoRef,
@@ -17,6 +18,8 @@ import {
   type PullStatus,
   type PullsView,
   parseRepoRef,
+  REACTIONS,
+  type Reaction,
   type RepoRef,
   type RepoSide,
   type RepoState,
@@ -28,6 +31,9 @@ import { observePulls } from "../notifications/unseen-pulls";
 import { menuBarProjects, projectFolders } from "../projects";
 import {
   addComment,
+  changeBase,
+  deleteComment,
+  editComment,
   fetchCommitDiff,
   fetchFileText,
   fetchIssue,
@@ -36,7 +42,9 @@ import {
   fetchPullActivity,
   fetchPullCommits,
   fetchPulls,
+  listBranches,
   mergePull,
+  reactTo,
   submitReview,
 } from "./client";
 import { GitHubError, gh, ghBlocked, ghJson, relocateGh } from "./gh";
@@ -655,6 +663,24 @@ export function registerGit(devUrl?: string): void {
     },
   );
 
+  handle(gitChannels.branches, devUrl, async (args) => {
+    if (args.length !== 1) throw new Error("A project is required.");
+    const ref = await repoFor(text(args[0], 200));
+    return withGh(() => listBranches(ref));
+  });
+
+  handle(gitChannels.changeBase, devUrl, async (args): Promise<void> => {
+    if (args.length !== 3) throw new Error("A base branch is required.");
+    const slug = text(args[0], 200);
+    const number = positive(args[1]);
+    const base = text(args[2], 250);
+    const ref = await repoFor(slug);
+    await withGh(() => changeBase(ref, number, base));
+    // The list shows each pull request's base too.
+    for (const status of PULL_STATUSES)
+      pullsCache.delete(pullsKey(ref, status));
+  });
+
   handle(gitChannels.merge, devUrl, async (args): Promise<void> => {
     if (args.length !== 4) throw new Error("A merge is required.");
     const slug = text(args[0], 200);
@@ -709,6 +735,45 @@ export function registerGit(devUrl?: string): void {
     if (body.length > 60_000) throw new Error("That comment is too long.");
     const ref = await repoFor(slug);
     await withGh(() => addComment(ref, number, body));
+  });
+
+  // A comment's reactions, edit and delete. One set of handlers for a pull
+  // request's comments and reviews and an issue's comments: GitHub keys all
+  // of them by node id. `client.ts` checks the node is in the project's repo.
+  handle(gitChannels.react, devUrl, async (args): Promise<CommentUpdate> => {
+    if (args.length !== 4) throw new Error("A reaction is required.");
+    const slug = text(args[0], 200);
+    const id = text(args[1], 200);
+    const content = args[2] as Reaction;
+    if (!REACTIONS.includes(content))
+      throw new Error("That is not a GitHub reaction.");
+    if (typeof args[3] !== "boolean")
+      throw new Error("Say whether to add or remove the reaction.");
+    const on = args[3];
+    const ref = await repoFor(slug);
+    return withGh(() => reactTo(ref, id, content, on));
+  });
+
+  handle(
+    gitChannels.editComment,
+    devUrl,
+    async (args): Promise<CommentUpdate> => {
+      if (args.length !== 3) throw new Error("A comment is required.");
+      const slug = text(args[0], 200);
+      const id = text(args[1], 200);
+      const body = typeof args[2] === "string" ? args[2] : "";
+      if (body.length > 60_000) throw new Error("That comment is too long.");
+      const ref = await repoFor(slug);
+      return withGh(() => editComment(ref, id, body));
+    },
+  );
+
+  handle(gitChannels.deleteComment, devUrl, async (args): Promise<void> => {
+    if (args.length !== 2) throw new Error("A comment is required.");
+    const slug = text(args[0], 200);
+    const id = text(args[1], 200);
+    const ref = await repoFor(slug);
+    await withGh(() => deleteComment(ref, id));
   });
 
   // FE-75: the issue list's GitHub group. The repo is the one the pull

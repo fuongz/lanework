@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { ipcMessage } from "#/lib/ipc-error";
 import { desktopSurface } from "#/server/desktop";
 import type {
+  CommentUpdate,
   CommitDiff,
   GitAccount,
   MergeMethod,
@@ -11,6 +12,7 @@ import type {
   PullFile,
   PullStatus,
   PullsView,
+  Reaction,
   RepoSide,
   RepoState,
   ReviewVerdict,
@@ -116,6 +118,8 @@ interface PullsState {
   mergeError: string | null;
   selectMergeMethod: (method: MergeMethod) => void;
   mergePull: (number: number, headSha: string) => Promise<{ error?: string }>;
+  /** Points the open pull request at another base branch, then re-reads it. */
+  changeBase: (number: number, base: string) => Promise<{ error?: string }>;
 
   /**
    * The open pull request's commits; `null` until the menu is first opened.
@@ -209,6 +213,21 @@ interface PullsState {
    * @returns The failure, ready to show, when it did not post.
    */
   postComment: (number: number, body: string) => Promise<{ error?: string }>;
+  /**
+   * Adds or takes back the viewer's reaction on a comment or a review in the
+   * open activity, then draws it as GitHub answered.
+   *
+   * @returns The failure, ready to show.
+   */
+  reactComment: (
+    id: string,
+    content: Reaction,
+    on: boolean,
+  ) => Promise<{ error?: string }>;
+  /** Replaces a comment's or a review's text in place. */
+  editComment: (id: string, body: string) => Promise<{ error?: string }>;
+  /** Deletes a comment and drops it from the activity. */
+  deleteComment: (id: string) => Promise<{ error?: string }>;
   toggleFiles: () => void;
   /**
    * Says outright whether the files panel is open.
@@ -231,6 +250,31 @@ interface PullsState {
    * @returns The unsubscribe.
    */
   watch: () => () => void;
+}
+
+/**
+ * Draw one comment of the open activity as a write left it.
+ *
+ * Patched, not re-read: GitHub answered the comment's new state in the same
+ * request, and a whole timeline read would cost a second one and flash the
+ * list.
+ */
+function patchActivityComment(update: CommentUpdate): void {
+  usePulls.setState((state) =>
+    state.activity
+      ? {
+          activity: {
+            ...state.activity,
+            items: state.activity.items.map((item) =>
+              (item.kind === "comment" || item.kind === "review") &&
+              item.id === update.id
+                ? { ...item, ...update }
+                : item,
+            ),
+          },
+        }
+      : {},
+  );
 }
 
 export const usePulls = create<PullsState>((set, get) => ({
@@ -495,6 +539,53 @@ export const usePulls = create<PullsState>((set, get) => ({
     }
   },
 
+  reactComment: async (id, content, on) => {
+    const { slug } = get();
+    if (!slug) return { error: "Open a project first." };
+    try {
+      patchActivityComment(
+        await desktopSurface("git").react(slug, id, content, on),
+      );
+      return {};
+    } catch (error) {
+      return { error: ipcMessage(error, "Could not change that reaction.") };
+    }
+  },
+
+  editComment: async (id, body) => {
+    const { slug } = get();
+    if (!slug) return { error: "Open a project first." };
+    try {
+      patchActivityComment(
+        await desktopSurface("git").editComment(slug, id, body),
+      );
+      return {};
+    } catch (error) {
+      return { error: ipcMessage(error, "Could not save that comment.") };
+    }
+  },
+
+  deleteComment: async (id) => {
+    const { slug } = get();
+    if (!slug) return { error: "Open a project first." };
+    try {
+      await desktopSurface("git").deleteComment(slug, id);
+      set((state) =>
+        state.activity
+          ? {
+              activity: {
+                ...state.activity,
+                items: state.activity.items.filter((item) => item.id !== id),
+              },
+            }
+          : {},
+      );
+      return {};
+    } catch (error) {
+      return { error: ipcMessage(error, "Could not delete that comment.") };
+    }
+  },
+
   toggleFiles: () => set((state) => ({ filesOpen: !state.filesOpen })),
   setFilesOpen: (filesOpen) => set({ filesOpen }),
 
@@ -563,6 +654,33 @@ export const usePulls = create<PullsState>((set, get) => ({
       }
     }
     set({ mergeBusy: false });
+    return {};
+  },
+
+  changeBase: async (number, base) => {
+    const { slug, detail, account } = get();
+    if (!slug || detail?.pull.number !== number)
+      return { error: "Refresh this pull request first." };
+    if (detail.pull.baseRef === base) return {};
+    try {
+      await desktopSurface("git").changeBase(slug, number, base);
+    } catch (error) {
+      return { error: ipcMessage(error, "Could not change the base branch.") };
+    }
+    // The diff, the commits and the merge state all hang off the base.
+    const mine = ++ticket.detail;
+    try {
+      const next = await desktopSurface("git").pull(slug, number);
+      if (
+        get().slug === slug &&
+        ticket.detail === mine &&
+        get().account === account
+      )
+        set({ detail: next, commits: null, commitsError: null });
+    } catch {
+      // The write landed; a failed re-read leaves the old copy until Refresh.
+    }
+    void get().refresh();
     return {};
   },
 

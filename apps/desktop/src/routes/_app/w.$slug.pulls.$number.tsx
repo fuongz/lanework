@@ -4,7 +4,7 @@ export const Route = createFileRoute("/_app/w/$slug/pulls/$number")({
   // lands on the same pull request at its new one.
   beforeLoad: ({ params, search }) => {
     throw redirect({
-      to: "/w/$slug/issues/pulls/$number",
+      to: "/w/$slug/inbox/pulls/$number",
       params,
       // The list's tab and state, from the old parent route's search.
       search,

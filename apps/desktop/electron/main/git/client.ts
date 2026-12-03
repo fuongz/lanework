@@ -2,12 +2,16 @@
 // main process only.
 //
 // - A subcommand wherever `gh` has one. `gh api` is used only for what no
-//   subcommand reads: one commit's diff and one file at one commit.
+//   subcommand reaches: one commit's diff, one file at one commit, and a
+//   comment's reactions, viewer rights, edit and delete (GraphQL).
 // - Every argument here is validated before it is built: a repo is a parsed
 //   `RepoRef`, a number is an integer, a sha is hex. Free text (a review, a
 //   comment) goes through stdin, never argv.
 import {
   type CheckState,
+  type CommentMeta,
+  type CommentUpdate,
+  type CommitAgent,
   type CommitDiff,
   type FileText,
   formatRepoRef,
@@ -36,6 +40,9 @@ import {
   type PullStatus,
   type PullsView,
   type PullTimelineItem,
+  REACTIONS,
+  type Reaction,
+  type ReactionCount,
   type RepoRef,
   type ReviewVerdict,
 } from "../../../shared/git";
@@ -462,6 +469,24 @@ function commitAuthor(entry: Record<string, unknown>): string | null {
 }
 
 /**
+ * The coding agents among a commit's authors, by the address their
+ * `Co-Authored-By:` trailer uses (or the login GitHub matched it to).
+ */
+function commitAgents(entry: Record<string, unknown>): CommitAgent[] {
+  const found = new Set<CommitAgent>();
+  for (const raw of list(entry.authors).slice(1)) {
+    const author = record(raw);
+    const email = (str(author?.email) ?? "").toLowerCase();
+    const login = (str(author?.login) ?? "").toLowerCase();
+    if (email === "noreply@anthropic.com" || login === "claude")
+      found.add("claude");
+    else if (email === "noreply@openai.com" || login === "codex")
+      found.add("codex");
+  }
+  return [...found];
+}
+
+/**
  * The commits in a pull request, oldest first.
  *
  * GitHub's order, not sorted here: sorting by date would move a rebased or
@@ -494,6 +519,7 @@ export async function fetchPullCommits(
       shortSha: sha.slice(0, 7),
       subject: str(row.messageHeadline)?.trim() || "(no message)",
       authorLogin: commitAuthor(row),
+      agents: commitAgents(row),
       committedAt: str(row.committedDate) ?? "",
     });
   }
@@ -678,6 +704,58 @@ export async function submitReview(
  *   has a new head, conflicts, or the viewer or repo does not allow the
  *   merge.
  */
+/** A branch name `git` would take, never one `gh` could read as a flag. */
+const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._/-]{1,250}(?<![./])$/;
+
+/**
+ * The repo's branches by name, and which one is the default: what a pull
+ * request's base can be changed to.
+ *
+ * NOTE: Capped at 300 (three pages). A repo with more is read up to there;
+ * the picker filters what it has, and the current base is always offered.
+ */
+export async function listBranches(
+  ref: RepoRef,
+): Promise<{ branches: string[]; defaultBranch: string | null }> {
+  const repo = repoArg(ref);
+  const [names, info] = await Promise.all([
+    gh([
+      "api",
+      `repos/${repo}/branches?per_page=100`,
+      "--paginate",
+      "--jq",
+      ".[].name",
+    ]),
+    ghJson(["repo", "view", repo, "--json", "defaultBranchRef"]),
+  ]);
+  const branches = names
+    .split("\n")
+    .map((name) => name.trim())
+    .filter((name) => BRANCH.test(name))
+    .slice(0, 300);
+  const head = record(record(info)?.defaultBranchRef);
+  return { branches, defaultBranch: str(head?.name) || null };
+}
+
+/** Points an open pull request at another base branch. */
+export async function changeBase(
+  ref: RepoRef,
+  number: number,
+  base: string,
+): Promise<void> {
+  if (!BRANCH.test(base))
+    throw new GitHubError("failed", "That is not a branch name.");
+  await gh([
+    "pr",
+    "edit",
+    String(number),
+    "--repo",
+    repoArg(ref),
+    "--base",
+    base,
+  ]);
+}
+
 export async function mergePull(
   ref: RepoRef,
   number: number,
@@ -929,6 +1007,7 @@ export async function fetchPullActivity(
         actor: str(record(row.author)?.login),
         at: str(row.createdAt) ?? "",
         body: str(row.body) ?? "",
+        ...ghMeta(row, false),
       },
     });
   }
@@ -946,6 +1025,7 @@ export async function fetchPullActivity(
         at: str(row.submittedAt) ?? "",
         verdict: str(row.state),
         body: str(row.body) ?? "",
+        ...ghMeta(row, true),
       },
     });
   }
@@ -990,6 +1070,15 @@ export async function fetchPullActivity(
   // The LAST entries: a long-running pull request's interesting end is the
   // recent one.
   const kept = items.slice(-MAX_TIMELINE_ITEMS);
+  // A review with no note draws as one line with no actions; only words
+  // someone wrote are asked about.
+  await withViewerMeta(
+    kept.filter(
+      (item): item is Extract<PullTimelineItem, CommentMeta> =>
+        item.kind === "comment" ||
+        (item.kind === "review" && item.body.trim() !== ""),
+    ),
+  );
   return {
     number,
     items: [
@@ -1152,7 +1241,8 @@ export async function fetchIssues(ref: RepoRef): Promise<GitHubIssuesView> {
 /**
  * One issue with its body and comments, oldest comment first.
  *
- * Read-only (FE-75/D6a): nothing next to this read writes to GitHub.
+ * The issue is read-only (FE-75/D6a); its comments are written through
+ * {@link reactTo}, {@link editComment} and {@link deleteComment}.
  *
  * @throws {@link GitHubError} when the issue cannot be read.
  */
@@ -1188,10 +1278,289 @@ export async function fetchIssue(
       author: toAuthor(row.author),
       body: str(row.body) ?? "",
       createdAt: str(row.createdAt) ?? "",
-      url: str(row.url) ?? "",
+      ...ghMeta(row, false),
     });
   }
   // Stable sort: equal times keep GitHub's own order.
   comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  await withViewerMeta(comments);
   return { repo: ref, issue, body: str(data.body) ?? "", comments };
+}
+
+/** Whether `value` is one of GitHub's reaction names. */
+function isReaction(value: unknown): value is Reaction {
+  return REACTIONS.includes(value as Reaction);
+}
+
+/**
+ * Reactions from `gh`'s or GraphQL's `reactionGroups`, in picker order.
+ *
+ * `gh` names the count `users.totalCount` and never says who; GraphQL here
+ * asks for `reactors.totalCount` and `viewerHasReacted`. Both are read. A
+ * group nobody used is dropped.
+ */
+function toReactions(value: unknown): ReactionCount[] {
+  const found = new Map<Reaction, ReactionCount>();
+  for (const entry of list(value)) {
+    const row = record(entry);
+    const content = row?.content;
+    if (!row || !isReaction(content)) continue;
+    const count = num(
+      record(row.reactors)?.totalCount ?? record(row.users)?.totalCount,
+    );
+    if (count <= 0) continue;
+    found.set(content, {
+      content,
+      count,
+      viewerReacted: row.viewerHasReacted === true,
+    });
+  }
+  return REACTIONS.flatMap((content) => found.get(content) ?? []);
+}
+
+/**
+ * A comment's meta from what `gh pr view` / `gh issue view` printed.
+ *
+ * The fallback for when the GraphQL read in {@link withViewerMeta} fails:
+ * counts without "you reacted", and rights guessed from `viewerDidAuthor`
+ * (which reviews do not carry).
+ */
+function ghMeta(row: Record<string, unknown>, review: boolean): CommentMeta {
+  const mine = row.viewerDidAuthor === true;
+  return {
+    url: str(row.url) ?? "",
+    reactions: toReactions(row.reactionGroups),
+    viewerCanEdit: mine,
+    viewerCanDelete: !review && mine,
+  };
+}
+
+/** A GitHub node id, as `gh` prints it (`IC_kw…`, `PRR_kw…`). */
+const NODE_ID = /^[A-Za-z0-9_=-]{4,200}$/;
+
+/**
+ * The fields every comment read and write answers with.
+ *
+ * Two kinds only: an `IssueComment` (on an issue or a pull request) and a
+ * `PullRequestReview`. `repository` is what a write is checked against.
+ */
+const COMMENT_FIELDS = `
+  __typename
+  id
+  ... on IssueComment {
+    body url viewerCanUpdate viewerCanDelete
+    repository { nameWithOwner }
+    reactionGroups { content viewerHasReacted reactors { totalCount } }
+  }
+  ... on PullRequestReview {
+    body url viewerCanUpdate
+    repository { nameWithOwner }
+    reactionGroups { content viewerHasReacted reactors { totalCount } }
+  }
+`;
+
+/** One comment node, read by {@link toCommentNode}. */
+interface CommentNode extends CommentUpdate {
+  review: boolean;
+  /** `owner/name`, as GitHub spells it. */
+  repo: string;
+}
+
+/** A GraphQL node as a comment; null for anything else. */
+function toCommentNode(value: unknown): CommentNode | null {
+  const node = record(value);
+  const id = str(node?.id);
+  const type = str(node?.__typename);
+  if (!node || !id) return null;
+  if (type !== "IssueComment" && type !== "PullRequestReview") return null;
+  const review = type === "PullRequestReview";
+  return {
+    id,
+    review,
+    repo: str(record(node.repository)?.nameWithOwner) ?? "",
+    body: str(node.body) ?? "",
+    url: str(node.url) ?? "",
+    reactions: toReactions(node.reactionGroups),
+    viewerCanEdit: node.viewerCanUpdate === true,
+    // GitHub deletes only a pending review; a shown one never is.
+    viewerCanDelete: !review && node.viewerCanDelete === true,
+  };
+}
+
+/**
+ * Run one GraphQL document through `gh api graphql`.
+ *
+ * Query and variables go in on stdin as one JSON body, so a comment's text is
+ * never an argument.
+ *
+ * @returns `data`, the part a caller reads.
+ * @throws {@link GitHubError} when `gh` fails or GraphQL answers errors.
+ */
+async function graphql(
+  query: string,
+  variables: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const out = record(
+    await ghJson(["api", "graphql", "--input", "-"], {
+      input: JSON.stringify({ query, variables }),
+    }),
+  );
+  const data = record(out?.data);
+  if (!data)
+    throw new GitHubError("failed", "The GitHub CLI returned unreadable data.");
+  return data;
+}
+
+/**
+ * Fill in what `gh`'s own fields cannot say: whether the viewer reacted, may
+ * edit or may delete, and a review's link. Changes `items` in place.
+ *
+ * - One `nodes` query per hundred comments, GitHub's cap per call.
+ * - ⚠️ Best effort. A failure keeps {@link ghMeta}'s guess: a page that
+ *   cannot show "you reacted" still shows the comments.
+ */
+async function withViewerMeta(
+  items: ({ id: string } & CommentMeta)[],
+): Promise<void> {
+  for (let start = 0; start < items.length; start += 100) {
+    const batch = items.slice(start, start + 100);
+    try {
+      const data = await graphql(
+        `query($ids: [ID!]!) { nodes(ids: $ids) { ${COMMENT_FIELDS} } }`,
+        { ids: batch.map((item) => item.id) },
+      );
+      const byId = new Map<string, CommentNode>();
+      for (const entry of list(data.nodes)) {
+        const node = toCommentNode(entry);
+        if (node) byId.set(node.id, node);
+      }
+      for (const item of batch) {
+        const node = byId.get(item.id);
+        if (!node) continue;
+        item.url = node.url || item.url;
+        item.reactions = node.reactions;
+        item.viewerCanEdit = node.viewerCanEdit;
+        item.viewerCanDelete = node.viewerCanDelete;
+      }
+    } catch {
+      return;
+    }
+  }
+}
+
+/** The fields of a {@link CommentNode} a renderer may see. */
+function toUpdate(node: CommentNode): CommentUpdate {
+  const { review: _review, repo: _repo, ...update } = node;
+  return update;
+}
+
+/**
+ * Read one comment and check it is in `ref`.
+ *
+ * NOTE: Every write starts here. The renderer names a node id, and an id
+ * names a comment anywhere the login can reach; the project's repo is the
+ * only one a write here may touch.
+ *
+ * @throws {@link GitHubError} when the id is malformed, gone, not a comment
+ *   or in another repo.
+ */
+async function commentIn(ref: RepoRef, id: string): Promise<CommentNode> {
+  if (!NODE_ID.test(id))
+    throw new GitHubError("failed", "That is not a GitHub comment.");
+  const data = await graphql(
+    `query($id: ID!) { node(id: $id) { ${COMMENT_FIELDS} } }`,
+    { id },
+  );
+  const node = toCommentNode(data.node);
+  if (!node)
+    throw new GitHubError("not-found", "That comment no longer exists.");
+  if (!same(node.repo, repoArg(ref)))
+    throw new GitHubError(
+      "forbidden",
+      "That comment is not in this project's repository.",
+    );
+  return node;
+}
+
+/**
+ * Add or take back the viewer's reaction on a comment or a review.
+ *
+ * @returns The comment after the write, read in the same request.
+ * @throws {@link GitHubError} when the comment is not in `ref` or `gh` fails.
+ */
+export async function reactTo(
+  ref: RepoRef,
+  id: string,
+  content: Reaction,
+  on: boolean,
+): Promise<CommentUpdate> {
+  if (!isReaction(content))
+    throw new GitHubError("failed", "That is not a GitHub reaction.");
+  await commentIn(ref, id);
+  const field = on ? "addReaction" : "removeReaction";
+  const data = await graphql(
+    `mutation($id: ID!, $content: ReactionContent!) {
+      ${field}(input: { subjectId: $id, content: $content }) {
+        subject { ${COMMENT_FIELDS} }
+      }
+    }`,
+    { id, content },
+  );
+  const node = toCommentNode(record(data[field])?.subject);
+  if (!node)
+    throw new GitHubError("failed", "The GitHub CLI returned unreadable data.");
+  return toUpdate(node);
+}
+
+/**
+ * Replace the text of a comment or of a submitted review.
+ *
+ * @throws {@link GitHubError} when the text is empty, the comment is not in
+ *   `ref`, or `gh` fails (including when the login may not edit it).
+ */
+export async function editComment(
+  ref: RepoRef,
+  id: string,
+  body: string,
+): Promise<CommentUpdate> {
+  const text = body.trim();
+  if (!text)
+    throw new GitHubError("failed", "A comment needs something in it.");
+  const target = await commentIn(ref, id);
+  const [field, input, result] = target.review
+    ? ["updatePullRequestReview", "pullRequestReviewId", "pullRequestReview"]
+    : ["updateIssueComment", "id", "issueComment"];
+  const data = await graphql(
+    `mutation($id: ID!, $body: String!) {
+      ${field}(input: { ${input}: $id, body: $body }) {
+        ${result} { ${COMMENT_FIELDS} }
+      }
+    }`,
+    { id, body: text },
+  );
+  const node = toCommentNode(record(data[field])?.[result]);
+  if (!node)
+    throw new GitHubError("failed", "The GitHub CLI returned unreadable data.");
+  return toUpdate(node);
+}
+
+/**
+ * Delete a comment on an issue or a pull request.
+ *
+ * @throws {@link GitHubError} for a review (GitHub deletes only pending
+ *   ones), a comment outside `ref`, or a `gh` failure.
+ */
+export async function deleteComment(ref: RepoRef, id: string): Promise<void> {
+  const target = await commentIn(ref, id);
+  if (target.review)
+    throw new GitHubError(
+      "forbidden",
+      "A submitted review cannot be deleted. Edit its text instead.",
+    );
+  await graphql(
+    `mutation($id: ID!) {
+      deleteIssueComment(input: { id: $id }) { clientMutationId }
+    }`,
+    { id },
+  );
 }
