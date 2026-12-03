@@ -1,15 +1,19 @@
-import { RefreshIcon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { useMatch, useParams } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
-import { SplitSkeleton } from "#/components/shared/loading/skeletons";
-import { WindowTitlebar } from "#/components/shared/navigation/window-titlebar";
+import {
+  DocumentSkeleton,
+  ListSkeleton,
+} from "#/components/shared/loading/skeletons";
+import { SourceHeader } from "#/components/shared/navigation/source-tabs";
+import {
+  WINDOW_TITLE,
+  WindowTitlebar,
+} from "#/components/shared/navigation/window-titlebar";
 import {
   HeldReadAction,
   RepoEmpty,
   RepoMessage,
 } from "#/components/shared/repo/repo-empty";
-import { Button } from "#/components/ui/button";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -20,42 +24,27 @@ import { cn } from "#/lib/utils";
 import { type GitTab, useGitView } from "#/stores/git-view";
 import { useWorktree } from "#/stores/worktree";
 import { ChangesDiff } from "./changes-diff";
-import { ChangesActions, ChangesList } from "./changes-list";
+import { ChangesActions, ChangesHeader, ChangesList } from "./changes-list";
 import { CommitBox } from "./commit-box";
 import { CommitDetail } from "./commit-detail";
-import {
-  GIT_PANEL_ID,
-  GIT_TAB_ID,
-  GitTabs,
-  useGitTabKeys,
-  useGitTabNavigate,
-} from "./git-tabs";
+import { GitTabs, useGitTabNavigate } from "./git-tabs";
 import { HistoryEmpty } from "./history-empty";
-import { HistoryList } from "./history-list";
+import { HistoryList, HistoryRefresh } from "./history-list";
 
-/** History's Refresh, at the right end of the title bar. */
-function HistoryActions({ slug }: { slug: string }) {
-  const refresh = useWorktree((state) => state.refresh);
-  const openHistory = useWorktree((state) => state.openHistory);
-  const loading = useWorktree((state) => state.historyLoading);
+/**
+ * The History pane's header: the open commit's subject, as a pull request's
+ * header holds its title. "History" until a commit is read.
+ */
+function HistoryTitlebar({ sha }: { sha: string | null }) {
+  const commit = useWorktree((state) => state.commit?.commit ?? null);
+  const subject =
+    sha && commit?.sha.startsWith(sha.slice(0, 7)) ? commit.subject : null;
   return (
-    <div className="ml-auto flex items-center gap-2">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Refresh history"
-        title="Refresh"
-        disabled={loading}
-        onClick={() => void refresh().then(() => openHistory(slug))}
-      >
-        <HugeiconsIcon
-          icon={RefreshIcon}
-          strokeWidth={1.8}
-          aria-hidden="true"
-          className={loading ? "animate-spin" : undefined}
-        />
-      </Button>
-    </div>
+    <WindowTitlebar className="border-b">
+      <h1 className={WINDOW_TITLE} title={subject ?? undefined}>
+        {subject ?? "History"}
+      </h1>
+    </WindowTitlebar>
   );
 }
 
@@ -68,12 +57,20 @@ function HistoryActions({ slug }: { slug: string }) {
  * (and the list shows its skeleton) before that emptied page is painted as
  * "No commits yet".
  */
-function HistoryColumn({ slug, shown }: { slug: string; shown: boolean }) {
+function HistoryColumn({
+  slug,
+  shown,
+  query,
+}: {
+  slug: string;
+  shown: boolean;
+  query: string;
+}) {
   const openHistory = useWorktree((state) => state.openHistory);
   useLayoutEffect(() => {
     if (shown) void openHistory(slug);
   }, [openHistory, slug, shown]);
-  return <HistoryList />;
+  return <HistoryList query={query} />;
 }
 
 /**
@@ -88,9 +85,8 @@ function Shown({
 }: {
   shown: boolean;
   children: ReactNode;
-  id?: string;
-  role?: "tabpanel";
-  "aria-labelledby"?: string;
+  role?: "group";
+  "aria-label"?: string;
 }) {
   return (
     <div
@@ -112,7 +108,8 @@ function Shown({
  *   link from before the merge still lands.
  * - One split for both tabs (D11): the column on the left (the changed
  *   files and the commit box, or the commit list), the diff or the commit on
- *   the right.
+ *   the right. Organised as Inbox is: the tabs head the column, and the pane
+ *   has its own header.
  * - A tab is mounted on its first visit and then kept, hidden, while the
  *   other is shown (D9).
  *
@@ -146,7 +143,6 @@ export function GitLayout() {
   const historySha = tab === "history" ? urlSha : lastSha;
 
   const go = useGitTabNavigate(slug);
-  useGitTabKeys(go);
 
   const [seen, setSeen] = useState<Record<GitTab, boolean>>({
     changes: tab === "changes",
@@ -173,28 +169,85 @@ export function GitLayout() {
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
 
+  // History's search. Kept here, not in the list, because the box sits in
+  // the column's header with the tabs, as Inbox's does; keyed by the
+  // repository so another one opens unfiltered.
+  const [search, setSearch] = useState({ slug, value: "" });
+  const query = search.slug === slug ? search.value : "";
+  const commits = useWorktree((state) => state.history.length);
+
   const files = state?.kind === "ready" ? state.files : [];
 
-  // The title bar is drawn in every state, so the tabs and Refresh are there
-  // while the repository is read, and when the folder is not one.
-  const title = (
-    <WindowTitlebar className="border-b">
-      <GitTabs slug={slug} tab={tab} changed={files.length} go={go} />
-      {tab === "changes" ? (
-        <ChangesActions files={files} />
-      ) : (
-        <HistoryActions slug={slug} />
-      )}
-    </WindowTitlebar>
+  // NOTE: No header across both panels, as Inbox has none. The list column
+  // starts with the tabs (the header Inbox's lists share, so the two screens
+  // match to the pixel), and the pane heads itself as a pull request does.
+  // The column's header is drawn in every state, so the tabs are there while
+  // the repository is read, and when the folder is not one.
+  const header = (
+    <SourceHeader
+      slug={slug}
+      tabs={<GitTabs tab={tab} changed={files.length} go={go} />}
+      // Only over a list to search, as `HistoryList` drew it before.
+      search={
+        tab === "history" && state?.kind === "ready" && commits > 0
+          ? {
+              query,
+              onQuery: (value) => setSearch({ slug, value }),
+              label: "Search commits",
+            }
+          : undefined
+      }
+      actions={<HistoryRefresh />}
+    />
+  );
+
+  /** The two panels, in every state: the column under its header, and the pane. */
+  const split = (list: ReactNode, pane: ReactNode) => (
+    <ResizablePanelGroup
+      id="lanework:git"
+      defaultLayout={defaultLayout}
+      onLayoutChanged={onLayoutChanged}
+    >
+      <ResizablePanel
+        id="list"
+        defaultSize="280px"
+        minSize="15%"
+        maxSize="45%"
+        groupResizeBehavior="preserve-pixel-size"
+      >
+        <aside
+          aria-label="Commits"
+          className="bg-background flex h-full min-h-0 flex-col"
+        >
+          {header}
+          {list}
+        </aside>
+      </ResizablePanel>
+      <ResizableHandle aria-label="Resize Git column" />
+      <ResizablePanel id="pane" minSize="40%">
+        <div className="flex h-full min-h-0">{pane}</div>
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  );
+
+  // Until there is a repository to show, the pane is headed by the tab's
+  // name, as Inbox's pane is by "Pull requests" before one is open.
+  const placeholderPane = (body: ReactNode) => (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <WindowTitlebar className="border-b">
+        <h1 className={WINDOW_TITLE}>
+          {tab === "history" ? "History" : "Changes"}
+        </h1>
+      </WindowTitlebar>
+      {body}
+    </div>
   );
 
   if (!state)
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {title}
-        {/* Under the header, the rest of the page fills what is left. */}
-        <div className="flex min-h-0 flex-1 flex-col">
-          {error ? (
+    return error
+      ? split(
+          null,
+          placeholderPane(
             <RepoMessage
               title="The repository could not be read"
               description={error}
@@ -207,113 +260,78 @@ export function GitLayout() {
                   if (tab === "history") await openHistory(slug);
                 }}
               />
-            </RepoMessage>
+            </RepoMessage>,
+          ),
+        )
+      : split(
+          <ListSkeleton
+            label="Reading the repository"
+            lines={tab === "history" ? 2 : 1}
+            rows={tab === "history" ? 7 : 14}
+          />,
+          placeholderPane(
+            <DocumentSkeleton label="Reading the repository" code />,
+          ),
+        );
+  if (state.kind !== "ready")
+    return split(null, placeholderPane(<RepoEmpty state={state} />));
+
+  return split(
+    <>
+      {seen.changes && (
+        <Shown shown={tab === "changes"} role="group" aria-label="Changes">
+          <ChangesHeader files={files} />
+          {files.length ? (
+            <ChangesList files={files} />
           ) : (
-            <SplitSkeleton
-              label="Reading the repository"
-              lines={tab === "history" ? 2 : 1}
+            <div className="flex min-h-0 flex-1">
+              <RepoMessage
+                title="No changes"
+                description="The working tree matches the last commit."
+              />
+            </div>
+          )}
+          <CommitBox
+            files={files}
+            branch={state.branch}
+            head={state.head}
+            remotes={state.remotes}
+          />
+        </Shown>
+      )}
+      {seen.history && (
+        <Shown shown={tab === "history"} role="group" aria-label="History">
+          <HistoryColumn slug={slug} shown={tab === "history"} query={query} />
+        </Shown>
+      )}
+    </>,
+    <>
+      {seen.changes && (
+        <Shown shown={tab === "changes"}>
+          <WindowTitlebar className="border-b">
+            <h1 className={WINDOW_TITLE}>Changes</h1>
+            <ChangesActions files={files} />
+          </WindowTitlebar>
+          {files.length ? (
+            <ChangesDiff slug={slug} files={files} />
+          ) : (
+            <RepoMessage
+              title="Nothing to review"
+              description="Edit a file in this repository and its diff appears here."
             />
           )}
-        </div>
-      </div>
-    );
-  if (state.kind !== "ready")
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {title}
-        {/* Under the header, the rest of the page fills what is left. */}
-        <div className="flex min-h-0 flex-1 flex-col">
-          <RepoEmpty state={state} />
-        </div>
-      </div>
-    );
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {title}
-      {/* Under the header, the rest of the page fills what is left. */}
-      <div className="flex min-h-0 flex-1 flex-col">
-        <ResizablePanelGroup
-          id="lanework:git"
-          defaultLayout={defaultLayout}
-          onLayoutChanged={onLayoutChanged}
-        >
-          <ResizablePanel
-            id="list"
-            defaultSize="280px"
-            minSize="15%"
-            maxSize="45%"
-            groupResizeBehavior="preserve-pixel-size"
-          >
-            <aside
-              aria-label="Commits"
-              className="bg-background flex h-full min-h-0 flex-col"
-            >
-              {seen.changes && (
-                <Shown
-                  shown={tab === "changes"}
-                  role="tabpanel"
-                  id={GIT_PANEL_ID("changes")}
-                  aria-labelledby={GIT_TAB_ID("changes")}
-                >
-                  {files.length ? (
-                    <ChangesList files={files} />
-                  ) : (
-                    <div className="flex min-h-0 flex-1">
-                      <RepoMessage
-                        title="No changes"
-                        description="The working tree matches the last commit."
-                      />
-                    </div>
-                  )}
-                  <CommitBox
-                    files={files}
-                    branch={state.branch}
-                    head={state.head}
-                    remotes={state.remotes}
-                  />
-                </Shown>
-              )}
-              {seen.history && (
-                <Shown
-                  shown={tab === "history"}
-                  role="tabpanel"
-                  id={GIT_PANEL_ID("history")}
-                  aria-labelledby={GIT_TAB_ID("history")}
-                >
-                  <HistoryColumn slug={slug} shown={tab === "history"} />
-                </Shown>
-              )}
-            </aside>
-          </ResizablePanel>
-          <ResizableHandle aria-label="Resize Git column" />
-          <ResizablePanel id="pane" minSize="40%">
-            <div className="flex h-full min-h-0">
-              {seen.changes && (
-                <Shown shown={tab === "changes"}>
-                  {files.length ? (
-                    <ChangesDiff slug={slug} files={files} />
-                  ) : (
-                    <RepoMessage
-                      title="Nothing to review"
-                      description="Edit a file in this repository and its diff appears here."
-                    />
-                  )}
-                </Shown>
-              )}
-              {seen.history && (
-                <Shown shown={tab === "history"}>
-                  {historySha ? (
-                    <CommitDetail slug={slug} sha={historySha} />
-                  ) : (
-                    <HistoryEmpty />
-                  )}
-                </Shown>
-              )}
-            </div>
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      </div>
-    </div>
+        </Shown>
+      )}
+      {seen.history && (
+        <Shown shown={tab === "history"}>
+          <HistoryTitlebar sha={historySha} />
+          {historySha ? (
+            <CommitDetail slug={slug} sha={historySha} />
+          ) : (
+            <HistoryEmpty />
+          )}
+        </Shown>
+      )}
+    </>,
   );
 }

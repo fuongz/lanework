@@ -41,8 +41,9 @@ function SourceTabs({ slug, value }: { slug: string; value: Source }) {
 }
 
 /**
- * The top of a list column: Inbox's tabs when it has them, then the search box
- * and whatever acts on the list beside it.
+ * The top of a list column: Inbox's tabs when it has them (or another
+ * screen's, such as Commits' Changes/History), then the search box and
+ * whatever acts on the list beside it.
  *
  * NOTE: One component for every list, not copies that look alike. Switching
  * Inbox's tab swaps the screen under this header, and any pixel the two
@@ -51,6 +52,7 @@ function SourceTabs({ slug, value }: { slug: string; value: Source }) {
 export function SourceHeader({
   slug,
   tab,
+  tabs,
   search,
   actions,
   children,
@@ -58,6 +60,11 @@ export function SourceHeader({
   slug: string;
   /** Inbox's tab on screen; Issues, the board's cards only, has none. */
   tab?: Source;
+  /**
+   * Another screen's tabs, drawn where Inbox's are, so a screen with tabs of
+   * its own heads its list exactly as Inbox does.
+   */
+  tabs?: ReactNode;
   /** The search box, or nothing while there is no list to search. */
   search?: {
     query: string;
@@ -72,6 +79,7 @@ export function SourceHeader({
   return (
     <div className="flex shrink-0 flex-col gap-1.5 px-2 pt-2 pb-2">
       {tab && <SourceTabs slug={slug} value={tab} />}
+      {tabs}
       {search && (
         <ListSearch
           query={search.query}

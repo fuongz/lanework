@@ -387,20 +387,6 @@ export const KEYBINDINGS: Keybinding[] = [
     where: "files-tree.tsx",
   },
   {
-    command: "Commits: Show Changes",
-    standard: true,
-    keys: ["⇧⌘1"],
-    when: "Commits view, terminal not focused",
-    where: "git-tabs.tsx",
-  },
-  {
-    command: "Commits: Show History",
-    standard: true,
-    keys: ["⇧⌘2"],
-    when: "Commits view, terminal not focused",
-    where: "git-tabs.tsx",
-  },
-  {
     command: "Commits: Previous or Next Tab",
     standard: true,
     keys: ["←", "→"],

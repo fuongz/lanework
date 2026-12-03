@@ -9,6 +9,8 @@ interface SegmentOption<T extends string> {
   value: T;
   label: string;
   icon?: IconSvgElement;
+  /** A small count after the label (Changes' file count); none when absent. */
+  badge?: number;
 }
 
 /**
@@ -107,6 +109,11 @@ export function SegmentedControl<T extends string>({
               />
             )}
             <span className="relative">{option.label}</span>
+            {option.badge ? (
+              <span className="bg-foreground/[0.08] text-muted-foreground relative rounded-full px-1.5 text-[11px] leading-4 tabular-nums">
+                {option.badge}
+              </span>
+            ) : null}
           </button>
         );
       })}

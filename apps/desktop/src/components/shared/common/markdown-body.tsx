@@ -610,22 +610,65 @@ export function MarkdownBody({
   );
 }
 
+/**
+ * A read-only task box. A plain span rather than the ui Checkbox: it is never
+ * focusable or clickable, and the mt nudges it to the first line's cap height.
+ */
+function TaskBox({ checked }: { checked: boolean }) {
+  return (
+    <span
+      role="img"
+      aria-label={checked ? "Done" : "Not done"}
+      className={cn(
+        "mt-[3px] flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border",
+        checked
+          ? "border-foreground bg-foreground text-background"
+          : "border-border",
+      )}
+    >
+      {checked && <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} />}
+    </span>
+  );
+}
+
 /** A list, with the lists nested under its items drawn inside them. */
 function ListView({ list, chat }: { list: ListBlock; chat: boolean }) {
   const Tag = list.ordered ? "ol" : "ul";
+  // Like GitHub, a list made only of tasks drops its indent and bullets.
+  const allTasks = list.items.every((item) => item.checked !== undefined);
   return (
     <Tag
       start={list.ordered && list.start !== 1 ? list.start : undefined}
-      className={`flex flex-col ${chat ? "gap-1.5 pl-6" : "gap-1 pl-5"} ${list.ordered ? "list-decimal" : "list-disc"}`}
+      className={`flex flex-col ${chat ? "gap-1.5" : "gap-1"} ${allTasks ? "" : chat ? "pl-6" : "pl-5"} ${list.ordered ? "list-decimal" : "list-disc"}`}
     >
       {list.items.map((item, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
-        <li key={index}>
-          <Spans spans={item.spans} />
-          {item.children && (
-            <div className={chat ? "mt-1.5" : "mt-1"}>
-              <ListView list={item.children} chat={chat} />
+        <li
+          // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
+          key={index}
+          className={cn(
+            item.checked !== undefined && "flex list-none items-start gap-2",
+          )}
+        >
+          {item.checked !== undefined && <TaskBox checked={item.checked} />}
+          {item.checked !== undefined ? (
+            // The box sits beside the text and its nested list, so wrap both.
+            <div className="min-w-0 flex-1">
+              <Spans spans={item.spans} />
+              {item.children && (
+                <div className={chat ? "mt-1.5" : "mt-1"}>
+                  <ListView list={item.children} chat={chat} />
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              <Spans spans={item.spans} />
+              {item.children && (
+                <div className={chat ? "mt-1.5" : "mt-1"}>
+                  <ListView list={item.children} chat={chat} />
+                </div>
+              )}
+            </>
           )}
         </li>
       ))}

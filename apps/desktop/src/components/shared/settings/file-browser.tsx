@@ -1,19 +1,10 @@
-// The Files screen's pieces for Settings pages that browse files that are
-// not a working tree (Skills, a project's skills, Config files): the
-// breadcrumb in the page's header, the tree in the sidebar beside the open files as
-// tabs, each with its path above it.
-//
-// Drawn the way `files-layout.tsx`, `files-tree.tsx` and `FileTabs` draw
-// them, but not built on them: those read the worktree store and the git
-// status of one project, and these files belong to no repository.
-import { Search01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import type {
   FileTreeDirectoryHandle,
   FileTreeItemHandle,
 } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ListSearch } from "#/components/shared/common/list-search";
 import {
   FILE_TREE_ICONS,
   FileTypeIcon,
@@ -24,11 +15,6 @@ import {
   FOLDER_ICON_CSS,
   treeHostStyle,
 } from "#/components/shared/diff/tree-style";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "#/components/ui/input-group";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -215,25 +201,13 @@ export function FileBrowserTree({
   const count = entries.length;
   return (
     <>
-      <div className="shrink-0 px-2 pt-2 pb-1.5">
-        <InputGroup>
-          <InputGroupAddon>
-            <HugeiconsIcon
-              icon={Search01Icon}
-              className="size-3.5"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          </InputGroupAddon>
-          <InputGroupInput
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Filter ${count.toLocaleString()} ${count === 1 ? noun : `${noun}s`}…`}
-            aria-label={`Filter ${noun}s`}
-            className="text-xs"
-          />
-        </InputGroup>
-      </div>
+      <ListSearch
+        query={query}
+        onQuery={setQuery}
+        label={`Filter ${noun}s`}
+        placeholder={`Filter ${count.toLocaleString()} ${count === 1 ? noun : `${noun}s`}…`}
+        className="shrink-0 px-2 pt-2 pb-1.5"
+      />
       <FileTree
         model={model}
         className="min-h-0 flex-1"

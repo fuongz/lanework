@@ -1,13 +1,17 @@
 import {
   Clock01Icon,
   GitCommitIcon,
-  Search01Icon,
+  RefreshIcon,
   SquareArrowUp02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams } from "@tanstack/react-router";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { AccountOrb } from "#/components/shared/common/account-orb";
+import {
+  LIST_ACTION,
+  LIST_ACTION_ICON,
+} from "#/components/shared/common/list-search";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
   HeldReadAction,
@@ -20,12 +24,8 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "#/components/ui/empty";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "#/components/ui/input-group";
 import { relativeTime } from "#/lib/relative-time";
+import { cn } from "#/lib/utils";
 import { useWorktree } from "#/stores/worktree";
 
 /**
@@ -39,8 +39,11 @@ import { useWorktree } from "#/stores/worktree";
  * NOTE: The mark beside an author is an orb seeded by their email, not a
  * Gravatar. It is drawn from nothing but the commit, so opening History sends
  * no request anywhere about who wrote this repository.
+ *
+ * The search box is not drawn here: it sits in the column's header with the
+ * tabs (`GitLayout`), as Inbox's does, and its query comes in as a prop.
  */
-export function HistoryList() {
+export function HistoryList({ query }: { query: string }) {
   const { slug } = useParams({ from: "/_app/w/$slug/_git" });
   const commits = useWorktree((state) => state.history);
   const more = useWorktree((state) => state.historyMore);
@@ -52,8 +55,6 @@ export function HistoryList() {
   const refresh = useWorktree((state) => state.refresh);
   const askAgain = useWorktree((state) => state.askAgain);
   const sentinel = useRef<HTMLDivElement>(null);
-  const [search, setSearch] = useState({ slug, value: "" });
-  const query = search.slug === slug ? search.value : "";
   const needle = query.trim().toLowerCase();
   const visible = needle
     ? commits.filter((commit) =>
@@ -71,10 +72,6 @@ export function HistoryList() {
     month: "long",
     year: "numeric",
   });
-
-  useEffect(() => {
-    setSearch({ slug, value: "" });
-  }, [slug]);
 
   useEffect(() => {
     const node = sentinel.current;
@@ -113,39 +110,6 @@ export function HistoryList() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1.5">
-        <InputGroup>
-          <InputGroupAddon>
-            <HugeiconsIcon
-              icon={Search01Icon}
-              className="size-3.5"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            aria-label="Search commits"
-            placeholder="Search commits…"
-            className="text-xs"
-            value={query}
-            onChange={(event) => setSearch({ slug, value: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setSearch({ slug, value: "" });
-            }}
-          />
-        </InputGroup>
-        {query && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="shrink-0"
-            onClick={() => setSearch({ slug, value: "" })}
-          >
-            Clear
-          </Button>
-        )}
-      </div>
       <nav
         aria-label="Commits"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 pb-1.5"
@@ -255,5 +219,34 @@ export function HistoryList() {
         )}
       </nav>
     </div>
+  );
+}
+
+/**
+ * History's Refresh, beside the search box in the column's header, as Inbox
+ * keeps its Refresh beside its list's search.
+ */
+export function HistoryRefresh() {
+  const { slug } = useParams({ from: "/_app/w/$slug/_git" });
+  const refresh = useWorktree((state) => state.refresh);
+  const openHistory = useWorktree((state) => state.openHistory);
+  const loading = useWorktree((state) => state.historyLoading);
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Refresh history"
+      title="Refresh"
+      disabled={loading}
+      onClick={() => void refresh().then(() => openHistory(slug))}
+      className={LIST_ACTION}
+    >
+      <HugeiconsIcon
+        icon={RefreshIcon}
+        strokeWidth={1.8}
+        aria-hidden="true"
+        className={cn(LIST_ACTION_ICON, loading && "animate-spin")}
+      />
+    </Button>
   );
 }

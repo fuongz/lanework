@@ -349,7 +349,10 @@ test("Changes stages and commits, and History shows the commit", async () => {
     );
     await page.getByRole("button", { name: "Keep" }).click();
 
-    await page.getByRole("link", { name: "History" }).click();
+    await page
+      .getByRole("group", { name: "Commits" })
+      .getByRole("button", { name: "History" })
+      .click();
     await page.getByRole("link", { name: /feat: route B/ }).click();
     await expect(page.getByRole("button", { name: "Commit SHA" })).toBeVisible({
       timeout: 15_000,
@@ -507,7 +510,10 @@ test("switching projects never shows the last one's history, and a return is ins
     });
 
     await switchTo("Beta");
-    await page.getByRole("link", { name: "History" }).click();
+    await page
+      .getByRole("group", { name: "Commits" })
+      .getByRole("button", { name: "History" })
+      .click();
     await expect(
       page.getByRole("link", { name: /feat: only in beta/ }),
     ).toBeVisible({ timeout: 15_000 });
@@ -667,7 +673,7 @@ test("a long branch name truncates instead of scrolling the rail sideways", asyn
   const { page, cleanup } = await open(repo);
   try {
     await page.goto("app://lanework/w/alpha/issues");
-    const nav = page.getByRole("navigation", { name: "Repository" });
+    const nav = page.getByRole("navigation", { name: "Project" });
     await expect(
       nav.getByRole("button", {
         name: /^Switch branch — currently feat\/meta/,

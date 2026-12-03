@@ -17,7 +17,6 @@
 import {
   ArrowDown01Icon,
   ArrowRight01Icon,
-  ArrowUp01Icon,
   Folder01Icon,
   FolderOpenIcon,
   RefreshIcon,
@@ -33,6 +32,10 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  LIST_ACTION,
+  LIST_ACTION_ICON,
+} from "#/components/shared/common/list-search";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import { splitPath } from "#/components/shared/diff/diff-file-header";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
@@ -52,6 +55,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { cn } from "#/lib/utils";
 import { type DiffStyle, useWorktree } from "#/stores/worktree";
 import { isFolderEntry, type WorktreeFile } from "../../../../shared/worktree";
 import { ChangeAgents } from "./change-agents";
@@ -350,58 +354,72 @@ function SectionRow({
 }
 
 /**
- * The Changes tab's controls, at the right end of the window's title bar
- * (FE-130/D11): how the diff is drawn and walked, and Refresh.
+ * The Changes tab's controls, at the right end of the diff pane's own header
+ * (FE-130/D11): how the diff is drawn.
  *
- * Drawn by `GitLayout` while the Changes tab is shown, in every state, so
- * Refresh is there when nothing changed and while the repository is read.
- * Stage All is the select-all box at the top of the list now.
+ * Nothing while there is no diff to draw. Refresh is in the list's header
+ * row ({@link ChangesHeader}), beside what it reads, as Inbox keeps its
+ * Refresh beside the list's search box. Stage All is the select-all box in
+ * that row.
  */
 export function ChangesActions({ files }: { files: WorktreeFile[] }) {
-  const refresh = useWorktree((state) => state.refresh);
-  const loading = useWorktree((state) => state.loading);
-
+  if (!files.length) return null;
   return (
-    <div className="ml-auto flex min-w-0 items-center gap-2">
-      {files.length > 0 && <ChangesDiffControls files={files} />}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Refresh changes"
-        title="Refresh"
-        disabled={loading}
-        onClick={() => void refresh()}
-      >
-        <HugeiconsIcon
-          icon={RefreshIcon}
-          strokeWidth={1.8}
-          aria-hidden="true"
-          className={loading ? "animate-spin" : undefined}
-        />
-      </Button>
+    <div className="window-no-drag ml-auto flex min-w-0 items-center gap-2">
+      <ChangesDiffControls />
     </div>
   );
 }
 
 /**
- * The list's first row: every changed file at once (FE-130/D11).
+ * The list's first row: every changed file at once (FE-130/D11), and Refresh.
  *
  * The box sits in the same column as each file's own, so it reads as the
- * box for all of them, the way GitHub Desktop has it.
+ * box for all of them, the way GitHub Desktop has it; Refresh goes before the
+ * counts so it does not push the box out of that column.
+ *
+ * Drawn by `GitLayout` while the Changes tab is shown, also when nothing
+ * changed, so Refresh is there then too.
  */
-function ChangesHeader({ files }: { files: WorktreeFile[] }) {
+export function ChangesHeader({ files }: { files: WorktreeFile[] }) {
+  const refresh = useWorktree((state) => state.refresh);
+  const loading = useWorktree((state) => state.loading);
   const additions = files.reduce((sum, file) => sum + file.additions, 0);
   const deletions = files.reduce((sum, file) => sum + file.deletions, 0);
   const count = fileCount(files);
   const label =
-    count === 1 ? "1 changed file" : `${count.toLocaleString()} changed files`;
+    count === 0
+      ? "No changed files"
+      : count === 1
+        ? "1 changed file"
+        : `${count.toLocaleString()} changed files`;
   return (
-    <div className="border-sidebar-border flex h-8 shrink-0 items-center gap-2 border-b pr-2.5 pl-3">
+    <div className="flex h-8 shrink-0 items-center gap-2 pr-2.5 pl-3">
       <span className="min-w-0 flex-1 truncate text-xs font-medium">
         {label}
       </span>
-      <Counts additions={additions} deletions={deletions} />
-      <StageBox files={files} label="all changed files" />
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Refresh changes"
+        title="Refresh"
+        disabled={loading}
+        onClick={() => void refresh()}
+        className={LIST_ACTION}
+      >
+        <HugeiconsIcon
+          icon={RefreshIcon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+          className={cn(LIST_ACTION_ICON, loading && "animate-spin")}
+        />
+      </Button>
+      {count > 0 && (
+        <>
+          <Counts additions={additions} deletions={deletions} />
+          <StageBox files={files} label="all changed files" />
+        </>
+      )}
     </div>
   );
 }
@@ -469,7 +487,6 @@ export function ChangesList({ files }: { files: WorktreeFile[] }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ChangesHeader files={files} />
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
         <div className="relative" style={{ height: rows.length * ROW }}>
           <div
@@ -489,7 +506,9 @@ export function ChangesList({ files }: { files: WorktreeFile[] }) {
                     }
                   />
                 );
-              const pad = 6 + row.depth * INDENT;
+              // One level in from the Tracked and Untracked headers, so a
+              // file at the root reads as theirs, not as a header's sibling.
+              const pad = 6 + (row.depth + 1) * INDENT;
               if (row.kind === "folder") {
                 const key = `${row.section}:${row.folder.path}`;
                 return (
@@ -522,92 +541,27 @@ export function ChangesList({ files }: { files: WorktreeFile[] }) {
 }
 
 /**
- * How the diff beside the list is drawn and walked.
+ * How the diff beside the list is drawn: Split or Unified.
  *
- * Split/Unified, the previous and next file, and staging the one in view.
- * Drawn in the window's title bar by {@link ChangesActions}; the +/− is in
- * the list's header row, so the diff carries no strip of its own.
+ * Nothing else: stepping between files and staging live in the list, by
+ * each file's row and box. Drawn in the diff pane's header by
+ * {@link ChangesActions}; the +/− is in the list's header row, so the diff carries no strip of its own.
  *
  * Unified by default, with Split one click away: the owner's call, over
  * FE-22/D4's Split. The choice is remembered per viewer (`readStyle`).
  */
-function ChangesDiffControls({ files }: { files: WorktreeFile[] }) {
+function ChangesDiffControls() {
   const diffStyle = useWorktree((state) => state.diffStyle);
   const setDiffStyle = useWorktree((state) => state.setDiffStyle);
-  const focus = useWorktree((state) => state.focus);
-  const focusFile = useWorktree((state) => state.focusFile);
-  const stage = useWorktree((state) => state.stage);
-  const unstage = useWorktree((state) => state.unstage);
-  const busy = useWorktree((state) => state.busy);
-
-  // A folder listed as one row has no diff to step to.
-  const diffed = useMemo(
-    () => files.filter((file) => !isFolderEntry(file)),
-    [files],
-  );
-  const current = focus
-    ? diffed.find((file) => file.path === focus.path)
-    : undefined;
-  const index = current ? diffed.indexOf(current) : -1;
-  const step = (delta: number) => {
-    if (!diffed.length) return;
-    const next = diffed[(index + delta + diffed.length) % diffed.length];
-    if (next) focusFile(next.path);
-  };
-
   return (
-    <>
-      <SegmentedControl<DiffStyle>
-        label="Diff layout"
-        value={diffStyle}
-        options={[
-          { value: "split", label: "Split", icon: StretchVerticalIcon },
-          { value: "unified", label: "Unified", icon: StretchHorizontalIcon },
-        ]}
-        onChange={setDiffStyle}
-      />
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Previous file"
-        title="Previous file"
-        disabled={diffed.length < 2}
-        onClick={() => step(-1)}
-      >
-        <HugeiconsIcon
-          icon={ArrowUp01Icon}
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Next file"
-        title="Next file"
-        disabled={diffed.length < 2}
-        onClick={() => step(1)}
-      >
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </Button>
-      {current && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy !== null}
-          onClick={() =>
-            void (current.staged === "full"
-              ? unstage([current.path])
-              : stage([current.path]))
-          }
-        >
-          {current.staged === "full" ? "Unstage" : "Stage"}
-        </Button>
-      )}
-    </>
+    <SegmentedControl<DiffStyle>
+      label="Diff layout"
+      value={diffStyle}
+      options={[
+        { value: "split", label: "Split", icon: StretchVerticalIcon },
+        { value: "unified", label: "Unified", icon: StretchHorizontalIcon },
+      ]}
+      onChange={setDiffStyle}
+    />
   );
 }

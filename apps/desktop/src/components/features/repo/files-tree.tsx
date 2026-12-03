@@ -15,7 +15,6 @@ import {
   Cancel01Icon,
   FolderAddIcon,
   RefreshIcon,
-  Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type {
@@ -29,6 +28,11 @@ import type {
 } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  LIST_ACTION,
+  LIST_ACTION_ICON,
+  ListSearch,
+} from "#/components/shared/common/list-search";
 import {
   FILE_TREE_ICONS,
   TREE_ICON_TINT_CSS,
@@ -59,13 +63,9 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "#/components/ui/input-group";
 import { useDark } from "#/hooks/use-dark";
 import { ipcMessage } from "#/lib/ipc-error";
+import { cn } from "#/lib/utils";
 import {
   type MovedPath,
   movedPath,
@@ -605,56 +605,49 @@ export function FilesTree({
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1.5">
-        <InputGroup>
-          <InputGroupAddon>
-            <HugeiconsIcon
-              icon={Search01Icon}
-              className="size-3.5"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          </InputGroupAddon>
-          <InputGroupInput
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Filter ${fileCount.toLocaleString()} ${fileCount === 1 ? "file" : "files"}…`}
-            aria-label="Filter files"
-            className="text-xs"
-          />
-        </InputGroup>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="New folder"
-          title="New folder"
-          disabled={!slug || !surface}
-          onClick={() => newFolder("")}
-          className="text-muted-foreground shrink-0"
-        >
-          <HugeiconsIcon
-            icon={FolderAddIcon}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Refresh files"
-          title="Refresh"
-          disabled={refreshing}
-          onClick={onRefresh}
-          className="text-muted-foreground shrink-0"
-        >
-          <HugeiconsIcon
-            icon={RefreshIcon}
-            strokeWidth={1.8}
-            aria-hidden="true"
-            className={refreshing ? "animate-spin" : undefined}
-          />
-        </Button>
-      </div>
+      <ListSearch
+        query={query}
+        onQuery={setQuery}
+        label="Filter files"
+        placeholder={`Filter ${fileCount.toLocaleString()} ${fileCount === 1 ? "file" : "files"}…`}
+        className="shrink-0 px-2 pt-2 pb-1.5"
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="New folder"
+              title="New folder"
+              disabled={!slug || !surface}
+              onClick={() => newFolder("")}
+              className={LIST_ACTION}
+            >
+              <HugeiconsIcon
+                icon={FolderAddIcon}
+                className={LIST_ACTION_ICON}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Refresh files"
+              title="Refresh"
+              disabled={refreshing}
+              onClick={onRefresh}
+              className={LIST_ACTION}
+            >
+              <HugeiconsIcon
+                icon={RefreshIcon}
+                strokeWidth={1.8}
+                aria-hidden="true"
+                className={cn(LIST_ACTION_ICON, refreshing && "animate-spin")}
+              />
+            </Button>
+          </>
+        }
+      />
       {base.truncated && (
         <p className="text-muted-foreground shrink-0 px-3 pb-1.5 text-xs">
           Only the first {base.paths.length.toLocaleString()} paths are listed.

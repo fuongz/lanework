@@ -15,7 +15,8 @@ export const LIST_ACTION_ICON = "text-muted-foreground size-3.5";
 /**
  * A list's search row: the box, then what acts on the list beside it (a
  * filter, Refresh). One component for every list column (Issues, Pull
- * requests, Skills) so they match to the pixel.
+ * requests, Skills) and every file filter (Files, a pull request's files,
+ * Settings' file browsers) so they match to the pixel.
  *
  * Escape clears the box first, and leaves it on the next press.
  */
@@ -23,13 +24,17 @@ export function ListSearch({
   query,
   onQuery,
   label,
+  placeholder,
   actions,
   className,
 }: {
   query: string;
   onQuery: (next: string) => void;
-  /** Its placeholder and accessible name: "Search issues". */
+  /** Its accessible name, and its placeholder unless one is given:
+   * "Search issues". */
   label: string;
+  /** A placeholder other than the label, e.g. "Filter 52 files…". */
+  placeholder?: string;
   actions?: ReactNode;
   className?: string;
 }) {
@@ -51,7 +56,7 @@ export function ListSearch({
               onQuery("");
             }
           }}
-          placeholder={label}
+          placeholder={placeholder ?? label}
           aria-label={label}
           className="pl-7 text-ellipsis"
         />

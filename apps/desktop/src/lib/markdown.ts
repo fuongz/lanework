@@ -73,7 +73,12 @@ export interface ListBlock {
 export interface ListItem {
   spans: Inline[];
   children: ListBlock | null;
+  /** Set only on a task item (`- [ ] a`, `- [x] b`); absent on every other. */
+  checked?: boolean;
 }
+
+/** A task item's text: `[ ]`, `[x]` or `[X]`, then the text. */
+const TASK_ITEM = /^\[([ xX])\]\s+(.*)$/;
 
 /** A list item line: indent, marker (`-`, `*`, `+`, `1.`, `1)`), text. */
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -308,7 +313,10 @@ function readList(
           break;
       }
       const entry: ListItem = { spans: [], children: null };
-      raw.set(entry, item[3]);
+      // GitHub task item: the `[ ]`/`[x]` box is state, not text to show.
+      const task = TASK_ITEM.exec(item[3]);
+      if (task) entry.checked = task[1] !== " ";
+      raw.set(entry, task ? task[2] : item[3]);
       stack.at(-1)?.list.items.push(entry);
       continue;
     }
