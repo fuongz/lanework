@@ -5,7 +5,13 @@ import {
   Refresh01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ListeningPort } from "#/../shared/terminal";
 import {
   AlertDialog,
@@ -67,8 +73,11 @@ export function PortsStrip({ project }: { project: string }) {
   const [confirming, setConfirming] = useState<Confirm | null>(null);
   const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // The committed project, so an answer for one left behind is dropped.
   const current = useRef(project);
-  current.current = project;
+  useLayoutEffect(() => {
+    current.current = project;
+  });
 
   const load = useCallback(async () => {
     const surface = window.desktop?.terminal;

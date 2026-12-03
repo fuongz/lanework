@@ -1,5 +1,12 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type RefCallback, useCallback, useEffect, useRef } from "react";
+import {
+  type RefCallback,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ISLAND_HOST,
   ISLAND_HOST_TOP,
@@ -69,12 +76,17 @@ export function IslandHost() {
   const reduced = useReducedMotion() ?? false;
 
   // The last content, kept for the island's way out: it shrinks away still
-  // saying what it said rather than going blank first.
-  const last = useRef<IslandContent | null>(null);
-  if (top) last.current = top;
-  const shown = top ?? last.current;
+  // saying what it said rather than going blank first. NOTE: State set
+  // during render, not a ref, so a discarded render leaves nothing behind.
+  const [last, setLast] = useState<IslandContent | null>(top);
+  if (top && top !== last) setLast(top);
+  const shown = top ?? last;
+  // The live content, for handlers and effects; written once the render
+  // commits.
   const latest = useRef(top);
-  latest.current = top;
+  useLayoutEffect(() => {
+    latest.current = top;
+  });
 
   const surface = useRef<HTMLDivElement | null>(null);
   // NOTE: A callback ref with a cleanup rather than an object ref. Under

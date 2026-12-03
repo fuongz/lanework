@@ -30,7 +30,15 @@ import {
   StripeIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   Connector,
   ConnectorAgent,
@@ -251,9 +259,11 @@ export function ConductorConnectors({
   }, [project, agent]);
 
   // The latest value behind a stable handler, so a switch redraws its own
-  // row and not the whole list.
+  // row and not the whole list. Written once the render commits.
   const latest = useRef({ disabled, onChange });
-  latest.current = { disabled, onChange };
+  useLayoutEffect(() => {
+    latest.current = { disabled, onChange };
+  });
   const toggle = useCallback((name: string, enabled: boolean) => {
     const { disabled: current, onChange: change } = latest.current;
     change(withConnector(current, name, enabled));

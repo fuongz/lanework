@@ -17,6 +17,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -900,9 +901,12 @@ export function RunPanel({
   const live = run.status === "active" || run.status === "paused";
   // A stopped run keeps unreviewed checkouts; the user removes them here.
   const cleanable = run.status === "stopped" && !run.cleanedAt;
-  // Read when the Stop dialog closes, after the stop's answer has landed.
+  // Read when the Stop dialog closes, after the stop's answer has landed;
+  // written once the render commits.
   const liveRef = useRef(live);
-  liveRef.current = live;
+  useLayoutEffect(() => {
+    liveRef.current = live;
+  });
   const heading = title ?? "Orchestration run";
   const done = run.tasks.filter((task) => task.status === "completed").length;
   // Only a running run's clocks move; a paused or settled one holds still.

@@ -3,7 +3,14 @@ import type {
   FileTreeItemHandle,
 } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ListSearch } from "#/components/shared/common/list-search";
 import {
   FILE_TREE_ICONS,
@@ -147,9 +154,11 @@ export function FileBrowserTree({
   // NOTE: Construction-time callbacks, and the model is built once. Refs let
   // a fresh closure still be the one that runs.
   const openRef = useRef(onOpen);
-  openRef.current = onOpen;
   const idRef = useRef(idOf);
-  idRef.current = idOf;
+  useLayoutEffect(() => {
+    openRef.current = onOpen;
+    idRef.current = idOf;
+  });
 
   const { model } = useFileTree({
     paths,

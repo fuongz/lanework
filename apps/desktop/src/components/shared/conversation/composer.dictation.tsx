@@ -4,7 +4,13 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   applyCorrections,
   DEFAULT_CORRECTIONS,
@@ -66,7 +72,9 @@ export function useDictation({
   const dropped = useRef(false);
   // The latest callbacks and rules, read by the one event listener.
   const latest = useRef({ onDone, onError, rules });
-  latest.current = { onDone, onError, rules };
+  useLayoutEffect(() => {
+    latest.current = { onDone, onError, rules };
+  });
 
   useEffect(() => {
     let live = true;
@@ -161,12 +169,13 @@ export function useDictation({
   // Shown by the island in the shell while the microphone is open, so it is
   // known to be listening from anywhere in the window.
   const since = useRef<number | null>(null);
-  if (status === "listening" && since.current === null)
-    since.current = Date.now();
-  if (status === "idle") since.current = null;
   // NOTE: Cleared only if it is still this composer's: another one unmounting,
   // or going idle, must not take down the island of the one listening.
   useEffect(() => {
+    // When listening began: set on the first commit that listens, kept until idle.
+    if (status === "listening" && since.current === null)
+      since.current = Date.now();
+    if (status === "idle") since.current = null;
     if (status !== "idle")
       useLiveDictation.setState({
         live: { status, levels, since: since.current, finish, cancel },

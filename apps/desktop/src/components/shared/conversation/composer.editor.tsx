@@ -239,7 +239,10 @@ export const ChipEditor = forwardRef<
     { node: HTMLElement; spec: ChipSpec; key: number }[]
   >([]);
   const chipForRef = useRef(chipFor);
-  chipForRef.current = chipFor;
+  // NOTE: Before the layout effect below that draws with it.
+  useLayoutEffect(() => {
+    chipForRef.current = chipFor;
+  });
 
   const selection = () => {
     const node = root.current;

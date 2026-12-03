@@ -1,7 +1,14 @@
 import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ListSkeleton,
   TextSkeleton,
@@ -280,9 +287,11 @@ export function JevSection() {
   const draftRef = useRef<JevConfig | null>(null);
   const savedRef = useRef<JevState | null>(null);
   const typedRef = useRef(typed);
-  draftRef.current = draft;
-  savedRef.current = saved;
-  typedRef.current = typed;
+  useLayoutEffect(() => {
+    draftRef.current = draft;
+    savedRef.current = saved;
+    typedRef.current = typed;
+  });
   // The autosave waiting out its debounce, and the config it will send.
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = useRef<JevConfig | null>(null);
@@ -392,6 +401,12 @@ export function JevSection() {
       void readLog();
     }
   }
+
+  // NOTE: Above the early returns, so the hook runs on every render;
+  // `persist` is a hoisted declaration and closes over nothing set below.
+  useLayoutEffect(() => {
+    persistRef.current = persist;
+  });
 
   if (!surface)
     return (
@@ -522,7 +537,6 @@ export function JevSection() {
       setSaving(false);
     }
   }
-  persistRef.current = persist;
 
   async function saveKey() {
     if (!surface) return;

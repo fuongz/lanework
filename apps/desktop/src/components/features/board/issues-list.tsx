@@ -10,7 +10,7 @@ import {
   useParams,
   useSearch,
 } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type BoardCard,
   type BoardView,
@@ -398,7 +398,11 @@ export function IssuesList() {
   // j/k anywhere a letter is not being typed; the arrows only while the list
   // or nothing has focus, so they still scroll the issue being read.
   const keys = useRef({ entries, current, go });
-  keys.current = { entries, current, go };
+  // NOTE: Written after the commit, never while rendering: a render React
+  // throws away must not leave its values behind.
+  useLayoutEffect(() => {
+    keys.current = { entries, current, go };
+  });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;

@@ -12,7 +12,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   AgentSession,
   BackgroundTask,
@@ -83,8 +83,11 @@ export function useStopBackgroundTask(
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const identity = `${project}:${conversation}`;
+  // The committed identity, so a stop answered after a switch is dropped.
   const currentIdentity = useRef(identity);
-  currentIdentity.current = identity;
+  useLayoutEffect(() => {
+    currentIdentity.current = identity;
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new conversation resets its confirmation and feedback
   useEffect(() => {
     setConfirming(null);

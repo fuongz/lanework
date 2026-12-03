@@ -1,6 +1,6 @@
 import { MultiplicationSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useRef } from "react";
+import { useState } from "react";
 import { NotifyIcon } from "#/components/shared/common/notify-icon";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
@@ -24,9 +24,11 @@ import {
  */
 function useShownToast(): Toast | null {
   const toast = useNotify((state) => state.toast);
-  const last = useRef<Toast | null>(null);
-  if (toast) last.current = toast;
-  return toast ?? last.current;
+  // NOTE: State set during render, not a ref, so a discarded render leaves
+  // nothing behind.
+  const [last, setLast] = useState<Toast | null>(toast);
+  if (toast && toast !== last) setLast(toast);
+  return toast ?? last;
 }
 
 function Count({ count }: { count: number }) {

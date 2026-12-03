@@ -407,13 +407,16 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   }, [landed, setSent]);
 
   const landedRef = useRef(landed);
-  landedRef.current = landed;
   const lastRef = useRef(lastUser);
-  lastRef.current = lastUser;
   const heldRef = useRef(held);
-  heldRef.current = held;
   const userTurnsRef = useRef(userTurns);
-  userTurnsRef.current = userTurns;
+  // NOTE: Kept current after each commit, before `release` runs from its effect.
+  useLayoutEffect(() => {
+    landedRef.current = landed;
+    lastRef.current = lastUser;
+    heldRef.current = held;
+    userTurnsRef.current = userTurns;
+  });
   /** Queued messages being taken back out: not gone to the CLI. */
   const taking = useRef(new Set<string>());
   /** Held messages the engine let go: in flight now, landing in order. */
@@ -624,7 +627,10 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     });
   }, [shown, firstShown, compactedBefore]);
   const entriesRef = useRef(entries);
-  entriesRef.current = entries;
+  // NOTE: Kept current after each commit, for `locate` (scroll and resize).
+  useLayoutEffect(() => {
+    entriesRef.current = entries;
+  });
 
   const anchor = useCallback((turnId: string, node: HTMLElement | null) => {
     if (node) anchors.current.set(turnId, node);

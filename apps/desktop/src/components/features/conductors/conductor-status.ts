@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { create } from "zustand";
 import type { ConductorStopPreview } from "#/../shared/conductor-sessions";
 import type { OrchestrationRun, TeamLead } from "#/../shared/orchestration";
@@ -128,9 +135,12 @@ function useWaitingProposals(
   // NOTE: Read through a ref, never a dependency: a list that changes
   // identity (a caller that builds it each render) re-read every transcript
   // on every render, and each answer rendered again (an idle main at 95%
-  // CPU). A lead edited since is read with the next idle turn.
+  // CPU). A lead edited since is read with the next idle turn. Written once
+  // the render commits, before the effect below reads it.
   const leadsRef = useRef(leads);
-  leadsRef.current = leads;
+  useLayoutEffect(() => {
+    leadsRef.current = leads;
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the list.
   useEffect(() => {
     const surface = window.desktop?.conversation;

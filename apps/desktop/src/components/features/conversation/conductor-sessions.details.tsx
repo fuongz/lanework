@@ -20,6 +20,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -129,7 +130,10 @@ function useReads(project: string, slug: string, sources: ReadSource[]) {
   );
   const asked = useRef(0);
   const latest = useRef(sources);
-  latest.current = sources;
+  // NOTE: Kept current after each commit, for `load`, which runs from effects.
+  useLayoutEffect(() => {
+    latest.current = sources;
+  });
 
   const load = useCallback(async () => {
     const surface = window.desktop?.terminal;

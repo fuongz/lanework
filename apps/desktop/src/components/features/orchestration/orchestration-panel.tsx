@@ -2,6 +2,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -73,8 +74,12 @@ export function useOrchestration({
   /** The page's own send: the planning turn is an ordinary message. */
   send: Send;
 }) {
+  // The latest send, for the async handlers below; written once the render
+  // commits.
   const sendRef = useRef(send);
-  sendRef.current = send;
+  useLayoutEffect(() => {
+    sendRef.current = send;
+  });
   const shown = useMemo(() => visibleTurns(turns), [turns]);
   // Codex's own model list arrives from main after the first read; a
   // proposal is checked again against it, not against the fallback list.

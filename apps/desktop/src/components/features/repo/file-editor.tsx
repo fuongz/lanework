@@ -66,20 +66,24 @@ export function FileEditor({
 
   // The text pushed into the editor: the buffer's at mount and whenever the
   // store replaced it (`revision`), never what was typed (that would loop).
-  const input = useRef<{ revision: number; text: string } | null>(null);
-  if (input.current === null || input.current.revision !== revision) {
+  // NOTE: State, not a ref: it is read during render, and a new revision is
+  // taken in render the way React stores info from previous renders.
+  const [input, setInput] = useState(() => {
     const text = useFiles.getState().buffers[path]?.text ?? "";
     // A draft Pierre still retains for this key from before (the tab was
     // closed, or the edits dropped) would come back over the store's text:
     // drop it, so the buffer is the one truth.
-    if (input.current === null) {
-      const retained = EditStateManager.get("file", editKey);
-      if (retained && retained.document.getText() !== text)
-        EditStateManager.clear("file", editKey);
-    }
-    input.current = { revision, text };
+    const retained = EditStateManager.get("file", editKey);
+    if (retained && retained.document.getText() !== text)
+      EditStateManager.clear("file", editKey);
+    return { revision, text };
+  });
+  let pushed = input;
+  if (input.revision !== revision) {
+    pushed = { revision, text: useFiles.getState().buffers[path]?.text ?? "" };
+    setInput(pushed);
   }
-  const text = input.current.text;
+  const text = pushed.text;
 
   const options = useMemo(
     () => ({

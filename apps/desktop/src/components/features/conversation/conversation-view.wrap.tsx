@@ -1,7 +1,7 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   ComposerSettings,
   OutgoingAttachment,
@@ -184,7 +184,9 @@ export function useWrapUp({
   const takeWrap = useContextCost((state) => state.takeWrap);
   const asked = useContextCost((state) => Boolean(state.wrapAsked[id]));
   const startRef = useRef(start);
-  startRef.current = start;
+  useLayoutEffect(() => {
+    startRef.current = start;
+  });
   const ready = Boolean(project && conductor && settings);
   useEffect(() => {
     if (asked && ready && takeWrap(id)) void startRef.current();

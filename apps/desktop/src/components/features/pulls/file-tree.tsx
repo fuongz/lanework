@@ -1,6 +1,6 @@
 import type { GitStatus, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ListSearch } from "#/components/shared/common/list-search";
 import {
   FILE_TREE_ICONS,
@@ -77,7 +77,9 @@ function Tree({ files }: { files: PullFile[] }) {
   // tree holds the first callback it was given. The ref lets the latest
   // closure run.
   const onSelectRef = useRef(focusFile);
-  onSelectRef.current = focusFile;
+  useLayoutEffect(() => {
+    onSelectRef.current = focusFile;
+  });
 
   const { model } = useFileTree({
     paths,

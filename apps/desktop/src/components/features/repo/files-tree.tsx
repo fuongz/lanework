@@ -27,7 +27,7 @@ import type {
   GitStatusEntry,
 } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   LIST_ACTION,
   LIST_ACTION_ICON,
@@ -249,7 +249,9 @@ export function FilesTree({
   // NOTE: Construction-time callbacks, and the model is built once. Refs let
   // a fresh closure still be the one that runs.
   const openRef = useRef(openFile);
-  openRef.current = openFile;
+  useLayoutEffect(() => {
+    openRef.current = openFile;
+  });
   const dropRef = useRef<(event: FileTreeDropResult) => void>(() => {});
   const renameRef = useRef<(from: string, to: string) => void>(() => {});
   const renameErrorRef = useRef<(error: string) => void>(() => {});
@@ -368,7 +370,9 @@ export function FilesTree({
 
   // An unread folder that has just been opened is read.
   const unreadRef = useRef(unread);
-  unreadRef.current = unread;
+  useLayoutEffect(() => {
+    unreadRef.current = unread;
+  });
   useEffect(
     () =>
       model.subscribe(() => {
@@ -427,90 +431,98 @@ export function FilesTree({
     model.scrollToPath(placeholder, { offset: "nearest" });
   };
 
-  renameRef.current = (from, to) => {
-    const made = creating.current;
-    if (!made || `${from}/` !== made.placeholder || !slug || !surface) return;
-    made.committing = true;
-    const dir = `${to}/`;
-    // The library moves the row to `dir` right after this returns.
-    void surface
-      .mkdir(slug, to, folderIndex)
-      .then(() => {
-        shown.current.add(dir);
-        addDir(dir);
-        const parent = parentDir(dir);
-        if (parent) folder(model.getItem(parent))?.expand();
-        model.getItem(dir)?.select();
-        model.focusPath(dir);
-        model.scrollToPath(dir, { offset: "nearest" });
-      })
-      .catch((error: unknown) => {
-        if (model.getItem(dir)) model.remove(dir, { recursive: true });
-        report(error, "The folder could not be made.");
-      })
-      .finally(() => {
-        if (creating.current === made) creating.current = null;
-      });
-  };
+  // NOTE: Written after commit, not during render: a render React throws
+  // away must not leave its closures behind for the tree to call.
+  useLayoutEffect(() => {
+    renameRef.current = (from, to) => {
+      const made = creating.current;
+      if (!made || `${from}/` !== made.placeholder || !slug || !surface) return;
+      made.committing = true;
+      const dir = `${to}/`;
+      // The library moves the row to `dir` right after this returns.
+      void surface
+        .mkdir(slug, to, folderIndex)
+        .then(() => {
+          shown.current.add(dir);
+          addDir(dir);
+          const parent = parentDir(dir);
+          if (parent) folder(model.getItem(parent))?.expand();
+          model.getItem(dir)?.select();
+          model.focusPath(dir);
+          model.scrollToPath(dir, { offset: "nearest" });
+        })
+        .catch((error: unknown) => {
+          if (model.getItem(dir)) model.remove(dir, { recursive: true });
+          report(error, "The folder could not be made.");
+        })
+        .finally(() => {
+          if (creating.current === made) creating.current = null;
+        });
+    };
 
-  // The name is taken in the model already: the row goes, and why is shown.
-  renameErrorRef.current = (error) => {
-    const made = creating.current;
-    if (!made) return;
-    creating.current = null;
-    if (model.getItem(made.placeholder))
-      model.remove(made.placeholder, { recursive: true });
-    setFailure(error);
-  };
+    // The name is taken in the model already: the row goes, and why is shown.
+    renameErrorRef.current = (error) => {
+      const made = creating.current;
+      if (!made) return;
+      creating.current = null;
+      if (model.getItem(made.placeholder))
+        model.remove(made.placeholder, { recursive: true });
+      setFailure(error);
+    };
 
-  canDropRef.current = ({ draggedPaths, target }) => {
-    const dir = dropDir(target);
-    if (dir === null || creating.current) return false;
-    if (dir && (inGit(dir) || unread.has(dir))) return false;
-    // Never a folder into itself or a folder inside it.
-    if (draggedPaths.some((path) => path.endsWith("/") && dir.startsWith(path)))
-      return false;
-    // Somewhere else, at least one of them.
-    return draggedPaths.some((path) => parentDir(path) !== dir);
-  };
+    canDropRef.current = ({ draggedPaths, target }) => {
+      const dir = dropDir(target);
+      if (dir === null || creating.current) return false;
+      if (dir && (inGit(dir) || unread.has(dir))) return false;
+      // Never a folder into itself or a folder inside it.
+      if (
+        draggedPaths.some((path) => path.endsWith("/") && dir.startsWith(path))
+      )
+        return false;
+      // Somewhere else, at least one of them.
+      return draggedPaths.some((path) => parentDir(path) !== dir);
+    };
 
-  dropRef.current = (event) => {
-    const planned = plannedMoves(event);
-    const toDir = dropDir(event.target) ?? "";
-    const before = shown.current;
-    if (!slug || !surface || planned.length === 0) {
-      model.resetPaths([...before], {
-        initialExpandedPaths: openAfter(folders(before), planned),
-      });
-      return;
-    }
-    setFailure(null);
-    void surface
-      .move(slug, [...event.draggedPaths], toDir, folderIndex)
-      .then(({ moved }) => {
-        const next = new Set([...before].map((path) => movedPath(path, moved)));
-        if (!sameMoves(moved, planned)) {
-          // Main moved something else than the model did: the model is
-          // rebuilt from what main says.
-          const open = openAfter(folders(before), planned).map((dir) =>
-            movedPath(dir, moved),
-          );
-          model.resetPaths([...next], { initialExpandedPaths: open });
-        }
-        shown.current = next;
-        applyMove(moved);
-        onRefresh();
-      })
-      .catch((error: unknown) => {
-        // Back as it was, open folders kept, then read again: a move that
-        // failed half way has still moved what came before.
+    dropRef.current = (event) => {
+      const planned = plannedMoves(event);
+      const toDir = dropDir(event.target) ?? "";
+      const before = shown.current;
+      if (!slug || !surface || planned.length === 0) {
         model.resetPaths([...before], {
           initialExpandedPaths: openAfter(folders(before), planned),
         });
-        report(error, "The files could not be moved.");
-        onRefresh();
-      });
-  };
+        return;
+      }
+      setFailure(null);
+      void surface
+        .move(slug, [...event.draggedPaths], toDir, folderIndex)
+        .then(({ moved }) => {
+          const next = new Set(
+            [...before].map((path) => movedPath(path, moved)),
+          );
+          if (!sameMoves(moved, planned)) {
+            // Main moved something else than the model did: the model is
+            // rebuilt from what main says.
+            const open = openAfter(folders(before), planned).map((dir) =>
+              movedPath(dir, moved),
+            );
+            model.resetPaths([...next], { initialExpandedPaths: open });
+          }
+          shown.current = next;
+          applyMove(moved);
+          onRefresh();
+        })
+        .catch((error: unknown) => {
+          // Back as it was, open folders kept, then read again: a move that
+          // failed half way has still moved what came before.
+          model.resetPaths([...before], {
+            initialExpandedPaths: openAfter(folders(before), planned),
+          });
+          report(error, "The files could not be moved.");
+          onRefresh();
+        });
+    };
+  });
 
   /**
    * Deletes `path` (a folder with everything in it) once main has.

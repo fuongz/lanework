@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   Conversation,
   ConversationEvent,
@@ -141,11 +147,14 @@ export function useConversation(
   const earlierRef = useRef<(() => void) | null>(null);
   /** The state as last drawn, for `loadEarlier` to page back from. */
   const stateRef = useRef(state);
-  stateRef.current = state;
   /** The engine's state as last heard, for the effect's listeners. */
   const engineRef = useRef<EngineState["state"]>(IDLE.state);
   const keyRef = useRef(key);
-  keyRef.current = key;
+  // NOTE: Written after each commit, before the effect below reads them.
+  useLayoutEffect(() => {
+    stateRef.current = state;
+    keyRef.current = key;
+  });
   /**
    * The conversation's last `seq` this page applied (null: none yet, or
    * followed without), and its last read's, kept across runs of the effect.

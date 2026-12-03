@@ -4,7 +4,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * A markdown editor that edits the text itself, built on CodeMirror.
@@ -48,7 +48,9 @@ export function MarkdownEditor({
   // is built once. As dependencies they would rebuild the editor on each
   // keystroke (`value` changes every time), dropping undo history and cursor.
   const latest = useRef({ value, readOnly, onChange, onSubmit, onCancel });
-  latest.current = { value, readOnly, onChange, onSubmit, onCancel };
+  useLayoutEffect(() => {
+    latest.current = { value, readOnly, onChange, onSubmit, onCancel };
+  });
 
   useEffect(() => {
     if (!host.current) return;

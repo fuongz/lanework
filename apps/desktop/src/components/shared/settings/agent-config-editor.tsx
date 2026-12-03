@@ -24,7 +24,7 @@ import {
   parse as parseJsonc,
   printParseErrorCode,
 } from "jsonc-parser/lib/esm/main.js";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ConfigFile,
   ConfigFileContent,
@@ -271,7 +271,9 @@ export function useConfigFile(file: ConfigFile | null, onSaved: () => void) {
   const id = file?.id ?? null;
   // A read that lands after another file was opened is dropped.
   const latest = useRef(id);
-  latest.current = id;
+  useLayoutEffect(() => {
+    latest.current = id;
+  });
 
   async function load() {
     const surface = window.desktop?.agentConfig;
@@ -527,7 +529,9 @@ export function CodeEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const latest = useRef({ value, onChange, onSave });
-  latest.current = { value, onChange, onSave };
+  useLayoutEffect(() => {
+    latest.current = { value, onChange, onSave };
+  });
 
   useEffect(() => {
     if (!host.current) return;

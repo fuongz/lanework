@@ -10,7 +10,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ConductorsNav } from "#/components/features/conductors/conductors-nav";
 import { CommitDialog } from "#/components/features/repo/commit-dialog";
 import { LocalModeRail } from "#/components/shared/auth/local-mode";
@@ -244,11 +244,11 @@ export function AppSidebar({
   // swap reads as part of the glide; the first paint, at launch, does not
   // fade. Worked out while rendering, not in an effect: a flag set after the
   // swap would draw the new rail fully once, then start its fade from
-  // nothing.
-  const firstMini = useRef(mini);
-  const swappedOnce = useRef(false);
-  if (mini !== firstMini.current) swappedOnce.current = true;
-  const swapped = swappedOnce.current;
+  // nothing. NOTE: State set during render, not a ref: React redraws at once,
+  // before committing, and a discarded render leaves nothing behind.
+  const [firstMini] = useState(mini);
+  const [swapped, setSwapped] = useState(false);
+  if (!swapped && mini !== firstMini) setSwapped(true);
 
   // Mounted with either rail, so folding it does not drop an open dialog.
   const commitDialog = slug ? (

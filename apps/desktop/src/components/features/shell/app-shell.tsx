@@ -220,8 +220,11 @@ export function AppShell() {
       : undefined;
     return found ? (found.id ?? found.slug) : null;
   });
+  // For the menu listener below; written once the render commits.
   const keyRef = useRef(projectKey);
-  keyRef.current = projectKey;
+  useLayoutEffect(() => {
+    keyRef.current = projectKey;
+  });
   const terminalShowing = useTerminal((state) =>
     terminalShown(state, projectKey),
   );

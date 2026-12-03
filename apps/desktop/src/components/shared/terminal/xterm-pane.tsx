@@ -1,5 +1,5 @@
 import "@xterm/xterm/css/xterm.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { TERMINAL_LIMITS, type TerminalSession } from "#/../shared/terminal";
 import { fontStack } from "#/lib/fonts";
 import { readTerminalColors } from "#/lib/terminal-theme";
@@ -64,7 +64,9 @@ export function XtermPane({
   const markExited = onExit ?? terminalExited;
   // The latest callback, without restarting the pane when it changes.
   const outputRef = useRef(onOutput);
-  outputRef.current = onOutput;
+  useLayoutEffect(() => {
+    outputRef.current = onOutput;
+  });
 
   useEffect(() => {
     const element = host.current;

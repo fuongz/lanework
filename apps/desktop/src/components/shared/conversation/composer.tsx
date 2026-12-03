@@ -614,7 +614,9 @@ export const Composer = forwardRef<
   // Team leads, read only where `/orchestrate` is handled.
   const leads = useTeamLeads(project, Boolean(onOrchestrate));
   const leadsRef = useRef(leads);
-  leadsRef.current = leads;
+  useLayoutEffect(() => {
+    leadsRef.current = leads;
+  });
   const field = useRef<ChipEditorHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -638,8 +640,11 @@ export const Composer = forwardRef<
     if (autoFocus) field.current?.select(latest.current.length);
   }, []);
 
+  /** The text as last committed, for handlers and listeners. */
   const latest = useRef(text);
-  latest.current = text;
+  useLayoutEffect(() => {
+    latest.current = text;
+  });
 
   /**
    * The images attached in this sitting, by attachment key, to draw them as
@@ -651,14 +656,17 @@ export const Composer = forwardRef<
   // attachment placed in it, drawn as chips (FE-92, FE-93). The text kept
   // stays the whole message; what is sent names the attachments.
   const [chipsVersion, learned] = useState(0);
-  /** The lead an `@` names as `/orchestrate`'s first word (FE-88), if any. */
+  /**
+   * The lead an `@` names as `/orchestrate`'s first word (FE-88), if any.
+   *
+   * NOTE: Reads this render's `text` and `leads`, never the refs: it runs in
+   * render and in ChipEditor's layout effect, both before the refs are set.
+   */
   const leadFor = (token: string): TeamLead | null => {
     if (!onOrchestrate || !token.startsWith("@")) return null;
-    const named = /^\s*\/orchestrate[ \t]+(@\S+)/.exec(latest.current)?.[1];
+    const named = /^\s*\/orchestrate[ \t]+(@\S+)/.exec(text)?.[1];
     if (named !== token) return null;
-    return (
-      leadsRef.current?.leads.find((lead) => `@${lead.id}` === token) ?? null
-    );
+    return leads?.leads.find((lead) => `@${lead.id}` === token) ?? null;
   };
   const chipFor = (token: string): ChipSpec | null => {
     if (token.startsWith(ATTACHMENT_MARK)) {
@@ -737,7 +745,9 @@ export const Composer = forwardRef<
   });
   const dictating = dictation.status !== "idle";
   const dictatingRef = useRef(dictating);
-  dictatingRef.current = dictating;
+  useLayoutEffect(() => {
+    dictatingRef.current = dictating;
+  });
   const startDictation = () => {
     anchor.current = field.current?.selection() ?? {
       start: text.length,
@@ -748,12 +758,15 @@ export const Composer = forwardRef<
     field.current?.focus();
     void dictation.start();
   };
+  // The latest toggle, for the ⌘⇧M listener below.
   const toggleDictation = useRef(() => {});
-  toggleDictation.current = () => {
-    if (!dictation.available) return;
-    if (dictation.status === "listening") dictation.finish();
-    else if (!dictating) startDictation();
-  };
+  useLayoutEffect(() => {
+    toggleDictation.current = () => {
+      if (!dictation.available) return;
+      if (dictation.status === "listening") dictation.finish();
+      else if (!dictating) startDictation();
+    };
+  });
   // ⌘⇧M: from the field, or from nowhere in particular — never while another
   // field has the caret.
   useEffect(() => {

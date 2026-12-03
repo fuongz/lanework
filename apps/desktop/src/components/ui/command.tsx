@@ -193,7 +193,8 @@ function SlidingHighlight() {
     width: number;
     height: number;
   } | null>(null);
-  const placed = useRef(false);
+  // NOTE: Set after the first placement commits, so that one still jumps.
+  const [placed, setPlaced] = useState(false);
   const reduced = useReducedMotion();
   useLayoutEffect(() => {
     // The list: the highlight's parent, and the rows' offset parent.
@@ -224,8 +225,10 @@ function SlidingHighlight() {
     });
     return () => watch.disconnect();
   }, []);
-  const jump = reduced || !placed.current;
-  if (box) placed.current = true;
+  useLayoutEffect(() => {
+    if (box) setPlaced(true);
+  }, [box]);
+  const jump = reduced || !placed;
   return (
     <div ref={self} aria-hidden="true" className="contents">
       {box && (
