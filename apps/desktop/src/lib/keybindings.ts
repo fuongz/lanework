@@ -268,10 +268,10 @@ export const KEYBINDINGS: Keybinding[] = [
   },
 
   {
-    command: "Inbox: Open Inbox",
+    command: "Notifications: Toggle Notification Center",
     keys: ["⇧⌘I"],
-    when: "In a project (macOS)",
-    where: "app-sidebar.tsx",
+    when: "macOS",
+    where: "notification-center.tsx",
   },
   {
     command: "Issues: New Issue",
@@ -358,8 +358,8 @@ export const KEYBINDINGS: Keybinding[] = [
   {
     command: "Files: Go to File",
     keys: ["⌘P"],
-    when: "Files",
-    where: "files-layout.tsx",
+    when: "Project open",
+    where: "quick-open.tsx",
   },
   {
     command: "Files: Search in Files",

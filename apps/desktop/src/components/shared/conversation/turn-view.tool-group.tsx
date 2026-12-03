@@ -34,6 +34,7 @@ import {
 } from "#/components/shared/common/markdown-body";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { Badge } from "#/components/ui/badge";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -656,7 +657,9 @@ export const ToolGroup = memo(function ToolGroup({
         <span className="min-w-0 truncate">{groupTitle(calls)}</span>
         {total !== null && <Elapsed ms={total} />}
         {failed && (
-          <span className="text-destructive shrink-0 text-xs">failed</span>
+          <Badge variant="destructive" className="h-[18px] px-1.5 text-[11px]">
+            Failed
+          </Badge>
         )}
       </Collapsible.Trigger>
       {!open && images.length > 0 && (

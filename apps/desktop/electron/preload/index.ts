@@ -57,9 +57,14 @@ import { type DesktopGitApi, gitChannels } from "../../shared/git";
 import { type DesktopHandoffApi, handoffChannels } from "../../shared/handoff";
 import {
   type DesktopHarnessApi,
+  type HarnessAgent,
   type HarnessInfo,
   harnessChannels,
 } from "../../shared/harness";
+import {
+  type DesktopHarnessEnabledApi,
+  harnessEnabledChannels,
+} from "../../shared/harness-enabled";
 import {
   type DesktopInstructionsApi,
   type InstructionChange,
@@ -79,6 +84,7 @@ import {
   type DesktopNotificationsApi,
   type NotificationTarget,
   notificationChannels,
+  type ProjectNotificationPrefsMap,
 } from "../../shared/notifications";
 import {
   type DesktopJevApi,
@@ -253,6 +259,22 @@ const notifications: DesktopNotificationsApi = {
       notificationChannels.unseenPullsChanged,
       listener,
     ),
+  projects: () => ipcRenderer.invoke(notificationChannels.projects),
+  setProjectDisabled: (slug, disabled) =>
+    ipcRenderer.invoke(notificationChannels.setProjectDisabled, slug, disabled),
+  mute: (slug, hours) =>
+    ipcRenderer.invoke(notificationChannels.mute, slug, hours),
+  resume: (slug) => ipcRenderer.invoke(notificationChannels.resume, slug),
+  onProjects: (listener) =>
+    subscribe<ProjectNotificationPrefsMap>(
+      notificationChannels.projectsChanged,
+      listener,
+    ),
+  permission: () => ipcRenderer.invoke(notificationChannels.permission),
+  requestPermission: () =>
+    ipcRenderer.invoke(notificationChannels.requestPermission),
+  openSystemSettings: () =>
+    ipcRenderer.invoke(notificationChannels.openSystemSettings),
 };
 
 /** The Inbox's history (FE-200). */
@@ -483,6 +505,18 @@ const instances: DesktopInstancesApi = {
     subscribe<InstancesList>(instanceChannels.changed, listener),
 };
 
+/** Each harness's Enabled switch (FE-202). */
+const harnessEnabled: DesktopHarnessEnabledApi = {
+  get: () => ipcRenderer.invoke(harnessEnabledChannels.get),
+  set: (agent, enabled) =>
+    ipcRenderer.invoke(harnessEnabledChannels.set, agent, enabled),
+  onChanged: (listener) =>
+    subscribe<Record<HarnessAgent, boolean>>(
+      harnessEnabledChannels.changed,
+      listener,
+    ),
+};
+
 /** The agent CLIs on this machine: versions, accounts and updates. */
 const harness: DesktopHarnessApi = {
   list: () => ipcRenderer.invoke(harnessChannels.list),
@@ -495,6 +529,7 @@ const harness: DesktopHarnessApi = {
     ipcRenderer.invoke(harnessChannels.openInTerminal, agent),
   signIn: (agent) => ipcRenderer.invoke(harnessChannels.signIn, agent),
   instances,
+  enabled: harnessEnabled,
   onChanged: (listener) =>
     subscribe<HarnessInfo[]>(harnessChannels.changed, listener),
 };

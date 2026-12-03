@@ -6,6 +6,9 @@ import type {
   LaneworkMcpEntry,
   LaneworkMcpStatus,
 } from "../../shared/auth";
+import type { HarnessAgent } from "../../shared/harness";
+import { harnessOfMcpAgent } from "../../shared/harness-enabled";
+import { useEnabledHarnesses } from "./harness-enabled";
 import { useSession } from "./session";
 
 const MCP_AGENTS = [
@@ -59,11 +62,18 @@ export type McpAuthView = LaneworkMcpAuth | "checking" | "login";
 export const needsAttention = (auth: LaneworkMcpAuth | undefined): boolean =>
   auth === "needs-login" || auth === "failed";
 
-/** Agents whose `lanework` entry is ours and points at the cloud. */
+/**
+ * Agents whose `lanework` entry is ours and points at the cloud.
+ *
+ * Given `enabled`, only the harnesses turned on (FE-202): one turned off is
+ * neither checked nor asked to sign in.
+ */
 export function cloudAgents(
   status: LaneworkMcpStatus | null,
+  enabled?: Readonly<Record<HarnessAgent, boolean>>,
 ): LaneworkMcpAgent[] {
   return MCP_AGENTS.filter((agent) => {
+    if (enabled && !(enabled[harnessOfMcpAgent(agent)] ?? true)) return false;
     const entry = mcpEntry(status, agent);
     return !!entry?.ours && entry.mode === "cloud";
   });
@@ -199,7 +209,10 @@ export function useMcpAuthWatch(): void {
   const kind = useSession((state) => state.session?.principal.kind);
   const loadStatus = useMcpAuth((state) => state.loadStatus);
   const check = useMcpAuth((state) => state.check);
-  const cloudKey = useMcpAuth((state) => cloudAgents(state.status).join(","));
+  const enabled = useEnabledHarnesses();
+  const cloudKey = useMcpAuth((state) =>
+    cloudAgents(state.status, enabled).join(","),
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when the session changes
   useEffect(() => {

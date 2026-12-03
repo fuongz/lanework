@@ -45,6 +45,7 @@ import {
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { useTerminal } from "#/stores/terminal";
 
 /** What the strip calls each agent, where room is short. */
@@ -116,7 +117,10 @@ function useUsageAgent(project: string): UsageAgent | null {
  *   and says why it is old.
  */
 export function AgentUsageStrip({ project }: { project: string }) {
-  const agent = useUsageAgent(project);
+  const onScreen = useUsageAgent(project);
+  // FE-202: a harness turned off shows no usage, even on its past sessions.
+  const enabled = useEnabledHarnesses();
+  const agent = onScreen && enabled[onScreen] ? onScreen : null;
   const claudeUsage = useAgentSessions((state) => state.claudeUsage);
   const codexQuota = useAgentSessions((state) => state.codexQuota);
   const opencodeUsage = useAgentSessions((state) => state.opencodeUsage);

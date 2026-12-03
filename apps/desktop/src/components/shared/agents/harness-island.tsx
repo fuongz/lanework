@@ -13,6 +13,7 @@ import { CodexDark } from "#/components/ui/svgs/codexDark";
 import { OpencodeDark } from "#/components/ui/svgs/opencodeDark";
 import { cn } from "#/lib/utils";
 import { useHarness, useHarnessWatch } from "#/stores/harness";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import {
   announceIsland,
   ISLAND_PRIORITY,
@@ -105,6 +106,16 @@ type Row = HarnessInfo & {
 };
 
 /**
+ * The "done" keys (`agent@version`) whose two seconds have run, for this
+ * window's whole life.
+ *
+ * NOTE: Not component state. The shell remounts on the way back from
+ * Settings, and a fresh `seen` showed "updated to" again each time, and the
+ * Inbox recorded it again each time.
+ */
+const seenDone = new Set<string>();
+
+/**
  * Which harnesses the island is about, and in what state.
  *
  * "Done" shows for {@link DONE_MS} from when this window first saw it, then
@@ -113,34 +124,34 @@ type Row = HarnessInfo & {
  */
 function useRows(): Row[] {
   const list = useHarness((state) => state.list);
-  const [seen, setSeen] = useState<Record<string, true>>({});
+  const [, setTick] = useState(0);
   const doneKeys = list
     .map((info) =>
       info.update.state === "done"
         ? `${info.agent}@${info.update.version}`
         : null,
     )
-    .filter((key): key is string => key !== null && !seen[key])
+    .filter((key): key is string => key !== null && !seenDone.has(key))
     .join(" ");
   useEffect(() => {
     if (!doneKeys) return;
     const timer = window.setTimeout(() => {
-      setSeen((before) => {
-        const next = { ...before };
-        for (const key of doneKeys.split(" ")) next[key] = true;
-        return next;
-      });
+      for (const key of doneKeys.split(" ")) seenDone.add(key);
+      setTick((tick) => tick + 1);
     }, DONE_MS);
     return () => window.clearTimeout(timer);
   }, [doneKeys]);
 
+  // FE-202: a harness turned off brings no update notice.
+  const enabled = useEnabledHarnesses();
   const rows: Row[] = [];
   for (const info of list) {
+    if (!enabled[info.agent]) continue;
     const { update } = info;
     if (update.state === "updating") rows.push({ ...info, shown: "updating" });
     else if (
       update.state === "done" &&
-      !seen[`${info.agent}@${update.version}`]
+      !seenDone.has(`${info.agent}@${update.version}`)
     )
       rows.push({ ...info, shown: "done" });
     else if (

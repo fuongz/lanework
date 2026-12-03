@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { HarnessIcon } from "#/components/shared/agents/harness-island";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import {
   announceIsland,
   ISLAND_PRIORITY,
@@ -57,6 +58,8 @@ interface Row {
  */
 export function useMcpAuthRows(): Row[] {
   const status = useMcpAuth((state) => state.status);
+  // FE-202: a harness turned off asks for no sign-in.
+  const enabled = useEnabledHarnesses();
   const view = useMcpAuth((state) => state.view);
   const settled = useMcpAuth((state) => state.settled);
   const dismissed = useMcpAuth((state) => state.dismissed);
@@ -72,7 +75,7 @@ export function useMcpAuthRows(): Row[] {
   }, [latest]);
 
   const rows: Row[] = [];
-  for (const agent of cloudAgents(status)) {
+  for (const agent of cloudAgents(status, enabled)) {
     const answer = settled[agent];
     const at = signedInAt[agent];
     if (view[agent] === "login") rows.push({ agent, shown: "login" });

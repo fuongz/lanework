@@ -9,6 +9,8 @@ import {
   useState,
 } from "react";
 import { usePanelRef } from "react-resizable-panels";
+import { NotificationBell } from "#/components/features/inbox/notification-center";
+import { QuickOpen } from "#/components/features/repo/quick-open";
 import { PortsStrip } from "#/components/features/terminal/ports-strip";
 import { TerminalMinibar } from "#/components/features/terminal/terminal-minibar";
 import { TerminalPanel } from "#/components/features/terminal/terminal-panel";
@@ -483,26 +485,28 @@ export function AppShell() {
           eats every click, which a test's synthetic click never shows. */}
       <nav aria-label="Window" className="sidebar-nav items-center gap-0.5">
         <HistoryButtons />
-        {/* Folded, the sidebar button is the mini rail's first slot
-            (FE-57/D5a) and this one is hidden by app.css, off the same
-            `data-rail-mini` the title bar's slot reads, so the two never
-            disagree for a frame. Back and forward stay here, beside the
-            window controls. */}
-        <button
-          type="button"
-          onClick={toggleRail}
-          aria-label={railHidden ? "Show sidebar" : "Hide sidebar"}
-          title={`${railHidden ? "Show" : "Hide"} sidebar (⌘B)`}
-          className="sidebar-toggle text-muted-foreground hover:bg-rail-hover hover:text-foreground size-6 place-items-center rounded-md transition-colors duration-150"
-        >
-          <HugeiconsIcon
-            icon={SidebarLeftIcon}
-            className="size-4"
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-        </button>
+        {/* The notification center (FE-200), where the rail's Inbox was. */}
+        <NotificationBell slug={slug} />
       </nav>
+      {/* The sidebar button, beside the window controls, apart from the group
+        at the rail's edge. Folded, it is the mini rail's first slot
+        (FE-57/D5a) and this one is hidden by app.css, off the same
+        `data-rail-mini` the title bar's slot reads, so the two never
+        disagree for a frame. Drawn on macOS only, as the group is. */}
+      <button
+        type="button"
+        onClick={toggleRail}
+        aria-label={railHidden ? "Show sidebar" : "Hide sidebar"}
+        title={`${railHidden ? "Show" : "Hide"} sidebar (⌘B)`}
+        className="window-sidebar-toggle text-muted-foreground hover:bg-rail-hover hover:text-foreground size-6 place-items-center rounded-md transition-colors duration-150"
+      >
+        <HugeiconsIcon
+          icon={SidebarLeftIcon}
+          className="size-4"
+          strokeWidth={1.6}
+          aria-hidden="true"
+        />
+      </button>
       {/* The island, fixed at the top centre over the title bar's edge and
           the page, and what it may say: dictation, board notices, an agent
           waiting on the person (FE-97), the Lanework MCP sign-in, `notify()`
@@ -521,6 +525,8 @@ export function AppShell() {
       <UsageForecastIsland />
       <UpdateIsland />
       <HarnessIsland />
+      {/* ⌘P: Go to File, from any page of the project. */}
+      <QuickOpen slug={slug} />
       <NotifyIsland />
       <IslandHost />
       {/* FE-183: asks once at launch to reopen the agent tabs open at quit. */}

@@ -4,23 +4,25 @@
 // (no MCP servers, no session saved) and stopped once it answers; no model
 // is called.
 //
-// The answer is kept in a file, keyed by the binary's real path (each
-// version installs to a folder of its own) and read again a day later. Until
+// The answer is kept (the `claude-models` row of the app database's
+// settings, BE-10), keyed by the binary's real path (each version installs
+// to a folder of its own) and read again a day later. Until
 // a first answer, and whenever asking fails, the picker keeps the list fixed
 // in code (`CLAUDE_MODELS`).
 //
 // NOTE: Ids are checked against `CLAUDE_MODEL_ID` before they may become
-// `--model`'s value: the cache is a file anyone could write.
+// `--model`'s value: the cache is on disk, where anything running as this
+// user could write it.
 import { spawn } from "node:child_process";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname } from "node:path";
 import {
   type AgentModel,
   CLAUDE_MODEL_ID,
   EFFORTS,
   type Effort,
 } from "../../../shared/conversation";
+import type { SettingSlot } from "../app-db/settings";
 import type { ClaudeCli } from "./claude-cli";
 
 /** How long an answer is trusted when the binary has not changed. */
@@ -30,7 +32,7 @@ const ASK_MS = 20_000;
 /** The most of its output read: the answer is a few tens of kilobytes. */
 const OUTPUT_MAX = 4 * 1024 * 1024;
 
-interface CacheFile {
+export interface ClaudeModelsCache {
   /** The binary's real path when it answered. */
   binary: string;
   at: number;
@@ -173,15 +175,15 @@ function askCli(cli: ClaudeCli): Promise<AgentModel[]> {
   });
 }
 
-/** The cache file's answer, every entry checked again; null when none. */
-function cachedOf(value: unknown): CacheFile | null {
-  const file = value as Partial<CacheFile> | null;
-  if (!file || typeof file.binary !== "string" || typeof file.at !== "number")
+/** The kept answer, every entry checked again; null when none. */
+export function cachedOf(value: unknown): ClaudeModelsCache | null {
+  const kept = value as Partial<ClaudeModelsCache> | null;
+  if (!kept || typeof kept.binary !== "string" || typeof kept.at !== "number")
     return null;
-  if (!Array.isArray(file.models)) return null;
+  if (!Array.isArray(kept.models)) return null;
   // Every entry checked again, as one from the CLI is.
   const models: AgentModel[] = [];
-  for (const entry of file.models as Partial<AgentModel>[]) {
+  for (const entry of kept.models as Partial<AgentModel>[]) {
     const id = entry?.id;
     if (
       typeof id !== "string" ||
@@ -205,7 +207,7 @@ function cachedOf(value: unknown): CacheFile | null {
     });
   }
   return models.length > 0
-    ? { binary: file.binary, at: file.at, models }
+    ? { binary: kept.binary, at: kept.at, models }
     : null;
 }
 
@@ -215,30 +217,23 @@ function cachedOf(value: unknown): CacheFile | null {
  *
  * `read()` never waits on the CLI: it hands what is known (null before any
  * answer) and starts one ask in the background; `onChange` hears of a new
- * list. `known()` reads the cache file only, for startup.
+ * list. `known()` reads the kept answer only, for startup.
  */
 export function createClaudeModels({
-  file,
+  cache,
   cli,
   onChange,
 }: {
-  /** Where the answer is kept. */
-  file: string;
+  /** Where the answer is kept, checked by {@link cachedOf}. */
+  cache: SettingSlot<ClaudeModelsCache | null>;
   cli: () => Promise<ClaudeCli>;
   onChange: (models: AgentModel[]) => void;
 }) {
-  let current: CacheFile | null = null;
+  let current: ClaudeModelsCache | null = null;
   let asking: Promise<void> | null = null;
 
   const known = async (): Promise<AgentModel[] | null> => {
-    if (!current) {
-      const raw = await readFile(file, "utf8").catch(() => null);
-      try {
-        current = raw ? cachedOf(JSON.parse(raw)) : null;
-      } catch {
-        current = null;
-      }
-    }
+    current ??= cache.get();
     return current?.models ?? null;
   };
 
@@ -251,8 +246,7 @@ export function createClaudeModels({
     const changed =
       JSON.stringify(models) !== JSON.stringify(current?.models ?? null);
     current = { binary, at: Date.now(), models };
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify(current), "utf8");
+    cache.set(current);
     if (changed) onChange(models);
   };
 

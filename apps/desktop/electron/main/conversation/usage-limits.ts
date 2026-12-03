@@ -14,13 +14,12 @@
 //   button stops it, and the conversations are remembered.
 // - Auto-continue: an opted-in, stopped conversation is sent "Continue where
 //   you left off." through the normal send path once the limit resets.
-// - Kept: limits, stops and opt-ins are written to a file, so a continue
-//   planned before a quit still goes after the next start.
+// - Kept: limits, stops and opt-ins are saved (the `usage-limits` row of the
+//   app database's settings, BE-10), so a continue planned before a quit
+//   still goes after the next start.
 //
 // Nothing here imports Electron: main hands in how to stop, send, read the
-// usage windows and tell the pages.
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+// usage windows, keep the state and tell the pages.
 import {
   AUTO_CONTINUE_TEXT,
   type ConversationAgent,
@@ -30,6 +29,7 @@ import {
   type UsageLimitsState,
   type UsageLimitWindow,
 } from "../../../shared/conversation";
+import type { SettingSlot } from "../app-db/settings";
 
 /** How long after the reset the continue goes: the CLI's clock may lag. */
 export const CONTINUE_MARGIN_MS = 30_000;
@@ -386,9 +386,9 @@ export interface UsageLimitsDeps {
   windows: (agent: ConversationAgent) => Promise<UsageWindowReading[]>;
   /**
    * Where the limits, stops and opt-ins are kept across a restart; nothing
-   * is kept when absent.
+   * is kept when absent. Its value is checked here, entry by entry.
    */
-  file?: string;
+  kept?: SettingSlot<Kept>;
 }
 
 /** A conversation a usage limit stopped, as {@link onLimitStop} tells it. */
@@ -442,11 +442,21 @@ interface Stopped {
   resetsAt: number | null;
 }
 
-/** What the file holds. */
-interface Kept {
+/** What is kept across a restart. */
+export interface Kept {
   limits?: unknown;
   stopped?: unknown;
   optIn?: unknown;
+}
+
+/**
+ * What was kept, as far as its shape: anything but an object is nothing.
+ * Each entry is checked when it is read back.
+ */
+export function keptOf(raw: unknown): Kept {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Kept)
+    : {};
 }
 
 /**
@@ -510,7 +520,7 @@ const epochOf = (value: unknown): number | null =>
     ? value
     : null;
 
-/** A limit off the file, checked; null when it is not one. */
+/** A kept limit, checked; null when it is not one. */
 function keptLimit(value: unknown): UsageLimit | null {
   const v = (value ?? {}) as Record<string, unknown>;
   if (
@@ -538,7 +548,6 @@ export function createUsageLimits(deps: UsageLimitsDeps) {
   const stopped = new Map<string, Stopped>();
   const optIn = new Map<string, { project: string; conversation: string }>();
   let disposed = false;
-  let writing: Promise<void> = Promise.resolve();
 
   function state(): UsageLimitsState {
     return {
@@ -565,9 +574,8 @@ export function createUsageLimits(deps: UsageLimitsDeps) {
 
   /** Write what a restart needs; a failed write only costs that. */
   function persist(): void {
-    const file = deps.file;
-    if (!file || disposed) return;
-    const kept = {
+    if (!deps.kept || disposed) return;
+    const kept: Kept = {
       // NOTE: A limit with no reset time is not kept: only a turn that goes
       // through clears it, and after a restart that may never be tried.
       limits: [...limits.values()]
@@ -582,16 +590,7 @@ export function createUsageLimits(deps: UsageLimitsDeps) {
       })),
       optIn: [...optIn.values()],
     };
-    writing = writing
-      .then(async () => {
-        await mkdir(dirname(file), { recursive: true });
-        const temp = `${file}.${process.pid}.tmp`;
-        await writeFile(temp, JSON.stringify(kept));
-        await rename(temp, file);
-      })
-      .catch((error: unknown) =>
-        console.error("Unable to keep the usage limits", error),
-      );
+    deps.kept.set(kept);
   }
 
   const tell = () => {
@@ -764,16 +763,10 @@ export function createUsageLimits(deps: UsageLimitsDeps) {
     return iso ? Date.parse(iso) : null;
   }
 
-  /** Take back what the file kept from before the last quit. */
+  /** Take back what was kept from before the last quit. */
   async function load(): Promise<void> {
-    const file = deps.file;
-    if (!file) return;
-    let kept: Kept;
-    try {
-      kept = JSON.parse(await readFile(file, "utf8")) as Kept;
-    } catch {
-      return;
-    }
+    if (!deps.kept) return;
+    const kept = deps.kept.get();
     if (disposed) return;
     for (const entry of Array.isArray(kept.optIn) ? kept.optIn : []) {
       const v = (entry ?? {}) as Record<string, unknown>;
@@ -817,8 +810,8 @@ export function createUsageLimits(deps: UsageLimitsDeps) {
   }
 
   // Reports are read one at a time: a limit hits every running turn of an
-  // agent at once, and each must see what the one before it decided. The
-  // file is read first, so a report never races what it kept.
+  // agent at once, and each must see what the one before it decided. What
+  // was kept is read first, so a report never races it.
   let queue: Promise<void> = load().catch((error: unknown) =>
     console.error("Unable to read the kept usage limits", error),
   );
@@ -906,10 +899,9 @@ export function createUsageLimits(deps: UsageLimitsDeps) {
         );
     },
 
-    /** The file's last write, done: for tests. */
+    /** Every report read and its state kept: for tests. */
     flushed: async (): Promise<void> => {
       await queue;
-      await writing;
     },
 
     /** Drop every timer: app quit. */

@@ -4,9 +4,7 @@
 // NOTE: The renderer names an agent, never a command. `rules.ts` chooses every
 // command run here from where the binary really lives, so no window can make
 // this process run a command line of its own.
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { app } from "electron";
 import {
   belowMinimum,
@@ -17,11 +15,18 @@ import {
   type InstallMethod,
 } from "../../../shared/harness";
 import { TERMINAL_AGENTS } from "../../../shared/terminal";
+import { getSetting, setSetting } from "../app-db/settings";
 import { broadcast, handle } from "../ipc";
-import { writeAtomic } from "../projects/store";
 import { opencodeUsageNow } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
 import { harnessAccounts } from "./accounts";
+import {
+  isHarnessEnabled,
+  isHarnessTurnedOff,
+  noteInstalled,
+  onHarnessesChanged,
+  registerHarnessEnabled,
+} from "./enabled";
 import { latestVersion } from "./latest";
 import { noteVersion } from "./minimums";
 import { probeAgent } from "./probe";
@@ -90,14 +95,23 @@ const entries = new Map<HarnessAgent, Entry>(
   ]),
 );
 
+/**
+ * Every harness as last checked.
+ *
+ * NOTE: A disabled harness (FE-202) answers no latest version and no
+ * minimum warning, so the island offers it nothing; its path and version
+ * stay, for Settings.
+ */
 function list(): HarnessInfo[] {
   return TERMINAL_AGENTS.map((agent) => {
     const entry = entries.get(agent) as Entry;
+    const enabled = isHarnessEnabled(agent);
     return {
       ...entry,
+      latest: enabled ? entry.latest : null,
       update: { ...entry.update },
       minimum: CLI_MINIMUMS[agent].version,
-      belowMinimum: belowMinimum(agent, entry.version),
+      belowMinimum: enabled && belowMinimum(agent, entry.version),
     };
   });
 }
@@ -111,33 +125,43 @@ function changed(): HarnessInfo[] {
 // ── Dismissed versions ────────────────────────────────────────────────────
 
 /**
- * The file that keeps each agent's dismissed version.
+ * Each agent's dismissed version, as kept in the `harness` row of the app
+ * database's settings (BE-10: once `harness.json`, the same object).
  *
  * One exact version per agent (FE-61/D9): closing the island on 2.1.302 hides
  * 2.1.302 only, and 2.1.303 brings it back.
  */
-const dismissedFile = () => join(app.getPath("userData"), "harness.json");
-
-async function loadDismissed(): Promise<void> {
-  try {
-    const raw = JSON.parse(await readFile(dismissedFile(), "utf8")) as {
-      dismissed?: Record<string, unknown>;
-    };
-    for (const [agent, entry] of entries)
-      entry.dismissed = cleanVersion(raw.dismissed?.[agent]);
-  } catch {
-    // None yet, or unreadable: nothing is dismissed.
-  }
+interface Dismissed {
+  v: 1;
+  dismissed: Partial<Record<HarnessAgent, string>>;
 }
 
-async function saveDismissed(): Promise<void> {
-  const dismissed: Record<string, string> = {};
+function checkDismissed(raw: unknown): Dismissed {
+  const saved = (raw as { dismissed?: Record<string, unknown> } | null)
+    ?.dismissed;
+  const dismissed: Dismissed["dismissed"] = {};
+  for (const agent of TERMINAL_AGENTS) {
+    const version = cleanVersion(saved?.[agent]);
+    if (version) dismissed[agent] = version;
+  }
+  return { v: 1, dismissed };
+}
+
+function loadDismissed(): void {
+  const { dismissed } = getSetting("harness", checkDismissed, {
+    v: 1,
+    dismissed: {},
+  });
+  for (const [agent, entry] of entries)
+    entry.dismissed = dismissed[agent] ?? null;
+}
+
+/** @throws When the setting cannot be saved; this run keeps the dismissal. */
+function saveDismissed(): void {
+  const dismissed: Dismissed["dismissed"] = {};
   for (const [agent, entry] of entries)
     if (entry.dismissed) dismissed[agent] = entry.dismissed;
-  await writeAtomic(
-    dismissedFile(),
-    `${JSON.stringify({ v: 1, dismissed }, null, 2)}\n`,
-  );
+  setSetting("harness", { v: 1, dismissed } satisfies Dismissed);
 }
 
 // ── Checking ──────────────────────────────────────────────────────────────
@@ -158,6 +182,7 @@ async function probeOne(agent: HarnessAgent): Promise<void> {
   // A shell that timed out has not said the CLI is gone. What the last probe
   // found stands until one answers.
   if (!found.answered && entry.path !== null) return;
+  if (found.answered) noteInstalled(agent, found.path !== null);
   entry.path = found.path;
   // FE-168/V3: a dev build may pretend an older CLI, to show the warning.
   const pretend = app.isPackaged
@@ -205,10 +230,15 @@ let checking: Promise<HarnessInfo[]> | null = null;
 /**
  * Probe every CLI and look up its latest version.
  *
- * A check already running is shared.
+ * A check already running is shared. A harness the user turned off
+ * (FE-202) is skipped, not failed: it keeps what was last found. One off
+ * only by default, not installed, is still probed, so installing it later
+ * turns it on.
  */
 function check(): Promise<HarnessInfo[]> {
-  checking ??= Promise.all(TERMINAL_AGENTS.map(checkOne))
+  checking ??= Promise.all(
+    TERMINAL_AGENTS.filter((agent) => !isHarnessTurnedOff(agent)).map(checkOne),
+  )
     .then(changed)
     .finally(() => {
       checking = null;
@@ -299,7 +329,15 @@ function agentArg(value: unknown): HarnessAgent {
 }
 
 export function registerHarness(devUrl?: string): void {
-  const ready = loadDismissed();
+  loadDismissed();
+  registerHarnessEnabled(devUrl);
+  // A switch changed what the island may offer: tell it, and check again,
+  // for a harness just turned on that a turned-off one never was. A probe's
+  // own change lands inside the running check, which is shared.
+  onHarnessesChanged(() => {
+    changed();
+    void check().catch(() => {});
+  });
   handle(harnessChannels.accounts, devUrl, (args) => {
     if (args.length) throw new Error("accounts takes no arguments");
     // FE-197: each harness's default instance; another instance's account
@@ -310,17 +348,14 @@ export function registerHarness(devUrl?: string): void {
   });
   handle(harnessChannels.list, devUrl, async (args) => {
     if (args.length) throw new Error("list takes no arguments");
-    await ready;
     return list();
   });
   handle(harnessChannels.check, devUrl, async (args) => {
     if (args.length) throw new Error("check takes no arguments");
-    await ready;
     return check();
   });
   handle(harnessChannels.update, devUrl, async (args) => {
     if (args.length !== 1) throw new Error("update takes one agent");
-    await ready;
     return update(agentArg(args[0]));
   });
   handle(harnessChannels.dismiss, devUrl, async (args) => {
@@ -330,14 +365,12 @@ export function registerHarness(devUrl?: string): void {
     const version = cleanVersion(args[1]);
     if (version === null || version !== args[1])
       throw new Error("dismiss takes a version");
-    await ready;
     (entries.get(agent) as Entry).dismissed = version;
-    await saveDismissed();
+    saveDismissed();
     return changed();
   });
   handle(harnessChannels.openInTerminal, devUrl, async (args) => {
     if (args.length !== 1) throw new Error("openInTerminal takes one agent");
-    await ready;
     return openInTerminal(agentArg(args[0]));
   });
   handle(harnessChannels.signIn, devUrl, async (args) => {
@@ -346,6 +379,6 @@ export function registerHarness(devUrl?: string): void {
     return signInInTerminal();
   });
   // On launch, then every 6 hours. The island's own check is on demand.
-  void ready.then(check).catch(() => {});
+  void check().catch(() => {});
   setInterval(() => void check().catch(() => {}), CHECK_EVERY_MS).unref();
 }

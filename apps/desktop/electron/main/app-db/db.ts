@@ -2,8 +2,9 @@
 //
 // What belongs here: state of the desktop app on this machine, which only
 // the main process reads and writes, such as the Inbox's notification
-// history. One file for all of it, so the next feature adds a table by
-// appending a step to `migrations.ts` instead of inventing another file.
+// history and small settings (`settings.ts`, BE-10). One file for all of
+// it, so the next feature adds a table by appending a step to
+// `migrations.ts` instead of inventing another file.
 //
 // What does not: local boards. They live in `~/.lanew/data.sqlite`
 // (`local-store/`), shared with the MCP server and the checkpoint hook, and

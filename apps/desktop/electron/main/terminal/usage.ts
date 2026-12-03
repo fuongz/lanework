@@ -33,6 +33,7 @@ import { envOf } from "../accounts/instances";
 import { codexHome } from "../agent-home";
 import { createAgentCli } from "../conversation/claude-cli";
 import type { UsageWindowReading } from "../conversation/usage-limits";
+import { isHarnessEnabled } from "../harness/enabled";
 import { broadcast, handle } from "../ipc";
 import { arity, slug } from "../ipc-args";
 import { appHomeDir } from "../paths";
@@ -65,11 +66,13 @@ import { recordUsage, usageHistoryNow } from "./usage-history";
  * 5 once a window has started over.
  *
  * NOTE: Only for the real home, and never in a test run: a spec's fake home
- * must neither read the developer's Go key nor spend a request on it.
+ * must neither read the developer's Go key nor spend a request on it. Nor
+ * while OpenCode is disabled (FE-202).
  */
 const opencodeGoUsage = createOpencodeUsage(() => opencodeDataDirOf(homedir()));
 export function opencodeUsageNow(): Promise<OpenCodeUsage | null> {
-  if (isTestRun() || testAgentHome()) return Promise.resolve(null);
+  if (isTestRun() || testAgentHome() || !isHarnessEnabled("opencode"))
+    return Promise.resolve(null);
   return opencodeGoUsage().catch(() => null);
 }
 
@@ -341,6 +344,9 @@ const CLAUDE_USAGE_POLL_MS = 5 * 60_000;
 let claudeUsageTimer: NodeJS.Timeout | null = null;
 /** Fetch without a renderer asking; tell the renderers when it changed. */
 function pollClaudeOAuth(force = false): void {
+  // FE-202: a disabled Claude is not asked; the timer stays, and asks again
+  // once it is turned back on.
+  if (!isHarnessEnabled("claude")) return;
   const before = claudeOAuth().current();
   void claudeOAuth()
     .read({ force })
@@ -534,6 +540,8 @@ export async function instanceUsage(
   profile: HarnessInstance,
 ): Promise<WindowsRead> {
   if (isTestRun() || testAgentHome()) return accountUsageSeam(profile);
+  // FE-202: a disabled harness's accounts are not asked.
+  if (!isHarnessEnabled(profile.harness)) return {};
   switch (profile.harness) {
     case "claude": {
       const dir = envOf(profile).CLAUDE_CONFIG_DIR;
@@ -625,16 +633,19 @@ export function registerUsage(
       const running = inflight.get(key);
       if (running) return running;
       const read = (async (): Promise<CodexUsage> => {
+        // FE-202: a disabled harness's limits are neither read nor shown;
+        // the goals of Codex conversations already listed still are (D2).
+        const codexOn = isHarnessEnabled("codex");
         const [usage, claude, opencode] = await Promise.all([
           readCodexUsage(codexDirs(), ids),
-          claudeUsageNow(false),
+          isHarnessEnabled("claude") ? claudeUsageNow(false) : null,
           opencodeUsageNow(),
         ]);
         // In the background: the listing never waits on Codex starting.
-        void refreshCodexServer(CODEX_SERVER_TTL_MS);
+        if (codexOn) void refreshCodexServer(CODEX_SERVER_TTL_MS);
         return {
           ...usage,
-          quota: codexQuotaNow(usage.quota),
+          quota: codexOn ? codexQuotaNow(usage.quota) : null,
           claude,
           opencode,
         };

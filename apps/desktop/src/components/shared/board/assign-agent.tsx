@@ -1,7 +1,7 @@
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AUTONOMY_COPY,
   AUTONOMY_LEVELS,
@@ -64,6 +64,7 @@ import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useProjectAutonomy } from "#/stores/autonomy";
 import { useBoard } from "#/stores/board";
 import { handSentMessage } from "#/stores/conversation-sends";
+import { enabledOnly, useEnabledHarnesses } from "#/stores/harness-enabled";
 import {
   instancesOf,
   instancesSurface,
@@ -165,7 +166,13 @@ export function useAssignAgent(card: BoardCard) {
   const { slug } = useParams({ strict: false }) as { slug?: string };
   const project = useProjectKey(slug);
   const navigate = useNavigate();
-  const agents = useTerminal((state) => state.agents);
+  const installed = useTerminal((state) => state.agents);
+  // FE-202: a harness turned off is not offered to work a card.
+  const enabled = useEnabledHarnesses();
+  const agents = useMemo(
+    () => enabledOnly(installed, enabled),
+    [installed, enabled],
+  );
   const loadAgents = useTerminal((state) => state.loadAgents);
   const starting = useAgentTerminals((state) => state.starting);
   const resume = useAgentTerminals((state) => state.resume);

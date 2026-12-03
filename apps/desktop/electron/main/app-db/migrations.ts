@@ -4,7 +4,8 @@ import type { SqlDatabase } from "../../local-store/driver";
  * The app database's schema, one step per `PRAGMA user_version`.
  *
  * A feature that needs a table appends one step here and owns its queries in
- * its own folder (`notifications/history.ts` for the first one).
+ * its own folder (`notifications/history.ts` for the first one; the
+ * `settings` table's are in `settings.ts` beside this file).
  *
  * NOTE: Append only. A step that shipped is never edited: a machine that
  * already ran it will not run it again, so an edit would split the installed
@@ -31,6 +32,16 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX notifications_project ON notifications(project_slug, updated_at);
   CREATE INDEX notifications_read ON notifications(read);
+  `,
+  // 2: small per-machine settings and caches, one row per concern (BE-10;
+  // `settings.ts`). `value` is the whole object as JSON; `updated_at` is
+  // epoch milliseconds.
+  `
+  CREATE TABLE settings (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
   `,
 ];
 

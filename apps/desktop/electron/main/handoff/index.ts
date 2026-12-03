@@ -40,6 +40,7 @@ import {
   type HookAgent,
   handoffChannels,
 } from "../../../shared/handoff";
+import { harnessOfMcpAgent } from "../../../shared/harness-enabled";
 import {
   currentShimRefusal,
   type InstallFacts,
@@ -52,6 +53,11 @@ import { readLocalMode } from "../auth/local-mode";
 import { type MachineRecord, readRecord } from "../auth/store";
 import { refuseInPreview, skipInPreview } from "../channel";
 import { updateConfigFile } from "../config-file";
+import {
+  assertHarnessEnabled,
+  isHarnessEnabled,
+  whenHarnessesKnown,
+} from "../harness/enabled";
 import { handle } from "../ipc";
 import { appHomeDir } from "../paths";
 import { agentHomeDir, isTestRun, testAgentHome } from "../test-seams";
@@ -302,6 +308,8 @@ async function handoffStatus(): Promise<HandoffStatus> {
 
 async function enable(agent: HookAgent): Promise<HandoffStatus> {
   refuseInPreview();
+  // FE-202: a disabled harness gets no new hook.
+  assertHarnessEnabled(harnessOfMcpAgent(agent));
   if (!secretStoreAvailable())
     throw new Error("Handing work between agents needs macOS for now.");
   const refusal = currentShimRefusal();
@@ -525,10 +533,15 @@ export async function syncHandoff(): Promise<void> {
   // Not a stable install: the installed copy keeps the shim pointed at itself
   // (INF-05, GAP-02).
   if (currentShimRefusal()) return;
+  // FE-202: a disabled harness's hook is left exactly as it is. Wait for the
+  // launch probe, so one turned off because it is not installed is skipped.
+  await whenHarnessesKnown();
+  const on = (agent: HookAgent) => isHarnessEnabled(harnessOfMcpAgent(agent));
   const config = await readConfig();
   const present: HookAgent[] = [];
   let compactEvents = config.compactEvents;
   for (const agent of ["claude-code", "codex"] as const) {
+    if (!on(agent)) continue;
     const path = settingsPathFor(agent);
     const read = await readSettings(path);
     if (!read.ok) continue;
@@ -569,9 +582,11 @@ export async function syncHandoff(): Promise<void> {
   // OpenCode's plugin (FE-104): ours only when it runs this app home's shim;
   // one that runs another home's belongs to that install. Rewritten when an
   // older build of the app wrote it differently.
-  const plugin = await readOpencodePlugin(opencodePlugin());
+  const plugin = on("opencode")
+    ? await readOpencodePlugin(opencodePlugin())
+    : null;
   const pluginNow = buildOpencodePlugin(shimPath());
-  if (plugin.kind === "ours" && plugin.shimPath === shimPath()) {
+  if (plugin?.kind === "ours" && plugin.shimPath === shimPath()) {
     present.push("opencode");
     if (plugin.text !== pluginNow)
       await updateConfigFile(opencodePlugin(), (text) =>

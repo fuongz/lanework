@@ -1,5 +1,6 @@
 import { Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { ReactNode } from "react";
 import { HarnessAccountRow } from "#/components/shared/agents/harness-account";
 import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
 import { TextSkeleton } from "#/components/shared/loading/skeletons";
@@ -54,6 +55,9 @@ export function HarnessCard({
   now,
   rows,
   profiles,
+  enabledSwitch,
+  enabledAlert,
+  enabled = true,
   onUpdate,
 }: {
   kind: HarnessAgent;
@@ -66,17 +70,27 @@ export function HarnessCard({
   rows: SettingsRowSpec[];
   /** The instances, for a CLI that has them; null keeps the one account. */
   profiles?: HarnessInstancesCard | null;
+  /** The Enabled switch (FE-202), at the header's end. */
+  enabledSwitch?: ReactNode;
+  /** Why the switch did not save, under the header. */
+  enabledAlert?: ReactNode;
+  /**
+   * Whether the harness is on (FE-202). Off, the card keeps its name, its
+   * install state and the switch: no update, account or usage.
+   */
+  enabled?: boolean;
   onUpdate: () => void;
 }) {
   const name = HARNESS_NAMES[kind];
   const installed = !!info && (info.version !== null || info.path !== null);
   const newer =
+    enabled &&
     !!info?.version &&
     info.latest !== null &&
     compareVersions(info.latest, info.version) > 0;
   const signedIn = !!account?.signedIn;
   // FE-168: older than Lanework's floor.
-  const outdated = !!info?.belowMinimum;
+  const outdated = enabled && !!info?.belowMinimum;
 
   return (
     <SettingsCard>
@@ -102,6 +116,8 @@ export function HarnessCard({
               <TextSkeleton label="Checking" />
             ) : !installed ? (
               "Not installed"
+            ) : !enabled ? (
+              "Installed, turned off"
             ) : profiles ? (
               `${profiles.count} ${profiles.count === 1 ? "account" : "accounts"}`
             ) : account === undefined ? (
@@ -124,17 +140,21 @@ export function HarnessCard({
               className="text-muted-foreground flex items-center gap-2 text-[13px]"
               title={INSTALLED_WITH[info.installMethod]}
             >
-              {info.version && info.latest && !newer && !outdated && (
-                <span className="flex items-center gap-1">
-                  <HugeiconsIcon
-                    icon={Tick02Icon}
-                    className="text-tone-emerald size-3.5"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  Up to date
-                </span>
-              )}
+              {enabled &&
+                info.version &&
+                info.latest &&
+                !newer &&
+                !outdated && (
+                  <span className="flex items-center gap-1">
+                    <HugeiconsIcon
+                      icon={Tick02Icon}
+                      className="text-tone-emerald size-3.5"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    Up to date
+                  </span>
+                )}
               <span
                 data-testid={`harness-version-${kind}`}
                 className={cn(
@@ -175,11 +195,17 @@ export function HarnessCard({
                 {info.update.state === "updating" ? "Updating…" : "Update"}
               </Button>
             )}
-            {profiles?.action}
+            {enabled && profiles?.action}
           </div>
         )}
+        {enabledSwitch && (
+          <span className="ml-auto flex shrink-0 items-center self-center">
+            {enabledSwitch}
+          </span>
+        )}
       </div>
-      {info?.update.state === "failed" && (
+      {enabledAlert}
+      {enabled && info?.update.state === "failed" && (
         <p role="alert" className="text-destructive px-4 py-2 text-[13px]">
           Update failed: {info.update.message}
         </p>
@@ -213,8 +239,8 @@ export function HarnessCard({
           Update it the way you installed it.
         </p>
       )}
-      {installed && profiles?.body}
-      {!profiles && installed && signedIn && account && (
+      {enabled && installed && profiles?.body}
+      {enabled && !profiles && installed && signedIn && account && (
         // One row, aligned with the card's other rows: the account and its
         // organization on the left, its state on the right.
         <HarnessAccountRow
@@ -223,7 +249,7 @@ export function HarnessCard({
           className="px-4 py-3.5"
         />
       )}
-      {!profiles && usage && <UsageRow view={usage} now={now} />}
+      {enabled && !profiles && usage && <UsageRow view={usage} now={now} />}
       {/* Open, not folded: the card has the CLI's page to itself (FE-146). */}
       {rows.map((row) => (
         <div

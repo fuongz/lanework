@@ -1,60 +1,83 @@
 // OS notifications. Every one goes through `notify`, which checks Settings →
-// Notifications, skips what a focused window already shows (FE-70/D2a), and
-// on a click brings the window back at the notification's target (FE-70/D5).
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { app, BrowserWindow, Notification } from "electron";
+// Notifications, records it in the Inbox (FE-200), shows a banner only when
+// `allowsBanner` says so (FE-201), skips what a focused window already shows
+// (FE-70/D2a), and on a click brings the window back at the notification's
+// target (FE-70/D5).
+import { BrowserWindow, Notification } from "electron";
 import {
+  bannerAllowed,
   checkNotificationSettings,
   isNotificationDelivery,
   isNotificationKind,
+  NOTIFICATION_KINDS,
+  NOTIFICATION_MUTE_HOURS,
   type NotificationKind,
+  type NotificationMuteHours,
+  type NotificationPermission,
   type NotificationSettings,
   type NotificationTarget,
   notificationChannels,
+  type ProjectNotificationPrefsMap,
 } from "../../../shared/notifications";
+import { getSetting, setSetting } from "../app-db/settings";
 import { APP_DISPLAY_NAME } from "../channel";
 import { handle } from "../ipc";
+import * as check from "../ipc-args";
 import { recordNotification } from "./history";
+import {
+  notePermission,
+  notificationPermission,
+  openNotificationSettings,
+  requestNotificationPermission,
+} from "./permission";
+import {
+  muteProject,
+  projectPrefs,
+  readProjectPrefs,
+  resumeProject,
+  setProjectDisabled,
+} from "./project-prefs";
 import { seenAt, unseenPullCounts } from "./unseen-pulls";
 
-const settingsFile = () => join(app.getPath("userData"), "notifications.json");
-
-let cache: NotificationSettings | null = null;
-let writing: Promise<void> = Promise.resolve();
-
-async function readSettings(): Promise<NotificationSettings> {
-  if (cache) return cache;
-  try {
-    cache = checkNotificationSettings(
-      JSON.parse(await readFile(settingsFile(), "utf8")),
-    );
-  } catch {
-    cache = checkNotificationSettings(null);
-  }
-  return cache;
+/** Settings → Notifications, as saved (BE-10: once `notifications.json`). */
+function readSettings(): NotificationSettings {
+  return getSetting(
+    "notifications",
+    checkNotificationSettings,
+    checkNotificationSettings(null),
+  );
 }
 
-function persist(value: NotificationSettings): Promise<void> {
-  const file = settingsFile();
-  writing = writing
-    .then(async () => {
-      await mkdir(dirname(file), { recursive: true });
-      const temp = `${file}.${process.pid}.tmp`;
-      await writeFile(temp, JSON.stringify(value));
-      await rename(temp, file);
-    })
-    .catch(() => {
-      // A failed write is dropped: the copy in memory still answers this run.
-    });
-  return writing;
-}
-
-/** Whether `kind` is switched on. Read before doing any work for one. */
+/**
+ * Whether `kind` is delivered at all, as a banner or to the Inbox only (not
+ * `off`). Read before doing any work for one.
+ */
 export async function notificationsOn(
   kind: NotificationKind,
 ): Promise<boolean> {
-  return (await readSettings())[kind] === "push";
+  return readSettings()[kind] !== "off";
+}
+
+/**
+ * Whether a notification of `kind` about `target` may show an OS banner
+ * (FE-201): its kind is pushed, its project has not turned the kind off and
+ * is not muted, and `occurredAt` comes after the project's last Resume and
+ * after its last timed mute ended. What this refuses still goes to the Inbox.
+ *
+ * @param occurredAt When the activity happened, epoch ms.
+ */
+export function allowsBanner(
+  kind: NotificationKind,
+  target: NotificationTarget,
+  occurredAt: number,
+): boolean {
+  return bannerAllowed(
+    readSettings()[kind],
+    projectPrefs(target.slug),
+    kind,
+    occurredAt,
+    Date.now(),
+  );
 }
 
 /** The path the window last said it shows (FE-70/D2a). */
@@ -90,20 +113,34 @@ interface NotifyOptions {
    * one.
    */
   onScreen?: string[];
+  /**
+   * When the activity happened, epoch ms; now when absent. Activity from
+   * before its project's last Resume shows no banner (FE-201/D1).
+   */
+  occurredAt?: number;
 }
 
 /**
- * Show a notification, unless its kind is off or a focused window already
- * shows what it is about. Any kind that is on is recorded in the Inbox's
- * history, shown or not.
+ * Record a notification in the Inbox, and show it as a banner when
+ * {@link allowsBanner} lets it and no focused window already shows what it
+ * is about. A kind that is `off` does neither.
  */
 export async function notify(options: NotifyOptions): Promise<void> {
   if (!(await notificationsOn(options.kind))) return;
   const route = targetPath(options.target);
-  // NOTE: Recorded before the support and focus checks (FE-200): the Inbox
-  // keeps what a focused window skipped, and what an OS without
+  // NOTE: Recorded before the banner, support and focus checks (FE-200,
+  // FE-201/D2): the Inbox keeps what a muted project or an `inbox` kind
+  // silenced, what a focused window skipped, and what an OS without
   // notifications could not show.
   remember(options, route);
+  if (
+    !allowsBanner(
+      options.kind,
+      options.target,
+      options.occurredAt ?? Date.now(),
+    )
+  )
+    return;
   if (!Notification.isSupported()) return;
   const shown = [route, ...(options.onScreen ?? [])];
   if (
@@ -175,8 +212,11 @@ function deliver(
     }
     const release = () => active.delete(notification);
     notification.once("close", release);
+    // What the OS did with it is what Settings knows of its permission.
+    notification.once("show", () => notePermission(true));
     notification.once("failed", (_event, error) => {
       release();
+      notePermission(false);
       // macOS refuses an app without a valid signature, or one the user has
       // switched off, here, never at `show()`.
       console.error("Notification failed:", error);
@@ -223,9 +263,13 @@ export function registerNotifications(
         throw new Error("That is not a notification.");
       if (!isNotificationDelivery(delivery))
         throw new Error("That is not a way to deliver a notification.");
-      const next = { ...(await readSettings()), [kind]: delivery };
-      cache = next;
-      await persist(next);
+      const next = { ...readSettings(), [kind]: delivery };
+      try {
+        setSetting("notifications", next);
+      } catch (error) {
+        // Not saved: the copy held still answers this run.
+        console.error("Unable to save the notification settings:", error);
+      }
       return next;
     },
   );
@@ -250,12 +294,102 @@ export function registerNotifications(
     seenAt(path);
   });
 
+  registerProjectChannels(devUrl);
+
   handle(
     notificationChannels.unseenPulls,
     devUrl,
     (args): Promise<Record<string, number>> => {
       if (args.length) throw new Error("This operation takes no arguments");
       return unseenPullCounts();
+    },
+  );
+}
+
+/** A list of kinds, each once. */
+function checkKinds(value: unknown): NotificationKind[] {
+  if (!Array.isArray(value) || value.length > NOTIFICATION_KINDS.length)
+    throw new Error("A list of notifications is required.");
+  return [
+    ...new Set(
+      value.map((kind) =>
+        check.oneOf(kind, NOTIFICATION_KINDS, "That is not a notification."),
+      ),
+    ),
+  ];
+}
+
+/** 1, 4 or 8 hours, or null for until resumed. */
+function checkMuteHours(value: unknown): NotificationMuteHours | null {
+  if (value === null) return null;
+  const hours = NOTIFICATION_MUTE_HOURS.find((option) => option === value);
+  if (hours === undefined)
+    throw new Error("A mute is 1, 4 or 8 hours, or until resumed.");
+  return hours;
+}
+
+/** Per-project choices and the OS permission (FE-201). */
+function registerProjectChannels(devUrl: string | undefined): void {
+  handle(
+    notificationChannels.projects,
+    devUrl,
+    (args): ProjectNotificationPrefsMap => {
+      check.arity(args, 0);
+      return readProjectPrefs();
+    },
+  );
+
+  handle(
+    notificationChannels.setProjectDisabled,
+    devUrl,
+    (args): ProjectNotificationPrefsMap => {
+      const [slug, disabled] = check.arity(args, 2);
+      return setProjectDisabled(check.slug(slug), checkKinds(disabled));
+    },
+  );
+
+  handle(
+    notificationChannels.mute,
+    devUrl,
+    (args): ProjectNotificationPrefsMap => {
+      const [slug, hours] = check.arity(args, 2);
+      return muteProject(check.slug(slug), checkMuteHours(hours));
+    },
+  );
+
+  handle(
+    notificationChannels.resume,
+    devUrl,
+    (args): ProjectNotificationPrefsMap => {
+      const [slug] = check.arity(args, 1);
+      return resumeProject(check.slug(slug));
+    },
+  );
+
+  handle(
+    notificationChannels.permission,
+    devUrl,
+    (args): NotificationPermission => {
+      check.arity(args, 0);
+      return notificationPermission();
+    },
+  );
+
+  handle(
+    notificationChannels.requestPermission,
+    devUrl,
+    (args): Promise<NotificationPermission> => {
+      check.arity(args, 0);
+      return requestNotificationPermission();
+    },
+  );
+
+  handle(
+    notificationChannels.openSystemSettings,
+    devUrl,
+    (args): Promise<boolean> => {
+      check.arity(args, 0);
+      return openNotificationSettings();
     },
   );
 }

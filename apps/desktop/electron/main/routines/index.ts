@@ -56,6 +56,7 @@ import { routineInstance } from "../accounts/instances";
 import { trust as projectTrust } from "../agent-setup";
 import { sharedEngines } from "../conversation/engine";
 import type { Outgoing } from "../conversation/queue";
+import { assertHarnessEnabled } from "../harness/enabled";
 import { broadcast, handle } from "../ipc";
 import { notify } from "../notifications";
 import { onEngineResult } from "../orchestration/engine-tap";
@@ -431,6 +432,9 @@ async function start(run: Live): Promise<void> {
   const { agent } = routine;
   const engines = sharedEngines();
   if (!engines) throw new Error("Conversations are not ready yet.");
+  // FE-202: a run on a disabled harness fails with why, before any
+  // worktree is made.
+  assertHarnessEnabled(agent);
   // NOTE: The page names the project by slug, but the engines, the rail and
   // the chat key a project by its id: a run started under the slug was a
   // conversation no rail listed and no chat could answer (its permission

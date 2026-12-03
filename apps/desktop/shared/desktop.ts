@@ -140,7 +140,10 @@ export interface DesktopApi {
   conversation: DesktopConversationApi;
   /** Speech to text for the composer, on the Mac. */
   dictation: DesktopDictationApi;
-  /** Settings → Notifications, and where a clicked one leads. */
+  /**
+   * Settings → Notifications, each project's mutes (FE-201), and where a
+   * clicked one leads.
+   */
   notifications: DesktopNotificationsApi;
   /** The Inbox: toasts, island content and OS notifications (FE-200). */
   notificationHistory: DesktopNotificationHistoryApi;

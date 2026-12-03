@@ -30,6 +30,13 @@ import * as check from "../ipc-args";
 
 /** How long a repeat without a `dedupeKey` still bumps the entry. */
 const REPEAT_WINDOW_MS = 10 * 60_000;
+
+/**
+ * How far apart the island and an OS banner may tell of the same thing and
+ * still be one entry. Both fire for the same moment (an agent asking), so
+ * seconds apart at most.
+ */
+const TWIN_WINDOW_MS = 60_000;
 /** How long an entry is kept. */
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 /** Prune after this many inserts, besides the first use in a run. */
@@ -156,6 +163,8 @@ export function recordNotification(
   const title = input.title.slice(0, NOTIFICATION_TITLE_MAX);
   const description =
     input.description?.slice(0, NOTIFICATION_DESCRIPTION_MAX) ?? null;
+  const twin = findTwin(input, title, now);
+  if (twin) return mergeTwin(twin, input, description);
   const repeat = (input.dedupeKey !== undefined
     ? store
         .prepare(
@@ -237,6 +246,57 @@ export function recordNotification(
   }
   changed();
   return toEntry(row);
+}
+
+/**
+ * The unread entry another source just recorded for the same thing: the
+ * island and an OS banner both tell of an agent asking, with one title and
+ * one route.
+ */
+function findTwin(
+  input: NotificationRecordInput,
+  title: string,
+  now: number,
+): Row | undefined {
+  if (!input.route) return undefined;
+  return db()
+    .prepare(
+      `SELECT * FROM notifications
+         WHERE read = 0 AND source != ? AND title = ? AND route = ?
+           AND project_slug IS ? AND updated_at >= ?
+         ORDER BY updated_at DESC LIMIT 1`,
+    )
+    .get(
+      input.source,
+      title,
+      input.route,
+      input.projectSlug,
+      now - TWIN_WINDOW_MS,
+    ) as unknown as Row | undefined;
+}
+
+/**
+ * Fold a twin into the entry already there: one event, so no count. The
+ * longer description wins (the island's names the conversation too), and
+ * the entry takes the key it lacked, so dismissing the island reads it.
+ */
+function mergeTwin(
+  twin: Row,
+  input: NotificationRecordInput,
+  description: string | null,
+): NotificationEntry {
+  const longer =
+    description && description.length > (twin.description?.length ?? 0)
+      ? description
+      : twin.description;
+  const key = twin.dedupe_key ?? input.dedupeKey ?? null;
+  const result = db()
+    .prepare(
+      "UPDATE notifications SET description = ?, dedupe_key = ? WHERE id = ?",
+    )
+    .run(longer, key, twin.id);
+  afterWrite(result);
+  return toEntry({ ...twin, description: longer, dedupe_key: key });
 }
 
 /** Broadcast when `changes` says a row moved; answers nothing. */

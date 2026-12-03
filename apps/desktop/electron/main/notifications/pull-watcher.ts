@@ -74,6 +74,8 @@ function check(slug: string, view: PullsView): void {
       body: `#${pull.number} ${pull.title}${pull.author ? ` — ${pull.author.login}` : ""}`,
       target: { kind: "pull", slug, number: pull.number },
       onScreen: [`/w/${encodeURIComponent(slug)}/issues/pulls`],
+      // Opened while the project was muted: no banner after a Resume.
+      occurredAt: Date.parse(pull.createdAt) || undefined,
     });
   }
 }

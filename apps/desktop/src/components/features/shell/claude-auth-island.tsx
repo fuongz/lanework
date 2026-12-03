@@ -16,6 +16,7 @@ import {
   useClaudeAuth,
   useClaudeAuthFailure,
 } from "#/stores/claude-auth";
+import { useHarnessEnabled } from "#/stores/harness-enabled";
 import {
   announceIsland,
   ISLAND_PRIORITY,
@@ -43,7 +44,10 @@ const PILL_BUTTON =
  * Draws nothing itself: `<IslandHost/>` in the shell does.
  */
 export function ClaudeAuthIsland() {
-  const failure = useClaudeAuthFailure();
+  // FE-202: Claude Code turned off asks for no sign-in.
+  const claudeOn = useHarnessEnabled("claude");
+  const signInFailure = useClaudeAuthFailure();
+  const failure = claudeOn ? signInFailure : null;
   // The project the refused turn was in, for the Inbox.
   const failedSlug = useBoard((state) =>
     failure

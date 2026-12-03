@@ -37,6 +37,7 @@ import {
   type LaneworkMcpToolset,
   laneworkMcpChannels,
 } from "../../../shared/auth";
+import { harnessOfMcpAgent } from "../../../shared/harness-enabled";
 import { extraInstances } from "../accounts/instances";
 import { agentHome } from "../agent-home";
 import { currentSession } from "../auth";
@@ -46,6 +47,11 @@ import { refuseInPreview } from "../channel";
 import { readClaudeTrust, setClaudeTrust } from "../conversation/claude-trust";
 import { readCodexTrust, setCodexTrust } from "../conversation/codex-trust";
 import { sharedEngines } from "../conversation/engine";
+import {
+  assertHarnessEnabled,
+  isHarnessEnabled,
+  whenHarnessesKnown,
+} from "../harness/enabled";
 import { projectRoot } from "../instructions/read";
 import { handle } from "../ipc";
 import { terminalFolder } from "../projects";
@@ -68,6 +74,7 @@ import {
   removeLaneworkMcp,
   setKitMcp,
   setLaneworkMcpToolset,
+  setMcpAgentGate,
   setMcpHome,
   syncKitMcp,
   syncLaneworkMcp,
@@ -322,8 +329,13 @@ async function editMcp(
   return slug === null ? readGlobal() : read(slug);
 }
 
+/** Whether the harness an MCP entry belongs to is enabled (FE-202). */
+const mcpAgentEnabled = (agent: LaneworkMcpAgent) =>
+  isHarnessEnabled(harnessOfMcpAgent(agent));
+
 export function registerAgentSetup(devUrl?: string): void {
   setMcpHome(where);
+  setMcpAgentGate(mcpAgentEnabled);
   // FE-197: Lanework's MCP entries follow into every Claude instance's own
   // `.claude.json` whenever Lanework rewrites the default one.
   onClaudeJsonWritten(() => {
@@ -349,9 +361,11 @@ export function registerAgentSetup(devUrl?: string): void {
       throw new Error('remove takes "claude-code", "codex" or "opencode"');
     return mcpRemove(args[0]);
   });
-  handle(laneworkMcpChannels.auth, devUrl, (args) => {
+  handle(laneworkMcpChannels.auth, devUrl, async (args) => {
     if (args.length !== 1 || !isMcpAgent(args[0]))
       throw new Error('auth takes "claude-code", "codex" or "opencode"');
+    // FE-202: a disabled harness's CLI is not asked.
+    if (!mcpAgentEnabled(args[0])) return "unknown";
     return laneworkMcpAuth(args[0]);
   });
   handle(laneworkMcpChannels.login, devUrl, (args) => {
@@ -359,6 +373,7 @@ export function registerAgentSetup(devUrl?: string): void {
       throw new Error('login takes "claude-code", "codex" or "opencode"');
     // `mcp login` stores the agent's credential in its own config.
     refuseInPreview();
+    assertHarnessEnabled(harnessOfMcpAgent(args[0]));
     return loginLaneworkMcp(args[0], (url) => {
       void shell.openExternal(url).catch(() => {});
     });
@@ -382,7 +397,10 @@ export function registerAgentSetup(devUrl?: string): void {
   // On every launch: entries that are ours follow the mode, and a stdio one
   // gets this build's shim. Read from disk rather than `currentSession()`,
   // which would probe the control plane before any window asked it to.
+  // NOTE: Once every harness's switch is settled (FE-202/D4), so a CLI
+  // that turns out not to be installed is never written to.
   void (async () => {
+    await whenHarnessesKnown();
     const record = await readRecord();
     const kind = record ? "machine" : (await readLocalMode()) ? "local" : null;
     if (kind) await syncLaneworkMcp(kind);
@@ -391,12 +409,14 @@ export function registerAgentSetup(devUrl?: string): void {
   );
   // The kit's entries follow no session: only this build's shim and the
   // user's switches (FE-152).
-  void syncKitMcp().catch((error: unknown) =>
-    console.warn(
-      "could not bring the lanework-kit MCP entry up to date",
-      error,
-    ),
-  );
+  void whenHarnessesKnown()
+    .then(syncKitMcp)
+    .catch((error: unknown) =>
+      console.warn(
+        "could not bring the lanework-kit MCP entry up to date",
+        error,
+      ),
+    );
   handle(agentSetupChannels.kitMcp, devUrl, (args) => {
     if (args.length) throw new Error("kitMcp takes no arguments");
     return kitMcpStatus();

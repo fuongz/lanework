@@ -1,7 +1,6 @@
 import {
   FolderFileStorageIcon,
   GitCompareIcon,
-  InboxIcon,
   ListViewIcon,
   Search01Icon,
   Settings01Icon,
@@ -32,11 +31,8 @@ import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
 import { useCommandPalette } from "#/stores/command-palette";
 import { useGitHubIssues } from "#/stores/github-issues";
-import {
-  useNotificationHistory,
-  useNotificationHistoryWatch,
-} from "#/stores/notification-history";
 import { usePulls } from "#/stores/pulls";
+import { useRoutines } from "#/stores/routines";
 import { useSession } from "#/stores/session";
 import { useWorktree } from "#/stores/worktree";
 import { AgentSessionsNav } from "./agent-sessions-nav";
@@ -176,15 +172,6 @@ export function AppSidebar({
     unseenPulls === 1
       ? "1 new pull request"
       : `${unseenPulls} new pull requests`;
-  // Unread notifications about this project or the app, beside Inbox (FE-200).
-  useNotificationHistoryWatch(slug ?? null);
-  const unreadInbox = useNotificationHistory((state) =>
-    state.slug === (slug ?? null) ? state.unread : 0,
-  );
-  const unreadInboxLabel =
-    unreadInbox === 1
-      ? "1 unread notification"
-      : `${unreadInbox} unread notifications`;
   // The terminal's key for this project (the cloud id, or the slug), which
   // the Agents group resumes into.
   const projectKey = useProjectKey(slug);
@@ -240,22 +227,6 @@ export function AppSidebar({
         return;
       event.preventDefault();
       void navigate({ to: "/w/$slug/issues/new", params: { slug } });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, slug]);
-
-  // ⇧⌘I opens the Inbox (FE-200). macOS only: elsewhere Ctrl+Shift+I is the
-  // View menu's Toggle Developer Tools (menu.ts), which must keep it. ⌥⌘I is
-  // the same item on macOS, so ⌥ must not be held.
-  useEffect(() => {
-    if (!slug || !navigator.userAgent.includes("Mac")) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.code !== "KeyI") return;
-      if (!event.metaKey || !event.shiftKey || event.altKey || event.ctrlKey)
-        return;
-      event.preventDefault();
-      void navigate({ to: "/w/$slug/inbox", params: { slug } });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -416,48 +387,44 @@ export function AppSidebar({
               />
               <span className="min-w-0 truncate">Files</span>
             </Link>
-            {/* Agents run on a schedule (FE-99). */}
-            <Link
-              to="/w/$slug/routines"
-              params={{ slug }}
-              className={ROW}
-              activeProps={ACTIVE}
-            >
-              <HugeiconsIcon
-                icon={TimeScheduleIcon}
-                className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 truncate">Routines</span>
-            </Link>
-            {/* Every notification about this project or the app (FE-200). */}
-            <Link
-              to="/w/$slug/inbox"
-              params={{ slug }}
-              className={ROW}
-              activeProps={ACTIVE}
-            >
-              <HugeiconsIcon
-                icon={InboxIcon}
-                className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 truncate">Inbox</span>
-              {unreadInbox > 0 && (
-                <Badge
-                  role="img"
-                  aria-label={unreadInboxLabel}
-                  title={unreadInboxLabel}
-                  className="ml-auto h-4 min-w-4 rounded-[4px] bg-accent-brand px-1 text-[10px] leading-none text-accent-brand-foreground tabular-nums"
+            {/* Agents run on a schedule (FE-99). Right click: Refresh and
+                New routine. */}
+            <RefreshMenu
+              onRefresh={() => void useRoutines.getState().open(slug)}
+              items={
+                <ContextMenuItem
+                  onClick={() => {
+                    // NOTE: Point the store at this project first: the
+                    // layout's own `open` keeps the editor only for the slug
+                    // it already has.
+                    const routines = useRoutines.getState();
+                    void routines.open(slug);
+                    routines.openEditor({ kind: "new" });
+                    void navigate({
+                      to: "/w/$slug/routines",
+                      params: { slug },
+                    });
+                  }}
                 >
-                  <span aria-hidden="true">
-                    {unreadInbox > 99 ? "99+" : unreadInbox}
-                  </span>
-                </Badge>
-              )}
-            </Link>
+                  New routine
+                </ContextMenuItem>
+              }
+            >
+              <Link
+                to="/w/$slug/routines"
+                params={{ slug }}
+                className={ROW}
+                activeProps={ACTIVE}
+              >
+                <HugeiconsIcon
+                  icon={TimeScheduleIcon}
+                  className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 truncate">Routines</span>
+              </Link>
+            </RefreshMenu>
           </nav>
         )}
         {/* The repository, not the board: its changes and its history.

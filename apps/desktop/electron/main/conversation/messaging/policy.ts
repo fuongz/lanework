@@ -1,7 +1,8 @@
 // Who may message whom, and how often (PD-06/D2, D4). Nothing here imports
-// Electron: the question to the user and the file are main's (deps).
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+// Electron: the question to the user and where the allowed pairs are kept
+// (the `messaging` row of the app database's settings, BE-10) are main's
+// (deps).
+import type { SettingSlot } from "../../app-db/settings";
 import type { Endpoint } from "./gateway";
 import { MessagingError } from "./gateway";
 
@@ -12,9 +13,26 @@ const HOUR_MS = 60 * 60_000;
 /** The user's answer to the first message of a pair (D2). */
 export type Consent = "once" | "always" | "deny";
 
+/** What is kept: the pairs the user always allows. */
+export interface AllowedPairs {
+  v: 1;
+  pairs: string[];
+}
+
+/** The kept pairs, checked: anything that is not a pair is dropped. */
+export function allowedPairsOf(raw: unknown): AllowedPairs {
+  const pairs = (raw as { pairs?: unknown } | null)?.pairs;
+  return {
+    v: 1,
+    pairs: Array.isArray(pairs)
+      ? pairs.filter((pair): pair is string => typeof pair === "string")
+      : [],
+  };
+}
+
 export interface MessagingPolicyDeps {
   /** Where the pairs the user always allows are kept. */
-  file: string;
+  allowed: SettingSlot<AllowedPairs>;
   /** Ask the user about the first message from `from` to `to`. */
   ask: (from: Endpoint, to: Endpoint, preview: string) => Promise<Consent>;
   now?: () => number;
@@ -31,30 +49,18 @@ export function createMessagingPolicy(deps: MessagingPolicyDeps) {
   /** One question per pair at a time: a second message waits on it. */
   const asking = new Map<string, Promise<Consent>>();
 
-  async function load(): Promise<Set<string>> {
-    if (allowed) return allowed;
-    try {
-      const value = JSON.parse(await readFile(deps.file, "utf8")) as {
-        pairs?: unknown;
-      };
-      allowed = new Set(
-        Array.isArray(value.pairs)
-          ? value.pairs.filter(
-              (pair): pair is string => typeof pair === "string",
-            )
-          : [],
-      );
-    } catch {
-      allowed = new Set();
-    }
+  function load(): Set<string> {
+    allowed ??= new Set(deps.allowed.get().pairs);
     return allowed;
   }
 
-  async function save(pairs: Set<string>): Promise<void> {
-    await mkdir(dirname(deps.file), { recursive: true });
-    const temp = `${deps.file}.${process.pid}.tmp`;
-    await writeFile(temp, JSON.stringify({ v: 1, pairs: [...pairs] }));
-    await rename(temp, deps.file);
+  /** A failed write is dropped: the pair stays allowed for this run. */
+  function save(pairs: Set<string>): void {
+    try {
+      deps.allowed.set({ v: 1, pairs: [...pairs] });
+    } catch {
+      // Not saved: the next launch asks again.
+    }
   }
 
   return {
@@ -71,7 +77,7 @@ export function createMessagingPolicy(deps: MessagingPolicyDeps) {
         throw new MessagingError(
           `${MESSAGES_PER_HOUR} messages to ${to.name} in the last hour already: wait, or ask the user.`,
         );
-      const pairs = await load();
+      const pairs = load();
       if (!pairs.has(key)) {
         let answer = asking.get(key);
         if (!answer) {
@@ -86,7 +92,7 @@ export function createMessagingPolicy(deps: MessagingPolicyDeps) {
           );
         if (consent === "always" && !pairs.has(key)) {
           pairs.add(key);
-          await save(pairs).catch(() => {});
+          save(pairs);
         }
       }
       recent.push(now());

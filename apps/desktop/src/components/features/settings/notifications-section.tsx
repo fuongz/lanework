@@ -3,12 +3,16 @@ import {
   NOTIFICATION_DELIVERIES,
   type NotificationDelivery,
   type NotificationKind,
+  type NotificationPermission,
   type NotificationSettings,
 } from "#/../shared/notifications";
+import type { Project } from "#/../shared/projects";
+import type { SettingsSectionSpec } from "#/components/shared/settings/settings-page";
 import {
   SETTINGS_BUTTON,
   SettingsPage,
 } from "#/components/shared/settings/settings-page";
+import { SettingsScope } from "#/components/shared/settings/settings-scope";
 import { Button } from "#/components/ui/button";
 import {
   Select,
@@ -19,11 +23,80 @@ import {
 } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
 import { usePreferences } from "#/stores/preferences";
+import {
+  useSettingsProject,
+  useSettingsProjectPick,
+} from "#/stores/settings-project";
+import {
+  NOTIFICATION_KIND_LABELS,
+  useProjectNotificationSections,
+} from "./notifications-section.projects";
 
 const DELIVERY_LABELS: Record<NotificationDelivery, string> = {
   push: "Push",
+  inbox: "Inbox only",
   off: "Off",
 };
+
+/** A permission that stops a kind from switching to Push (FE-201/D5). */
+function refused(permission: NotificationPermission | null): boolean {
+  return permission === "denied" || permission === "unsupported";
+}
+
+/**
+ * Why banners cannot show, and the way to the OS's switch for them. Drawn
+ * only once the OS has refused one, or cannot show any.
+ */
+function PermissionNotice({
+  permission,
+  kind,
+}: {
+  permission: NotificationPermission;
+  /** The kind that just failed to switch to Push, if one did. */
+  kind: NotificationKind | null;
+}) {
+  const [failed, setFailed] = useState(false);
+  const what = kind
+    ? `${NOTIFICATION_KIND_LABELS[kind]} stays as it was.`
+    : "Push shows nothing until they are allowed.";
+  if (permission === "unsupported")
+    return (
+      <p className="text-muted-foreground text-[13px] leading-relaxed">
+        This system cannot show notifications, so Push is not available. The
+        Inbox still keeps every notification.
+      </p>
+    );
+  return (
+    <div
+      role="alert"
+      className="bg-card shadow-card flex items-center justify-between gap-6 rounded-xl px-4 py-3.5"
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-sm font-medium">
+          Notifications are turned off for Lanework
+        </span>
+        <span className="text-muted-foreground text-[13px] leading-relaxed">
+          {failed
+            ? "Could not open System Settings. Open it and allow notifications for Lanework."
+            : `Allow them in System Settings, then try again. ${what}`}
+        </span>
+      </div>
+      <Button
+        size="lg"
+        variant="outline"
+        className={`${SETTINGS_BUTTON} shrink-0`}
+        onClick={() =>
+          void window.desktop?.notifications
+            .openSystemSettings()
+            .then((opened) => setFailed(!opened))
+            .catch(() => setFailed(true))
+        }
+      >
+        Open System Settings
+      </Button>
+    </div>
+  );
+}
 
 function DeliverySelect({
   label,
@@ -77,17 +150,16 @@ function TestButton() {
   );
 }
 
-/**
- * Settings → Notifications.
- *
- * Main holds the choices, since it is what notifies, with or without a
- * window. So they are read and written there.
- */
-export function NotificationsSection() {
+/** One project's sections, in a component so its hooks follow the pick. */
+function ProjectSections({
+  project,
+  children,
+}: {
+  project: Project;
+  children: (sections: SettingsSectionSpec[]) => React.ReactNode;
+}) {
+  // Read on each visit: All projects may have changed a kind's delivery.
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
-  const islandSound = usePreferences((state) => state.islandSound);
-  const setIslandSound = usePreferences((state) => state.setIslandSound);
-
   useEffect(() => {
     let disposed = false;
     void window.desktop?.notifications
@@ -100,8 +172,70 @@ export function NotificationsSection() {
       disposed = true;
     };
   }, []);
+  return children(useProjectNotificationSections(project, settings));
+}
 
-  const change = (kind: NotificationKind, delivery: NotificationDelivery) => {
+/**
+ * Settings → Notifications.
+ *
+ * "Applying settings for" (FE-145's scope row) picks what the page sets:
+ * All projects is how each kind is delivered everywhere; a project is its
+ * mute and which kinds may show it a banner (FE-201).
+ *
+ * Main holds the choices, since it is what notifies, with or without a
+ * window. So they are read and written there.
+ */
+export function NotificationsSection() {
+  const all = useSettingsProjectPick((state) => state.all);
+  const project = useSettingsProject();
+  const scope = <SettingsScope allowAll />;
+  if (!all && project)
+    return (
+      <ProjectSections key={project.slug} project={project}>
+        {(sections) => (
+          <SettingsPage
+            scope={scope}
+            title="Notifications"
+            description={`Which banners ${project.name} may show, and when it stays quiet. What is silenced here still reaches its Inbox.`}
+            sections={sections}
+          />
+        )}
+      </ProjectSections>
+    );
+  return <AllProjectsNotifications scope={scope} />;
+}
+
+/** The page for All projects: each kind's delivery, sounds, the test. */
+function AllProjectsNotifications({ scope }: { scope: React.ReactNode }) {
+  const [settings, setSettings] = useState<NotificationSettings | null>(null);
+  const [permission, setPermission] = useState<NotificationPermission | null>(
+    null,
+  );
+  /** The kind whose switch to Push the OS refused last (FE-201/D5). */
+  const [refusedKind, setRefusedKind] = useState<NotificationKind | null>(null);
+  const islandSound = usePreferences((state) => state.islandSound);
+  const setIslandSound = usePreferences((state) => state.setIslandSound);
+
+  useEffect(() => {
+    let disposed = false;
+    void window.desktop?.notifications
+      .get()
+      .then((value) => {
+        if (!disposed) setSettings(value);
+      })
+      .catch(() => {});
+    void window.desktop?.notifications
+      .permission()
+      .then((value) => {
+        if (!disposed) setPermission(value);
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  const save = (kind: NotificationKind, delivery: NotificationDelivery) => {
     setSettings((current) => current && { ...current, [kind]: delivery });
     void window.desktop?.notifications
       .set(kind, delivery)
@@ -112,11 +246,51 @@ export function NotificationsSection() {
       });
   };
 
+  // Push asks the OS first (FE-201/D5); refused, the kind stays as it was
+  // and the notice offers System Settings.
+  const change = async (
+    kind: NotificationKind,
+    delivery: NotificationDelivery,
+  ) => {
+    if (delivery !== "push" || settings?.[kind] === "push") {
+      save(kind, delivery);
+      return;
+    }
+    const api = window.desktop?.notifications;
+    if (!api) return;
+    const answer = await api.requestPermission().catch(() => null);
+    if (answer) setPermission(answer);
+    if (refused(answer)) {
+      setRefusedKind(kind);
+      return;
+    }
+    setRefusedKind(null);
+    save(kind, delivery);
+  };
+
   return (
     <SettingsPage
+      scope={scope}
       title="Notifications"
-      description="What Lanework tells you about while you are elsewhere."
+      description="What Lanework tells you about while you are elsewhere. Push shows a banner and keeps it in the Inbox; Inbox only keeps it without a banner."
       sections={[
+        // Only once the OS refused a banner, or shows none (FE-201/D5).
+        ...(permission && refused(permission)
+          ? [
+              {
+                title: "Permission",
+                hideTitle: true,
+                keywords:
+                  "permission allow system settings macos denied blocked off push banner",
+                content: (
+                  <PermissionNotice
+                    permission={permission}
+                    kind={refusedKind}
+                  />
+                ),
+              },
+            ]
+          : []),
         {
           title: "Lanework",
           rows: [
@@ -130,7 +304,7 @@ export function NotificationsSection() {
                 <DeliverySelect
                   label="Agent sessions notifications"
                   value={settings?.sessions ?? null}
-                  onChange={(value) => change("sessions", value)}
+                  onChange={(value) => void change("sessions", value)}
                 />
               ),
             },
@@ -145,7 +319,7 @@ export function NotificationsSection() {
                 <DeliverySelect
                   label="Needs your input notifications"
                   value={settings?.input ?? null}
-                  onChange={(value) => change("input", value)}
+                  onChange={(value) => void change("input", value)}
                 />
               ),
             },
@@ -158,7 +332,7 @@ export function NotificationsSection() {
                 <DeliverySelect
                   label="Pull request notifications"
                   value={settings?.pulls ?? null}
-                  onChange={(value) => change("pulls", value)}
+                  onChange={(value) => void change("pulls", value)}
                 />
               ),
             },
@@ -174,7 +348,7 @@ export function NotificationsSection() {
                 <DeliverySelect
                   label="Orchestration run notifications"
                   value={settings?.runs ?? null}
-                  onChange={(value) => change("runs", value)}
+                  onChange={(value) => void change("runs", value)}
                 />
               ),
             },
@@ -189,7 +363,7 @@ export function NotificationsSection() {
                 <DeliverySelect
                   label="Routine notifications"
                   value={settings?.routines ?? null}
-                  onChange={(value) => change("routines", value)}
+                  onChange={(value) => void change("routines", value)}
                 />
               ),
             },

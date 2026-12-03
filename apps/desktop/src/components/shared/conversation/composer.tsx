@@ -33,6 +33,7 @@ import {
   type SuggestionKind,
 } from "#/../shared/conversation";
 import { insertDictation } from "#/../shared/dictation";
+import { harnessDisabledMessage } from "#/../shared/harness-enabled";
 import type { LeadsList, TeamLead } from "#/../shared/orchestration";
 import { useInstanceChoice } from "#/components/shared/accounts/instance-picker";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
@@ -60,6 +61,7 @@ import {
   type PendingAttachment as Pending,
   useComposerDraft,
 } from "#/stores/conversation-sends";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { AttachmentTile } from "./composer.attachments";
 import {
   DictationBar,
@@ -72,6 +74,7 @@ import {
   type ChipEditorHandle,
   type ChipSpec,
 } from "./composer.editor";
+import { HarnessOffNote } from "./composer.harness-off";
 import { known, looked, remember } from "./composer.known";
 import { handoffAgent, LimitTab, useUsageLimit } from "./composer.limit";
 import { AttachMenu, ModelMenu, PermissionMenu } from "./composer.menus";
@@ -565,6 +568,9 @@ export const Composer = forwardRef<
   const [dragging, setDragging] = useState(false);
   /** What the next message quotes, in order. */
   const [quotes, setQuotes] = useState<Quote[]>([]);
+  // FE-202: a harness turned off starts nothing new. Its conversations stay
+  // readable, with a note in place of this field.
+  const enabledHarnesses = useEnabledHarnesses();
   const canHandoff = Boolean(onHandoff && agent);
   /**
    * The CLI the next message hands the thread to: the picked model's, when
@@ -1117,6 +1123,13 @@ export const Composer = forwardRef<
       onWrap();
       return;
     }
+    // A model whose harness is turned off (a saved one, FE-202) runs nowhere:
+    // say so and keep the words.
+    const runsOn = handingTo ?? agent ?? agentOfModel(settings.model);
+    if (!enabledHarnesses[runsOn]) {
+      setError(harnessDisabledMessage(runsOn));
+      return;
+    }
     // What is sent names each attachment where its chip is; the draft kept
     // to restore on a failure keeps the chips.
     const plain = withoutMarks(text, attachments);
@@ -1317,6 +1330,9 @@ export const Composer = forwardRef<
   useEffect(() => {
     if (suspended || dictating) setModelMenu(false);
   }, [suspended, dictating]);
+
+  if (agent && !enabledHarnesses[agent])
+    return <HarnessOffNote agent={agent} />;
 
   return (
     <>

@@ -5,6 +5,7 @@ import type { HarnessAgent, HarnessInfo } from "#/../shared/harness";
 import { HARNESS_NAMES } from "#/components/shared/agents/harness-island";
 import { SettingsCard } from "#/components/shared/settings/settings-page";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { Badge } from "#/components/ui/badge";
 import { Skeleton } from "#/components/ui/skeleton";
 
 /**
@@ -16,11 +17,16 @@ export function HarnessList({
   rows,
 }: {
   /** `info` undefined while the CLIs are read; null when one is missing. */
-  rows: { kind: HarnessAgent; info: HarnessInfo | null | undefined }[];
+  rows: {
+    kind: HarnessAgent;
+    info: HarnessInfo | null | undefined;
+    /** Its Enabled switch (FE-202); off shows an "Off" badge. */
+    enabled: boolean;
+  }[];
 }) {
   return (
     <SettingsCard className="divide-border divide-y overflow-hidden">
-      {rows.map(({ kind, info }) => (
+      {rows.map(({ kind, info, enabled }) => (
         <Link
           key={kind}
           to="/settings/harness/$cli"
@@ -29,15 +35,18 @@ export function HarnessList({
         >
           <TerminalKindIcon kind={kind} className="size-5 shrink-0" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-sm font-medium">
-              {HARNESS_NAMES[kind]}
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-sm font-medium">
+                {HARNESS_NAMES[kind]}
+              </span>
+              {!enabled && <Badge variant="secondary">Off</Badge>}
             </span>
             {info === undefined ? (
               <Skeleton className="h-3 w-24" />
             ) : (
               <span className="text-muted-foreground truncate text-[13px]">
                 {info?.version
-                  ? info.latest && info.latest !== info.version
+                  ? enabled && info.latest && info.latest !== info.version
                     ? `${info.version}, ${info.latest} available`
                     : info.version
                   : "Not installed"}

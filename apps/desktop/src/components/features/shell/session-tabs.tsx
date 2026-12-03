@@ -258,11 +258,11 @@ export function SessionTabs() {
           // A double click keeps it, as an editor's preview tab.
           onDoubleClick={() => open(slug, id)}
           title={title}
-          // The room for the × grows in, not at once: the chip is as wide
-          // as its label, so a jump in padding jolted every chip after it.
-          className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-[13px] outline-none transition-[padding] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-focus-within/tab:pr-7 group-hover/tab:pr-7 motion-reduce:transition-none"
+          className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-[13px] outline-none"
         >
-          <span className="grid size-4 shrink-0 place-items-center">
+          {/* The × takes the icon's place under the pointer, so the label
+              never moves to make room for it. */}
+          <span className="grid size-4 shrink-0 place-items-center transition-opacity duration-150 group-hover/tab:opacity-0 group-has-[button:focus-visible]/tab:opacity-0">
             {working ? (
               <OrbitSpinner className="text-foreground size-3.5" />
             ) : lead ? (
@@ -277,7 +277,9 @@ export function SessionTabs() {
           </span>
           <span
             className={cn(
-              "truncate",
+              // `pr-0.5`: an italic preview's last letter leans past its box,
+              // and `truncate` clips whatever does.
+              "truncate pr-0.5",
               selected && "font-medium",
               isPreview && "italic",
             )}
@@ -291,9 +293,9 @@ export function SessionTabs() {
           title="Close tab"
           onClick={() => closeTab(id)}
           className={cn(
-            // Over the chip's right end, so a chip at rest is padded the same
-            // on both sides; its label makes room while it shows.
-            "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded-md transition-opacity duration-150",
+            // Over the icon at the chip's left end, centred where it is
+            // (`px-2.5` then a 16px slot: 18px from the edge).
+            "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] absolute top-1/2 left-2 grid size-5 -translate-y-1/2 place-items-center rounded-md transition-opacity duration-150",
             // Under the pointer only, as the chips in the mock show none.
             "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
           )}

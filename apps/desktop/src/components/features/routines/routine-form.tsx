@@ -12,6 +12,7 @@ import {
   DEFAULT_SETTINGS,
   settingsFor,
 } from "#/../shared/conversation";
+import { harnessDisabledMessage } from "#/../shared/harness-enabled";
 import {
   checkRoutineInput,
   isTimeZone,
@@ -61,6 +62,7 @@ import {
 import { Textarea } from "#/components/ui/textarea";
 import { cn } from "#/lib/utils";
 import { useProjectAutonomy } from "#/stores/autonomy";
+import { isHarnessEnabled } from "#/stores/harness-enabled";
 import { useRoutines } from "#/stores/routines";
 
 type ScheduleKind = RoutineSchedule["kind"];
@@ -133,12 +135,17 @@ function pad(value: number): string {
 
 function blankDraft(): Draft {
   const tomorrow = new Date(Date.now() + 24 * 3600_000);
+  // FE-202: a new routine starts on a harness that is on.
+  const agent: RoutineAgent =
+    !isHarnessEnabled("claude") && isHarnessEnabled("codex")
+      ? "codex"
+      : "claude";
   return {
     name: "",
     namedPrompt: "",
     prompt: "",
-    agent: "claude",
-    settings: settingsFor("claude", DEFAULT_SETTINGS),
+    agent,
+    settings: settingsFor(agent, DEFAULT_SETTINGS),
     workspace: "current",
     kind: "preset",
     preset: "daily",
@@ -270,6 +277,12 @@ function readDraft(
   const timeout = wholeNumber(draft.timeout);
   if (timeout === null || timeout < 1 || timeout > 24 * 60)
     return { problem: "Timeout is 1 to 1440 minutes." };
+  // FE-202: a routine on a harness turned off stays as saved, and can be
+  // saved off; to run it again, pick a model of a harness that is on.
+  if (draft.enabled && !isHarnessEnabled(draft.agent))
+    return {
+      problem: `${harnessDisabledMessage(draft.agent)} Or pick a model of another harness.`,
+    };
   const input = checkRoutineInput({
     name,
     prompt: draft.prompt,

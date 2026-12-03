@@ -60,6 +60,7 @@ import {
   settingsFor,
   withSummary,
 } from "../../../shared/conversation";
+import { harnessDisabledMessage } from "../../../shared/harness-enabled";
 import {
   CONTROL_ENV,
   type ControlCall,
@@ -252,6 +253,12 @@ export interface RuntimeDeps {
     /** Whether it is signed in; absent: every instance counts as signed in. */
     signedIn?: (instance: HarnessInstance) => Promise<boolean>;
   };
+  /**
+   * Whether a harness is enabled (FE-202): a disabled one is not among a
+   * new run's choices, and a task on it does not start. Absent: every one
+   * is.
+   */
+  harnessEnabled?: (agent: ConversationAgent) => boolean;
 }
 
 /** The control secret's file under the app home (BE-02/D5). */
@@ -1479,6 +1486,11 @@ export class Orchestrator {
     return { ...placed, instance };
   }
 
+  /** Whether `agent`'s harness is enabled (FE-202). */
+  private enabled(agent: ConversationAgent): boolean {
+    return this.deps.harnessEnabled?.(agent) ?? true;
+  }
+
   /**
    * The instance `id` names (FE-197/D7).
    *
@@ -1594,9 +1606,14 @@ export class Orchestrator {
       // A team lead names its workers: the one standing for this tier, else
       // the one for `standard`, else its first (FE-88/D5). One that names
       // none picks like a run without a lead (FE-95).
+      // FE-202: only the run's choices' agents, which leave out a disabled
+      // harness.
+      const workers = lead.workers.filter((worker) =>
+        choices.some((entry) => entry.agent === worker.agent),
+      );
       const pool = input.agent
-        ? lead.workers.filter((worker) => worker.agent === input.agent)
-        : lead.workers;
+        ? workers.filter((worker) => worker.agent === input.agent)
+        : workers;
       const pickIn = (workers: typeof pool) =>
         workers.find((entry) => entry.tier === tier) ??
         workers.find((entry) => entry.tier === "standard") ??
@@ -1655,14 +1672,34 @@ export class Orchestrator {
       }
       reason = picked.reason;
     }
+    // FE-202: a tier on a disabled harness, left out of the choices, gives
+    // way to the first enabled agent's model for that tier, else the one
+    // its CLI prefers.
+    const first = choices[0]?.agent;
+    if (
+      !input.agent &&
+      first &&
+      !choices.some((entry) => entry.agent === agent)
+    ) {
+      const own = defaultTiers(first)[tier];
+      const other = choices.some(
+        (entry) => entry.agent === first && entry.model === own.model,
+      )
+        ? own
+        : preferredChoice(choices, first);
+      if (other) {
+        agent = other.agent;
+        id = other.model;
+      }
+    }
     if (input.agent && input.agent !== agent) {
-      const first = preferredChoice(choices, input.agent);
-      if (!first)
+      const named = preferredChoice(choices, input.agent);
+      if (!named)
         refuse(
           `No ${input.agent} model is allowed in this run. Allowed: ${allowed()}`,
         );
-      agent = first.agent;
-      id = first.model;
+      agent = named.agent;
+      id = named.model;
     }
     if (!choices.some((entry) => entry.agent === agent && entry.model === id))
       refuse(
@@ -1872,6 +1909,12 @@ export class Orchestrator {
       if (!settings)
         throw new Error(
           `Model "${task.model}" is not available here any more. Retry the task on another model.`,
+        );
+      // FE-202: a harness turned off since the run was approved fails its
+      // task as a model gone does: a retry moves it to another.
+      if (!task.conversation && !this.enabled(task.agent))
+        throw new Error(
+          `${harnessDisabledMessage(task.agent)} Retry the task on another model.`,
         );
       const text = task.conversation
         ? (own.turn ?? recoveryTurn("the run was interrupted"))
@@ -2988,27 +3031,30 @@ export class Orchestrator {
     // A team lead's workers are the run's only choices (FE-88/D5), so a task
     // on any other model is refused here and by `delegate` later. A lead with
     // none may use any model, as a run without one does (FE-95).
-    const choices: WorkerChoice[] = teamLead?.workers.length
-      ? workerModels(teamLead.workers).map((worker) => ({
-          agent: worker.agent,
-          model: worker.model,
-          label:
-            allModels().find(
-              (model) =>
-                model.agent === worker.agent && model.id === worker.model,
-            )?.label ?? worker.model,
-          usage: null,
-          nearLimit: false,
-        }))
-      : allModels()
-          .filter((model) => !model.legacy)
-          .map((model) => ({
-            agent: model.agent,
-            model: model.id,
-            label: model.label,
+    // FE-202: never a disabled harness's model.
+    const choices: WorkerChoice[] = (
+      teamLead?.workers.length
+        ? workerModels(teamLead.workers).map((worker) => ({
+            agent: worker.agent,
+            model: worker.model,
+            label:
+              allModels().find(
+                (model) =>
+                  model.agent === worker.agent && model.id === worker.model,
+              )?.label ?? worker.model,
             usage: null,
             nearLimit: false,
-          }));
+          }))
+        : allModels()
+            .filter((model) => !model.legacy)
+            .map((model) => ({
+              agent: model.agent,
+              model: model.id,
+              label: model.label,
+              usage: null,
+              nearLimit: false,
+            }))
+    ).filter((choice) => this.enabled(choice.agent));
     let jev = false;
     if (this.jev)
       jev = await this.jev

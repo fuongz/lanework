@@ -106,8 +106,10 @@ import {
   registerInstanceSwitcher,
 } from "../accounts/instances";
 import { instanceQuota } from "../accounts/quota";
+import { settingSlot } from "../app-db/settings";
 import { activeClaude } from "../connectors/active-claude";
 import { connectorInventory } from "../connectors/inventory";
+import { assertHarnessEnabled, isHarnessEnabled } from "../harness/enabled";
 import { belowMinimumNow } from "../harness/minimums";
 import { broadcast, handle, hearInMain, sendTo, windowContents } from "../ipc";
 import { latestPerWindow } from "../lwk-search";
@@ -164,7 +166,7 @@ import { markTurnCut } from "../transcripts/activity";
 import { awaitingNotice, createAwaitingLedger } from "./awaiting";
 import { markCardRun } from "./card-runs";
 import { createAgentCli, createClaudeCli } from "./claude-cli";
-import { createClaudeModels } from "./claude-models";
+import { cachedOf, createClaudeModels } from "./claude-models";
 import { claudeJsonFor, isClaudeTrusted } from "./claude-trust";
 import { createCodexModels } from "./codex-models";
 import {
@@ -201,7 +203,11 @@ import {
   MessageGateway,
   MessagingError,
 } from "./messaging/gateway";
-import { type Consent, createMessagingPolicy } from "./messaging/policy";
+import {
+  allowedPairsOf,
+  type Consent,
+  createMessagingPolicy,
+} from "./messaging/policy";
 import { openCodeClient } from "./opencode-client";
 import { createOpenCodeModels, openCodeModelsOfIds } from "./opencode-models";
 import {
@@ -235,7 +241,7 @@ import {
   readToolOutput,
   transcriptPath,
 } from "./transcript";
-import { createUsageLimits } from "./usage-limits";
+import { createUsageLimits, keptOf } from "./usage-limits";
 
 /**
  * How the composer finds and stops a pty running Claude on a conversation.
@@ -1258,7 +1264,7 @@ export function registerConversation(
   // FE-135: Claude's models as its own CLI lists them, kept between runs.
   // Never asked under test: the specs run on the fixed list.
   const claudeList = createClaudeModels({
-    file: join(app.getPath("userData"), "claude-models.json"),
+    cache: settingSlot("claude-models", cachedOf, null),
     cli: claudeCli,
     onChange: setClaudeModels,
   });
@@ -1271,7 +1277,7 @@ export function registerConversation(
   };
   // NOTE: Read before any settings are checked. A Codex model is only known
   // once its list is, and a stored one not on the fallback would be dropped.
-  // So is a Claude one: the kept list is only a file read away, and asking
+  // So is a Claude one: the kept list is only a settings read away, and asking
   // the CLI again happens behind it.
   const readCodexModels = createCodexModels(agentHome);
   const codexModels = async (): Promise<AgentModel[]> => {
@@ -1687,7 +1693,7 @@ export function registerConversation(
     },
     windows: usageWindowsOf,
     // Beside the settings: a continue planned before a quit still goes.
-    file: join(app.getPath("userData"), "usage-limits.json"),
+    kept: settingSlot("usage-limits", keptOf, {}),
   });
   // A banked reset spent: Codex runs again now, not at the old reset time.
   onCodexReset(() => limits.lifted("codex"));
@@ -1818,6 +1824,8 @@ export function registerConversation(
     // FE-197/D7: models.list names every harness instance, with its quota.
     instances: () =>
       readInstances({ all: () => instanceStore().all(), quota: instanceQuota }),
+    // FE-202: a disabled harness is neither offered nor started.
+    harnessEnabled: isHarnessEnabled,
     // FE-197/D7: the instance a session or chain step names.
     harnessInstances: {
       all: () => instanceStore().all(),
@@ -1975,7 +1983,7 @@ export function registerConversation(
     return { conductor, manager, out };
   };
   const messagingPolicy = createMessagingPolicy({
-    file: join(app.getPath("userData"), "messaging.json"),
+    allowed: settingSlot("messaging", allowedPairsOf, allowedPairsOf(null)),
     ask: async (from, to, preview): Promise<Consent> => {
       const window =
         BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -2335,7 +2343,29 @@ export function registerConversation(
     // nothing may wait between the read and the answer going out, or a
     // read of new lines would change what this one answers.
     const settings = await store.of(conversation);
-    const read = await readAny(folder, conversation);
+    let read = await readAny(folder, conversation);
+    // A Claude turn no process holds is cut off. After a restart no engine
+    // of ours holds it, and the cut `processEnded` records died with the
+    // app (quit kills the CLI mid-turn, e.g. while AskUserQuestion waits):
+    // the transcript still ends on a tool call and read as working, so the
+    // chat spun with nothing to answer. A live or warm engine records its
+    // own cut, hence `!pending`; a Claude in a terminal (its pid file)
+    // reads as one there, not idle.
+    if (agent === "claude" && read.working && !pending) {
+      const now = await engines.state(project, conversation);
+      if (
+        now.state === "idle" &&
+        (await markTurnCut(
+          transcriptPath(agentHome(), folder, conversation),
+          "claude",
+        ))
+      ) {
+        read = await readAny(folder, conversation);
+        // The rail and the tab read the session list, not this read: tell
+        // them, as `processEnded` does, or they spin on.
+        tell({ type: "moved", project, conversation });
+      }
+    }
     // FE-169/D2: a message from another Claude session names the Lanework
     // conversation that sent it, while its engine runs. Set on the turn
     // itself, so a fold's turn objects stay the same ones (`tagged`).
@@ -2856,6 +2886,9 @@ export function registerConversation(
     named?: (conversation: string) => void,
     instance: string | null = null,
   ): Promise<{ conversation: string; engine: EngineState }> {
+    // FE-202: no new session on a disabled harness; its past ones still
+    // read and continue.
+    assertHarnessEnabled(agentOfModel(request.settings.model));
     const folder = await folderOf(request.project);
     const out = await outgoingOf(request);
     // The model picks the CLI: Codex and OpenCode name their conversation
@@ -2994,6 +3027,8 @@ export function registerConversation(
     join: (native: string) => void,
   ): Promise<{ conversation: string; engine: EngineState; forked: true }> {
     const agent = agentOfModel(request.settings.model);
+    // FE-202: a fork is a new session too.
+    assertHarnessEnabled(agent);
     let started: { conversation: string; engine: EngineState };
     if (agent === "claude") {
       const fork = await forkConversation(agentHome(), folder, prior, {

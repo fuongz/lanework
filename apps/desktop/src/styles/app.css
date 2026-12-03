@@ -165,6 +165,23 @@ html[data-window-inactive]
   animation-play-state: paused;
 }
 
+/* A rail row's focus ring goes inside its edge: the rail scrolls, and its
+   overflow cut the ring drawn outside, so a focused row lost a strip of it
+   at the window's side. */
+.rail-row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* A paused shimmer holds a bright band mid-word: behind another window the
+   text reads plainly instead, in the colour its own classes give it
+   (`revert-layer`: this rule is unlayered, the utilities are layered). With
+   reduced motion it never shimmers at all (the query above). */
+html[data-window-inactive] .text-shimmer {
+  background-image: none;
+  color: revert-layer;
+  animation: none;
+}
+
 /* Semantic tokens only. Components use `bg-card` / `text-muted-foreground` /
    `ring-border`, never a literal hex or oklch.
 
@@ -716,27 +733,37 @@ html[data-window-inactive]
   .sidebar-nav {
     display: none;
   }
-  /* Its display here too, for the same reason as the group's. */
-  .sidebar-nav .sidebar-toggle {
-    display: grid;
-  }
-  /* Folded, the sidebar button is the mini rail's first slot. */
-  html[data-rail-mini="true"] .sidebar-nav .sidebar-toggle {
+  /* The sidebar button, on its own beside the window controls; its display
+     here too, for the same reason as the group's. */
+  .window-sidebar-toggle {
     display: none;
   }
-  /* Against the rail's right edge while it is open, beside the window
-     controls once it is folded (or too narrow to hold them clear of the
-     lights). 76px is the open group — three 24px buttons and two 2px gaps —
-     and 10px the rail's inset; folded, two buttons are left. */
+  html[data-vibrancy="true"] .window-sidebar-toggle {
+    display: grid;
+    position: fixed;
+    z-index: 60;
+    left: var(--sidebar-toggle-left, 94px);
+    top: var(--sidebar-toggle-top, 10px);
+    app-region: no-drag;
+  }
+  /* Folded, the sidebar button is the mini rail's first slot. */
+  html[data-vibrancy="true"][data-rail-mini="true"] .window-sidebar-toggle {
+    display: none;
+  }
+  /* Against the rail's right edge while it is open, clear of the sidebar
+     button beside the window controls (24px and a 2px gap past it); folded,
+     where that button was, as the mini rail holds it. 76px is the group —
+     three 24px buttons (back, forward, the notification bell) and two 2px
+     gaps — and 10px the rail's inset. */
   html[data-vibrancy="true"] {
     --sidebar-nav-width: 76px;
     --sidebar-nav-left: max(
-      var(--sidebar-toggle-left, 94px),
+      calc(var(--sidebar-toggle-left, 94px) + 26px),
       calc(var(--rail-width, 240px) - 76px - 10px)
     );
   }
   html[data-vibrancy="true"][data-rail-mini="true"] {
-    --sidebar-nav-width: 50px;
+    --sidebar-nav-left: var(--sidebar-toggle-left, 94px);
   }
   html[data-vibrancy="true"] .sidebar-nav {
     display: flex;

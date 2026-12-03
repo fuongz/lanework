@@ -19,7 +19,6 @@ import { FileTabs, FileView } from "./file-view";
 import { FilesSearch } from "./files-search";
 import { FilesTree } from "./files-tree";
 import { FolderSwitcher } from "./folder-switcher";
-import { QuickOpen } from "./quick-open";
 
 /**
  * Repository › Files: the working tree on the left, the files open from it on
@@ -55,7 +54,6 @@ export function FilesLayout() {
   const save = useFiles((state) => state.save);
   const saveAll = useFiles((state) => state.saveAll);
   const confirmDiscard = useFiles((state) => state.confirmDiscard);
-  const setQuickOpen = useFiles((state) => state.setQuickOpen);
   // ⌘⇧F puts the search in the tree's place (FE-149); each press moves
   // `searchFocus` so a second one takes the box again.
   const [searching, setSearching] = useState(false);
@@ -128,7 +126,7 @@ export function FilesLayout() {
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh, refreshWorktree, readFolders]);
 
-  // ⌘P finds a file; ⌘W closes the open one (FE-66/D3, D8); ⌘⇧F searches
+  // ⌘W closes the open one (FE-66/D3, D8); ⌘⇧F searches
   // the files' text (FE-149); ⌘S saves the open file and ⌘⌥S every one. The
   // menu leaves ⌘W and ⌘S unbound (`menu.ts`) so they reach the page, and
   // Pierre's editor keymap has neither.
@@ -151,17 +149,15 @@ export function FilesLayout() {
         setSearchFocus((was) => was + 1);
         return;
       }
-      if (key === "p") {
-        event.preventDefault();
-        setQuickOpen(true);
-      } else if (key === "w" && active) {
+      // ⌘P is the shell's now: it finds a file from any page (`quick-open`).
+      if (key === "w" && active) {
         event.preventDefault();
         requestClose([active]);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, requestClose, save, saveAll, setQuickOpen]);
+  }, [active, requestClose, save, saveAll]);
 
   const refreshAll = () => {
     void refreshWorktree();
@@ -297,7 +293,6 @@ export function FilesLayout() {
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
-        <QuickOpen paths={base.paths} />
       </div>
     </div>
   );

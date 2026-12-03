@@ -377,7 +377,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
         <RunningAgents agents={runningIn(project)} />
       </ContextMenuTrigger>
       {/* The two everyday edits from Settings → Projects,
-          without leaving the switcher. Rename is addressed by
+          without leaving the switcher, and the way to the rest. Rename is addressed by
           cloud id, so a project without one cannot. */}
       {/* NOTE: `finalFocus={false}`: focus handed back to the
           row on close lights it as focused, so a second row
@@ -407,6 +407,18 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
           }}
         >
           Edit folders
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          onClick={() => {
+            setOpen(false);
+            void navigate({
+              to: "/settings/projects/$slug",
+              params: { slug: project.slug },
+            });
+          }}
+        >
+          Edit project…
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -438,8 +450,8 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
               title={compact ? (active?.name ?? "Choose a project") : undefined}
               className={
                 compact
-                  ? "hover:bg-foreground/[0.05] grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150"
-                  : "hover:bg-foreground/[0.05] flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2 text-left transition-colors duration-150"
+                  ? "hover:bg-foreground/[0.05] grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 focus-visible:-outline-offset-2"
+                  : "hover:bg-foreground/[0.05] flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2 text-left transition-colors duration-150 focus-visible:-outline-offset-2"
               }
             >
               <ProjectTile project={active} className="size-6 text-[11px]" />

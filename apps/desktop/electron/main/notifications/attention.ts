@@ -183,6 +183,7 @@ export function observeRun(event: OrchestrationEvent): void {
         conversation: run.lead,
         run: run.id,
       },
+      occurredAt: report.finishedAt,
     });
   } else if (report) notified.add(run.id);
   refresh();

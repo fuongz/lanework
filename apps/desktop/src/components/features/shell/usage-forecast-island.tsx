@@ -9,6 +9,7 @@ import { HarnessIcon } from "#/components/shared/agents/harness-island";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import { desktopSurface, findDesktopSurface } from "#/server/desktop";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { useHarnessInstances, useInstances } from "#/stores/instances";
 import {
   announceIsland,
@@ -352,14 +353,18 @@ export function UsageForecastIsland() {
   const list = useInstances((state) => state.list);
   // Each agent's default (null: before the list is read, or with no other
   // account), then every other account of it.
-  const targets = FORECAST_AGENTS.flatMap((agent) => {
-    const accounts = (list?.instances ?? []).filter(
-      (entry) => entry.harness === agent,
-    );
-    return accounts.length > 1
-      ? accounts.map((account) => ({ agent, account }))
-      : [{ agent, account: null as HarnessInstance | null }];
-  });
+  // FE-202: a harness turned off gets no forecast.
+  const enabled = useEnabledHarnesses();
+  const targets = FORECAST_AGENTS.filter((agent) => enabled[agent]).flatMap(
+    (agent) => {
+      const accounts = (list?.instances ?? []).filter(
+        (entry) => entry.harness === agent,
+      );
+      return accounts.length > 1
+        ? accounts.map((account) => ({ agent, account }))
+        : [{ agent, account: null as HarnessInstance | null }];
+    },
+  );
   for (const { agent, account } of targets)
     for (const window of FORECAST_WINDOWS) {
       const key = historyKey(agent, window, account?.id);

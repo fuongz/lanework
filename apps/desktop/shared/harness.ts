@@ -1,6 +1,7 @@
 // Harness updates: which version of each agent CLI this machine runs, whether
 // a newer one is out, and updating it from the app.
 import type { DesktopInstancesApi } from "./accounts";
+import type { DesktopHarnessEnabledApi } from "./harness-enabled";
 import type { TerminalAgent } from "./terminal";
 
 /** A harness is one of the agent CLIs a tab can run. */
@@ -202,6 +203,13 @@ export interface DesktopHarnessApi {
    * (`src/stores/harness.ts`) gets one; the preload always sets it.
    */
   instances?: DesktopInstancesApi;
+  /**
+   * Each harness's Enabled switch (FE-202).
+   *
+   * NOTE: Optional for the same reason as {@link instances}; the preload
+   * always sets it.
+   */
+  enabled?: DesktopHarnessEnabledApi;
   /** @deprecated FE-195's names for {@link instances}, until the renderer moves. */
   onChanged: (listener: (list: HarnessInfo[]) => void) => () => void;
 }

@@ -1,10 +1,10 @@
 // The resource log (FE-115). While switched on in Settings → About, main
 // samples every 30 s how much CPU and memory each of Lanework's processes
 // used and what the app was doing then, and keeps 24 hours of it under
-// <appHome>/metrics. Nothing leaves the machine.
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+// <appHome>/metrics. Nothing leaves the machine. The switch is the `metrics`
+// row of the app database's settings (BE-10: once `metrics.json`).
+import { mkdir } from "node:fs/promises";
 import { cpus } from "node:os";
-import { dirname, join } from "node:path";
 import { app, BrowserWindow, type ProcessMetric, shell } from "electron";
 import {
   type MetricsProcess,
@@ -12,6 +12,7 @@ import {
   type MetricsSettings,
   metricsChannels,
 } from "../../../shared/metrics";
+import { getSetting, setSetting } from "../app-db/settings";
 import { handle } from "../ipc";
 import { windowLocation } from "../notifications";
 import { metricsDir } from "../paths";
@@ -20,27 +21,15 @@ import { appendSample, hourFile, pruneSamples, routeTemplate } from "./log";
 
 const INTERVAL_MS = 30_000;
 
-const settingsFile = () => join(app.getPath("userData"), "metrics.json");
-
-let cache: MetricsSettings | null = null;
-
-async function readSettings(): Promise<MetricsSettings> {
-  if (cache) return cache;
-  try {
-    const saved = JSON.parse(await readFile(settingsFile(), "utf8"));
-    cache = { enabled: saved?.enabled === true };
-  } catch {
-    cache = { enabled: false };
-  }
-  return cache;
-}
-
-async function persist(value: MetricsSettings): Promise<void> {
-  const file = settingsFile();
-  await mkdir(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  await writeFile(temp, JSON.stringify(value));
-  await rename(temp, file);
+/** Whether the log is on, as saved; off unless switched on. */
+function readSettings(): MetricsSettings {
+  return getSetting(
+    "metrics",
+    (raw): MetricsSettings => ({
+      enabled: (raw as { enabled?: unknown } | null)?.enabled === true,
+    }),
+    { enabled: false },
+  );
 }
 
 function kindOf(type: ProcessMetric["type"]): MetricsProcess {
@@ -170,12 +159,10 @@ function stop(): void {
 }
 
 export function registerMetrics(devUrl?: string): void {
-  void readSettings().then((settings) => {
-    if (settings.enabled) start();
-  });
+  if (readSettings().enabled) start();
   app.on("will-quit", stop);
 
-  handle(metricsChannels.get, devUrl, (args): Promise<MetricsSettings> => {
+  handle(metricsChannels.get, devUrl, (args): MetricsSettings => {
     if (args.length) throw new Error("This operation takes no arguments");
     return readSettings();
   });
@@ -188,10 +175,11 @@ export function registerMetrics(devUrl?: string): void {
       if (args.length !== 1 || typeof enabled !== "boolean")
         throw new Error("On or off is required.");
       const next = { enabled };
-      cache = next;
-      await persist(next).catch(() => {
+      try {
+        setSetting("metrics", next);
+      } catch {
         // Not saved: this run still follows the switch.
-      });
+      }
       if (enabled) start();
       else stop();
       return next;

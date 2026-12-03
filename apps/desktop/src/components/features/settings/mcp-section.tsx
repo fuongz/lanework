@@ -56,6 +56,7 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { matches } from "#/lib/settings-catalog";
 import { cn } from "#/lib/utils";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { notify } from "#/stores/notify";
 import {
   useSettingsProject,
@@ -391,26 +392,30 @@ function agentSections(
   servers: SetupMcpServer[],
   scope: Scope,
   slug: string | null,
+  enabled: Record<SetupAgent, boolean>,
 ): SettingsSectionSpec[] {
-  return AGENTS.map(({ agent, title }) => {
-    const mine = servers.filter((server) => server.agent === agent);
-    return {
-      title,
-      // The CLI's own mark before its name, as the Harness list has it.
-      icon: <TerminalKindIcon kind={agent} className="size-4 shrink-0" />,
-      keywords: [
-        "mcp server",
-        ...mine.map((server) => `${server.name} ${server.target ?? ""}`),
-      ].join(" "),
-      content: (
-        <ServerCard
-          servers={mine}
-          empty={`No MCP servers in ${FILES[scope][agent]}`}
-          slug={slug}
-        />
-      ),
-    };
-  });
+  // FE-202: a harness turned off has no section; Lanework leaves its config.
+  return AGENTS.filter(({ agent }) => enabled[agent]).map(
+    ({ agent, title }) => {
+      const mine = servers.filter((server) => server.agent === agent);
+      return {
+        title,
+        // The CLI's own mark before its name, as the Harness list has it.
+        icon: <TerminalKindIcon kind={agent} className="size-4 shrink-0" />,
+        keywords: [
+          "mcp server",
+          ...mine.map((server) => `${server.name} ${server.target ?? ""}`),
+        ].join(" "),
+        content: (
+          <ServerCard
+            servers={mine}
+            empty={`No MCP servers in ${FILES[scope][agent]}`}
+            slug={slug}
+          />
+        ),
+      };
+    },
+  );
 }
 
 /** What a read says around its servers: an error, files it could not read. */
@@ -463,6 +468,7 @@ const SCOPE = <SettingsScope allowAll />;
 
 function GlobalMcp() {
   const { setup, error } = useGlobalSetup();
+  const enabled = useEnabledHarnesses();
   return (
     <SettingsPage
       scope={SCOPE}
@@ -470,7 +476,7 @@ function GlobalMcp() {
       description={DESCRIPTIONS.global}
       sections={[
         ...notices(setup, error, "Reading your MCP servers…"),
-        ...(setup ? agentSections(setup.mcp, "global", null) : []),
+        ...(setup ? agentSections(setup.mcp, "global", null, enabled) : []),
       ]}
     />
   );
@@ -501,6 +507,7 @@ function Nothing({
 function ProjectMcp({ project }: { project: Project }) {
   // Read again when the project's folder changes, like Projects › General.
   const { setup, error } = useAgentSetup(project.slug, [project.path ?? ""]);
+  const enabled = useEnabledHarnesses();
   const mine = (setup?.mcp ?? []).filter((server) =>
     PROJECT_SCOPES.has(server.scope),
   );
@@ -526,7 +533,9 @@ function ProjectMcp({ project }: { project: Project }) {
               },
             ]
           : []),
-        ...(setup?.folder ? agentSections(mine, "project", project.slug) : []),
+        ...(setup?.folder
+          ? agentSections(mine, "project", project.slug, enabled)
+          : []),
       ]}
     />
   );

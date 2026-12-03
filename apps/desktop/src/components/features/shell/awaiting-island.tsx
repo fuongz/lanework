@@ -240,7 +240,9 @@ function awaitingHistory(entry: Waiting): IslandHistory {
   return {
     title: headline(entry),
     description: asked ? `${asked}\n${where}` : where,
-    route: `/w/${entry.slug}/agents/chat/${entry.conversation}`,
+    // Encoded as main's OS banner encodes it: the Inbox folds the two into
+    // one entry by route.
+    route: `/w/${encodeURIComponent(entry.slug)}/agents/chat/${encodeURIComponent(entry.conversation)}`,
     projectSlug: entry.slug,
   };
 }

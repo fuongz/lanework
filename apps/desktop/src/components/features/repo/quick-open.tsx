@@ -1,4 +1,5 @@
-// ⌘P in Repository › Files (FE-66/D8): a file by name, fuzzily.
+// ⌘P anywhere in a project (FE-66/D8): a file by name, fuzzily. Picked,
+// it opens in Repository › Files.
 //
 // - Main finds the files (FE-151): lwk's `find_files` (FE-159), honouring
 //   `.gitignore`, so `node_modules` never answers a query with a thousand
@@ -10,6 +11,7 @@
 //   latest one wins.
 // - With no query, the first files of the tree's list, as before.
 // - Ranked by main, not by cmdk (`shouldFilter={false}`).
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
@@ -20,25 +22,69 @@ import {
   CommandItem,
   CommandList,
 } from "#/components/ui/command";
-import { useFiles } from "#/stores/files";
+import { savedFolder, useFiles } from "#/stores/files";
 
 /** Results drawn. Past this nobody scrolls; they type another letter. */
 const LIMIT = 50;
 /** How long typing must pause before main is asked. */
 const DEBOUNCE_MS = 60;
+const NO_PATHS: string[] = [];
 
-export function QuickOpen({ paths }: { paths: string[] }) {
+/**
+ * Point the Files store at `slug`, on the folder Files would show: the one
+ * remembered for it, while it is still linked, else the primary.
+ *
+ * NOTE: As `files-layout.tsx` picks it, so the file opened from here is in
+ * the tabs Files shows when it mounts, not another folder's.
+ */
+async function filesFor(slug: string): Promise<void> {
+  const files = useFiles.getState();
+  if (files.slug === slug) return;
+  const saved = savedFolder(slug);
+  let folder = 0;
+  if (saved) {
+    const list =
+      (await window.desktop?.projects.folder.list(slug).catch(() => [])) ?? [];
+    const at = list.findIndex((entry) => entry.path === saved);
+    if (at > 0) folder = at;
+  }
+  await files.open(slug, folder);
+}
+
+/**
+ * ⌘P, in a project: Go to File. Mounted once by the shell.
+ *
+ * @param slug The project in the URL; none, no ⌘P.
+ */
+export function QuickOpen({ slug: project }: { slug: string | undefined }) {
+  const navigate = useNavigate();
   const open = useFiles((state) => state.quickOpen);
   const setOpen = useFiles((state) => state.setQuickOpen);
   const openFile = useFiles((state) => state.openFile);
   const slug = useFiles((state) => state.slug);
   const folder = useFiles((state) => state.folder);
+  const paths = useFiles((state) => state.base?.paths) ?? NO_PATHS;
   const [query, setQuery] = useState("");
   /** Main's answer, with the query it answers. */
   const [found, setFound] = useState<{ query: string; paths: string[] }>({
     query: "",
     paths: [],
   });
+
+  // ⌘P, on any page of a project. The Files store follows the project
+  // first: opening another one closes the dialog (`switchTo`).
+  useEffect(() => {
+    if (!project) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.code !== "KeyP") return;
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey)
+        return;
+      event.preventDefault();
+      void filesFor(project).then(() => useFiles.getState().setQuickOpen(true));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [project]);
 
   const needle = query.trim();
   const first = useMemo(
@@ -105,6 +151,8 @@ export function QuickOpen({ paths }: { paths: string[] }) {
                   setOpen(false);
                   setQuery("");
                   setFound({ query: "", paths: [] });
+                  if (slug)
+                    void navigate({ to: "/w/$slug/files", params: { slug } });
                 }}
               >
                 <FileTypeIcon path={path} className="size-4 shrink-0" />

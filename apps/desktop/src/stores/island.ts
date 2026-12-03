@@ -172,12 +172,24 @@ interface Recorded {
   swap: string | null;
   /** What it last recorded, so a swap that says the same is not a repeat. */
   said: string;
+  /** When it recorded `said`. */
+  saidAt: number;
   /** Every key it recorded since it registered: a dismiss reads them all. */
   keys: Set<string>;
 }
 
 /** Each content's history, by id. Kept after it leaves, for a late dismiss. */
 const recorded = new Map<string, Recorded>();
+
+/**
+ * How long a content that registers again with the same words is the same
+ * news, not a new entry.
+ *
+ * NOTE: The shell remounts on the way back from Settings, and every content
+ * in it registers afresh. Without this, each round trip recorded the same
+ * notice again ("Claude Code updated to …", ×2 on three rows).
+ */
+const SAME_NEWS_MS = 10 * 60_000;
 
 /**
  * Record a content when it is new, or says something new.
@@ -189,7 +201,13 @@ function remember(content: IslandContent, fresh: boolean): void {
   const swap = content.swapKey ?? content.id;
   let entry = recorded.get(content.id);
   if (fresh || !entry) {
-    entry = { swap: null, said: "", keys: new Set() };
+    // A fresh registration forgets its swap, not what it last said.
+    entry = {
+      swap: null,
+      said: entry?.said ?? "",
+      saidAt: entry?.saidAt ?? 0,
+      keys: new Set(),
+    };
     recorded.set(content.id, entry);
   }
   if (entry.swap === swap) return;
@@ -197,9 +215,17 @@ function remember(content: IslandContent, fresh: boolean): void {
   const { history } = content;
   if (!history) return;
   const said = `${content.tone}\n${history.title}\n${history.description ?? ""}`;
-  if (said === entry.said) return;
-  entry.said = said;
   const key = `island:${content.id}:${history.title}`;
+  if (
+    said === entry.said &&
+    (!fresh || Date.now() - entry.saidAt < SAME_NEWS_MS)
+  ) {
+    // Still the same entry: a dismiss marks it read.
+    entry.keys.add(key);
+    return;
+  }
+  entry.said = said;
+  entry.saidAt = Date.now();
   entry.keys.add(key);
   recordNotification({
     source: "island",

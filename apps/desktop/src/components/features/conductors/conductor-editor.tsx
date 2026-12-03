@@ -22,6 +22,7 @@ import {
   DEFAULT_SETTINGS,
   modelName,
 } from "#/../shared/conversation";
+import { harnessDisabledMessage } from "#/../shared/harness-enabled";
 import {
   CONDUCTOR_DEFAULTS,
   CONDUCTOR_INSTRUCTIONS,
@@ -46,6 +47,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#/components/ui/select";
+import { isHarnessEnabled } from "#/stores/harness-enabled";
 
 /** A conductor leads; OpenCode only works (FE-105/D5). */
 const LEAD_EXCLUDE = ["opencode"] as const;
@@ -118,7 +120,10 @@ export function draftFrom(
   };
 }
 
-export function blankDraft(models: readonly AgentModel[]): Draft {
+export function blankDraft(all: readonly AgentModel[]): Draft {
+  // FE-202: a new conductor starts on a harness that is on.
+  const on = all.filter((m) => isHarnessEnabled(m.agent));
+  const models = on.length ? on : all;
   const model =
     models.find((m) => m.id === "claude-opus-5-5") ??
     models.find((m) => !m.legacy) ??
@@ -292,7 +297,11 @@ export function conductorEditor({
       rows: [
         {
           label: "Model",
-          description: "What it thinks and replies with, and how hard.",
+          // FE-202: kept as saved, but said to be unavailable while its
+          // harness is off; the pill offers the enabled ones.
+          description: isHarnessEnabled(input.lead.agent)
+            ? "What it thinks and replies with, and how hard."
+            : `${harnessDisabledMessage(input.lead.agent)} Or pick a model of another harness.`,
           keywords: "lead model effort cli claude codex",
           // The composer's own pill (FE-95): the same model and effort a
           // conversation picks, shown the same way, with its Account ›.

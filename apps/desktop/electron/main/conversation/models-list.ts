@@ -84,6 +84,8 @@ export function modelsListing(options: {
   runs: readonly ConductorRunEntry[];
   /** Every harness instance with its own quota (FE-197/D7). */
   instances?: readonly RunInstance[];
+  /** Whether a harness is enabled (FE-202); absent, every one is. */
+  enabled?: (agent: TerminalAgent) => boolean;
 }): ModelsListing {
   const { input, lead } = options;
   const own = !!lead?.workers.length;
@@ -101,8 +103,11 @@ export function modelsListing(options: {
           shown: entry.id,
         }));
   const query = input.query?.toLowerCase();
+  const on = options.enabled ?? (() => true);
+  // FE-202: a disabled harness's models are not offered, nor its instances.
   const picked = entries.filter(
     (entry) =>
+      on(entry.agent) &&
       (!input.agent || entry.agent === input.agent) &&
       (!query || entry.id.toLowerCase().includes(query)),
   );
@@ -122,6 +127,7 @@ export function modelsListing(options: {
   if (history) listing.history = history;
   const instances: Partial<Record<TerminalAgent, string[]>> = {};
   for (const instance of options.instances ?? []) {
+    if (!on(instance.agent)) continue;
     if (input.agent && instance.agent !== input.agent) continue;
     instances[instance.agent] = [
       ...(instances[instance.agent] ?? []),

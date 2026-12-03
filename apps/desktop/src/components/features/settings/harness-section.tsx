@@ -45,6 +45,10 @@ import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useBoard } from "#/stores/board";
 import { useHarness, useHarnessWatch } from "#/stores/harness";
 import {
+  useEnabledHarnesses,
+  useHarnessEnabledStore,
+} from "#/stores/harness-enabled";
+import {
   cloudAgents,
   MCP_CLI,
   MCP_LOGIN_COMMAND,
@@ -67,6 +71,7 @@ import type {
   HookAgent,
 } from "../../../../shared/handoff";
 import type { HarnessAgent } from "../../../../shared/harness";
+import { LAST_HARNESS_MESSAGE } from "../../../../shared/harness-enabled";
 import { useHarnessInstancesCard } from "./harness-section.accounts";
 import { HarnessCard } from "./harness-section.card";
 import { HarnessList } from "./harness-section.list";
@@ -174,6 +179,12 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
   const harnessError = useHarness((state) => state.error);
   const check = useHarness((state) => state.check);
   const updateHarness = useHarness((state) => state.update);
+  // Each CLI's Enabled switch (FE-202). The last one on cannot be turned off.
+  const enabled = useEnabledHarnesses();
+  const setEnabled = useHarnessEnabledStore((state) => state.set);
+  const savingEnabled = useHarnessEnabledStore((state) => state.saving);
+  const enabledError = useHarnessEnabledStore((state) => state.error);
+  const enabledCount = Object.values(enabled).filter(Boolean).length;
   const checkedAt = harness
     .map((info) => info.checkedAt)
     .filter((at): at is string => at !== null)
@@ -839,10 +850,32 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       const rows = handoff
         ? [...mcpRows(agent), kitRow(agent), ...HOOK_ROWS[agent]]
         : [];
+      const on = enabled[kind];
+      const last = on && enabledCount <= 1;
+      const enabledSwitch = (
+        <Switch
+          key="enabled"
+          aria-label={`Enable ${HARNESS_NAMES[kind]}`}
+          data-testid={`harness-enabled-${kind}`}
+          checked={on}
+          disabled={last || savingEnabled !== null}
+          title={last ? LAST_HARNESS_MESSAGE : undefined}
+          onCheckedChange={(checked) => void setEnabled(kind, checked)}
+        />
+      );
+      const enabledAlert = enabledError && savingEnabled === null && (
+        <p
+          key="enabled-alert"
+          role="alert"
+          className="text-destructive px-4 py-2 text-[13px]"
+        >
+          {enabledError}
+        </p>
+      );
       return {
         title: HARNESS_NAMES[kind],
         hideTitle: true,
-        keywords: `${HARNESS_NAMES[kind]} ${kind} harness cli version update latest installed ready usage limit plan 5h weekly account accounts instance instances add harness rename remove sign in again email org organization signed in ${info?.installMethod ?? ""} ${info?.path ?? ""} ${rowWords(rows)}`,
+        keywords: `${HARNESS_NAMES[kind]} ${kind} harness enabled enable disable turn off on cli version update latest installed ready usage limit plan 5h weekly account accounts instance instances add harness rename remove sign in again email org organization signed in ${info?.installMethod ?? ""} ${info?.path ?? ""} ${rowWords(rows)}`,
         content: (
           <HarnessCard
             kind={kind}
@@ -853,6 +886,9 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             // Its switches are the page's "Lanework" section, below the card.
             rows={[]}
             profiles={kind === cli ? instanceCards.card : null}
+            enabled={enabled[kind]}
+            enabledSwitch={kind === cli ? enabledSwitch : undefined}
+            enabledAlert={kind === cli ? enabledAlert : undefined}
             onUpdate={() => void updateHarness(kind)}
           />
         ),
@@ -889,6 +925,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             info: harnessLoaded
               ? (harness.find((entry) => entry.agent === kind) ?? null)
               : undefined,
+            enabled: enabled[kind],
           }))}
         />
       ),
@@ -1015,29 +1052,35 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       ...(cli === "claude" || cli === "codex" ? [chatManagementRow] : []),
       ...(pullSection.rows ?? []),
     ];
-    const page: (SettingsSectionSpec | null | undefined)[] = [
-      card,
-      laneworkRows.length
-        ? {
-            title: "Lanework",
-            icon: (
-              <img
-                src={logo}
-                alt=""
-                className="size-4 shrink-0 rounded-[4px]"
-              />
-            ),
-            rows: laneworkRows,
-          }
-        : null,
-      {
-        title: "Models",
-        keywords:
-          "models model picker favourite favorite star order reorder hide show slug id",
-        content: <HarnessModels agent={cli} />,
-      },
-      problemSection,
-    ];
+    // FE-202: a harness turned off keeps only its card (the switch and its
+    // install state). Lanework writes nothing into its config and the
+    // composer offers none of its models, so their rows would do nothing.
+    const off = !enabled[cli];
+    const page: (SettingsSectionSpec | null | undefined)[] = off
+      ? [card, problemSection]
+      : [
+          card,
+          laneworkRows.length
+            ? {
+                title: "Lanework",
+                icon: (
+                  <img
+                    src={logo}
+                    alt=""
+                    className="size-4 shrink-0 rounded-[4px]"
+                  />
+                ),
+                rows: laneworkRows,
+              }
+            : null,
+          {
+            title: "Models",
+            keywords:
+              "models model picker favourite favorite star order reorder hide show slug id",
+            content: <HarnessModels agent={cli} />,
+          },
+          problemSection,
+        ];
     return (
       <>
         <SettingsPage

@@ -93,6 +93,7 @@ import {
   type Turn,
   withSummary,
 } from "../../../shared/conversation";
+import { harnessDisabledMessage } from "../../../shared/harness-enabled";
 import {
   CONDUCTOR_DEFAULTS,
   CONDUCTOR_INSTRUCTIONS,
@@ -280,6 +281,11 @@ export interface ConductorSessionsDeps {
    * `models.list`. Absent: none are listed.
    */
   instances?: () => Promise<RunInstance[]>;
+  /**
+   * Whether a harness is enabled (FE-202): a disabled one is not offered,
+   * and a new session or conductor on it is refused. Absent: every one is.
+   */
+  harnessEnabled?: (agent: ConversationAgent) => boolean;
   /**
    * The harness instances a session may name (FE-197/D7), by id. Absent:
    * naming one is refused.
@@ -838,9 +844,9 @@ export class ConductorSessions {
   ): Promise<SessionResults["models.list"]> {
     const conductor = await this.conductorOf(caller, "").catch(() => null);
     await Promise.all(
-      (["codex", "opencode"] as const).map((agent) =>
-        this.deps.knowModels?.(agent).catch(() => {}),
-      ),
+      (["codex", "opencode"] as const)
+        .filter((agent) => this.enabled(agent))
+        .map((agent) => this.deps.knowModels?.(agent).catch(() => {})),
     );
     const [lead, memory] = conductor
       ? await Promise.all([
@@ -856,7 +862,13 @@ export class ConductorSessions {
       lead: lead ?? null,
       runs: memory?.runs ?? [],
       instances: (await this.deps.instances?.().catch(() => [])) ?? [],
+      enabled: (agent) => this.enabled(agent),
     });
+  }
+
+  /** Whether `agent`'s harness is enabled (FE-202). */
+  private enabled(agent: ConversationAgent): boolean {
+    return this.deps.harnessEnabled?.(agent) ?? true;
   }
 
   /**
@@ -884,8 +896,14 @@ export class ConductorSessions {
       ? await this.settingsOf(conversation, callerAgent ?? "claude")
       : DEFAULT_SETTINGS;
     // A conductor runs on Claude or Codex (FE-105): an OpenCode caller's
-    // conductor defaults to Claude.
-    const agent = input.agent ?? (callerAgent === "codex" ? "codex" : "claude");
+    // conductor defaults to Claude. FE-202: the other one when that harness
+    // is disabled and the other is not.
+    const usual = callerAgent === "codex" ? "codex" : "claude";
+    const other = usual === "codex" ? "claude" : "codex";
+    const agent =
+      input.agent ??
+      (!this.enabled(usual) && this.enabled(other) ? other : usual);
+    if (!this.enabled(agent)) refuse(harnessDisabledMessage(agent));
     const same = callerAgent === agent;
     const base = settingsFor(agent, same ? mine : DEFAULT_SETTINGS);
     const model = input.model ?? base.model;
@@ -1102,6 +1120,8 @@ export class ConductorSessions {
     const agent =
       input.agent ??
       (input.model ? agentOfModel(input.model) : conductor.agent);
+    // FE-202: no new session on a disabled harness.
+    if (!this.enabled(agent)) refuse(harnessDisabledMessage(agent));
     await this.deps.knowModels?.(agent, input.model).catch(() => {});
     const offered = () =>
       allModels()

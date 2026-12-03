@@ -1,9 +1,12 @@
-// OS notifications: an agent run finishing, an agent waiting on the person
-// (FE-97), a new pull request on a linked repository — each switched on or
-// off from Settings → Notifications.
+// Notifications: an agent run finishing, an agent waiting on the person
+// (FE-97), a new pull request on a linked repository, and the rest. Each kind
+// is delivered from Settings → Notifications as a push (an OS banner, kept in
+// the Inbox too), to the Inbox only, or not at all. A project can turn kinds
+// off for itself and be muted for a while (FE-201): that silences the banner
+// only, and the Inbox still keeps the entry.
 
 /** What can notify. One row each in Settings → Notifications. */
-const NOTIFICATION_KINDS = [
+export const NOTIFICATION_KINDS = [
   "sessions",
   "input",
   "pulls",
@@ -13,10 +16,13 @@ const NOTIFICATION_KINDS = [
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /**
- * How a kind is delivered (FE-70/D1). `push` is the OS notification; there is
- * no in-app inbox for an "in-app" choice to mean anything yet.
+ * How a kind is delivered (FE-70/D1, FE-201/D3).
+ *
+ * - `push`: an OS banner, and an entry in the Inbox (FE-200).
+ * - `inbox`: an entry in the Inbox, with no banner.
+ * - `off`: nothing at all, not even the Inbox.
  */
-export const NOTIFICATION_DELIVERIES = ["push", "off"] as const;
+export const NOTIFICATION_DELIVERIES = ["push", "inbox", "off"] as const;
 export type NotificationDelivery = (typeof NOTIFICATION_DELIVERIES)[number];
 
 export type NotificationSettings = Record<
@@ -25,21 +31,27 @@ export type NotificationSettings = Record<
 >;
 
 /**
- * All on (FE-70/D6): a run finishing notified before this page existed, and
- * an agent left waiting is worth hearing about (FE-97/D3a).
+ * A new install's choices (FE-201/D3): everything goes to the Inbox, and a
+ * banner is something the person switches on, which asks the OS first.
  */
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
-  sessions: "push",
-  input: "push",
-  pulls: "push",
+  sessions: "inbox",
+  input: "inbox",
+  pulls: "inbox",
   /** An orchestration run finished or stopped (FE-136/D6). */
-  runs: "push",
+  runs: "inbox",
   /**
    * A routine run finished with something to report (FE-99). One whose
    * answer is NOTHING_TO_REPORT never notifies.
    */
-  routines: "push",
+  routines: "inbox",
 };
+
+/**
+ * What a kind missing from settings saved before FE-201 means: they were
+ * all `push` by default then (FE-70/D6), so a saved row keeps pushing.
+ */
+const SAVED_DEFAULT: NotificationDelivery = "push";
 
 export function isNotificationKind(value: unknown): value is NotificationKind {
   return NOTIFICATION_KINDS.includes(value as NotificationKind);
@@ -51,21 +63,142 @@ export function isNotificationDelivery(
   return NOTIFICATION_DELIVERIES.includes(value as NotificationDelivery);
 }
 
-/** Whatever was on disk, with anything unknown back at its default. */
+/**
+ * Whatever was on disk, with anything unknown back at its default.
+ *
+ * Nothing saved (null, or not an object) is a new install: every kind goes
+ * to the Inbox. A saved object is an existing person's choice, and a kind it
+ * lacks or spells wrong keeps the `push` it had before FE-201 (D3).
+ */
 export function checkNotificationSettings(
   value: unknown,
 ): NotificationSettings {
-  const saved =
-    value && typeof value === "object"
-      ? (value as Record<string, unknown>)
-      : {};
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return { ...DEFAULT_NOTIFICATION_SETTINGS };
+  const saved = value as Record<string, unknown>;
   const out = { ...DEFAULT_NOTIFICATION_SETTINGS };
   for (const kind of NOTIFICATION_KINDS) {
     const delivery = saved[kind];
-    if (isNotificationDelivery(delivery)) out[kind] = delivery;
+    out[kind] = isNotificationDelivery(delivery) ? delivery : SAVED_DEFAULT;
   }
   return out;
 }
+
+// ── Per project (FE-201) ───────────────────────────────────────────────────
+
+/** The timed mutes the menus offer; `null` beside them is "until resumed". */
+export const NOTIFICATION_MUTE_HOURS = [1, 4, 8] as const;
+export type NotificationMuteHours = (typeof NOTIFICATION_MUTE_HOURS)[number];
+
+/** One project's notification choices. Absent means none of them. */
+export interface ProjectNotificationPrefs {
+  /** Kinds that never show a banner for this project. */
+  disabled: NotificationKind[];
+  /**
+   * Muted until this epoch ms; `null` is muted until resumed; absent is not
+   * muted. A time in the past is not muted any more.
+   */
+  mutedUntil?: number | null;
+  /**
+   * Epoch ms of the last Resume. Activity from before it shows no banner,
+   * however late it is reported (FE-201/D1).
+   */
+  resumedAt?: number;
+}
+
+/** Every project's choices, by project slug. */
+export type ProjectNotificationPrefsMap = Record<
+  string,
+  ProjectNotificationPrefs
+>;
+
+/** The most projects kept; a map past it keeps its first ones. */
+const PROJECT_PREFS_MAX = 1000;
+/** The longest slug kept, as `ipc-args.ts` takes. */
+const SLUG_MAX = 200;
+
+function isTime(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+/** One project's choices, or null when there is nothing valid to keep. */
+function checkProjectPrefs(value: unknown): ProjectNotificationPrefs | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const listed = Array.isArray(record.disabled) ? record.disabled : [];
+  const prefs: ProjectNotificationPrefs = {
+    disabled: NOTIFICATION_KINDS.filter((kind) => listed.includes(kind)),
+  };
+  if (record.mutedUntil === null || isTime(record.mutedUntil))
+    prefs.mutedUntil = record.mutedUntil;
+  if (isTime(record.resumedAt)) prefs.resumedAt = record.resumedAt;
+  return prefs;
+}
+
+/** The saved per-project choices, with anything malformed dropped. */
+export function checkProjectNotificationPrefs(
+  value: unknown,
+): ProjectNotificationPrefsMap {
+  const out: ProjectNotificationPrefsMap = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  let count = 0;
+  for (const [slug, raw] of Object.entries(value)) {
+    if (count >= PROJECT_PREFS_MAX) break;
+    if (!slug.trim() || slug.length > SLUG_MAX) continue;
+    const prefs = checkProjectPrefs(raw);
+    if (!prefs) continue;
+    out[slug] = prefs;
+    count += 1;
+  }
+  return out;
+}
+
+/** Whether a project is muted at `now`. */
+export function isProjectMuted(
+  prefs: ProjectNotificationPrefs | undefined,
+  now: number,
+): boolean {
+  const until = prefs?.mutedUntil;
+  return until === null || (until !== undefined && until > now);
+}
+
+/**
+ * Whether an OS banner may show (FE-201/D1, D2): the kind is pushed, the
+ * project has not turned it off, is not muted, and the activity happened
+ * after the last Resume and after a timed mute ended (late news from a muted
+ * stretch stays quiet).
+ *
+ * @param occurredAt When the activity happened, epoch ms.
+ */
+export function bannerAllowed(
+  delivery: NotificationDelivery,
+  prefs: ProjectNotificationPrefs | undefined,
+  kind: NotificationKind,
+  occurredAt: number,
+  now: number,
+): boolean {
+  if (delivery !== "push") return false;
+  if (!prefs) return true;
+  if (prefs.disabled.includes(kind) || isProjectMuted(prefs, now)) return false;
+  const quietUntil = Math.max(
+    prefs.resumedAt ?? 0,
+    typeof prefs.mutedUntil === "number" ? prefs.mutedUntil : 0,
+  );
+  return occurredAt >= quietUntil;
+}
+
+/**
+ * Whether this machine lets Lanework show banners (FE-201/D5), as last seen:
+ * - `granted`: one was shown.
+ * - `denied`: the OS refused one.
+ * - `unknown`: none tried yet this run.
+ * - `unsupported`: this OS shows none.
+ */
+export type NotificationPermission =
+  | "granted"
+  | "denied"
+  | "unknown"
+  | "unsupported";
 
 /** Where clicking a notification takes the window (FE-70/D5). */
 export type NotificationTarget =
@@ -90,6 +223,22 @@ export const notificationChannels = {
   unseenPulls: "notifications:unseen-pulls",
   /** Main → renderer: those counts changed. */
   unseenPullsChanged: "notifications:unseen-pulls-changed",
+  /** Every project's choices (FE-201). */
+  projects: "notifications:projects",
+  /** Set the kinds one project turns off. */
+  setProjectDisabled: "notifications:set-project-disabled",
+  /** Mute one project for some hours, or until resumed. */
+  mute: "notifications:mute",
+  /** End one project's mute. */
+  resume: "notifications:resume",
+  /** Main → renderer: the per-project choices changed. */
+  projectsChanged: "notifications:projects-changed",
+  /** Whether the OS lets Lanework show banners, as last seen. */
+  permission: "notifications:permission",
+  /** Ask the OS to show banners, by showing one. */
+  requestPermission: "notifications:request-permission",
+  /** Open the OS's notification settings. */
+  openSystemSettings: "notifications:open-system-settings",
 } as const;
 
 export interface DesktopNotificationsApi {
@@ -117,4 +266,34 @@ export interface DesktopNotificationsApi {
   onUnseenPulls: (
     listener: (counts: Record<string, number>) => void,
   ) => () => void;
+  /** Every project's notification choices, by slug (FE-201). */
+  projects: () => Promise<ProjectNotificationPrefsMap>;
+  /** Turn these kinds off for one project's banners, the rest on. */
+  setProjectDisabled: (
+    slug: string,
+    disabled: NotificationKind[],
+  ) => Promise<ProjectNotificationPrefsMap>;
+  /** Mute one project for `hours`, or until resumed when null. */
+  mute: (
+    slug: string,
+    hours: NotificationMuteHours | null,
+  ) => Promise<ProjectNotificationPrefsMap>;
+  /**
+   * End one project's mute. What happened before now shows no banner, even
+   * when it is reported later.
+   */
+  resume: (slug: string) => Promise<ProjectNotificationPrefsMap>;
+  onProjects: (
+    listener: (prefs: ProjectNotificationPrefsMap) => void,
+  ) => () => void;
+  /** Whether the OS lets Lanework show banners, as last seen. */
+  permission: () => Promise<NotificationPermission>;
+  /**
+   * Ask the OS to let Lanework show banners. Electron has no call for it, so
+   * main shows one; macOS asks the person the first time. Answers `unknown`
+   * when the OS said nothing in time.
+   */
+  requestPermission: () => Promise<NotificationPermission>;
+  /** Open the OS's notification settings. False where there are none. */
+  openSystemSettings: () => Promise<boolean>;
 }

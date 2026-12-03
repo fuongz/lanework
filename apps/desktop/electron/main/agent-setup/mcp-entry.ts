@@ -103,6 +103,32 @@ export function setMcpHome(resolver: () => AgentHome): void {
   resolveHome = resolver;
 }
 
+// ── Disabled harnesses (FE-202/D4) ───────────────────────────────────────────
+
+/**
+ * Whether `agent`'s harness is enabled. Every agent until
+ * `registerAgentSetup` hands in the switch, so a spec needs none.
+ */
+let agentEnabled: (agent: LaneworkMcpAgent) => boolean = () => true;
+
+/** Hand in the harness switch ({@link agentEnabled}). */
+export function setMcpAgentGate(gate: (agent: LaneworkMcpAgent) => boolean) {
+  agentEnabled = gate;
+}
+
+/**
+ * Refuse writing Lanework's entries into a disabled harness's config.
+ *
+ * NOTE: Writes only. What is already there stays as it is, and removing it
+ * is still the user's to do from Settings.
+ */
+function assertAgentEnabled(agent: LaneworkMcpAgent): void {
+  if (!agentEnabled(agent))
+    throw new Error(
+      "This harness is turned off in Settings › Harness. Turn it on to add Lanework to its config.",
+    );
+}
+
 // ── Where the app runs from (INF-05, GAP-02) ─────────────────────────────────
 
 /** What decides whether this copy of the app may write the agents' shims. */
@@ -679,6 +705,7 @@ export async function installLaneworkMcp(
   mode: LaneworkMcpMode,
 ): Promise<void> {
   assertUnlocked();
+  assertAgentEnabled(agent);
   const path = configPathOf(agent);
   if (agent === "claude-code" && !parseObject(await readOptional(path)))
     throw notJson(path);
@@ -821,6 +848,8 @@ export async function syncLaneworkMcp(
   const wanted = await toolsets();
   for (const [index, agent] of agents.entries()) {
     const status = statuses[index];
+    // FE-202/D4: a disabled harness's entry is left as it is.
+    if (!agentEnabled(agent)) continue;
     if (!status || !needsRewrite(status, mode, wanted[agent])) continue;
     await installLaneworkMcp(agent, mode).catch(() => undefined);
   }
@@ -841,6 +870,8 @@ export async function setLaneworkMcpToolset(
 ): Promise<void> {
   assertUnlocked();
   await setToolsetPref(agent, toolset);
+  // FE-202/D4: a disabled harness only remembers the choice.
+  if (!agentEnabled(agent)) return;
   const status = await entryStatus(agent);
   if (status.mode === "cloud" && needsRewrite(status, "cloud", toolset))
     await installLaneworkMcp(agent, "cloud");
@@ -1147,6 +1178,7 @@ export async function kitMcpStatus(): Promise<KitMcpStatus> {
  */
 async function installKitMcp(agent: LaneworkMcpAgent): Promise<void> {
   assertUnlocked();
+  assertAgentEnabled(agent);
   const path = configPathOf(agent);
   const status = await kitEntryStatus(agent);
   if (status.unreadable)
@@ -1257,6 +1289,8 @@ export async function syncKitMcp(): Promise<void> {
   for (const [index, agent] of KIT_AGENTS.entries()) {
     const status = statuses[index];
     if (!status || status.unreadable || status.on === false) continue;
+    // FE-202/D4: a disabled harness's entry is left as it is.
+    if (!agentEnabled(agent)) continue;
     const repoint = status.ours && status.command !== shim;
     // FE-161: on by default; only the user's own "off" keeps it out.
     const putBack = !status.installed;

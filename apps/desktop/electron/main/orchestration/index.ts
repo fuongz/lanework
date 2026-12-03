@@ -28,6 +28,7 @@ import { findInstance, instanceStore, isSignedIn } from "../accounts/instances";
 import { instanceQuota } from "../accounts/quota";
 import { conductorMemory } from "../conversation";
 import { sharedEngines } from "../conversation/engine";
+import { isHarnessEnabled } from "../harness/enabled";
 import { broadcast } from "../ipc";
 import { appHomeDir } from "../paths";
 import { terminalFolder } from "../projects";
@@ -110,6 +111,8 @@ function orchestrator(): Orchestrator {
     cliPath: controlCliPath(),
     endpoint: () => endpoint,
     teamLead: teamLeadOf,
+    // FE-202: a disabled harness is neither offered nor started.
+    harnessEnabled: isHarnessEnabled,
     // FE-197/D7: the instances a task may name, each with its own quota.
     instances: {
       all: () => instanceStore().all(),

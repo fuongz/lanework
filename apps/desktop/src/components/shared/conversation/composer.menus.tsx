@@ -34,6 +34,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from "#/../shared/conversation";
+import { harnessDisabledMessage } from "#/../shared/harness-enabled";
 import {
   AccountSubmenu,
   accountName,
@@ -59,6 +60,7 @@ import {
 } from "#/components/ui/empty";
 import { Switch } from "#/components/ui/switch";
 import { cn } from "#/lib/utils";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { isModelOffered, usePreferences } from "#/stores/preferences";
 import { handoffAgent } from "./composer.limit";
 import { arrangeModels, useModels } from "./composer.models";
@@ -87,7 +89,7 @@ const NO_AGENTS: readonly ConversationAgent[] = [];
 function ModelPanel({
   model,
   agent,
-  exclude = NO_AGENTS,
+  exclude: excludeProp = NO_AGENTS,
   onPick,
 }: {
   model: string;
@@ -95,6 +97,13 @@ function ModelPanel({
   exclude?: readonly ConversationAgent[];
   onPick: (id: string) => void;
 }) {
+  // FE-202: a harness turned off in Settings offers none of its models. A
+  // panel locked to one CLI (a conversation's own) keeps it.
+  const enabled = useEnabledHarnesses();
+  const exclude = useMemo(() => {
+    const off = AGENTS.filter((tab) => !enabled[tab] && tab !== agent);
+    return off.length ? [...excludeProp, ...off] : excludeProp;
+  }, [excludeProp, enabled, agent]);
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState<ConversationAgent | "favorites">(() => {
     if (agent) return agent;
@@ -427,6 +436,10 @@ export function ModelMenu({
   const hasFast = modelHasFast(settings.model);
   const isFast = settings.fast && hasFast;
   const effortLabel = effortSet ? EFFORT_LABELS[effort] : "Default";
+  // FE-202: a saved model whose harness is turned off stays as it was,
+  // marked unavailable; the menu offers the enabled ones to pick instead.
+  const enabled = useEnabledHarnesses();
+  const off = !automatic && !enabled[kind];
   return (
     <DropdownMenu
       open={open}
@@ -434,14 +447,23 @@ export function ModelMenu({
     >
       <DropdownMenuTrigger
         disabled={disabled}
-        aria-label={`Model: ${name}, effort ${effortLabel}${isFast ? ", fast" : ""}${crossing ? `, hands off to ${AGENT_LABELS[crossing]}` : ""}${account && !account.selected.isDefault ? `, ${accountName(account.selected)} account` : ""}`}
-        className={cn(PILL, className)}
+        aria-label={`Model: ${name}, effort ${effortLabel}${isFast ? ", fast" : ""}${crossing ? `, hands off to ${AGENT_LABELS[crossing]}` : ""}${account && !account.selected.isDefault ? `, ${accountName(account.selected)} account` : ""}${off ? `, unavailable: ${AGENT_LABELS[kind]} is turned off` : ""}`}
+        title={off ? harnessDisabledMessage(kind) : undefined}
+        className={cn(PILL, off && "text-muted-foreground", className)}
       >
         <ModelFace
           kind={automatic ? null : kind}
           name={name}
           effort={effortLabel}
         />
+        {off && (
+          <HugeiconsIcon
+            icon={Alert02Icon}
+            className="text-tone-amber size-3.5"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+        )}
         {effortSet && effort === "max" && (
           <HugeiconsIcon
             icon={Alert02Icon}
