@@ -491,7 +491,7 @@ function createWindow() {
   const window = new BrowserWindow({
     width: 1120,
     height: 760,
-    minWidth: 760,
+    minWidth: 900,
     minHeight: 560,
     show: false,
     title: APP_DISPLAY_NAME,

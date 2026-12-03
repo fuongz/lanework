@@ -111,7 +111,7 @@ export function InstructionsLayout() {
       <ResizablePanel
         id="list"
         defaultSize="320px"
-        minSize="18%"
+        minSize="280px"
         maxSize="45%"
         groupResizeBehavior="preserve-pixel-size"
       >

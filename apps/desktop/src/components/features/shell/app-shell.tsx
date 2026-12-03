@@ -46,7 +46,13 @@ import { ReopenTabsPrompt } from "./reopen-tabs-prompt";
 import { SessionTabs } from "./session-tabs";
 import { UsageForecastIsland } from "./usage-forecast-island";
 
-const RAIL_DEFAULT_PX = 240;
+const RAIL_DEFAULT_PX = 260;
+/**
+ * The open rail's narrowest. On macOS the project switcher sits in the title
+ * bar over the rail, after the window controls, so the rail has to leave it
+ * room for a project's name beside them.
+ */
+const RAIL_MIN_PX = 248;
 /** The rail folded to its icons: one 36px slot and its margins. */
 const RAIL_MINI_PX = 56;
 const RAIL_WIDTH_KEY = "lanework:rail-width";
@@ -59,11 +65,12 @@ const RAIL_GLIDE_MS = 240;
  *
  * NOTE: Kept here, not only in the group's saved layout. A rail last hidden
  * saved that, and `expand()` on a panel that mounted collapsed has no size to
- * go back to: it would open at its 180px minimum.
+ * go back to: it would open at its minimum.
  */
 function readRailWidth(): number {
   const saved = Number(readStored(RAIL_WIDTH_KEY));
-  if (Number.isFinite(saved) && saved >= 180 && saved <= 380) return saved;
+  if (Number.isFinite(saved) && saved >= RAIL_MIN_PX && saved <= 380)
+    return saved;
   return RAIL_DEFAULT_PX;
 }
 
@@ -368,7 +375,7 @@ export function AppShell() {
           // Dragged shut, or dragged open: that is where it stays.
           saveRailHidden(panel.isCollapsed());
           // NOTE: The width to come back at is read here, once the drag has
-          // let go, never mid-drag. A drag shut passes through the 180px
+          // let go, never mid-drag. A drag shut passes through the rail's
           // minimum on its way to nothing, and remembering that would bring
           // the rail back at its narrowest instead of where it was.
           if (panel.isCollapsed()) return;
@@ -385,8 +392,8 @@ export function AppShell() {
           id="sidebar"
           panelRef={sidebarRef}
           elementRef={railElement}
-          defaultSize="240px"
-          minSize="180px"
+          defaultSize={`${RAIL_DEFAULT_PX}px`}
+          minSize={`${RAIL_MIN_PX}px`}
           maxSize="380px"
           collapsible
           collapsedSize={`${RAIL_MINI_PX}px`}

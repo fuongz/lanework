@@ -49,7 +49,7 @@ export function GitHubIssuesLayout() {
       <ResizablePanel
         id="list"
         defaultSize="340px"
-        minSize="18%"
+        minSize="280px"
         maxSize="45%"
         collapsible
         collapsedSize="0px"

@@ -449,16 +449,35 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
               aria-label={`Switch project — currently ${active?.name ?? "none"}`}
               title={compact ? (active?.name ?? "Choose a project") : undefined}
               className={
+                // In the title bar (macOS, folded rail) it is the size of
+                // the sidebar button beside it. A variant, not a prop: the
+                // platform is known only after the first render.
                 compact
-                  ? "hover:bg-foreground/[0.05] grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 focus-visible:-outline-offset-2"
+                  ? "hover:bg-foreground/[0.05] grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 focus-visible:-outline-offset-2 [html[data-vibrancy=true]_.mini-project-switcher_&]:size-6 [html[data-vibrancy=true]_.mini-project-switcher_&]:rounded-md"
                   : "hover:bg-foreground/[0.05] flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2 text-left transition-colors duration-150 focus-visible:-outline-offset-2"
               }
             >
-              <ProjectTile project={active} className="size-6 text-[11px]" />
+              <ProjectTile
+                project={active}
+                className={
+                  compact
+                    ? "size-6 text-[11px] [html[data-vibrancy=true]_.mini-project-switcher_&]:size-4 [html[data-vibrancy=true]_.mini-project-switcher_&]:rounded-[4px] [html[data-vibrancy=true]_.mini-project-switcher_&]:text-[8.5px]"
+                    : "size-4 rounded-[4px] text-[8.5px]"
+                }
+              />
               {!compact && (
                 <>
-                  <span className="truncate text-[13px] font-medium">
-                    {active?.name ?? "Choose a project"}
+                  {/* The name without its namespace ("owner/"): the rail is
+                      narrow, and the part after the slash is what tells
+                      projects apart. The whole name is in the tooltip. */}
+                  <span
+                    className="truncate text-[13px] font-medium"
+                    title={active?.name}
+                  >
+                    {active
+                      ? active.name.slice(active.name.lastIndexOf("/") + 1) ||
+                        active.name
+                      : "Choose a project"}
                   </span>
                   <HugeiconsIcon
                     icon={UnfoldMoreIcon}
@@ -474,7 +493,12 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
         <PopoverContent
           variant="menu"
           align="start"
-          side={compact ? "right" : undefined}
+          // Beside the mini rail; below it once it sits in the title bar.
+          side={
+            compact && document.documentElement.dataset.vibrancy !== "true"
+              ? "right"
+              : undefined
+          }
           initialFocus={reordering ? undefined : search}
           // A set width: as wide as its rows, it would narrow with every
           // letter typed.

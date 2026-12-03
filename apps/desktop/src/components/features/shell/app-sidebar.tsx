@@ -1,5 +1,5 @@
 import {
-  FolderFileStorageIcon,
+  Folder02Icon,
   GitCompareIcon,
   InboxIcon,
   ListViewIcon,
@@ -296,8 +296,9 @@ export function AppSidebar({
       className={`app-sidebar flex gap-1 min-h-0 flex-1 flex-col px-2.5 ${swapped ? "motion-safe:animate-in motion-safe:fade-in-0 duration-200" : ""}`}
     >
       {/* No spacer for the window controls: the window's title bar above the
-          rail holds them, open or folded. */}
-      <div className="shrink-0">
+          rail holds them, open or folded. On macOS the switcher moves up into
+          that bar, beside them (`rail-project-switcher`, app.css). */}
+      <div className="rail-project-switcher shrink-0">
         <ProjectSwitcher />
       </div>
 
@@ -335,7 +336,13 @@ export function AppSidebar({
       <RailHover className="-mr-2.5 min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
         {slug && (
           <nav aria-label="Project" className="flex flex-col gap-0.5">
-            <SectionLabel>Project</SectionLabel>
+            {/* The row takes the label's vertical padding, so the label and
+                the branch button share one box and centre on each other.
+                Bottom-aligned, the text sits below the pill's middle. */}
+            <div className="flex min-w-0 items-center justify-between gap-2 pt-4 pb-1 pr-1">
+              <SectionLabel className="shrink-0 py-0">Project</SectionLabel>
+              <BranchSwitcher slug={slug} />
+            </div>
             <RefreshMenu onRefresh={() => void reloadBoard()}>
               <Link
                 to="/w/$slug/issues"
@@ -391,75 +398,10 @@ export function AppSidebar({
                 )}
               </Link>
             </RefreshMenu>
-            {/* The working tree itself, as an editor's explorer. */}
-            <Link
-              to="/w/$slug/files"
-              params={{ slug }}
-              className={ROW}
-              activeProps={ACTIVE}
-            >
-              <HugeiconsIcon
-                icon={FolderFileStorageIcon}
-                className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 truncate">Files</span>
-            </Link>
-            {/* Agents run on a schedule (FE-99). Right click: Refresh and
-                New routine. */}
-            <RefreshMenu
-              onRefresh={() => void useRoutines.getState().open(slug)}
-              items={
-                <ContextMenuItem
-                  onClick={() => {
-                    // NOTE: Point the store at this project first: the
-                    // layout's own `open` keeps the editor only for the slug
-                    // it already has.
-                    const routines = useRoutines.getState();
-                    void routines.open(slug);
-                    routines.openEditor({ kind: "new" });
-                    void navigate({
-                      to: "/w/$slug/routines",
-                      params: { slug },
-                    });
-                  }}
-                >
-                  New routine
-                </ContextMenuItem>
-              }
-            >
-              <Link
-                to="/w/$slug/routines"
-                params={{ slug }}
-                className={ROW}
-                activeProps={ACTIVE}
-              >
-                <HugeiconsIcon
-                  icon={TimeScheduleIcon}
-                  className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 truncate">Routines</span>
-              </Link>
-            </RefreshMenu>
-          </nav>
-        )}
-        {/* The repository, not the board: its changes and its history.
-            Pull requests are a tab of Inbox. */}
-        {slug && (
-          <nav aria-label="Repository" className="flex flex-col gap-0.5">
-            {/* The row takes the label's vertical padding, so the label and
-                the branch button share one box and centre on each other.
-                Bottom-aligned, the text sits below the pill's middle. */}
-            <div className="flex min-w-0 items-center justify-between gap-2 pt-4 pb-1 pr-1">
-              <SectionLabel className="shrink-0 py-0">Repository</SectionLabel>
-              <BranchSwitcher slug={slug} />
-            </div>
-            {/* One entry for the Git view, Changes and History its tabs
-                (FE-130/D4). Both badges stay: what the working tree changes,
-                and what the next push sends. Refresh reads both. */}
+            {/* The repository: one entry for the Git view, Changes and
+                History its tabs (FE-130/D4). Both badges stay: what the
+                working tree changes, and what the next push sends. Refresh
+                reads both. */}
             <RefreshMenu
               onRefresh={() => refreshGit(slug)}
               items={
@@ -539,9 +481,62 @@ export function AppSidebar({
                 )}
               </GitRailLink>
             </RefreshMenu>
+            {/* The working tree itself, as an editor's explorer. */}
+            <Link
+              to="/w/$slug/files"
+              params={{ slug }}
+              className={ROW}
+              activeProps={ACTIVE}
+            >
+              <HugeiconsIcon
+                icon={Folder02Icon}
+                className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 truncate">Files</span>
+            </Link>
+            {/* Agents run on a schedule (FE-99). Right click: Refresh and
+                New routine. */}
+            <RefreshMenu
+              onRefresh={() => void useRoutines.getState().open(slug)}
+              items={
+                <ContextMenuItem
+                  onClick={() => {
+                    // NOTE: Point the store at this project first: the
+                    // layout's own `open` keeps the editor only for the slug
+                    // it already has.
+                    const routines = useRoutines.getState();
+                    void routines.open(slug);
+                    routines.openEditor({ kind: "new" });
+                    void navigate({
+                      to: "/w/$slug/routines",
+                      params: { slug },
+                    });
+                  }}
+                >
+                  New routine
+                </ContextMenuItem>
+              }
+            >
+              <Link
+                to="/w/$slug/routines"
+                params={{ slug }}
+                className={ROW}
+                activeProps={ACTIVE}
+              >
+                <HugeiconsIcon
+                  icon={TimeScheduleIcon}
+                  className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 truncate">Routines</span>
+              </Link>
+            </RefreshMenu>
           </nav>
         )}
-        {/* Conductors (FE-95/D2): under Repository, above Pinned and
+        {/* Conductors (FE-95/D2): under Project, above Pinned and
             Running. */}
         {projectKey && slug && (
           <ConductorsNav

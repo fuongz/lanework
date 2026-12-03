@@ -110,7 +110,7 @@ export function MemoryLayout() {
       <ResizablePanel
         id="list"
         defaultSize="300px"
-        minSize="18%"
+        minSize="280px"
         maxSize="45%"
         groupResizeBehavior="preserve-pixel-size"
       >

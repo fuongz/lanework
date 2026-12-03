@@ -108,12 +108,14 @@ export function BranchSwitcher({
             </button>
           ) : (
             <Button
-              variant="secondary"
+              variant="ghost"
               size="xs"
               aria-label={`Switch branch — currently ${branches.current ?? "detached HEAD"}`}
               // NOTE: `shrink` over the button's own `shrink-0`, so a long
               // branch name is truncated instead of pushing the row wider than
               // the rail and scrolling it sideways.
+              // Ghost: plain text on the rail until pointed at, like the
+              // rows under it, rather than a chip that sinks into it.
               className="max-w-[9.5rem] min-w-0 shrink gap-1 text-[11px]"
             >
               <HugeiconsIcon

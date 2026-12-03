@@ -122,7 +122,9 @@ export function MiniRail({
               />
             }
           />
-          {projectSwitcher}
+          {/* On macOS it moves up into the title bar, after the sidebar
+              button, as the open rail's does (app.css). */}
+          <div className="mini-project-switcher">{projectSwitcher}</div>
           <Slot
             label="New issue"
             shortcut="⌘N"
