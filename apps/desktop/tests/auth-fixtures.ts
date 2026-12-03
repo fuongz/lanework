@@ -1,7 +1,11 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { matchesSearch, type Project } from "../shared/projects";
+import {
+  countChecklist,
+  matchesSearch,
+  type Project,
+} from "../shared/projects";
 
 /** A port nothing listens on, so a probe fails fast instead of reaching prod. */
 export const DEAD_API = "http://127.0.0.1:1";
@@ -196,11 +200,9 @@ export interface StubMember {
  * would let the desktop's "service too old to send it" branch pass as the
  * normal case in every test.
  */
+/** As the service counts it since BE-33: a pick-ONE group is one item. */
 function summarize(checklist: StubCard["checklist"]) {
-  return {
-    done: (checklist ?? []).filter((item) => item.checked).length,
-    total: (checklist ?? []).length,
-  };
+  return countChecklist(checklist ?? []);
 }
 
 /**
