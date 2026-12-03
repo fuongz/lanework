@@ -455,21 +455,21 @@ export function AppShell() {
                     collapsedSize="0px"
                   >
                     {terminalShowing && projectKey && (
-                      <TerminalPanel
-                        project={projectKey}
-                        usage={<BarStrips project={projectKey} />}
-                      />
+                      <TerminalPanel project={projectKey} />
                     )}
                   </ResizablePanel>
                 </ResizablePanelGroup>
               </div>
             </div>
-            {!terminalShowing && projectKey && (
-              <TerminalMinibar
-                project={projectKey}
-                usage={<BarStrips project={projectKey} />}
-              />
-            )}
+            <div className="flex h-7 shrink-0 items-center justify-end gap-2 px-1">
+              {!terminalShowing && projectKey && (
+                <div className="min-w-0 flex-1">
+                  <TerminalMinibar project={projectKey} />
+                </div>
+              )}
+              {projectKey && <BarStrips project={projectKey} />}
+              <NotificationBell slug={slug} />
+            </div>
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
@@ -485,8 +485,6 @@ export function AppShell() {
           eats every click, which a test's synthetic click never shows. */}
       <nav aria-label="Window" className="sidebar-nav items-center gap-0.5">
         <HistoryButtons />
-        {/* The notification center (FE-200), where the rail's Inbox was. */}
-        <NotificationBell slug={slug} />
       </nav>
       {/* The sidebar button, beside the window controls, apart from the group
         at the rail's edge. Folded, it is the mini rail's first slot

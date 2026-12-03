@@ -33,7 +33,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#/components/ui/popover";
-import { ScrollArea } from "#/components/ui/scroll-area";
 import { cn } from "#/lib/utils";
 import {
   clearNotifications,
@@ -151,12 +150,13 @@ export function NotificationBell({ slug }: { slug: string | undefined }) {
         bell
       )}
       {/* The menus' glass (`menu`), as the project switcher's: one surface,
-          shadow and rim for everything that drops from the window's top. */}
+          shadow and rim for everything that opens from the status bar. */}
       <PopoverContent
         variant="menu"
-        align="start"
+        side="top"
+        align="end"
         sideOffset={8}
-        className="flex max-h-[min(560px,80vh)] w-[440px] max-w-[440px] flex-col"
+        className="flex max-h-[min(560px,80vh,var(--available-height))] w-[440px] max-w-[440px] flex-col"
       >
         {/* A new project is a new visit: what it marks new starts over. */}
         <NotificationCenter
@@ -282,7 +282,7 @@ function NotificationCenter({
 
   return (
     <>
-      <div className="border-border flex items-center gap-4 border-b pr-2 pl-4">
+      <div className="border-border flex shrink-0 items-center gap-4 border-b pr-2 pl-4">
         <div role="tablist" aria-label="Notifications" className="flex gap-4">
           {tabButton("unread", "Unread", unreadCount)}
           {tabButton("all", "All", filtered?.length ?? 0)}
@@ -405,19 +405,17 @@ function NotificationCenter({
           )}
         </Empty>
       ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <ul className="flex flex-col">
-            {shown.map((entry) => (
-              <InboxRow
-                key={entry.id}
-                entry={entry}
-                unread={isUnread(entry)}
-                now={now}
-                onOpen={open}
-              />
-            ))}
-          </ul>
-        </ScrollArea>
+        <ul className="min-h-0 overflow-y-auto overscroll-contain">
+          {shown.map((entry) => (
+            <InboxRow
+              key={entry.id}
+              entry={entry}
+              unread={isUnread(entry)}
+              now={now}
+              onOpen={open}
+            />
+          ))}
+        </ul>
       )}
     </>
   );
