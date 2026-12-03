@@ -104,6 +104,11 @@ interface TerminalState {
   toggle: (project: string | null) => Promise<void>;
   /** View › New Terminal: show the panel and start one. */
   newTerminal: (project: string | null) => Promise<void>;
+  /**
+   * Files › Open in Terminal: show the panel and start a shell in `path`, a
+   * folder of the repository Files shows for folder `folder`.
+   */
+  openAt: (project: string, path: string, folder: number) => Promise<void>;
 }
 
 /**
@@ -150,69 +155,12 @@ function applyOrder(project: string, ids: string[]) {
     );
 }
 
-export const useTerminal = create<TerminalState>()((set, get) => ({
-  open: {},
-  height: readHeight(),
-  sessions: {},
-  active: {},
-  error: null,
-  spawning: false,
-  agents: [],
-  agentsAsked: false,
-
-  loadAgents: async () => {
-    try {
-      const agents = await desktopSurface("terminal").agents();
-      if (agents.join() !== get().agents.join()) set({ agents });
-    } catch {
-      // Not asked, or not answered: + keeps offering what it did.
-    } finally {
-      if (!get().agentsAsked) set({ agentsAsked: true });
-    }
-  },
-
-  setOpen: (project, open) =>
-    set((state) => ({
-      open: { ...state.open, [project]: open },
-      error: open ? state.error : null,
-    })),
-
-  setHeight: (height) => {
-    if (!Number.isFinite(height) || height < 1 || height > 85) return;
-    if (height === get().height) return;
-    set({ height });
-    writeStored(HEIGHT_KEY, String(height));
-  },
-
-  refresh: async (project) => {
-    const mine = revision.get(project) ?? 0;
-    try {
-      // NOTE: Shells only (FE-26/D6). The host runs agents too, but they
-      // belong to the main view and `useAgentTerminals` lists them. A Claude
-      // started from the rail must never turn up as a tab here.
-      const listed = (await desktopSurface("terminal").list(project)).filter(
-        (session) => session.kind === "shell",
-      );
-      if ((revision.get(project) ?? 0) !== mine) return;
-      set((state) => {
-        const current = state.active[project];
-        const keep = listed.some((session) => session.id === current);
-        return {
-          sessions: { ...state.sessions, [project]: listed },
-          active: {
-            ...state.active,
-            [project]: keep ? current : listed.at(-1)?.id,
-          },
-        };
-      });
-    } catch (error) {
-      set({
-        error: ipcMessage(error, "Could not list this project's terminals."),
-      });
-    }
-  },
-
-  spawn: async (project, kind = "shell", resume) => {
+export const useTerminal = create<TerminalState>()((set, get) => {
+  /** Starts one session through `begin`, within the project's limit. */
+  const start = async (
+    project: string,
+    begin: () => Promise<TerminalSession>,
+  ) => {
     if (get().spawning) return;
     const count = get().sessions[project]?.length ?? 0;
     if (count >= TERMINAL_LIMITS.perProject) {
@@ -223,15 +171,7 @@ export const useTerminal = create<TerminalState>()((set, get) => ({
     }
     set({ spawning: true, error: null });
     try {
-      // A first guess at the size; the view's attach sets the real one before
-      // anything is drawn.
-      const session = await desktopSurface("terminal").spawn(
-        project,
-        80,
-        24,
-        kind,
-        resume,
-      );
+      const session = await begin();
       bump(project);
       set((state) => ({
         sessions: {
@@ -250,95 +190,173 @@ export const useTerminal = create<TerminalState>()((set, get) => ({
     } finally {
       set({ spawning: false });
     }
-  },
+  };
 
-  close: async (project, id) => {
-    bump(project);
-    set((state) => {
-      const list = state.sessions[project] ?? [];
-      const at = list.findIndex((session) => session.id === id);
-      const rest = list.filter((session) => session.id !== id);
-      const active =
-        state.active[project] === id
-          ? (rest[Math.min(at, rest.length - 1)]?.id ?? undefined)
-          : state.active[project];
-      return {
-        sessions: { ...state.sessions, [project]: rest },
-        active: { ...state.active, [project]: active },
-        // The last one closed: back to the bar, not an empty panel.
-        open: {
-          ...state.open,
-          [project]: rest.length > 0 && !!state.open[project],
+  return {
+    open: {},
+    height: readHeight(),
+    sessions: {},
+    active: {},
+    error: null,
+    spawning: false,
+    agents: [],
+    agentsAsked: false,
+
+    loadAgents: async () => {
+      try {
+        const agents = await desktopSurface("terminal").agents();
+        if (agents.join() !== get().agents.join()) set({ agents });
+      } catch {
+        // Not asked, or not answered: + keeps offering what it did.
+      } finally {
+        if (!get().agentsAsked) set({ agentsAsked: true });
+      }
+    },
+
+    setOpen: (project, open) =>
+      set((state) => ({
+        open: { ...state.open, [project]: open },
+        error: open ? state.error : null,
+      })),
+
+    setHeight: (height) => {
+      if (!Number.isFinite(height) || height < 1 || height > 85) return;
+      if (height === get().height) return;
+      set({ height });
+      writeStored(HEIGHT_KEY, String(height));
+    },
+
+    refresh: async (project) => {
+      const mine = revision.get(project) ?? 0;
+      try {
+        // NOTE: Shells only (FE-26/D6). The host runs agents too, but they
+        // belong to the main view and `useAgentTerminals` lists them. A Claude
+        // started from the rail must never turn up as a tab here.
+        const listed = (await desktopSurface("terminal").list(project)).filter(
+          (session) => session.kind === "shell",
+        );
+        if ((revision.get(project) ?? 0) !== mine) return;
+        set((state) => {
+          const current = state.active[project];
+          const keep = listed.some((session) => session.id === current);
+          return {
+            sessions: { ...state.sessions, [project]: listed },
+            active: {
+              ...state.active,
+              [project]: keep ? current : listed.at(-1)?.id,
+            },
+          };
+        });
+      } catch (error) {
+        set({
+          error: ipcMessage(error, "Could not list this project's terminals."),
+        });
+      }
+    },
+
+    spawn: (project, kind = "shell", resume) =>
+      start(project, () =>
+        // A first guess at the size; the view's attach sets the real one
+        // before anything is drawn.
+        desktopSurface("terminal").spawn(project, 80, 24, kind, resume),
+      ),
+
+    close: async (project, id) => {
+      bump(project);
+      set((state) => {
+        const list = state.sessions[project] ?? [];
+        const at = list.findIndex((session) => session.id === id);
+        const rest = list.filter((session) => session.id !== id);
+        const active =
+          state.active[project] === id
+            ? (rest[Math.min(at, rest.length - 1)]?.id ?? undefined)
+            : state.active[project];
+        return {
+          sessions: { ...state.sessions, [project]: rest },
+          active: { ...state.active, [project]: active },
+          // The last one closed: back to the bar, not an empty panel.
+          open: {
+            ...state.open,
+            [project]: rest.length > 0 && !!state.open[project],
+          },
+        };
+      });
+      try {
+        await desktopSurface("terminal").kill(id);
+      } catch (error) {
+        set({ error: ipcMessage(error, "Could not close that terminal.") });
+      }
+    },
+
+    select: (project, id) =>
+      set((state) => ({ active: { ...state.active, [project]: id } })),
+
+    reorderTab: (project, dragId, overId) => {
+      const ids = (get().sessions[project] ?? []).map((session) => session.id);
+      const from = ids.indexOf(dragId);
+      const to = ids.indexOf(overId);
+      if (from === -1 || to === -1 || from === to) return;
+      const next = [...ids];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved as string);
+      applyOrder(project, next);
+    },
+
+    moveTab: (project, id, delta) => {
+      const ids = (get().sessions[project] ?? []).map((session) => session.id);
+      const at = ids.indexOf(id);
+      const to = at + delta;
+      // The ends are walls, not a wrap: a tab that jumps from last to first on
+      // one press too many is a tab you then have to go and find.
+      if (at === -1 || to < 0 || to >= ids.length) return;
+      const next = [...ids];
+      const [moved] = next.splice(at, 1);
+      next.splice(to, 0, moved as string);
+      applyOrder(project, next);
+    },
+
+    markExited: (project, id, code) =>
+      set((state) => ({
+        sessions: {
+          ...state.sessions,
+          [project]: (state.sessions[project] ?? []).map((session) =>
+            session.id === id && !session.exit
+              ? { ...session, exit: { code, signal: null } }
+              : session,
+          ),
         },
-      };
-    });
-    try {
-      await desktopSurface("terminal").kill(id);
-    } catch (error) {
-      set({ error: ipcMessage(error, "Could not close that terminal.") });
-    }
-  },
+      })),
 
-  select: (project, id) =>
-    set((state) => ({ active: { ...state.active, [project]: id } })),
+    toggle: async (project) => {
+      // NOTE: What is on screen decides, not the flag. A panel asked for whose
+      // project has no terminal shows as the bar, and the key must open it.
+      if (!project) return;
+      if (terminalShown(get(), project)) {
+        get().setOpen(project, false);
+        return;
+      }
+      set((state) => ({
+        open: { ...state.open, [project]: true },
+        error: null,
+      }));
+      await get().refresh(project);
+      if (!(get().sessions[project]?.length ?? 0)) await get().spawn(project);
+      settle(project);
+    },
 
-  reorderTab: (project, dragId, overId) => {
-    const ids = (get().sessions[project] ?? []).map((session) => session.id);
-    const from = ids.indexOf(dragId);
-    const to = ids.indexOf(overId);
-    if (from === -1 || to === -1 || from === to) return;
-    const next = [...ids];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved as string);
-    applyOrder(project, next);
-  },
+    newTerminal: async (project) => {
+      if (!project) return;
+      set((state) => ({ open: { ...state.open, [project]: true } }));
+      await get().spawn(project);
+      settle(project);
+    },
 
-  moveTab: (project, id, delta) => {
-    const ids = (get().sessions[project] ?? []).map((session) => session.id);
-    const at = ids.indexOf(id);
-    const to = at + delta;
-    // The ends are walls, not a wrap: a tab that jumps from last to first on
-    // one press too many is a tab you then have to go and find.
-    if (at === -1 || to < 0 || to >= ids.length) return;
-    const next = [...ids];
-    const [moved] = next.splice(at, 1);
-    next.splice(to, 0, moved as string);
-    applyOrder(project, next);
-  },
-
-  markExited: (project, id, code) =>
-    set((state) => ({
-      sessions: {
-        ...state.sessions,
-        [project]: (state.sessions[project] ?? []).map((session) =>
-          session.id === id && !session.exit
-            ? { ...session, exit: { code, signal: null } }
-            : session,
-        ),
-      },
-    })),
-
-  toggle: async (project) => {
-    // NOTE: What is on screen decides, not the flag. A panel asked for whose
-    // project has no terminal shows as the bar, and the key must open it.
-    if (!project) return;
-    if (terminalShown(get(), project)) {
-      get().setOpen(project, false);
-      return;
-    }
-    set((state) => ({
-      open: { ...state.open, [project]: true },
-      error: null,
-    }));
-    await get().refresh(project);
-    if (!(get().sessions[project]?.length ?? 0)) await get().spawn(project);
-    settle(project);
-  },
-
-  newTerminal: async (project) => {
-    if (!project) return;
-    set((state) => ({ open: { ...state.open, [project]: true } }));
-    await get().spawn(project);
-    settle(project);
-  },
-}));
+    openAt: async (project, path, folder) => {
+      set((state) => ({ open: { ...state.open, [project]: true } }));
+      await start(project, () =>
+        desktopSurface("terminal").spawnAt(project, 80, 24, path, folder),
+      );
+      settle(project);
+    },
+  };
+});

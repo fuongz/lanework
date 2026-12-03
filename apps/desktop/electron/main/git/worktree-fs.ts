@@ -215,6 +215,80 @@ export async function makeDirectory(top: string, value: string): Promise<void> {
   }
 }
 
+/**
+ * A folder of the repository, as a real path: `''` for the top. A link
+ * that leaves the repository is refused, and so is a file.
+ */
+export async function directoryAt(top: string, value: string): Promise<string> {
+  const path = treePath(value, true);
+  const root = await realpath(top);
+  const full = path ? await realpath(join(root, path)).catch(() => null) : root;
+  if (!full) throw new Error(`"${path}" is not there any more.`);
+  assertInside(root, full);
+  if (!(await stat(full)).isDirectory())
+    throw new Error(`"${path}" is not a folder.`);
+  return full;
+}
+
+/** One empty file: `wx` refuses an existing entry, a dangling link included. */
+export async function createFile(top: string, value: string): Promise<void> {
+  if (value.endsWith("/")) throw new Error("Choose a file name, not a folder.");
+  const path = treePath(value);
+  const root = await realpath(top);
+  const full = await entryAt(root, path);
+  try {
+    const handle = await open(full, "wx", 0o666);
+    await handle.close();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw new Error(`"${path}" already exists. Choose another file name.`);
+    throw new Error(`Could not create "${path}": ${(error as Error).message}`);
+  }
+}
+
+/**
+ * Rename one entry where it is.
+ *
+ * NOTE: Only the name changes; moving goes through {@link moveEntries}. A
+ * case-only rename is allowed on a case-insensitive disk, where the "taken"
+ * name is the entry itself; anything else already there is refused.
+ */
+export async function renameEntry(
+  top: string,
+  fromValue: string,
+  toValue: string,
+): Promise<{ from: string; to: string }> {
+  const from = treePath(fromValue);
+  const to = treePath(toValue);
+  if (dirname(from) !== dirname(to))
+    throw new Error("Rename keeps an entry in its folder. Drag it to move it.");
+  const root = await realpath(top);
+  const full = await entryAt(root, from);
+  const target = await entryAt(root, to);
+  const info = await lstat(full).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT")
+      throw new Error(`"${from}" is not there any more.`);
+    throw error;
+  });
+  const isDirectory = info.isDirectory();
+  if (fromValue.endsWith("/") && !isDirectory)
+    throw new Error(`"${from}" is not a folder.`);
+  const marker = isDirectory ? "/" : "";
+  if (from === to) return { from: `${from}${marker}`, to: `${to}${marker}` };
+  const taken = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (taken && !(taken.ino === info.ino && taken.dev === info.dev))
+    throw new Error(`"${basename(to)}" already exists. Choose another name.`);
+  try {
+    await rename(full, target);
+  } catch (error) {
+    throw new Error(`Could not rename "${from}": ${(error as Error).message}`);
+  }
+  return { from: `${from}${marker}`, to: `${to}${marker}` };
+}
+
 /** Permanently remove an entry, keeping a symlink's target intact. */
 export async function removeEntry(top: string, value: string): Promise<void> {
   const path = treePath(value);

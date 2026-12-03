@@ -7,12 +7,17 @@
 //   (`subscribe`) for an unread folder that has just been expanded.
 // - A web component with its own shadow root, styled through variables on
 //   the host: see `treeHostStyle`.
-// - New Folder, drag and drop and Delete are the only writes. All go
-//   through main (`worktree.mkdir`, `worktree.move`, `worktree.remove`). A
-//   new folder or a move shows in the model before main answers and is put
-//   back when main refuses; a delete waits for main.
+// - New File, New Folder, Rename, drag and drop and Delete are the only
+//   writes. All go through main (`worktree.create`, `worktree.mkdir`,
+//   `worktree.rename`, `worktree.move`, `worktree.remove`). A new entry, a
+//   rename or a drop shows in the model before main answers and is put back
+//   when main refuses; a drop on the blank space and a delete wait for main.
+// - The blank space below the rows is the top folder: a right click there
+//   offers New File, New Folder and Refresh, and a drop there moves to the
+//   top (the library itself has no drop target off a row).
 import {
   Cancel01Icon,
+  FileAddIcon,
   FolderAddIcon,
   RefreshIcon,
 } from "@hugeicons/core-free-icons";
@@ -63,9 +68,11 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
+import { Kbd } from "#/components/ui/kbd";
 import { useDark } from "#/hooks/use-dark";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
+import { useBoard } from "#/stores/board";
 import {
   type MovedPath,
   movedPath,
@@ -73,6 +80,7 @@ import {
   removedPath,
   useFiles,
 } from "#/stores/files";
+import { useTerminal } from "#/stores/terminal";
 import {
   type FileListing,
   LAUNCHABLE,
@@ -108,6 +116,9 @@ function folder(
   return item?.isDirectory() ? (item as FileTreeDirectoryHandle) : null;
 }
 
+/** What New File or New Folder makes. */
+type NewKind = "file" | "folder";
+
 /** The tree row an event happened on; its path crosses the shadow root. */
 function rowPath(event: Event): string | undefined {
   const row = event
@@ -117,6 +128,16 @@ function rowPath(event: Event): string | undefined {
         node instanceof HTMLElement && node.dataset.itemPath !== undefined,
     );
   return row?.dataset.itemPath;
+}
+
+/** Whether a key went to a text field: a new row's name, a rename. */
+function typingIn(event: Event): boolean {
+  return event
+    .composedPath()
+    .some(
+      (node) =>
+        node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement,
+    );
 }
 
 /** Every folder in a listing: the ones named and the ones paths sit in. */
@@ -132,6 +153,11 @@ function folders(list: Iterable<string>): Set<string> {
 /** The last part of a tree path, a folder's keeping its `/`: `c/` for `a/b/c/`. */
 function baseName(path: string): string {
   return path.slice(parentDir(path).length);
+}
+
+/** A new row's model path: a folder's keeps the tree's trailing `/`. */
+function placeholderOf(path: string, kind: NewKind): string {
+  return kind === "folder" ? `${path}/` : path;
 }
 
 /** Whether a path is `.git` or inside one: never moved, never a target. */
@@ -191,8 +217,10 @@ export function FilesTree({
 }) {
   const dark = useDark();
   const [query, setQuery] = useState("");
-  /** The row the context menu was opened on. */
+  /** The row the context menu was opened on; `''` for the blank space. */
   const [menuPath, setMenuPath] = useState<string | null>(null);
+  /** A drag is over the blank space: a drop there lands at the top. */
+  const [overTop, setOverTop] = useState(false);
   const openFile = useFiles((state) => state.openFile);
   const pin = useFiles((state) => state.pin);
   const loadDir = useFiles((state) => state.loadDir);
@@ -205,8 +233,16 @@ export function FilesTree({
   const applyRemove = useFiles((state) => state.applyRemove);
   /** The last write main refused, shown above the tree until dismissed. */
   const [failure, setFailure] = useState<string | null>(null);
-  /** The row Delete… asks about, while its confirmation is open. */
-  const [deleting, setDeleting] = useState<string | null>(null);
+  /** The rows Delete asks about, while its confirmation is open. */
+  const [deleting, setDeleting] = useState<string[] | null>(null);
+  /** The project's terminal key (its id, else its slug): Open in Terminal. */
+  const terminalKey = useBoard((state) => {
+    const found = slug
+      ? state.projects.find((entry) => entry.slug === slug)
+      : undefined;
+    return found ? (found.id ?? found.slug) : null;
+  });
+  const openTerminalAt = useTerminal((state) => state.openAt);
 
   const paths = useMemo(() => {
     const seen = new Set(base.paths);
@@ -253,20 +289,26 @@ export function FilesTree({
     openRef.current = openFile;
   });
   const dropRef = useRef<(event: FileTreeDropResult) => void>(() => {});
-  const renameRef = useRef<(from: string, to: string) => void>(() => {});
+  const renameRef = useRef<
+    (from: string, to: string, isFolder: boolean) => void
+  >(() => {});
   const renameErrorRef = useRef<(error: string) => void>(() => {});
   /** Whether a drop may land: a folder or the top, read, outside `.git`. */
   const canDropRef = useRef<(event: FileTreeDropContext) => boolean>(
     () => false,
   );
   /**
-   * The New Folder row being named: a placeholder, its name blank, that the
-   * library's own rename field edits. `committing` once Enter has sent the
-   * name to main.
+   * The New File or New Folder row being named: a placeholder, its name
+   * blank, that the library's own rename field edits. `committing` once
+   * Enter has sent the name to main.
    */
-  const creating = useRef<{ placeholder: string; committing: boolean } | null>(
-    null,
-  );
+  const creating = useRef<{
+    placeholder: string;
+    kind: NewKind;
+    committing: boolean;
+  } | null>(null);
+  /** The rows a drag started here carries, for a drop on the blank space. */
+  const dragging = useRef<string[] | null>(null);
 
   const { model } = useFileTree({
     paths,
@@ -291,15 +333,22 @@ export function FilesTree({
       if (path !== undefined && !path.endsWith("/") && shown.current.has(path))
         openRef.current(path);
     },
-    // Renaming is New Folder's naming field, and nothing else: F2 on a row
-    // is refused (`canRename`).
+    // The library's rename field names a new row (New File, New Folder)
+    // and renames a row (Rename…, Enter, F2). While a new row is being named, it
+    // is the only one; `.git` is never renamed.
     renaming: {
       canRename: (item) =>
-        creating.current !== null &&
-        !creating.current.committing &&
-        `${item.path}/` === creating.current.placeholder,
+        creating.current === null
+          ? !inGit(item.path)
+          : !creating.current.committing &&
+            placeholderOf(item.path, creating.current.kind) ===
+              creating.current.placeholder,
       onRename: (event) =>
-        renameRef.current(event.sourcePath, event.destinationPath),
+        renameRef.current(
+          event.sourcePath,
+          event.destinationPath,
+          event.isFolder,
+        ),
       onError: (error) => renameErrorRef.current(error),
     },
     dragAndDrop: {
@@ -380,7 +429,7 @@ export function FilesTree({
           if (folder(model.getItem(dir))?.isExpanded()) void loadDir(dir);
         }
         // Escape, or Enter on a blank name: the library has removed the
-        // New Folder row by itself.
+        // new row by itself.
         const made = creating.current;
         if (
           made &&
@@ -406,22 +455,27 @@ export function FilesTree({
     );
 
   /**
-   * New Folder inside `parent` (`''` for the top), named in the tree.
+   * New File or New Folder inside `parent` (`''` for the top), named in the
+   * tree.
    *
    * A placeholder row with a blank name is added and handed to the
    * library's rename field: Enter sends the name (`renameRef`), Escape or a
    * blank name drops the row.
    */
-  const newFolder = (parent: string) => {
+  const newEntry = (parent: string, kind: NewKind) => {
     if (creating.current || !slug || !surface) return;
     setFailure(null);
     // Renaming clears the model's filter; the box above clears with it.
     setQuery("");
     if (parent) folder(model.getItem(parent))?.expand();
     let leaf = " ";
-    while (model.getItem(`${parent}${leaf}/`)) leaf += " ";
-    const placeholder = `${parent}${leaf}/`;
-    creating.current = { placeholder, committing: false };
+    while (
+      model.getItem(`${parent}${leaf}/`) ||
+      model.getItem(`${parent}${leaf}`)
+    )
+      leaf += " ";
+    const placeholder = placeholderOf(`${parent}${leaf}`, kind);
+    creating.current = { placeholder, kind, committing: false };
     model.add(placeholder);
     if (!model.startRenaming(placeholder, { removeIfCanceled: true })) {
       creating.current = null;
@@ -431,13 +485,108 @@ export function FilesTree({
     model.scrollToPath(placeholder, { offset: "nearest" });
   };
 
+  /**
+   * Moves `from` into `toDir` (`''` for the top) once main has, then rebuilds
+   * the model from what main moved, open folders kept: a drop on the blank
+   * space, which the library never moved itself.
+   */
+  const moveInto = (from: string[], toDir: string) => {
+    const paths = from.filter((path) => parentDir(path) !== toDir);
+    if (!slug || !surface || paths.length === 0 || paths.some(inGit)) return;
+    setFailure(null);
+    void surface
+      .move(slug, paths, toDir, folderIndex)
+      .then(({ moved }) => {
+        const before = shown.current;
+        const next = new Set([...before].map((path) => movedPath(path, moved)));
+        const open = openAfter(folders(before), []).map((dir) =>
+          movedPath(dir, moved),
+        );
+        model.resetPaths([...next], { initialExpandedPaths: open });
+        shown.current = next;
+        applyMove(moved);
+        onRefresh();
+      })
+      .catch((error: unknown) => {
+        report(error, "The files could not be moved.");
+        onRefresh();
+      });
+  };
+
+  /**
+   * Renames a row once the library has (it moves the row right after
+   * `onRename` returns), and puts it back when main refuses. Open tabs and
+   * the open folders follow the new name.
+   */
+  const renameEntry = (from: string, to: string, isFolder: boolean) => {
+    if (!slug || !surface) return;
+    const marker = isFolder ? "/" : "";
+    const before = shown.current;
+    const open = [...folders(before)].filter(
+      (dir) => folder(model.getItem(dir))?.isExpanded() === true,
+    );
+    setFailure(null);
+    void surface
+      .rename(slug, `${from}${marker}`, `${to}${marker}`, folderIndex)
+      .then((moved) => {
+        shown.current = new Set(
+          [...shown.current].map((path) => movedPath(path, [moved])),
+        );
+        applyMove([moved]);
+        onRefresh();
+      })
+      .catch((error: unknown) => {
+        model.resetPaths([...before], { initialExpandedPaths: open });
+        shown.current = before;
+        report(
+          error,
+          `${isFolder ? "The folder" : "The file"} could not be renamed.`,
+        );
+        onRefresh();
+      });
+  };
+
+  /** Starts the rename field on a row; the filter clears with it. */
+  const startRename = (path: string) => {
+    if (creating.current || inGit(path)) return;
+    setFailure(null);
+    setQuery("");
+    model.startRenaming(path);
+  };
+
   // NOTE: Written after commit, not during render: a render React throws
   // away must not leave its closures behind for the tree to call.
   useLayoutEffect(() => {
-    renameRef.current = (from, to) => {
+    renameRef.current = (from, to, isFolder) => {
       const made = creating.current;
-      if (!made || `${from}/` !== made.placeholder || !slug || !surface) return;
+      if (!slug || !surface) return;
+      if (!made || placeholderOf(from, made.kind) !== made.placeholder) {
+        if (!made) renameEntry(from, to, isFolder);
+        return;
+      }
       made.committing = true;
+      if (made.kind === "file") {
+        // The library moves the row to `to` right after this returns. The
+        // file joins the listing on the refresh; until then the model holds
+        // it, and `shown` does not, so nothing rebuilds it away.
+        void surface
+          .create(slug, to, folderIndex)
+          .then(() => {
+            model.getItem(to)?.select();
+            model.focusPath(to);
+            model.scrollToPath(to, { offset: "nearest" });
+            openRef.current(to);
+            onRefresh();
+          })
+          .catch((error: unknown) => {
+            if (model.getItem(to)) model.remove(to);
+            report(error, "The file could not be made.");
+          })
+          .finally(() => {
+            if (creating.current === made) creating.current = null;
+          });
+        return;
+      }
       const dir = `${to}/`;
       // The library moves the row to `dir` right after this returns.
       void surface
@@ -463,7 +612,11 @@ export function FilesTree({
     // The name is taken in the model already: the row goes, and why is shown.
     renameErrorRef.current = (error) => {
       const made = creating.current;
-      if (!made) return;
+      // A rename the model refused (the name is taken): the row stays.
+      if (!made) {
+        setFailure(error);
+        return;
+      }
       creating.current = null;
       if (model.getItem(made.placeholder))
         model.remove(made.placeholder, { recursive: true });
@@ -525,37 +678,96 @@ export function FilesTree({
   });
 
   /**
-   * Deletes `path` (a folder with everything in it) once main has.
+   * Deletes `targets` (a folder with everything in it) once main has, one
+   * after another, stopping at the first refusal.
    *
-   * The row leaves the model where it is, so the folders open stay open; a
+   * A row leaves the model where it is, so the folders open stay open; a
    * rebuild would fold them shut. Then the tree is read again.
    */
-  const remove = (path: string) => {
-    if (!slug || !surface || inGit(path)) return;
+  const remove = async (targets: string[]) => {
+    if (!slug || !surface) return;
     setFailure(null);
-    void surface
-      .remove(slug, path, folderIndex)
-      .then(() => {
-        const gone = (other: string) => removedPath(other, path);
-        if (model.getItem(path)) model.remove(path, { recursive: true });
-        shown.current = new Set([...shown.current].filter((p) => !gone(p)));
-        applyRemove(path);
-        onRefresh();
-      })
-      .catch((error: unknown) => {
+    for (const path of targets) {
+      if (inGit(path)) continue;
+      try {
+        await surface.remove(slug, path, folderIndex);
+      } catch (error) {
         // A folder can fail half way, with what came before already gone.
         report(
           error,
           `${path.endsWith("/") ? "The folder" : "The file"} could not be deleted.`,
         );
-        onRefresh();
-      });
+        break;
+      }
+      const gone = (other: string) => removedPath(other, path);
+      if (model.getItem(path)) model.remove(path, { recursive: true });
+      shown.current = new Set([...shown.current].filter((p) => !gone(p)));
+      applyRemove(path);
+    }
+    onRefresh();
   };
 
-  /** Where New Folder lands for a row: in a folder, or beside a file. */
-  const pendingFolder = useRef<string | null>(null);
   /**
-   * An item that hands focus on (New Folder's field, Delete's dialog) was
+   * What Delete removes for `path`: the selection when `path` is in it,
+   * else `path` alone. A row inside a folder also going is left out.
+   */
+  const deleteTargets = (path?: string): string[] => {
+    const selected = model.getSelectedPaths();
+    const picked =
+      path === undefined
+        ? [...selected]
+        : selected.includes(path)
+          ? [...selected]
+          : [path];
+    const kept = picked.filter((entry) => !inGit(entry));
+    return kept.filter(
+      (entry) =>
+        !kept.some(
+          (other) =>
+            other !== entry && other.endsWith("/") && entry.startsWith(other),
+        ),
+    );
+  };
+
+  /** One line of Delete's confirmation: what kind of row, and how much. */
+  const describe = (path: string): string => {
+    if (!path.endsWith("/")) return "File";
+    if ([...unread].some((dir) => dir.startsWith(path)))
+      return "Folder, contents not read yet";
+    const count = paths.filter(
+      (entry) => entry.startsWith(path) && !entry.endsWith("/"),
+    ).length;
+    return count === 0
+      ? "Empty folder"
+      : `Folder with ${count.toLocaleString()} ${count === 1 ? "file" : "files"}`;
+  };
+
+  /** Files git has changes for that Delete takes with it. */
+  const uncommitted = (targets: string[]): number =>
+    changes.filter((file) =>
+      targets.some((path) =>
+        path.endsWith("/") ? file.path.startsWith(path) : file.path === path,
+      ),
+    ).length;
+
+  /** Open in Terminal: a shell in this folder, or a file's own. */
+  const openInTerminal = (path: string) => {
+    if (!terminalKey) return;
+    const dir = path.endsWith("/") ? path : parentDir(path);
+    void openTerminalAt(terminalKey, dir.replace(/\/$/, ""), folderIndex);
+  };
+
+  /**
+   * What the menu asked for, started once it has closed: New File or New
+   * Folder, in a folder, beside a file, or at the top.
+   */
+  const pendingNew = useRef<
+    | { type: "new"; parent: string; kind: NewKind }
+    | { type: "rename"; path: string }
+    | null
+  >(null);
+  /**
+   * An item that hands focus on (a new row's name field, Delete's dialog) was
    * picked: the closing menu then gives none back to the row. Cleared each
    * time the menu opens.
    */
@@ -628,10 +840,26 @@ export function FilesTree({
             <Button
               variant="ghost"
               size="icon"
+              aria-label="New file"
+              title="New file"
+              disabled={!slug || !surface}
+              onClick={() => newEntry("", "file")}
+              className={LIST_ACTION}
+            >
+              <HugeiconsIcon
+                icon={FileAddIcon}
+                className={LIST_ACTION_ICON}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               aria-label="New folder"
               title="New folder"
               disabled={!slug || !surface}
-              onClick={() => newFolder("")}
+              onClick={() => newEntry("", "folder")}
               className={LIST_ACTION}
             >
               <HugeiconsIcon
@@ -691,25 +919,27 @@ export function FilesTree({
           `@pierre/trees` anchors its menu at the row's right edge, and a
           right click should open where the pointer is, as every other menu
           here does. The row comes from the event's composed path, which
-          crosses the tree's (open) shadow root. Off a row, no menu. */}
+          crosses the tree's (open) shadow root. Off a row, the blank
+          space's menu: the top folder's. */}
       <ContextMenu
         onOpenChange={(open) => {
           if (open) handoff.current = false;
         }}
-        // New Folder starts once the menu has gone, so nothing of the menu
+        // A new row starts once the menu has gone, so nothing of the menu
         // is left to take focus from the field. Not enough by itself: Base
         // UI reads `finalFocus` only after this, as the popup unmounts, and
         // a focus given back to the row then blurs the field, which commits
         // a blank name, which drops the row. `handoff` says no.
         onOpenChangeComplete={(open) => {
-          const parent = pendingFolder.current;
-          if (open || parent === null) return;
-          pendingFolder.current = null;
-          newFolder(parent);
+          const pending = pendingNew.current;
+          if (open || pending === null) return;
+          pendingNew.current = null;
+          if (pending.type === "rename") startRename(pending.path);
+          else newEntry(pending.parent, pending.kind);
         }}
       >
         <ContextMenuTrigger
-          render={<div className="flex min-h-0 flex-1 flex-col" />}
+          render={<div className="relative flex min-h-0 flex-1 flex-col" />}
           // ⌥-click (Alt-click elsewhere) on a folder opens or shuts the
           // whole branch. Capture, so the click is taken before it reaches
           // the tree's shadow root and the library's own toggle never runs.
@@ -721,14 +951,74 @@ export function FilesTree({
             event.stopPropagation();
             toggleBranch(path);
           }}
+          // Enter renames the focused row, as Finder's does, instead of the
+          // library's open/close. Capture, so the tree never sees it; not
+          // while a name is being typed, where Enter commits it.
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            if (event.metaKey || event.ctrlKey || event.altKey) return;
+            if (creating.current || typingIn(event.nativeEvent)) return;
+            const path = model.getFocusedPath();
+            if (!path || inGit(path)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            startRename(path);
+          }}
+          // Delete (⌫ on a Mac keyboard) asks to delete the selected rows.
+          // Not while a name is being typed: the field's own ⌫ edits it.
+          onKeyDown={(event) => {
+            if (event.key !== "Backspace" && event.key !== "Delete") return;
+            if (creating.current || typingIn(event.nativeEvent)) return;
+            const targets = deleteTargets();
+            if (targets.length === 0) return;
+            event.preventDefault();
+            setDeleting(targets);
+          }}
           onContextMenuCapture={(event) => {
+            setMenuPath(rowPath(event.nativeEvent) ?? "");
+          }}
+          // A drop off a row: the library drops nothing there, so the move
+          // to the top is made here. Bubble phase, after the library's own
+          // handlers, which have ended their drag by then.
+          onDragStart={(event) => {
             const path = rowPath(event.nativeEvent);
-            if (!path) {
-              event.preventDefault();
-              event.stopPropagation();
+            // The library refuses a drag while filtering, naming or on `.git`.
+            if (
+              !path ||
+              event.defaultPrevented ||
+              creating.current ||
+              query.trim() !== ""
+            )
               return;
-            }
-            setMenuPath(path);
+            const selected = model.getSelectedPaths();
+            dragging.current = selected.includes(path) ? [...selected] : [path];
+          }}
+          onDragOver={(event) => {
+            const blank =
+              dragging.current !== null && !rowPath(event.nativeEvent);
+            if (blank) event.preventDefault();
+            setOverTop(
+              blank &&
+                dragging.current?.some((path) => parentDir(path) !== "") ===
+                  true,
+            );
+          }}
+          onDragLeave={(event) => {
+            const next = event.relatedTarget;
+            if (!(next instanceof Node && event.currentTarget.contains(next)))
+              setOverTop(false);
+          }}
+          onDrop={(event) => {
+            const dragged = dragging.current;
+            dragging.current = null;
+            setOverTop(false);
+            if (!dragged || rowPath(event.nativeEvent)) return;
+            event.preventDefault();
+            moveInto(dragged, "");
+          }}
+          onDragEnd={() => {
+            dragging.current = null;
+            setOverTop(false);
           }}
         >
           <FileTree
@@ -745,53 +1035,126 @@ export function FilesTree({
               if (path !== undefined && !path.endsWith("/")) pin(path);
             }}
           />
+          {overTop && (
+            <div
+              aria-hidden="true"
+              className="bg-primary/5 ring-primary/40 pointer-events-none absolute inset-0 ring-1 ring-inset"
+            />
+          )}
         </ContextMenuTrigger>
+        {menuPath === "" && (
+          <BlankMenu
+            disabled={!slug || !surface}
+            refreshing={refreshing}
+            onNew={(kind) => {
+              handoff.current = true;
+              pendingNew.current = { type: "new", parent: "", kind };
+            }}
+            onRefresh={onRefresh}
+            onOpenTerminal={terminalKey ? () => openInTerminal("") : undefined}
+            handsOff={() => handoff.current}
+          />
+        )}
         {menuPath && (
           <RowMenu
             path={menuPath}
             root={base.root}
-            onNewFolder={() => {
+            onNew={(kind) => {
               handoff.current = true;
-              pendingFolder.current = menuPath.endsWith("/")
-                ? menuPath
-                : parentDir(menuPath);
+              pendingNew.current = {
+                type: "new",
+                parent: menuPath.endsWith("/") ? menuPath : parentDir(menuPath),
+                kind,
+              };
             }}
+            onRename={() => {
+              handoff.current = true;
+              pendingNew.current = { type: "rename", path: menuPath };
+            }}
+            onOpenTerminal={
+              terminalKey ? () => openInTerminal(menuPath) : undefined
+            }
             onDelete={() => {
               handoff.current = true;
-              setDeleting(menuPath);
+              setDeleting(deleteTargets(menuPath));
             }}
             handsOff={() => handoff.current}
           />
         )}
       </ContextMenu>
       <DeleteDialog
-        path={deleting}
+        targets={deleting}
+        describe={describe}
+        uncommitted={uncommitted}
         onClose={() => setDeleting(null)}
-        onDelete={(path) => {
+        onDelete={(targets) => {
           setDeleting(null);
-          remove(path);
+          void remove(targets);
         }}
       />
     </>
   );
 }
 
+/** The blank space's menu: new entries at the top, and Refresh. */
+function BlankMenu({
+  disabled,
+  refreshing,
+  onNew,
+  onRefresh,
+  onOpenTerminal,
+  handsOff,
+}: {
+  disabled: boolean;
+  refreshing: boolean;
+  onNew: (kind: NewKind) => void;
+  onRefresh: () => void;
+  /** A shell at the repository's top; absent when there is no project. */
+  onOpenTerminal?: () => void;
+  handsOff: () => boolean;
+}) {
+  return (
+    <ContextMenuContent finalFocus={() => !handsOff()}>
+      <ContextMenuItem disabled={disabled} onClick={() => onNew("file")}>
+        New File…
+      </ContextMenuItem>
+      <ContextMenuItem disabled={disabled} onClick={() => onNew("folder")}>
+        New Folder…
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={!onOpenTerminal} onClick={onOpenTerminal}>
+        Open in Terminal
+      </ContextMenuItem>
+      <ContextMenuItem disabled={refreshing} onClick={onRefresh}>
+        Refresh
+      </ContextMenuItem>
+    </ContextMenuContent>
+  );
+}
+
 /**
- * A row's context menu: Finder and the default app, then its paths.
+ * A row's context menu: new entries, Finder and the default app, then its
+ * paths.
  *
  * A folder's path drops the tree's trailing `/`.
  */
 function RowMenu({
   path,
   root,
-  onNewFolder,
+  onNew,
+  onRename,
+  onOpenTerminal,
   onDelete,
   handsOff,
 }: {
   path: string;
   root: string;
-  /** New Folder in this folder, or beside this file. */
-  onNewFolder: () => void;
+  /** New File or New Folder in this folder, or beside this file. */
+  onNew: (kind: NewKind) => void;
+  /** Rename this row in the tree. */
+  onRename: () => void;
+  /** A shell in this folder, or this file's; absent without a project. */
+  onOpenTerminal?: () => void;
   /** Ask whether to delete this row. */
   onDelete: () => void;
   /** Whether focus went on elsewhere: it then stays off the tree's row. */
@@ -810,7 +1173,16 @@ function RowMenu({
 
   return (
     <ContextMenuContent finalFocus={() => !handsOff()}>
-      <ContextMenuItem disabled={!surface || !slug} onClick={onNewFolder}>
+      <ContextMenuItem
+        disabled={!surface || !slug}
+        onClick={() => onNew("file")}
+      >
+        New File…
+      </ContextMenuItem>
+      <ContextMenuItem
+        disabled={!surface || !slug}
+        onClick={() => onNew("folder")}
+      >
         New Folder…
       </ContextMenuItem>
       <ContextMenuSeparator />
@@ -821,6 +1193,9 @@ function RowMenu({
         }
       >
         Reveal in Finder
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!onOpenTerminal} onClick={onOpenTerminal}>
+        Open in Terminal
       </ContextMenuItem>
       <ContextMenuItem
         // Opening an app or a script runs it; main refuses those too. A
@@ -845,12 +1220,20 @@ function RowMenu({
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem
+        disabled={!surface || !slug || inGit(path)}
+        onClick={onRename}
+      >
+        Rename…
+        <Kbd className="ml-auto">↩</Kbd>
+      </ContextMenuItem>
+      <ContextMenuItem
         variant="destructive"
         // `.git` is never moved, and never deleted from here either.
         disabled={!surface || !slug || inGit(path)}
         onClick={onDelete}
       >
         Delete…
+        <Kbd className="ml-auto">⌫</Kbd>
       </ContextMenuItem>
     </ContextMenuContent>
   );
@@ -859,40 +1242,77 @@ function RowMenu({
 /**
  * Delete's confirmation: permanent, so Cancel has the focus.
  *
- * NOTE: Open while `path` is set. The name stays on screen while the dialog
- * closes, so it is kept from the last open.
+ * Says exactly what goes: every row by its path, what it is (a file, a
+ * folder and how many files are in it), and how many files with changes git
+ * has not committed go with it, since those are lost for good.
+ *
+ * NOTE: Open while `targets` is set. The rows stay on screen while the
+ * dialog closes, so they are kept from the last open.
  */
 function DeleteDialog({
-  path,
+  targets,
+  describe,
+  uncommitted,
   onClose,
   onDelete,
 }: {
-  path: string | null;
+  targets: string[] | null;
+  describe: (path: string) => string;
+  uncommitted: (targets: string[]) => number;
   onClose: () => void;
-  onDelete: (path: string) => void;
+  onDelete: (targets: string[]) => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
-  const [shown, setShown] = useState(path);
-  if (path !== null && path !== shown) setShown(path);
-  const target = path ?? shown;
-  const isFolder = target?.endsWith("/") === true;
-  const name = target ? baseName(target).replace(/\/$/, "") : "";
+  const [shown, setShown] = useState(targets);
+  if (targets !== null && targets !== shown) setShown(targets);
+  const rows = targets ?? shown ?? [];
+  const single = rows.length === 1 ? rows[0] : undefined;
+  const name = single ? baseName(single).replace(/\/$/, "") : "";
+  const folders = rows.filter((path) => path.endsWith("/")).length;
+  const lost = rows.length ? uncommitted(rows) : 0;
+  const what =
+    folders === 0
+      ? rows.length === 1
+        ? "This file is"
+        : "These files are"
+      : rows.length === 1
+        ? "This folder and everything inside it are"
+        : "These items, and everything inside the folders, are";
   return (
     <AlertDialog
-      open={path !== null}
+      open={targets !== null}
       onOpenChange={(open) => !open && onClose()}
     >
       <AlertDialogContent initialFocus={cancel}>
         <AlertDialogHeader>
           <AlertDialogTitle className="break-all">
-            Delete {name}?
+            {single
+              ? `Delete ${name}?`
+              : `Delete ${rows.length.toLocaleString()} items?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {isFolder
-              ? "The folder and everything inside it are deleted from disk permanently. This cannot be undone."
-              : "The file is deleted from disk permanently. This cannot be undone."}
+            {what} deleted from disk permanently, not moved to the Trash. This
+            cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <ul className="bg-muted/50 max-h-48 overflow-y-auto rounded-md border px-3 py-2 text-xs">
+          {rows.map((path) => (
+            <li key={path} className="flex items-baseline gap-3 py-0.5">
+              <span className="min-w-0 flex-1 truncate font-mono" title={path}>
+                {path.replace(/\/$/, "")}
+              </span>
+              <span className="text-muted-foreground shrink-0">
+                {describe(path)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {lost > 0 && (
+          <p className="text-destructive text-xs">
+            {lost.toLocaleString()} {lost === 1 ? "file has" : "files have"}{" "}
+            changes git has not committed. They are lost too.
+          </p>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -900,7 +1320,7 @@ function DeleteDialog({
             // As every destructive confirmation here: see
             // `projects-section.tsx`.
             className="border-0"
-            onClick={() => path !== null && onDelete(path)}
+            onClick={() => targets !== null && onDelete(targets)}
           >
             Delete
           </AlertDialogAction>

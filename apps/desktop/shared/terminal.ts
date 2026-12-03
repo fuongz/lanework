@@ -1194,6 +1194,8 @@ export const terminalChannels = {
   hostExited: "terminal:host-exited",
   list: "terminal:list",
   spawn: "terminal:spawn",
+  /** A shell started in a folder of the project's repository (Files). */
+  spawnAt: "terminal:spawn-at",
   kill: "terminal:kill",
   reorder: "terminal:reorder",
   /** Which agent CLIs this machine has, for the + menu. */
@@ -1392,6 +1394,18 @@ export interface DesktopTerminalApi {
     resume?: string,
     card?: CardBrief,
     instance?: string,
+  ) => Promise<TerminalSession>;
+  /**
+   * A shell started in `path`, a folder of the repository Files shows for
+   * the project's folder `folder` (`''` for its top). Main resolves and
+   * checks the path; one outside the repository is refused.
+   */
+  spawnAt: (
+    project: string,
+    cols: number,
+    rows: number,
+    path: string,
+    folder?: number,
   ) => Promise<TerminalSession>;
   /**
    * The Claude and Codex conversations kept for `project`'s folder, newest

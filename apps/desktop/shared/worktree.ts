@@ -304,6 +304,8 @@ export const worktreeChannels = {
   locate: "worktree:locate",
   openDefault: "worktree:open-default",
   mkdir: "worktree:mkdir",
+  create: "worktree:create",
+  rename: "worktree:rename",
   move: "worktree:move",
   remove: "worktree:remove",
   status: "worktree:status",
@@ -413,6 +415,18 @@ export interface DesktopWorktreeApi {
   reveal: (slug: string, path: string, folder?: number) => Promise<void>;
   /** Create one folder at a relative path; its parent must exist. */
   mkdir: (slug: string, path: string, folder?: number) => Promise<void>;
+  /** Create one empty file at a relative path; never replaces an entry. */
+  create: (slug: string, path: string, folder?: number) => Promise<void>;
+  /**
+   * Rename one entry in place: same folder, new name. A folder's paths keep
+   * their trailing `/`; never replaces another entry.
+   */
+  rename: (
+    slug: string,
+    from: string,
+    to: string,
+    folder?: number,
+  ) => Promise<{ from: string; to: string }>;
   /**
    * Move entries into a folder (`''` or `'/'` for the root).
    * Directory paths keep their trailing `/`.

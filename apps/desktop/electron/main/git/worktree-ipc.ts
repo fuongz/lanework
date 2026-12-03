@@ -62,9 +62,12 @@ import {
   viewFile,
 } from "./worktree";
 import {
+  createFile,
+  directoryAt,
   makeDirectory,
   moveEntries,
   removeEntry,
+  renameEntry,
   writeFile,
 } from "./worktree-fs";
 
@@ -224,6 +227,18 @@ async function top(slug: string, folder = 0): Promise<string> {
   if ("state" in found)
     throw new Error("This project has no local repository to read.");
   return found.top;
+}
+
+/**
+ * A folder of the repository Files shows for the project's folder `folder`,
+ * checked to lie inside it: where Files' Open in Terminal starts a shell.
+ */
+export async function worktreeDirectory(
+  project: string,
+  folder: number,
+  path: string,
+): Promise<string> {
+  return directoryAt(await top(project, folder), path);
 }
 
 /**
@@ -432,6 +447,21 @@ export function registerWorktree(devUrl?: string): void {
       pathOf(args[1]),
     );
   });
+
+  handle(worktreeChannels.create, devUrl, async (args): Promise<void> => {
+    await createFile(
+      await top(slugOf(args[0]), folderOf(args[2])),
+      pathOf(args[1]),
+    );
+  });
+
+  handle(worktreeChannels.rename, devUrl, async (args) =>
+    renameEntry(
+      await top(slugOf(args[0]), folderOf(args[3])),
+      pathOf(args[1]),
+      pathOf(args[2]),
+    ),
+  );
 
   handle(worktreeChannels.move, devUrl, async (args) => {
     if (typeof args[2] !== "string" || args[2].length > 4_096)

@@ -387,6 +387,18 @@ export const KEYBINDINGS: Keybinding[] = [
     where: "files-tree.tsx",
   },
   {
+    command: "Files: Rename",
+    keys: ["↩", "F2"],
+    when: "File tree row focused",
+    where: "files-tree.tsx",
+  },
+  {
+    command: "Files: Delete",
+    keys: ["⌫", "⌦"],
+    when: "File tree rows selected (asks first)",
+    where: "files-tree.tsx",
+  },
+  {
     command: "Commits: Previous or Next Tab",
     standard: true,
     keys: ["←", "→"],

@@ -69,6 +69,7 @@ import {
   registerTabInstanceReader,
   resolveInstance,
 } from "../accounts/instances";
+import { worktreeDirectory } from "../git/worktree-ipc";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
 import type { KitChat, KitChatsMoved } from "../kit-socket";
 import { workerFolderOf } from "../orchestration";
@@ -1950,6 +1951,37 @@ export function registerTerminal(devUrl?: string): void {
           () => undefined,
         );
       return session;
+    },
+  );
+  // Files' Open in Terminal: a shell, in a folder main resolves and checks
+  // inside the repository, never a path taken as is.
+  handle(
+    terminalChannels.spawnAt,
+    devUrl,
+    async (args): Promise<TerminalSession> => {
+      if (args.length !== 5)
+        throw new Error("A project, a size and a folder are required");
+      const project = key(args[0], "project");
+      const cols = clampGeometry(args[1], 80);
+      const rows = clampGeometry(args[2], 24);
+      if (typeof args[3] !== "string" || args[3].length > 4_096)
+        throw new Error("Choose a folder in this repository.");
+      const folder = args[4];
+      if (typeof folder !== "number" || !Number.isInteger(folder) || folder < 0)
+        throw new Error("Choose one of this project's folders.");
+      const cwd = await worktreeDirectory(project, folder, args[3]);
+      return request<TerminalSession>({
+        t: "spawn",
+        project,
+        cwd,
+        cols,
+        rows,
+        kind: "shell",
+        resume: undefined,
+        card: null,
+        instance: null,
+        env: instanceEnv(null),
+      });
     },
   );
   // Asked from the panel's + menu, which only exists beside a running

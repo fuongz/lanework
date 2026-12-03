@@ -199,6 +199,10 @@ const worktree: DesktopWorktreeApi = {
     read(worktreeChannels.openDefault, slug, path, folder),
   mkdir: (slug, path, folder) =>
     read(worktreeChannels.mkdir, slug, path, folder),
+  create: (slug, path, folder) =>
+    read(worktreeChannels.create, slug, path, folder),
+  rename: (slug, from, to, folder) =>
+    read(worktreeChannels.rename, slug, from, to, folder),
   move: (slug, from, toDir, folder) =>
     read(worktreeChannels.move, slug, from, toDir, folder),
   remove: (slug, path, folder) =>
@@ -892,6 +896,15 @@ function createTerminal(): DesktopTerminalApi {
       else if (resume !== undefined) args.push(resume);
       return ipcRenderer.invoke(terminalChannels.spawn, ...args);
     },
+    spawnAt: (project, cols, rows, path, folder = 0) =>
+      ipcRenderer.invoke(
+        terminalChannels.spawnAt,
+        project,
+        cols,
+        rows,
+        path,
+        folder,
+      ),
     agentSessions: (project) =>
       ipcRenderer.invoke(terminalChannels.agentSessions, project),
     renameAgentSession: (project, agent, id, name) =>

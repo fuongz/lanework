@@ -121,7 +121,9 @@ export function EditorTabs({
               <span
                 className={cn(
                   "truncate",
-                  tab.preview && "italic",
+                  // An italic last glyph leans past its box, and `truncate`
+                  // clips it: room for the lean.
+                  tab.preview && "pe-0.5 italic",
                   tab.labelClassName,
                 )}
               >
