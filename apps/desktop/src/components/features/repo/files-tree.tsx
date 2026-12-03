@@ -69,6 +69,11 @@ import {
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
 import { Kbd } from "#/components/ui/kbd";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useDark } from "#/hooks/use-dark";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
@@ -799,8 +804,9 @@ export function FilesTree({
   // folder at a time: expanding the unread one has the watcher above read it,
   // `unread` changes when it lands, and this runs again a level deeper.
   useEffect(() => {
-    const selected = model.getSelectedPaths();
-    if (!active || (selected.length === 1 && selected[0] === active)) return;
+    // NOTE: A selection that already holds it is left alone: a range the
+    // user picked (shift-click) opens its first file, and must stay picked.
+    if (!active || model.getSelectedPaths().includes(active)) return;
     for (const dir of parents(active)) {
       const item = folder(model.getItem(dir));
       if (!item) return;
@@ -855,54 +861,72 @@ export function FilesTree({
         className="shrink-0 px-2 pt-2 pb-1.5"
         actions={
           <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="New file"
-              title="New file"
-              disabled={!slug || !surface}
-              onClick={() => newEntry("", "file")}
-              className={LIST_ACTION}
-            >
-              <HugeiconsIcon
-                icon={FileAddIcon}
-                className={LIST_ACTION_ICON}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="New folder"
-              title="New folder"
-              disabled={!slug || !surface}
-              onClick={() => newEntry("", "folder")}
-              className={LIST_ACTION}
-            >
-              <HugeiconsIcon
-                icon={FolderAddIcon}
-                className={LIST_ACTION_ICON}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Refresh files"
-              title="Refresh"
-              disabled={refreshing}
-              onClick={onRefresh}
-              className={LIST_ACTION}
-            >
-              <HugeiconsIcon
-                icon={RefreshIcon}
-                strokeWidth={1.8}
-                aria-hidden="true"
-                className={cn(LIST_ACTION_ICON, refreshing && "animate-spin")}
-              />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="New file"
+                    disabled={!slug || !surface}
+                    onClick={() => newEntry("", "file")}
+                    className={LIST_ACTION}
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={FileAddIcon}
+                  className={LIST_ACTION_ICON}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+              </TooltipTrigger>
+              <TooltipContent>New file</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="New folder"
+                    disabled={!slug || !surface}
+                    onClick={() => newEntry("", "folder")}
+                    className={LIST_ACTION}
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={FolderAddIcon}
+                  className={LIST_ACTION_ICON}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+              </TooltipTrigger>
+              <TooltipContent>New folder</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Refresh files"
+                    disabled={refreshing}
+                    onClick={onRefresh}
+                    className={LIST_ACTION}
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={RefreshIcon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                  className={cn(LIST_ACTION_ICON, refreshing && "animate-spin")}
+                />
+              </TooltipTrigger>
+              <TooltipContent>Refresh</TooltipContent>
+            </Tooltip>
           </>
         }
       />
@@ -917,20 +941,26 @@ export function FilesTree({
           className="text-destructive flex shrink-0 items-start gap-1 px-3 pb-1.5 text-xs"
         >
           <p className="min-w-0 flex-1 pt-0.5 break-words">{failure}</p>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Dismiss"
-            title="Dismiss"
-            onClick={() => setFailure(null)}
-            className="text-muted-foreground shrink-0"
-          >
-            <HugeiconsIcon
-              icon={Cancel01Icon}
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Dismiss"
+                  onClick={() => setFailure(null)}
+                  className="text-muted-foreground shrink-0"
+                />
+              }
+            >
+              <HugeiconsIcon
+                icon={Cancel01Icon}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            </TooltipTrigger>
+            <TooltipContent>Dismiss</TooltipContent>
+          </Tooltip>
         </div>
       )}
       {/* The app's own context menu around the tree, not the library's:
@@ -1319,9 +1349,16 @@ function DeleteDialog({
         <ul className="bg-muted/50 max-h-48 overflow-y-auto rounded-md border px-3 py-2 text-xs">
           {rows.map((path) => (
             <li key={path} className="flex items-baseline gap-3 py-0.5">
-              <span className="min-w-0 flex-1 truncate font-mono" title={path}>
-                {path.replace(/\/$/, "")}
-              </span>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span className="min-w-0 flex-1 truncate font-mono" />
+                  }
+                >
+                  {path.replace(/\/$/, "")}
+                </TooltipTrigger>
+                <TooltipContent>{path}</TooltipContent>
+              </Tooltip>
               <span className="text-muted-foreground shrink-0">
                 {describe(path)}
               </span>

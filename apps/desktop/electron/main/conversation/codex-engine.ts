@@ -1286,6 +1286,8 @@ export class CodexEngine implements ConversationEngine {
     this.busy = false;
     this.starting = false;
     this.turnId = null;
+    // A retry belongs to the turn: a halted one must not show it on the next.
+    this.retry = null;
     this.items.clear();
     for (const dir of this.dirs)
       void rm(dir, { recursive: true, force: true }).catch(() => {});

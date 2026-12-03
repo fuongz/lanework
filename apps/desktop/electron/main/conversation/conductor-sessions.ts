@@ -2191,12 +2191,12 @@ Read what each asks with sessions_read (or ${cli} sessions.read), then answer it
     cli: string,
   ): Promise<string> {
     const lines: string[] = [];
-    const turnsEach = await inPool(reports, 8, ({ launch }) =>
-      this.turnsOf(launch).catch((): Turn[] => []),
-    );
-    const jobsEach = await inPool(reports, 8, ({ launch }) =>
-      this.backgroundOf(launch),
-    );
+    const [turnsEach, jobsEach] = await Promise.all([
+      inPool(reports, 8, ({ launch }) =>
+        this.turnsOf(launch).catch((): Turn[] => []),
+      ),
+      inPool(reports, 8, ({ launch }) => this.backgroundOf(launch)),
+    ]);
     for (const [at, { launch, error, cut: wasCut }] of reports.entries()) {
       const turns = turnsEach[at] ?? [];
       const last = [...turns].reverse().find((turn) => replyOf(turn));
