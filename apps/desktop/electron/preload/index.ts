@@ -130,6 +130,7 @@ import {
   isHeldRead,
   READS_REFUSED_MESSAGE,
   READS_UNCHECKED_MESSAGE,
+  type SyncProgress,
   worktreeChannels,
 } from "../../shared/worktree";
 
@@ -217,6 +218,9 @@ const worktree: DesktopWorktreeApi = {
     read(worktreeChannels.commit, slug, message, mode),
   sync: (slug, action, remote) =>
     read(worktreeChannels.sync, slug, action, remote),
+  cancelSync: (slug) => read(worktreeChannels.syncCancel, slug),
+  onSyncProgress: (listener) =>
+    subscribe<SyncProgress>(worktreeChannels.syncProgress, listener),
   log: (slug, skip) => read(worktreeChannels.log, slug, skip),
   show: (slug, sha) => read(worktreeChannels.show, slug, sha),
   branches: (slug) => read(worktreeChannels.branches, slug),

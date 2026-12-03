@@ -41,7 +41,9 @@ import {
 } from "../../../shared/worktree";
 import {
   GitMissingError,
+  type GitProgress,
   gitReadToFile,
+  gitWriteStream,
   gitReadOut as out,
   gitRead as read,
   gitWrite as write,
@@ -797,6 +799,10 @@ export async function sync(
   top: string,
   action: SyncAction,
   remote: string | null,
+  watch: {
+    signal?: AbortSignal;
+    onProgress?: (progress: GitProgress) => void;
+  } = {},
 ): Promise<void> {
   const names = await remotes(top);
   if (!names.length) throw new Error("This repository has no remote.");
@@ -805,10 +811,11 @@ export async function sync(
   const env = networkEnv();
 
   if (action === "fetch") {
-    await write(top, ["fetch", "--prune", ...(remote ? [remote] : [])], {
-      timeout: 90_000,
-      env,
-    });
+    await gitWriteStream(
+      top,
+      ["fetch", "--prune", "--progress", ...(remote ? [remote] : [])],
+      { timeout: 90_000, env, ...watch },
+    );
     return;
   }
 
@@ -816,10 +823,14 @@ export async function sync(
   // the pre-push hook, and killing either halfway leaves the branch between
   // states.
   if (action === "pull" || action === "pull-rebase") {
-    await write(
+    await gitWriteStream(
       top,
-      ["pull", action === "pull-rebase" ? "--rebase" : "--no-rebase"],
-      { timeout: 180_000, env },
+      [
+        "pull",
+        "--progress",
+        action === "pull-rebase" ? "--rebase" : "--no-rebase",
+      ],
+      { timeout: 180_000, env, ...watch },
     );
     return;
   }
@@ -840,15 +851,16 @@ export async function sync(
   const force = action === "force-push" ? ["--force-with-lease"] : [];
   const args =
     upstream.code === 0 && remote === null
-      ? ["push", ...force]
+      ? ["push", "--progress", ...force]
       : [
           "push",
+          "--progress",
           ...force,
           ...(upstream.code === 0 ? [] : ["--set-upstream"]),
           remote ?? (names.includes("origin") ? "origin" : names[0]),
           "HEAD",
         ];
-  await write(top, args, { timeout: 180_000, env });
+  await gitWriteStream(top, args, { timeout: 180_000, env, ...watch });
 }
 
 /** The most unpushed commits {@link log} marks. Past it, rows go unmarked. */

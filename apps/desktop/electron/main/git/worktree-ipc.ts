@@ -24,11 +24,12 @@ import {
   opensInDefaultApp,
   type RepoTrust,
   type SyncAction,
+  type SyncProgress,
   type WorktreePatch,
   type WorktreeState,
   worktreeChannels,
 } from "../../../shared/worktree";
-import { handle as handleIpc } from "../ipc";
+import { broadcast, handle as handleIpc } from "../ipc";
 import { knownProject } from "../projects";
 import { readFolders } from "../projects/store";
 import type { TrustFinding } from "./repo-trust";
@@ -127,6 +128,9 @@ function slugOf(value: unknown): string {
     throw new Error("A project is required.");
   return value;
 }
+
+/** Each project's running fetch, pull or push, for Cancel. */
+const running = new Map<string, AbortController>();
 
 /** The sync actions the renderer may ask for. */
 const SYNC_ACTIONS: SyncAction[] = [
@@ -547,10 +551,40 @@ export function registerWorktree(devUrl?: string): void {
         (typeof remote !== "string" || !remote || remote.length > 255)
       )
         throw new Error("Choose a remote.");
-      await sync(await top(slug), action, remote);
+      const repo = await top(slug);
+      // One sync per repository at a time: the button is busy while it runs.
+      // A second call still replaces the first's controller, so Cancel stops
+      // the newest.
+      const controller = new AbortController();
+      running.set(slug, controller);
+      // git rewrites a progress line many times a second; the renderer needs
+      // a few updates a second, and a percent it has not seen yet.
+      let last = 0;
+      let shown = "";
+      try {
+        await sync(repo, action, remote, {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            const key = `${progress.phase}:${progress.percent}`;
+            const now = Date.now();
+            if (key === shown || (now - last < 120 && progress.percent !== 100))
+              return;
+            shown = key;
+            last = now;
+            const payload: SyncProgress = { slug, action, ...progress };
+            broadcast(worktreeChannels.syncProgress, payload);
+          },
+        });
+      } finally {
+        if (running.get(slug) === controller) running.delete(slug);
+      }
       return current(slug);
     },
   );
+
+  handle(worktreeChannels.syncCancel, devUrl, (args): void => {
+    running.get(slugOf(args[0]))?.abort();
+  });
 
   // Files' Init Git (FE-124): `git init` in the linked folder, then its new
   // status. The renderer names the project and the folder's index only; the

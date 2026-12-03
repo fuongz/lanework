@@ -1,5 +1,6 @@
 import {
   ArrowDown01Icon,
+  Cancel01Icon,
   CloudDownloadIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -42,11 +43,11 @@ import type {
 } from "../../../../shared/worktree";
 
 const RUNNING: Record<SyncAction, string> = {
-  fetch: "Fetching…",
-  pull: "Pulling…",
-  "pull-rebase": "Rebasing…",
-  push: "Pushing…",
-  "force-push": "Pushing…",
+  fetch: "Fetching",
+  pull: "Pulling",
+  "pull-rebase": "Rebasing",
+  push: "Pushing",
+  "force-push": "Pushing",
 };
 
 /**
@@ -65,6 +66,8 @@ function SyncButton({
   remotes: string[];
 }) {
   const sync = useWorktree((state) => state.sync);
+  const cancelSync = useWorktree((state) => state.cancelSync);
+  const progress = useWorktree((state) => state.syncProgress);
   const busy = useWorktree((state) => state.busy);
   const [confirmForce, setConfirmForce] = useState(false);
   const ahead = branch.ahead ?? 0;
@@ -90,7 +93,14 @@ function SyncButton({
         onClick={() => void sync(primary)}
       >
         {running ? (
-          RUNNING[running]
+          <span title={progress?.rate ?? undefined}>
+            {RUNNING[running]}
+            {progress?.percent != null ? (
+              <span className="ml-1 tabular-nums">{progress.percent}%</span>
+            ) : (
+              "…"
+            )}
+          </span>
         ) : primary === "push" ? (
           <>
             <span className="tabular-nums">↑{ahead}</span>
@@ -108,82 +118,97 @@ function SyncButton({
           </>
         )}
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          disabled={disabled}
-          render={
-            <Button
-              variant="outline"
-              size="icon-sm"
-              // Overlap the shared edge so the two halves draw one border.
-              className="-ml-px rounded-l-none"
-              aria-label="More sync actions"
-            />
-          }
+      {running && progress ? (
+        // While it runs the menu half stops it: nothing in the menu could
+        // be used meanwhile anyway.
+        <Button
+          variant="outline"
+          size="icon-sm"
+          className="-ml-px rounded-l-none"
+          aria-label={`Cancel ${RUNNING[running].toLowerCase()}`}
+          title="Cancel"
+          onClick={cancelSync}
         >
-          <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-40">
-          <DropdownMenuItem onClick={() => void sync("fetch")}>
-            Fetch
-          </DropdownMenuItem>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Fetch From</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              {remotes.map((remote) => (
-                <DropdownMenuItem
-                  key={remote}
-                  onClick={() => void sync("fetch", remote)}
-                >
-                  {remote}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuItem
-            disabled={!canPull}
-            onClick={() => void sync("pull")}
+          <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+        </Button>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled}
+            render={
+              <Button
+                variant="outline"
+                size="icon-sm"
+                // Overlap the shared edge so the two halves draw one border.
+                className="-ml-px rounded-l-none"
+                aria-label="More sync actions"
+              />
+            }
           >
-            Pull
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!canPull}
-            onClick={() => void sync("pull-rebase")}
-          >
-            Pull (Rebase)
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            disabled={!canPush}
-            onClick={() => void sync("push")}
-          >
-            Push
-          </DropdownMenuItem>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger disabled={!canPush}>
-              Push To
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              {remotes.map((remote) => (
-                <DropdownMenuItem
-                  key={remote}
-                  onClick={() => void sync("push", remote)}
-                >
-                  {remote}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant="destructive"
-            disabled={!canPull}
-            onClick={() => setConfirmForce(true)}
-          >
-            Force Push
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-40">
+            <DropdownMenuItem onClick={() => void sync("fetch")}>
+              Fetch
+            </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Fetch From</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {remotes.map((remote) => (
+                  <DropdownMenuItem
+                    key={remote}
+                    onClick={() => void sync("fetch", remote)}
+                  >
+                    {remote}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem
+              disabled={!canPull}
+              onClick={() => void sync("pull")}
+            >
+              Pull
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!canPull}
+              onClick={() => void sync("pull-rebase")}
+            >
+              Pull (Rebase)
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={!canPush}
+              onClick={() => void sync("push")}
+            >
+              Push
+            </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger disabled={!canPush}>
+                Push To
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {remotes.map((remote) => (
+                  <DropdownMenuItem
+                    key={remote}
+                    onClick={() => void sync("push", remote)}
+                  >
+                    {remote}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={!canPull}
+              onClick={() => setConfirmForce(true)}
+            >
+              Force Push
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
 
       <AlertDialog open={confirmForce} onOpenChange={setConfirmForce}>
         <AlertDialogContent>

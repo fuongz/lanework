@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
+import { SYNC_CANCELLED_MESSAGE } from "../../../shared/worktree";
 import { withLoginPath } from "./login-path";
 
 /**
@@ -115,6 +116,35 @@ export interface GitOptions {
   maxBuffer?: number;
 }
 
+/**
+ * Why git failed when it said nothing.
+ *
+ * NOTE: An empty stderr is almost always git stopped from outside: past its
+ * timeout, or killed, on a slow network, a large transfer or a hook that
+ * takes long. Node's own message is only "Command failed: git <every flag>",
+ * which names the command and none of that.
+ */
+function silentFailure(
+  args: string[],
+  error: { killed?: boolean; signal?: NodeJS.Signals | null; code?: unknown },
+  options: { timeout?: number },
+): string {
+  const verb = args[0] ?? "git";
+  const seconds = Math.round((options.timeout ?? DEFAULT_TIMEOUT) / 1000);
+  const after =
+    seconds >= 60 && seconds % 60 === 0
+      ? `${seconds / 60} minute${seconds === 60 ? "" : "s"}`
+      : `${seconds} seconds`;
+  const remote = verb === "push" || verb === "pull" || verb === "fetch";
+  if (error.killed || error.signal)
+    return remote
+      ? `git ${verb} did not finish in ${after} and was stopped. The network may be slow, or a hook may take long: run it once in a terminal to see where it waits.`
+      : `git ${verb} did not finish in ${after} and was stopped.`;
+  const code =
+    typeof error.code === "number" ? ` (exit code ${error.code})` : "";
+  return `git ${verb} failed without saying why${code}. Run it in a terminal to see the reason.`;
+}
+
 async function exec(
   flags: readonly string[],
   cwd: string,
@@ -149,7 +179,7 @@ async function exec(
           options.encoding === "base64"
             ? Buffer.from(stderr, "base64").toString("utf8")
             : stderr || stdout;
-        const said = (message || error.message).trim();
+        const said = message.trim() || silentFailure(args, error, options);
         reject(new Error(said.split("\n").slice(-6).join("\n").slice(0, 800)));
       },
     );
@@ -251,4 +281,127 @@ export async function gitWriteOut(
   options: Omit<GitOptions, "ok"> = {},
 ): Promise<string> {
   return (await gitWrite(cwd, args, options)).stdout;
+}
+
+/** A `--progress` line: "Writing objects:  62% (52/84), 1.20 MiB | 850.00 KiB/s". */
+const PROGRESS_LINE = /^(?:remote:\s*)?([A-Za-z][A-Za-z ]*?):\s+(\d{1,3})%/;
+
+/** One step of a running network command, parsed from git's stderr. */
+export interface GitProgress {
+  phase: string;
+  percent: number | null;
+  rate: string | null;
+}
+
+/**
+ * A progress line's step, percent and rate, or null for any other line.
+ *
+ * git rewrites one line with `\r` while a step counts up, and ends it with
+ * `, done.`; both arrive here one segment at a time.
+ */
+export function parseProgress(line: string): GitProgress | null {
+  const match = PROGRESS_LINE.exec(line.trim());
+  if (!match) return null;
+  const rate = /\|\s*([\d.]+\s*[KMG]?i?B\/s)/.exec(line)?.[1] ?? null;
+  return {
+    phase: match[1],
+    percent: Math.min(100, Number(match[2])),
+    rate,
+  };
+}
+
+/** The stderr kept for an error message: its end, never the whole of it. */
+const KEPT_ERROR = 16 * 1024;
+
+/**
+ * A user-initiated network write (fetch, pull, push) that reports as it goes.
+ *
+ * - Streamed, not buffered: `onProgress` hears each step git prints with
+ *   `--progress` (the caller passes the flag), so a long push shows how far
+ *   it is instead of a spinner.
+ * - `signal` stops it: git gets SIGTERM, and the call rejects with
+ *   {@link SYNC_CANCELLED_MESSAGE}. git leaves a half-sent push unapplied on
+ *   the remote, and a fetch keeps what it already wrote.
+ * - The error is git's last words, as {@link gitWrite} gives them, minus the
+ *   progress lines that would otherwise fill it.
+ *
+ * @throws {GitMissingError} When `git` is not installed.
+ */
+export async function gitWriteStream(
+  cwd: string,
+  args: string[],
+  options: {
+    timeout: number;
+    env?: NodeJS.ProcessEnv;
+    signal?: AbortSignal;
+    onProgress?: (progress: GitProgress) => void;
+  },
+): Promise<void> {
+  const env = await withLoginPath(options.env ?? process.env);
+  return new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(new Error(SYNC_CANCELLED_MESSAGE));
+      return;
+    }
+    const child = spawn("git", [...WRITE_FLAGS, ...args], {
+      cwd,
+      env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let said = "";
+    let partial = "";
+    let killed = false;
+    let cancelled = false;
+    const keep = (text: string) => {
+      said = (said + text).slice(-KEPT_ERROR);
+    };
+    const stop = () => {
+      killed = true;
+      child.kill("SIGTERM");
+    };
+    const timer = setTimeout(stop, options.timeout);
+    const onAbort = () => {
+      cancelled = true;
+      stop();
+    };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => keep(chunk));
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      const parts = (partial + chunk).split(/\r|\n/);
+      partial = parts.pop() ?? "";
+      for (const part of parts) {
+        const progress = parseProgress(part);
+        if (progress) options.onProgress?.(progress);
+        else if (part.trim()) keep(`${part}\n`);
+      }
+    });
+
+    const finish = () => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", onAbort);
+    };
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      finish();
+      reject(
+        error.code === "ENOENT"
+          ? new GitMissingError("git is not installed.")
+          : error,
+      );
+    });
+    child.on("close", (code, signal) => {
+      finish();
+      if (partial.trim() && !parseProgress(partial)) keep(partial);
+      if (cancelled) return reject(new Error(SYNC_CANCELLED_MESSAGE));
+      if (code === 0 && !killed) return resolve();
+      // Past the timeout, that is the news, whatever git had said so far.
+      const text = killed
+        ? silentFailure(args, { killed, signal, code }, options)
+        : said.trim() || silentFailure(args, { signal, code }, options);
+      reject(new Error(text.split("\n").slice(-6).join("\n").slice(0, 800)));
+    });
+  });
 }

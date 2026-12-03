@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
 import { desktopSurface } from "#/server/desktop";
-import { notify } from "#/stores/notify";
+import { type NotifyMessage, notify } from "#/stores/notify";
 import type { AgentFileMarks } from "../../shared/terminal";
 import {
   type BranchList,
@@ -10,7 +10,9 @@ import {
   type CommitMode,
   type CommitSummary,
   refusalOf,
+  SYNC_CANCELLED_MESSAGE,
   type SyncAction,
+  type SyncProgress,
   type WorktreePatch,
   type WorktreeState,
 } from "../../shared/worktree";
@@ -40,6 +42,18 @@ const SYNC_FAILED: Record<SyncAction, string> = {
   push: "Push failed",
   "force-push": "Force push failed",
 };
+
+/**
+ * A sync's progress as the toast's second line: "Writing objects 62%, 850.00
+ * KiB/s", or the step alone while git counts nothing.
+ */
+export function progressWords(progress: SyncProgress): string {
+  const step =
+    progress.percent === null
+      ? `${progress.phase}…`
+      : `${progress.phase} ${progress.percent}%`;
+  return progress.rate ? `${step}, ${progress.rate}` : step;
+}
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -221,6 +235,13 @@ interface WorktreeStore {
    * @param remote For Fetch From and Push To; the default remote otherwise.
    */
   sync: (action: SyncAction, remote?: string) => Promise<void>;
+  /**
+   * Where the running sync stands, from git's progress lines; null when none
+   * runs. Starts as "Connecting" with no percent, before git says anything.
+   */
+  syncProgress: SyncProgress | null;
+  /** Stop the running fetch, pull or push. */
+  cancelSync: () => void;
   openHistory: (slug: string) => Promise<void>;
   moreHistory: () => Promise<void>;
   openCommit: (slug: string, sha: string) => Promise<void>;
@@ -361,10 +382,11 @@ export const useWorktree = create<WorktreeStore>((set, get) => {
    *   nothing to open to read the rest.
    */
   function toasted(
-    loading: string,
+    loading: NotifyMessage,
     run: () => Promise<boolean>,
     success: () => { title: string; description?: string; meta?: string },
     failed: string,
+    onId?: (id: string) => void,
   ): Promise<boolean> {
     let landed = false;
     const settled = run().then((done) => {
@@ -376,17 +398,26 @@ export const useWorktree = create<WorktreeStore>((set, get) => {
     const id = notify.promise(settled, {
       loading,
       success: () => success(),
-      error: (error) => ({
-        title: failed,
-        description: error instanceof Error ? error.message : undefined,
-      }),
+      error: (error) => {
+        const reason = error instanceof Error ? error.message : undefined;
+        // Stopped on purpose is not a failure to read about.
+        if (reason === SYNC_CANCELLED_MESSAGE) return { title: "Cancelled" };
+        return { title: failed, description: reason };
+      },
     });
+    onId?.(id);
     return settled.then(
       () => {
         if (!landed) notify.dismiss(id);
         return landed;
       },
-      () => false,
+      (error: unknown) => {
+        // Runs after the toast settled as an error: a cancel reads as news,
+        // not as a failure.
+        if (error instanceof Error && error.message === SYNC_CANCELLED_MESSAGE)
+          notify.update(id, { type: "info" });
+        return false;
+      },
     );
   }
 
@@ -535,18 +566,52 @@ export const useWorktree = create<WorktreeStore>((set, get) => {
           ? Math.max(before.unpushed, before.branch.ahead ?? 0)
           : 0;
       const where = remote ?? "origin";
+      const slug = get().slug;
+      const surface = desktopSurface("worktree");
+      let toast: string | null = null;
+      set({
+        syncProgress: slug
+          ? { slug, action, phase: "Connecting", percent: null, rate: null }
+          : null,
+      });
+      // git's progress, onto the button and the toast as it comes.
+      const off = surface.onSyncProgress((progress) => {
+        if (progress.slug !== get().slug) return;
+        set({ syncProgress: progress });
+        if (toast)
+          notify.update(toast, {
+            description: progressWords(progress),
+            progress: progress.percent === null ? null : progress.percent / 100,
+          });
+      });
       const done = await toasted(
-        SYNC_LOADING[action],
-        () =>
-          act(action, (slug) =>
-            desktopSurface("worktree").sync(slug, action, remote ?? null),
-          ),
+        {
+          title: SYNC_LOADING[action],
+          description: "Connecting…",
+          action: {
+            label: "Cancel",
+            onClick: () => {
+              get().cancelSync();
+              return { title: "Cancelling…", action: undefined };
+            },
+          },
+        },
+        () => act(action, (slug) => surface.sync(slug, action, remote ?? null)),
         () => ({
           title: syncTitle(action, toPush, where),
           meta: remote,
         }),
         SYNC_FAILED[action],
-      );
+        (id) => {
+          toast = id;
+        },
+      ).finally(() => {
+        off();
+        set({ syncProgress: null });
+        // Stopped on purpose: the toast says so, the commit box need not.
+        if (get().actionError === SYNC_CANCELLED_MESSAGE)
+          set({ actionError: null });
+      });
       // A pull brings commits in, and every sync moves the remote refs that
       // say which commits are unpushed; History's first page is read again on
       // its next visit rather than shown stale.
@@ -554,6 +619,18 @@ export const useWorktree = create<WorktreeStore>((set, get) => {
         ticket.history++;
         set({ history: [], historyMore: false });
       }
+    },
+
+    syncProgress: null,
+
+    cancelSync: () => {
+      const slug = get().slug;
+      if (!slug || !get().syncProgress) return;
+      void desktopSurface("worktree")
+        .cancelSync(slug)
+        .catch(() => {
+          // Nothing running any more: the sync ended on its own.
+        });
     },
 
     openHistory: async (slug) => {

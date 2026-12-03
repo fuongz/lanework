@@ -226,6 +226,26 @@ export type SyncAction =
   | "force-push";
 
 /**
+ * Where a running fetch, pull or push stands, from git's `--progress` lines.
+ *
+ * - `phase`: git's own words for the step ("Writing objects", "Receiving
+ *   objects"), or "Connecting" before git has said anything.
+ * - `percent`: 0 to 100 for a step git counts, null for one it does not
+ *   (connecting, the remote's own work after the upload).
+ * - `rate`: the transfer speed git prints beside it, such as "850.00 KiB/s".
+ */
+export interface SyncProgress {
+  slug: string;
+  action: SyncAction;
+  phase: string;
+  percent: number | null;
+  rate: string | null;
+}
+
+/** What a cancelled sync rejects with, so the renderer can say "Cancelled". */
+export const SYNC_CANCELLED_MESSAGE = "Cancelled.";
+
+/**
  * Paths for Repository › Files. Directories end with `/`, the way
  * `@pierre/trees` takes them.
  *
@@ -296,6 +316,8 @@ export const worktreeChannels = {
   restore: "worktree:restore",
   commit: "worktree:commit",
   sync: "worktree:sync",
+  syncProgress: "worktree:sync-progress",
+  syncCancel: "worktree:sync-cancel",
   log: "worktree:log",
   show: "worktree:show",
   branches: "worktree:branches",
@@ -460,6 +482,13 @@ export interface DesktopWorktreeApi {
     action: SyncAction,
     remote: string | null,
   ) => Promise<WorktreeState>;
+  /**
+   * Stop the project's running fetch, pull or push. Its `sync` call then
+   * rejects with {@link SYNC_CANCELLED_MESSAGE}. Nothing running is a no-op.
+   */
+  cancelSync: (slug: string) => Promise<void>;
+  /** Progress of the project's running sync, as git reports it. */
+  onSyncProgress: (listener: (progress: SyncProgress) => void) => () => void;
   log: (slug: string, skip: number) => Promise<CommitHistory>;
   show: (slug: string, sha: string) => Promise<CommitChange>;
   /** Null when the project has no repository to have branches in. */
