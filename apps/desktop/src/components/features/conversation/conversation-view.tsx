@@ -26,6 +26,7 @@ import {
   type ComposerSettings,
   type ConversationAgent,
   DEFAULT_SETTINGS,
+  type EngineRetry,
   mentionsAsNames,
   type OutgoingAttachment,
   type PermissionAnswer,
@@ -1536,6 +1537,12 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                                 : "Working…"
                             }
                             since={lastPromptAt}
+                            retry={
+                              engine.state === "running"
+                                ? engine.retry
+                                : undefined
+                            }
+                            agent={label}
                           />
                         )}
                         <OrchestrationPanel
@@ -1831,13 +1838,22 @@ function TrustNotice({
  * The chat's "still working" line: a turn is running with nothing drawn for
  * it yet. Seconds since the prompt tick beside it, so a long wait reads as
  * alive rather than stuck.
+ *
+ * While the CLI waits to retry a refused request (a 429), it says so and
+ * counts down to the retry instead: minutes of "Working…" with nothing
+ * coming read as a hang.
  */
 function WorkingLine({
   label,
   since,
+  retry,
+  agent,
 }: {
   label: string;
   since: string | null;
+  retry?: EngineRetry;
+  /** The CLI's name, for the retry: "Codex". */
+  agent: string;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -1848,6 +1864,26 @@ function WorkingLine({
   const seconds = Number.isNaN(from)
     ? null
     : Math.max(0, Math.floor((now - from) / 1000));
+  if (retry) {
+    const left = retry.at === null ? null : Math.ceil((retry.at - now) / 1000);
+    const when = left === null || left <= 0 ? "now" : `in ${elapsed(left)}`;
+    return (
+      <div
+        role="status"
+        className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]"
+      >
+        <OrbitSpinner className="size-[13px]" />
+        <span className="text-foreground">{retry.reason}.</span>
+        <span>
+          {agent} tries again {when}
+          {retry.attempt !== null && retry.of !== null
+            ? `, attempt ${retry.attempt} of ${retry.of}`
+            : ""}
+          .
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       role="status"

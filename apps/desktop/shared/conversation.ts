@@ -1183,6 +1183,21 @@ export interface EngineQueue {
 }
 
 /**
+ * A request the CLI is waiting to send again, after the model's service
+ * refused it (a 429, a dropped stream): the turn runs, but nothing comes
+ * until then. Codex only, which says so (`error` with `willRetry`).
+ */
+export interface EngineRetry {
+  /** What went wrong, in a few words: "Rate limited (429 Too Many Requests)". */
+  reason: string;
+  /** This retry's number and the most it makes, when the CLI said. */
+  attempt: number | null;
+  of: number | null;
+  /** When it tries again, epoch ms; null when it did not say. */
+  at: number | null;
+}
+
+/**
  * Where a conversation's engine stands.
  *
  * Only one process writes a conversation at a time. `terminal` means a pty is
@@ -1191,7 +1206,7 @@ export interface EngineQueue {
 export type EngineState =
   | ({ state: "idle" } & EngineQueue)
   | ({ state: "starting" } & EngineQueue)
-  | ({ state: "running" } & EngineQueue)
+  | ({ state: "running"; retry?: EngineRetry } & EngineQueue)
   | { state: "terminal"; terminalId: string }
   | ({ state: "error"; message: string } & EngineQueue);
 

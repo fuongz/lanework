@@ -35,6 +35,7 @@ import {
   type ComposerSettings,
   type ConversationEvent,
   checkSettings,
+  type EngineRetry,
   type EngineState,
   type Permission,
   type PermissionAnswer,
@@ -115,6 +116,37 @@ interface CodexEngineDeps {
   ) => void;
   /** See `EngineDeps.outcome`. */
   outcome?: (outcome: TurnOutcome) => void;
+}
+
+/**
+ * What a retried `error` says: why, which try, and when the next.
+ *
+ * Codex words it "stream disconnected - retrying sampling request (1/5 in
+ * 409.9s)...", the HTTP status in its details ("last status: 429 Too Many
+ * Requests") or its `codexErrorInfo`.
+ */
+export function retryOf(error: Record<string, unknown>, now = Date.now()) {
+  const message = typeof error.message === "string" ? error.message : "";
+  const details =
+    typeof error.additionalDetails === "string" ? error.additionalDetails : "";
+  const plan = /\((\d+)\s*\/\s*(\d+)\s+in\s+([\d.]+)\s*(ms|s)\)/i.exec(message);
+  // Not the plan's own numbers: "(1/5 in 500.2s)" is no HTTP 500.
+  const all = `${plan ? message.replace(plan[0], "") : message} ${details} ${JSON.stringify(error.codexErrorInfo ?? "")}`;
+  const wait = plan ? Number(plan[3]) * (plan[4] === "ms" ? 1 : 1000) : null;
+  const status = /\b(429|5\d\d)\b(?:\s+([A-Za-z][A-Za-z ]+[A-Za-z]))?/.exec(
+    all,
+  );
+  const reason = status
+    ? status[1] === "429"
+      ? "Rate limited (429 Too Many Requests)"
+      : `The model's service failed (${status[1]}${status[2] ? ` ${status[2]}` : ""})`
+    : (message.split(" - ")[0]?.trim() || "The request failed").slice(0, 120);
+  return {
+    reason: reason.charAt(0).toUpperCase() + reason.slice(1),
+    attempt: plan ? Number(plan[1]) : null,
+    of: plan ? Number(plan[2]) : null,
+    at: wait !== null && Number.isFinite(wait) ? now + Math.round(wait) : null,
+  } satisfies EngineRetry;
 }
 
 /**
@@ -339,6 +371,8 @@ export class CodexEngine implements ConversationEngine {
   starting = false;
   stopping = false;
   error: string | null = null;
+  /** The request Codex waits to send again, while it does (a 429). */
+  retry: EngineRetry | null = null;
   /** What waits to be sent. */
   held = new Held();
   /** Whether `drain` is running: one at a time, so the order holds. */
@@ -422,7 +456,10 @@ export class CodexEngine implements ConversationEngine {
     if (this.error && !this.busy)
       return { state: "error", message: this.error, ...held };
     if (this.busy && this.starting) return { state: "starting", ...held };
-    if (this.busy) return { state: "running", ...held };
+    if (this.busy)
+      return this.retry
+        ? { state: "running", retry: this.retry, ...held }
+        : { state: "running", ...held };
     return { state: "idle", ...held };
   }
 
@@ -790,6 +827,7 @@ export class CodexEngine implements ConversationEngine {
         this.pump();
         return;
       case "item/started": {
+        this.retried();
         const item = record(params.item);
         if (typeof item.id === "string") this.items.set(item.id, item);
         this.tellWrites(item);
@@ -803,6 +841,7 @@ export class CodexEngine implements ConversationEngine {
         return;
       }
       case "item/agentMessage/delta":
+        this.retried();
         if (typeof params.delta === "string" && params.delta)
           this.emit({ type: "delta", text: params.delta });
         return;
@@ -832,13 +871,20 @@ export class CodexEngine implements ConversationEngine {
         return;
       }
       case "error": {
-        if (params.willRetry === true) return;
+        // The CLI tries again by itself; until then the turn says why it
+        // is quiet, or a 429 backing off for minutes reads as a hang.
+        if (params.willRetry === true) {
+          this.retry = retryOf(record(params.error));
+          this.emitState();
+          return;
+        }
         const error = record(params.error);
         if (usageLimitInfo(error.codexErrorInfo)) this.usageLimited = true;
         this.error = str(error.message)?.slice(0, 300) ?? null;
         return;
       }
       case "turn/completed": {
+        this.retry = null;
         const turn = record(params.turn);
         if (usageLimitInfo(record(turn.error).codexErrorInfo))
           this.usageLimited = true;
@@ -885,6 +931,7 @@ export class CodexEngine implements ConversationEngine {
   private tellOutcome(failed: string | null, interrupted: boolean): void {
     const limited = this.usageLimited;
     this.usageLimited = false;
+    this.retry = null;
     if (this.stopping || interrupted || !this.deps.outcome) return;
     let failure: TurnFailure | null = null;
     if (failed !== null) {
@@ -1134,6 +1181,13 @@ export class CodexEngine implements ConversationEngine {
           // Gone already.
         }
     }
+  }
+
+  /** Output came: a retry that was waited on went through. */
+  private retried(): void {
+    if (!this.retry) return;
+    this.retry = null;
+    this.emitState();
   }
 
   /** Answer server request `rpcId`; a gone process is left to its exit. */

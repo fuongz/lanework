@@ -51,6 +51,7 @@ import {
   checkSettings,
   conversationChannels,
   type EarlierProposal,
+  type EngineRetry,
   type EngineState,
   factsOf,
   type HandoffTurn,
@@ -403,6 +404,8 @@ export function pendingPermission(
 const CONDUCTOR_SEEN_MAX = 256;
 /** The most permission requests remembered as notified to the person. */
 const NOTIFIED_ASKS_MAX = 500;
+/** How long one retry notice covers a conversation's later tries. */
+const RETRY_NOTICE_MS = 15 * 60_000;
 /**
  * What a switch of a thread carries when its newest session was handed a
  * block that named its turns (BE-04): only that session's turns, and the
@@ -1563,6 +1566,11 @@ export function registerConversation(
     routines.onEvent(event);
     if (event.type === "state" && typeof event.conversation === "string")
       void learnConductor(event.project, event.conversation);
+    // A refused request Codex waits minutes to retry (a 429): say so, or
+    // the session looks hung to someone not watching its chat.
+    if (event.type === "state" && event.engine.state === "running")
+      if (event.engine.retry)
+        void notifyRetry(event.project, event.conversation, event.engine.retry);
     // An OpenCode turn that ended is read in now: the rail must not wait on
     // a database write its watch may never hear (FE-128).
     if (
@@ -1597,6 +1605,48 @@ export function registerConversation(
         void notifyAsked(shown.project, shown.conversation, asked);
     });
   };
+  /** Conversation → when its last retry was told: one per wait, not per try. */
+  const toldRetries = new Map<string, number>();
+  /**
+   * Tell the person a turn waits to retry what the model's service refused
+   * (Codex backing off a 429 for minutes). Once per conversation per
+   * {@link RETRY_NOTICE_MS}: its later tries say nothing new. A focused
+   * window on the chat already shows it, with a countdown.
+   */
+  const notifyRetry = async (
+    project: string,
+    conversation: string,
+    retry: EngineRetry,
+  ): Promise<void> => {
+    const now = Date.now();
+    const last = toldRetries.get(conversation);
+    if (last !== undefined && now - last < RETRY_NOTICE_MS) return;
+    toldRetries.set(conversation, now);
+    if (toldRetries.size > NOTIFIED_ASKS_MAX)
+      toldRetries.delete(toldRetries.keys().next().value as string);
+    const { project: found } = await knownProject(project).catch(() => ({
+      project: null,
+    }));
+    if (!found) return;
+    const title = sessionTitleOf(conversation) ?? "A Codex session";
+    const wait =
+      retry.at === null
+        ? "soon"
+        : `in ${Math.max(1, Math.round((retry.at - now) / 60_000))} min`;
+    const tries =
+      retry.attempt !== null && retry.of !== null
+        ? ` (attempt ${retry.attempt} of ${retry.of})`
+        : "";
+    await notify({
+      kind: "sessions",
+      title: retry.reason.startsWith("Rate limited")
+        ? "Codex is rate limited"
+        : "Codex is retrying",
+      body: `${title}: ${retry.reason}. Codex tries again ${wait}${tries}.`,
+      target: { kind: "session", slug: found.slug, conversation },
+    }).catch(() => {});
+  };
+
   /**
    * Tell the person an agent waits on them. A click opens its conversation;
    * a focused window already on it is not told.
