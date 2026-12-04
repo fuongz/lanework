@@ -3,6 +3,7 @@ import {
   ArrowDataTransferVerticalIcon,
   ArrowRight01Icon,
   Coins01Icon,
+  InformationCircleIcon,
   Timer02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -274,9 +275,16 @@ export function ContextButton({
       </PopoverTrigger>
       <PopoverContent align="end" side="top" className="w-72 gap-1 p-1.5">
         {costNote && (
-          <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-xs text-pretty">
-            {costNote}
-          </p>
+          // The same tinted alert as the chat's notice, its icon first.
+          <div className="bg-tone-amber/10 text-foreground/80 mb-1 flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs leading-relaxed">
+            <HugeiconsIcon
+              icon={InformationCircleIcon}
+              className="text-tone-amber mt-px size-3.5 shrink-0"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <p className="min-w-0 text-pretty">{costNote}</p>
+          </div>
         )}
         <FactList facts={modelFacts(facts)} data-testid="model-facts" />
       </PopoverContent>

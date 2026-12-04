@@ -1,4 +1,7 @@
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  InformationCircleIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -34,6 +37,11 @@ import {
   DialogTitle,
 } from "#/components/ui/dialog";
 import { Textarea } from "#/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
@@ -339,34 +347,49 @@ export function ContextCostNotice({
   onWrap: () => void;
   onDismiss: () => void;
 }) {
+  // A tinted alert: its icon, the note, then Wrap up and the close.
   return (
     <div
       role="status"
-      className="text-muted-foreground flex min-w-0 items-start gap-3 text-xs"
+      className="bg-tone-amber/10 text-foreground/80 flex min-w-0 items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-xs leading-relaxed"
     >
-      <p className="min-w-0 flex-1 pt-1 text-pretty">{note}</p>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onWrap}
-        className="hover:bg-foreground/[0.06] hover:text-foreground text-foreground flex h-6 shrink-0 items-center rounded-md px-1.5 font-medium transition-colors disabled:pointer-events-none disabled:opacity-50"
-      >
-        {busy ? "Wrapping up…" : "Wrap up and start fresh"}
-      </button>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        title="Dismiss"
-        onClick={onDismiss}
-        className="hover:bg-foreground/[0.06] hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md transition-colors"
-      >
-        <HugeiconsIcon
-          icon={Cancel01Icon}
-          className="size-3.5"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </button>
+      <HugeiconsIcon
+        icon={InformationCircleIcon}
+        className="text-tone-amber mt-px size-4 shrink-0"
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <p className="text-pretty">{note}</p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onWrap}
+          className="text-foreground -ms-1 flex h-6 items-center rounded-md px-1 font-medium underline-offset-2 hover:underline disabled:pointer-events-none disabled:opacity-50"
+        >
+          {busy ? "Wrapping up…" : "Wrap up and start fresh"}
+        </button>
+      </div>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={onDismiss}
+              className="text-foreground/60 hover:bg-foreground/[0.06] hover:text-foreground -me-1 grid size-6 shrink-0 place-items-center rounded-md transition-colors"
+            />
+          }
+        >
+          <HugeiconsIcon
+            icon={Cancel01Icon}
+            className="size-3.5"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </TooltipTrigger>
+        <TooltipContent>Dismiss</TooltipContent>
+      </Tooltip>
     </div>
   );
 }
