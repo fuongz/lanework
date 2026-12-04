@@ -13,7 +13,11 @@
 //
 // NOTE: Contracts, constants and pure functions only (shared/).
 
-import { type TeamLead, withoutComments } from "./orchestration";
+import {
+  type AssistantVoice,
+  type TeamLead,
+  withoutComments,
+} from "./orchestration";
 
 // ─── Autonomy policy ────────────────────────────────────────────────────────
 
@@ -351,6 +355,33 @@ export function isAssistantLead(
 ): boolean {
   return lead?.assistant === true;
 }
+
+/** How the Assistant talks when the user picked no voice (FE-212). */
+export const DEFAULT_ASSISTANT_VOICE: AssistantVoice = "cheeky";
+
+/** The Assistant's voice: its own pick, else the default. */
+export function assistantVoice(lead: Pick<TeamLead, "voice">): AssistantVoice {
+  return lead.voice ?? DEFAULT_ASSISTANT_VOICE;
+}
+
+/** Each voice in Settings: its name and what it sounds like. */
+export const ASSISTANT_VOICE_COPY: Record<
+  AssistantVoice,
+  { label: string; description: string }
+> = {
+  calm: {
+    label: "Calm",
+    description: "Plain and to the point. No jokes.",
+  },
+  warm: {
+    label: "Warm",
+    description: "Friendly and direct, with a light touch of humour.",
+  },
+  cheeky: {
+    label: "Cheeky",
+    description: "Teases you like a friend who is annoyingly on top of things.",
+  },
+};
 
 /** The longest a conductor's role line may be. */
 export const CONDUCTOR_ROLE_MAX = 200;

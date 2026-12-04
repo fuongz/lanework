@@ -1649,8 +1649,17 @@ export interface TeamLead {
    * conductor may carry it: a project's file never can. Absent: false.
    */
   assistant?: boolean;
+  /**
+   * How the Assistant talks (FE-212); absent is the default voice
+   * (`shared/assistant.ts`). Ignored on any other conductor.
+   */
+  voice?: AssistantVoice;
   source: LeadSource;
 }
+
+/** The voices the Assistant can talk in (FE-212). */
+export const ASSISTANT_VOICES = ["calm", "warm", "cheeky"] as const;
+export type AssistantVoice = (typeof ASSISTANT_VOICES)[number];
 
 /**
  * What a new conductor starts with, and keeps: the rail's dialog has no
@@ -1994,6 +2003,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "connectors",
       "toolPolicy",
       "assistant",
+      "voice",
       "source",
     ],
     "The team lead",
@@ -2054,6 +2064,8 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
     );
   if (input.assistant != null && typeof input.assistant !== "boolean")
     fail("assistant must be true or false");
+  if (source === "repo" && input.voice != null)
+    fail("voice is not allowed in a project's conductor");
   const avatar =
     input.avatar == null ? null : parseConductorAvatar(input.avatar);
   if (input.avatar != null && !avatar) fail("avatar is not a valid avatar");
@@ -2083,6 +2095,9 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
     ...(connectors ? { connectors } : {}),
     ...(toolPolicy ? { toolPolicy } : {}),
     ...(input.assistant === true ? { assistant: true } : {}),
+    ...(input.voice != null
+      ? { voice: oneOf(input.voice, ASSISTANT_VOICES, "voice") }
+      : {}),
     source: oneOf(source, LEAD_SOURCES, "source"),
   };
 }

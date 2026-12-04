@@ -7,11 +7,18 @@ import {
   ASSISTANT_ACTIONS,
   ASSISTANT_LEVEL_COPY,
   ASSISTANT_LEVELS,
+  ASSISTANT_VOICE_COPY,
   type AssistantAction,
   type AssistantLevel,
+  assistantVoice,
   isLockedAction,
 } from "#/../shared/assistant";
+import {
+  ASSISTANT_VOICES,
+  type AssistantVoice,
+} from "#/../shared/orchestration";
 import type { Project } from "#/../shared/projects";
+import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
   SETTINGS_BUTTON,
@@ -56,12 +63,80 @@ import { useSettingsProject } from "#/stores/settings-project";
 const TITLE = "Assistant";
 
 const DESCRIPTION =
-  "What the project's Assistant may do on its own, and when it checks in with you.";
+  "How the project's Assistant talks, what it may do on its own, and when it checks in with you.";
 
 const LOCKED_HINT = "Lanework always asks you first. This can't be changed.";
 
 const isLevel = (value: unknown): value is AssistantLevel =>
   ASSISTANT_LEVELS.includes(value as AssistantLevel);
+
+const isVoice = (value: unknown): value is AssistantVoice =>
+  ASSISTANT_VOICES.includes(value as AssistantVoice);
+
+/**
+ * How the project's Assistant talks (FE-212), saved on the Assistant
+ * itself: its next turn hears the new voice.
+ */
+function useAssistantVoice(project: Project) {
+  const key = project.id ?? project.slug;
+  const leads = useTeamLeads(key);
+  const lead = leads?.leads.find((entry) => entry.assistant) ?? null;
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async (voice: AssistantVoice) => {
+    const surface = window.desktop?.leads;
+    if (!lead || !surface) return;
+    const { source: _source, ...input } = lead;
+    setSaving(true);
+    setError(null);
+    await surface
+      .savePersonal(key, { ...input, voice })
+      .catch((failure: unknown) =>
+        setError(failure instanceof Error ? failure.message : String(failure)),
+      );
+    setSaving(false);
+  };
+  return {
+    voice: lead ? assistantVoice(lead) : null,
+    saving,
+    error,
+    save,
+  };
+}
+
+/** The voice menu: each voice with what it sounds like. */
+function VoiceSelect({
+  voice,
+  busy,
+  onPick,
+}: {
+  voice: AssistantVoice;
+  busy: boolean;
+  onPick: (voice: AssistantVoice) => void;
+}) {
+  return (
+    <Select
+      value={voice}
+      disabled={busy}
+      onValueChange={(next) => {
+        if (isVoice(next)) onPick(next);
+      }}
+    >
+      <SelectTrigger aria-label="Voice">
+        <SelectValue>
+          {(current: AssistantVoice) => ASSISTANT_VOICE_COPY[current].label}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {ASSISTANT_VOICES.map((entry) => (
+          <SelectItem key={entry} value={entry}>
+            {ASSISTANT_VOICE_COPY[entry].label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 function NoProject() {
   return (
@@ -189,6 +264,7 @@ function ProjectAssistant({ project }: { project: Project }) {
     error: scheduleError,
     save: plan,
   } = useAssistantSchedule(project.slug);
+  const voice = useAssistantVoice(project);
 
   const pick = async (action: AssistantAction, level: AssistantLevel) => {
     if (!policy) return;
@@ -198,6 +274,25 @@ function ProjectAssistant({ project }: { project: Project }) {
   };
 
   const sections: SettingsSectionSpec[] = [];
+  if (voice.voice)
+    sections.push({
+      title: "Personality",
+      rows: [
+        {
+          label: "Voice",
+          description:
+            voice.error ?? ASSISTANT_VOICE_COPY[voice.voice].description,
+          keywords: `assistant voice personality tone ${ASSISTANT_VOICES.join(" ")}`,
+          control: (
+            <VoiceSelect
+              voice={voice.voice}
+              busy={voice.saving}
+              onPick={(next) => void voice.save(next)}
+            />
+          ),
+        },
+      ],
+    });
   if (error)
     sections.push({
       title: "Error",

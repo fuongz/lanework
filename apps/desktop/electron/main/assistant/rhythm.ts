@@ -203,13 +203,14 @@ async function briefText(
   const lines = (items: string[]) =>
     items.length ? items.join("\n") : "- (none)";
   return `<${SESSIONS_TAG}>
-Lanework adds this note: the user did not write it. It is this project's scheduled morning brief (a built-in routine). Write the user their brief now, short and easy to scan, in this order:
-1. Done since the last brief (${iso(briefAt)}): what the project's conductors and their sessions finished (conversations_list, thread_read, sessions_list, memory_read) and what you did on your own (below).
-2. Waiting on the user: the attention list below, most urgent first.
-3. High-priority To-Do cards: read the board (board_summary) and name the high-priority cards not started.
-4. Pull requests: the open ones that need the user, from the list below and the board.
-5. Account quota: models_list names each account with its quota; say which are near their limit.
-6. Three tasks you propose for today, one line each with why.
+Lanework adds this note: the user did not write it. It is this project's scheduled morning brief (a built-in routine). Text the user their brief now, in your voice, the way a friend who runs their project would: an opener of a few words, then three to five short lines on what matters most, then one nudge (the one thing to do first, and why). No headings and no numbered sections; a short list only when there really are several items. Skip whatever has nothing worth saying, and say so in a few words when the whole day is quiet.
+Look at, in this order of weight:
+- What waits on the user: the attention list below, most urgent first.
+- What finished since the last brief (${iso(briefAt)}): what the project's conductors and their sessions did (conversations_list, thread_read, sessions_list, memory_read), and what you did on your own (below).
+- The high-priority To-Do cards not started (board_summary).
+- Open pull requests that need the user, from the list below and the board.
+- Accounts near their quota (models_list).
+- What you would do today: at most three things, each with why. Your memory of the user (memory_read) makes the best nudges: a task they keep putting off, a habit you know.
 Only read for this brief: start no session, chain or message.
 What you did on your own since the last brief:
 ${lines(done.map((entry) => `- ${new Date(entry.at).toISOString()} ${entry.kind}: ${entry.summary}`))}
