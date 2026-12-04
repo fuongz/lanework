@@ -9,7 +9,12 @@ import {
 import { json as jsonStream } from "@codemirror/legacy-modes/mode/javascript";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { EditorState, type Extension, Prec } from "@codemirror/state";
-import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import {
+  EditorView,
+  keymap,
+  lineNumbers,
+  placeholder as placeholderText,
+} from "@codemirror/view";
 import {
   Alert02Icon,
   FolderOpenIcon,
@@ -511,6 +516,8 @@ export function CodeEditor({
   format,
   label,
   gutter = true,
+  wrap = false,
+  placeholder,
   readOnly = false,
   className,
 }: {
@@ -522,6 +529,13 @@ export function CodeEditor({
   label: string;
   /** Line numbers down the left; off for prose such as a skill. */
   gutter?: boolean;
+  /**
+   * Long lines wrap beside the line numbers, for prose that still wants
+   * them, such as a conductor's instructions. Without a gutter it always does.
+   */
+  wrap?: boolean;
+  /** Said in the empty editor. */
+  placeholder?: string;
   /** Shown to read and select, not to edit. */
   readOnly?: boolean;
   className?: string;
@@ -542,6 +556,8 @@ export function CodeEditor({
         extensions: [
           history(),
           gutter ? lineNumbers() : PROSE,
+          gutter && wrap ? EditorView.lineWrapping : [],
+          placeholder ? placeholderText(placeholder) : [],
           EditorState.readOnly.of(readOnly),
           LANGUAGES[format](),
           syntaxHighlighting(
@@ -576,7 +592,7 @@ export function CodeEditor({
       editor.destroy();
       view.current = null;
     };
-  }, [format, label, gutter, readOnly]);
+  }, [format, label, gutter, wrap, placeholder, readOnly]);
 
   useEffect(() => {
     const editor = view.current;
@@ -636,6 +652,7 @@ const THEME = EditorView.theme({
       "color-mix(in oklab, var(--accent-brand) 28%, transparent)",
   },
   ".cm-cursor": { borderLeftColor: "var(--foreground)" },
+  ".cm-placeholder": { color: "var(--muted-foreground)" },
 });
 
 /** Without a gutter: the text set in from the pane's edges, and wrapped. */

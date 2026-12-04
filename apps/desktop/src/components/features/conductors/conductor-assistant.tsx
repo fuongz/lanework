@@ -1,5 +1,5 @@
-// The Assistant's own pages in its settings dialog (FE-206, FE-212): how it
-// talks, saved with the rest of the dialog, and what it may do on its own,
+// The Assistant's own pages in its settings dialog (FE-206, FE-212, FE-216):
+// how it talks and the colour of its chat, saved with the rest of the dialog, and what it may do on its own,
 // saved as each level is picked. Its brief and wrap are routines, set on the
 // Routines page and the chat's Routines tab.
 import { useState } from "react";
@@ -15,9 +15,16 @@ import {
   isLockedAction,
 } from "#/../shared/assistant";
 import {
+  ASSISTANT_BUBBLES,
   ASSISTANT_VOICES,
+  type AssistantAppearance as AssistantAppearanceValue,
   type AssistantVoice,
 } from "#/../shared/orchestration";
+import { MessengerContext } from "#/components/shared/conversation/turn-view.context";
+import {
+  Bubble,
+  MessengerDay,
+} from "#/components/shared/conversation/turn-view.messenger";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
   SettingsPage,
@@ -36,6 +43,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import {
+  appearanceOf,
+  BUBBLE_COLOURS,
+  bubbleStyle,
+} from "#/lib/assistant-appearance";
+import { cn } from "#/lib/utils";
 import { useAssistantPolicy, useAssistantStore } from "#/stores/assistant";
 
 const LOCKED_HINT = "Lanework always asks you first. This can't be changed.";
@@ -226,6 +239,138 @@ export function AssistantAutonomy({ slug }: { slug: string }) {
         searchable={false}
         compact
         sections={sections}
+      />
+    </div>
+  );
+}
+
+/** One round swatch in a grid: the picked one ringed, as Signal's. */
+function Swatch({
+  label,
+  background,
+  picked,
+  onPick,
+}: {
+  label: string;
+  background: string;
+  picked: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-pressed={picked}
+            aria-label={label}
+            onClick={onPick}
+            className={cn(
+              "ring-offset-background grid size-9 place-items-center rounded-full border border-black/10 transition-shadow duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-white/10",
+              picked && "ring-foreground ring-2 ring-offset-2",
+            )}
+            style={{ background }}
+          />
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The chat as it will look (FE-216): a few messages either way, the
+ * user's in the picked colour.
+ */
+function AppearancePreview({ look }: { look: AssistantAppearanceValue }) {
+  return (
+    <MessengerContext.Provider value={{ mark: null }}>
+      <div
+        aria-hidden="true"
+        className="flex flex-col gap-1 overflow-hidden rounded-xl border px-4 py-4 text-sm"
+        style={bubbleStyle(look)}
+      >
+        <MessengerDay at={new Date().toISOString()} />
+        <div className="flex justify-end">
+          <Bubble side="right" place={{ first: true, last: true }}>
+            Morning! Anything on fire?
+          </Bubble>
+        </div>
+        <Bubble side="left" place={{ first: true, last: false }}>
+          Nothing burning. Two things wait on you:
+        </Bubble>
+        <Bubble side="left" place={{ first: false, last: true }}>
+          PR #212 and FE-210 in review.
+        </Bubble>
+        <div className="flex justify-end">
+          <Bubble side="right" place={{ first: true, last: true }}>
+            On it 👍
+          </Bubble>
+        </div>
+      </div>
+    </MessengerContext.Provider>
+  );
+}
+
+/**
+ * How its chat looks (FE-216), as Signal's chat colour: a preview and the
+ * colour of the user's bubbles. Kept on the Assistant when the dialog saves.
+ */
+export function AssistantAppearancePage({
+  appearance,
+  onChange,
+}: {
+  appearance: AssistantAppearanceValue | undefined;
+  onChange: (appearance: AssistantAppearanceValue) => void;
+}) {
+  const look = appearanceOf(appearance);
+  const set = (part: Partial<AssistantAppearanceValue>) =>
+    onChange({ ...look, ...part });
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
+      <SettingsPage
+        title="Appearance"
+        description="How its chat looks to you."
+        searchable={false}
+        compact
+        sections={[
+          {
+            title: "Preview",
+            hideTitle: true,
+            rows: [
+              {
+                label: "Preview",
+                preview: <AppearancePreview look={look} />,
+              },
+            ],
+          },
+          {
+            title: "Chat color",
+            hideTitle: true,
+            rows: [
+              {
+                label: "Chat color",
+                description: "Your messages. Its own stay neutral.",
+                preview: (
+                  <fieldset
+                    aria-label="Chat color"
+                    className="m-0 flex min-w-0 flex-wrap gap-2.5 border-0 p-0 pt-1"
+                  >
+                    {ASSISTANT_BUBBLES.map((bubble) => (
+                      <Swatch
+                        key={bubble}
+                        label={BUBBLE_COLOURS[bubble].label}
+                        background={BUBBLE_COLOURS[bubble].background}
+                        picked={look.bubble === bubble}
+                        onPick={() => set({ bubble })}
+                      />
+                    ))}
+                  </fieldset>
+                ),
+              },
+            ],
+          },
+        ]}
       />
     </div>
   );

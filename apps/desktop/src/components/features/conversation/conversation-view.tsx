@@ -89,6 +89,7 @@ import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { appearanceOf, bubbleStyle } from "#/lib/assistant-appearance";
 import { firstLine } from "#/lib/conversation-format";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
@@ -579,6 +580,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     conductor?.assistant ? ASSISTANT_HANDOFF : conductorId,
     composer,
   );
+  // FE-216: the colour of the user's bubbles, as picked in its settings.
+  const look = conductor?.assistant ? appearanceOf(conductor.appearance) : null;
   // FE-213: the Assistant's chat reads as a messenger.
   const messenger = useMemo(
     () =>
@@ -1478,7 +1481,10 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
             style={{ marginRight: dockedPx }}
             className={cn("flex min-h-0 min-w-0 flex-1 flex-col", DOCK_EASE)}
           >
-            <div className="relative min-h-0 flex-1">
+            <div
+              className="relative min-h-0 flex-1"
+              style={look ? bubbleStyle(look) : undefined}
+            >
               <div
                 ref={scroller}
                 onScroll={onScroll}

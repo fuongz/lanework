@@ -50,6 +50,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { OWN_BUBBLE } from "#/lib/assistant-appearance";
 import { sentAttachment } from "#/lib/attachment-previews";
 import {
   clock,
@@ -607,7 +608,7 @@ export function UserBubble({
           className={cn(
             "flex min-w-0 flex-col gap-2",
             messenger
-              ? "bg-accent-brand text-accent-brand-foreground rounded-[18px] px-3.5 py-2 [&_a]:text-inherit [&_a]:underline"
+              ? `${OWN_BUBBLE} rounded-[18px] px-3.5 py-2 [&_a]:text-inherit [&_a]:underline`
               : "bg-muted rounded-2xl px-3.5 py-2.5 dark:bg-foreground/[0.07]",
           )}
         >

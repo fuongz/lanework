@@ -1,7 +1,8 @@
 // The Assistant's chat as a messenger (FE-213): its words in grey bubbles
 // on the left, a cluster to a reply, its mark beside the last; the user's
-// in the brand colour on the right; dots while it types.
+// on the right in the brand colour or the one picked (FE-216); dots while it types.
 import type { ReactNode } from "react";
+import { OWN_BUBBLE } from "#/lib/assistant-appearance";
 import { cn } from "#/lib/utils";
 
 /**
@@ -50,9 +51,7 @@ export function Bubble({
         "w-fit max-w-[78%] min-w-0 rounded-[18px] px-3.5 py-2 [overflow-wrap:anywhere]",
         // One paragraph to a bubble: its own margins only pad it.
         "[&_ol]:my-0 [&_p]:my-0 [&_pre]:my-0 [&_ul]:my-0",
-        side === "left"
-          ? "bg-muted dark:bg-foreground/[0.08]"
-          : "bg-accent-brand text-accent-brand-foreground",
+        side === "right" ? OWN_BUBBLE : "bg-muted dark:bg-foreground/[0.08]",
         side === "left" && !place.first && "rounded-tl-md",
         side === "left" && !place.last && "rounded-bl-md",
         side === "right" && !place.first && "rounded-tr-md",

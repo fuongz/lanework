@@ -3,6 +3,7 @@ import {
   DashboardSpeed02Icon,
   McpServerIcon,
   NoteEditIcon,
+  PaintBoardIcon,
   Settings01Icon,
   SmileIcon,
   SquareLock02Icon,
@@ -32,7 +33,11 @@ import {
 } from "#/components/ui/popover";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
-import { AssistantAutonomy, AssistantPersonality } from "./conductor-assistant";
+import {
+  AssistantAppearancePage,
+  AssistantAutonomy,
+  AssistantPersonality,
+} from "./conductor-assistant";
 import { ConductorConnectors } from "./conductor-connectors";
 import {
   blankDraft,
@@ -45,6 +50,9 @@ import {
 } from "./conductor-editor";
 import { ConductorMemory } from "./conductor-memory";
 import { ConductorRoles, ConductorToolPolicy } from "./conductor-roles";
+
+/** The pages only the project's Assistant has. */
+const ASSISTANT_PAGES = new Set(["personality", "appearance", "autonomy"]);
 
 /**
  * What the dialog opens on: a new conductor, or one to edit or copy; or, for
@@ -76,6 +84,15 @@ const PAGES = [
     label: "Personality",
     icon: SmileIcon,
     description: "How it talks to you.",
+    sections: [],
+  },
+  {
+    // FE-216: the Assistant's alone, as Personality.
+    key: "appearance",
+    group: "Profile",
+    label: "Appearance",
+    icon: PaintBoardIcon,
+    description: "How its chat looks to you.",
     sections: [],
   },
   {
@@ -234,12 +251,12 @@ export function ConductorDialog({
   // has none yet, and neither has one outside a project. Its page still
   // shows, for the files it always reads.
   const editing = mode.kind === "edit" && project ? mode.lead : null;
-  // Personality and Autonomy are the saved Assistant's own pages.
+  // Personality, Appearance and Autonomy are the saved Assistant's own pages.
   const assistant = mode.kind === "edit" && mode.lead.assistant === true;
   const pages = PAGES.filter((entry) =>
     connectorsOnly
       ? entry.key === "connectors"
-      : assistant || (entry.key !== "personality" && entry.key !== "autonomy"),
+      : assistant || !ASSISTANT_PAGES.has(entry.key),
   );
   const current = pages.find((entry) => entry.key === page) ?? PAGES[0];
   const name = draft.input.name.trim();
@@ -326,6 +343,13 @@ export function ConductorDialog({
                 setDraft({ ...draft, input: { ...draft.input, voice } })
               }
             />
+          ) : page === "appearance" ? (
+            <AssistantAppearancePage
+              appearance={draft.input.appearance}
+              onChange={(appearance) =>
+                setDraft({ ...draft, input: { ...draft.input, appearance } })
+              }
+            />
           ) : page === "autonomy" ? (
             <AssistantAutonomy slug={slug} />
           ) : page === "instructions" ? (
@@ -350,7 +374,8 @@ export function ConductorDialog({
                   if (parsed && !problem && !busy) void save(parsed);
                 }}
                 format="markdown"
-                gutter={false}
+                wrap
+                placeholder="How it should work: what to care about, what to avoid, how to report back."
                 label="Conductor instructions"
                 className="min-h-0 flex-1"
               />

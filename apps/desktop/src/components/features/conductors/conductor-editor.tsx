@@ -99,13 +99,18 @@ export function draftFrom(
   overrides?: Partial<TeamLeadInput>,
 ): Draft {
   // FE-206: a copy is never the Assistant; only an edit keeps the flag.
-  const { source: _source, assistant, voice, ...input } = lead;
+  const { source: _source, assistant, voice, appearance, ...input } = lead;
   return {
     input: {
       ...input,
-      // The voice is the Assistant's (FE-212): a copy leaves it behind.
+      // The voice (FE-212) and the chat's look (FE-216) are the
+      // Assistant's: a copy leaves them behind.
       ...(editing !== null && assistant
-        ? { assistant, ...(voice ? { voice } : {}) }
+        ? {
+            assistant,
+            ...(voice ? { voice } : {}),
+            ...(appearance ? { appearance } : {}),
+          }
         : {}),
       // Own copies: the Roles and Tool policy pages edit these (FE-179).
       workers: lead.workers.map((worker) => ({

@@ -220,6 +220,8 @@ html[data-window-inactive] .text-shimmer {
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
+  /* FE-216: the Assistant chat's Black bubble. */
+  --bubble-black: #000;
   --border: oklch(0.944 0 0);
   --input: oklch(0.944 0 0);
   --ring: var(--accent-brand);
@@ -352,6 +354,8 @@ html[data-window-inactive] .text-shimmer {
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
+  /* FE-216: the Assistant chat's Black bubble, lifted a step to read here. */
+  --bubble-black: oklch(0.32 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: var(--accent-brand);

@@ -1654,8 +1654,48 @@ export interface TeamLead {
    * (`shared/assistant.ts`). Ignored on any other conductor.
    */
   voice?: AssistantVoice;
+  /**
+   * How the Assistant's chat looks (FE-216): the colour of the user's
+   * bubbles, as Signal's chat colour. Absent is the default look. Ignored
+   * on any other conductor.
+   */
+  appearance?: AssistantAppearance;
   source: LeadSource;
 }
+
+/** The colours the user's bubbles can take in the Assistant's chat (FE-216). */
+export const ASSISTANT_BUBBLES = [
+  "auto",
+  "black",
+  "ultramarine",
+  "crimson",
+  "vermilion",
+  "burlap",
+  "forest",
+  "wintergreen",
+  "teal",
+  "blue",
+  "indigo",
+  "violet",
+  "plum",
+  "taupe",
+  "steel",
+  "ember",
+  "midnight",
+  "infrared",
+  "lagoon",
+  "fluorescent",
+  "basil",
+] as const;
+export type AssistantBubble = (typeof ASSISTANT_BUBBLES)[number];
+
+export interface AssistantAppearance {
+  bubble: AssistantBubble;
+}
+
+export const DEFAULT_ASSISTANT_APPEARANCE: AssistantAppearance = {
+  bubble: "auto",
+};
 
 /** The voices the Assistant can talk in (FE-212). */
 export const ASSISTANT_VOICES = ["calm", "warm", "cheeky"] as const;
@@ -2004,6 +2044,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "toolPolicy",
       "assistant",
       "voice",
+      "appearance",
       "source",
     ],
     "The team lead",
@@ -2066,6 +2107,8 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
     fail("assistant must be true or false");
   if (source === "repo" && input.voice != null)
     fail("voice is not allowed in a project's conductor");
+  if (source === "repo" && input.appearance != null)
+    fail("appearance is not allowed in a project's conductor");
   const avatar =
     input.avatar == null ? null : parseConductorAvatar(input.avatar);
   if (input.avatar != null && !avatar) fail("avatar is not a valid avatar");
@@ -2098,7 +2141,20 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
     ...(input.voice != null
       ? { voice: oneOf(input.voice, ASSISTANT_VOICES, "voice") }
       : {}),
+    ...(input.appearance != null
+      ? { appearance: leadAppearance(input.appearance) }
+      : {}),
     source: oneOf(source, LEAD_SOURCES, "source"),
+  };
+}
+
+/** The Assistant's chat look (FE-216), each part checked. */
+function leadAppearance(input: unknown): AssistantAppearance {
+  if (typeof input !== "object" || input === null || Array.isArray(input))
+    fail("appearance must be an object");
+  const value = input as Record<string, unknown>;
+  return {
+    bubble: oneOf(value.bubble, ASSISTANT_BUBBLES, "appearance.bubble"),
   };
 }
 
