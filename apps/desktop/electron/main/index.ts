@@ -7,6 +7,7 @@ import {
   session,
   shell,
 } from "electron";
+import { PROFILE_MAX } from "../../shared/assistant-profile";
 import {
   type ConductorStopRun,
   conductorChannels,
@@ -60,6 +61,7 @@ import {
 } from "./channel";
 import { registerConnectors } from "./connectors";
 import {
+  assistantProfile,
   conductorEngines,
   conductorMemory,
   conductorSessionsControl,
@@ -333,6 +335,27 @@ function registerLeads(
       leadRef(args[1]),
       notes,
     );
+  });
+  // The Assistant's profile of the user (FE-218): through the store its own
+  // `memory.*` calls with `about: "you"` use.
+  handle(leadsChannels.profile, devUrl, (args) => {
+    arity(args, 0);
+    return assistantProfile.read();
+  });
+  handle(leadsChannels.saveProfile, devUrl, (args) => {
+    arity(args, 1);
+    const text = args[0];
+    if (typeof text !== "string" || text.length > PROFILE_MAX)
+      throw new Error(
+        `text must be a string of at most ${PROFILE_MAX} characters`,
+      );
+    return assistantProfile.write(text);
+  });
+  handle(leadsChannels.setProfileEnabled, devUrl, (args) => {
+    arity(args, 1);
+    if (typeof args[0] !== "boolean")
+      throw new Error("enabled must be a boolean");
+    return assistantProfile.setEnabled(args[0]);
   });
 }
 

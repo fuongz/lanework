@@ -7,6 +7,7 @@ import {
   Settings01Icon,
   SmileIcon,
   SquareLock02Icon,
+  UserCircleIcon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -33,6 +34,7 @@ import {
 } from "#/components/ui/popover";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
+import { AssistantProfilePage } from "./assistant-profile-page";
 import {
   AssistantAppearancePage,
   AssistantAutonomy,
@@ -52,7 +54,12 @@ import { ConductorMemory } from "./conductor-memory";
 import { ConductorRoles, ConductorToolPolicy } from "./conductor-roles";
 
 /** The pages only the project's Assistant has. */
-const ASSISTANT_PAGES = new Set(["personality", "appearance", "autonomy"]);
+const ASSISTANT_PAGES = new Set([
+  "personality",
+  "appearance",
+  "about",
+  "autonomy",
+]);
 
 /**
  * What the dialog opens on: a new conductor, or one to edit or copy; or, for
@@ -93,6 +100,15 @@ const PAGES = [
     label: "Appearance",
     icon: PaintBoardIcon,
     description: "How its chat looks to you.",
+    sections: [],
+  },
+  {
+    // FE-218: what the Assistant remembers of the user, in every project.
+    key: "about",
+    group: "Profile",
+    label: "About you",
+    icon: UserCircleIcon,
+    description: "What it remembers about you.",
     sections: [],
   },
   {
@@ -350,6 +366,8 @@ export function ConductorDialog({
                 setDraft({ ...draft, input: { ...draft.input, appearance } })
               }
             />
+          ) : page === "about" ? (
+            <AssistantProfilePage slug={slug} onClose={onClose} />
           ) : page === "autonomy" ? (
             <AssistantAutonomy slug={slug} />
           ) : page === "instructions" ? (

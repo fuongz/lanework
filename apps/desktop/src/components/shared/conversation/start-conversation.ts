@@ -10,6 +10,7 @@ import {
   visibleText as orchestrationText,
 } from "#/lib/orchestration-prompt";
 import {
+  assistantProfile,
   conductorConnectors,
   conductorMemory,
   withLiveContext,
@@ -32,11 +33,12 @@ export async function conductorFirstTurn(
   handoff: string | null = null,
 ): Promise<string> {
   const agent = agentOfModel(settings.model);
-  const [live, memory, roots, connectors] = await Promise.all([
+  const [live, memory, roots, connectors, profile] = await Promise.all([
     withLiveContext(project, conductor),
     conductorMemory(project, conductor),
     readProjectRoots(project),
     conductorConnectors(project, conductor, agent),
+    assistantProfile(conductor),
   ]);
   return conductorTurn(
     request,
@@ -48,6 +50,9 @@ export async function conductorFirstTurn(
     roots.others,
     connectors,
     handoff,
+    null,
+    null,
+    profile,
   );
 }
 

@@ -107,6 +107,7 @@ import {
 } from "../../../shared/orchestration";
 import type { SessionLauncher } from "../../../shared/terminal";
 import { redact } from "../../hook/redact";
+import type { AssistantProfileStore } from "../assistant/profile";
 import { inPool } from "../in-pool";
 import type { EngineTarget } from "../orchestration/engine-tap";
 import { visibleText } from "../orchestration/prompts";
@@ -271,6 +272,11 @@ export interface ConductorSessionsDeps {
     project: string,
     input: Omit<TeamLeadInput, "id">,
   ) => Promise<TeamLead>;
+  /**
+   * The Assistant's profile of the user (FE-218), for `memory.*` with
+   * `about: "you"`. Absent: those calls are refused.
+   */
+  profile?: Pick<AssistantProfileStore, "read" | "append" | "write">;
   /** Each conductor's memory of each project (FE-128). */
   memory: Pick<
     ConductorMemoryStore,
@@ -836,6 +842,28 @@ export class ConductorSessions {
           ? "Only a conductor's own conversation can run session chains. Do the work here, or ask the user to hand it to a conductor."
           : "Only a conductor's own conversation can start sessions. Do the work here, or ask the user to hand it to a conductor.",
     );
+    // FE-218: the Assistant's profile of the user, its own and no one else's.
+    if (
+      (call.action === "memory.append" || call.action === "memory.write") &&
+      call.input.about
+    ) {
+      const profile = this.deps.profile;
+      const lead = await this.deps
+        .leadOf?.(conductor.project, conductor.id)
+        .catch(() => null);
+      if (!profile || !lead?.assistant)
+        refuse(
+          'Only the project\'s Assistant remembers the user: leave "about" out to keep it in your notes for this project.',
+        );
+      const written =
+        call.action === "memory.append"
+          ? await profile.append(call.input.text)
+          : await profile.write(call.input.notes, true);
+      return {
+        notesLength: written.profileLength,
+        updatedAt: written.updatedAt,
+      };
+    }
     switch (call.action) {
       case "sessions.start":
         return this.start(conductor, call.input);

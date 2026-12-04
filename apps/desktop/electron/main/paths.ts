@@ -113,6 +113,14 @@ export function conductorMemoryFile(
   );
 }
 
+/**
+ * The Assistant's profile of the user (FE-218): one per app home, shared by
+ * every project, never synced.
+ */
+export function assistantProfileFile(home = appHomeDir()): string {
+  return join(home, "assistant", "profile.json");
+}
+
 /** {@link projectsDir}'s name before projects were called projects. */
 const LEGACY_PROJECTS_DIR_NAME = "workspaces";
 

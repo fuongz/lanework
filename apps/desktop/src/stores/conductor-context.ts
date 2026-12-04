@@ -1,3 +1,4 @@
+import type { AssistantProfile } from "#/../shared/assistant-profile";
 import type { ConductorMemory } from "#/../shared/conductor-sessions";
 import type { ConnectorAgent } from "#/../shared/connectors";
 import type { TeamLead } from "#/../shared/orchestration";
@@ -46,6 +47,20 @@ export async function conductorMemory(
   const surface = window.desktop?.leads;
   if (!surface) return null;
   return surface.memory(project, lead.id).catch(() => null);
+}
+
+/**
+ * What the Assistant remembers of the user (FE-218), for a turn of the
+ * Assistant's that carries its rules. Null for any other conductor, without
+ * a preload, or when main cannot answer.
+ */
+export async function assistantProfile(
+  lead: TeamLead,
+): Promise<AssistantProfile | null> {
+  if (!lead.assistant) return null;
+  const surface = window.desktop?.leads;
+  if (!surface) return null;
+  return surface.profile().catch(() => null);
 }
 
 /**

@@ -8,6 +8,8 @@
 // - run_list and models_list say they list those instances with their quota.
 // - thread_read takes an optional `conversation`, and conversations_list and
 //   conversation_message say what the project's Assistant reaches (FE-206).
+// - memory_append and memory_write take an optional `about: "you"`: the
+//   project's Assistant keeps its profile of the user with them (FE-218).
 //
 // NOTE: Literals only: every description sits in the agent's cached prompt
 // prefix. `scripts/mcp-parity.mjs` checks the server against this list, so
@@ -31,6 +33,13 @@ const SESSION_INSTANCE: ToolParam = {
   maxLength: 64,
   description:
     "A harness instance id from models_list's instances (one account, e.g. Claude Code - Personal); it must be the agent's, and may go with a role. Left out: the agent's default instance",
+};
+
+const ABOUT_YOU: ToolParam = {
+  type: "string",
+  enum: ["you"],
+  description:
+    'The project\'s Assistant only: "you" for what it remembers about the user (every project), left out for its notes on this project',
 };
 
 /**
@@ -75,6 +84,17 @@ const OVERLAY: Record<
   conversation_message: {
     describe:
       "The project's Assistant may name any conductor conversation by its to id, or a conductor's id for its newest one.",
+  },
+  // FE-218: the project's Assistant keeps a profile of the user.
+  memory_append: {
+    properties: { about: ABOUT_YOU },
+    describe:
+      'The project\'s Assistant only: with about "you", add one fact about the user to what it remembers of them in every project instead.',
+  },
+  memory_write: {
+    properties: { about: ABOUT_YOU },
+    describe:
+      "The project's Assistant only: with about \"you\", rewrite the whole of what it remembers about the user instead, as short ## sections in the user's language.",
   },
   models_list: {
     describe:

@@ -27,6 +27,7 @@
 // NOTE: Shapes, limits and validators only. Imported by the CLI bundle and
 // the renderer, so no Node or Electron.
 
+import { PROFILE_ABOUT } from "./assistant-profile";
 import {
   CHAIN_HELP,
   type ChainStartInput,
@@ -243,12 +244,12 @@ export interface SessionInputs {
    * Adds `text` to the notes on a new line; the rest stays. Refused when the
    * notes would grow past {@link MEMORY_NOTES_MAX}.
    */
-  "memory.append": { text: string };
+  "memory.append": { text: string; about?: typeof PROFILE_ABOUT };
   /**
    * Replaces the notes wholesale: what is not sent is gone. An empty string
    * clears them. Never touches the ledger, which main keeps.
    */
-  "memory.write": { notes: string };
+  "memory.write": { notes: string; about?: typeof PROFILE_ABOUT };
   /** The catalog a proposal may name, narrowed by agent or id text. */
   "models.list": { agent?: TerminalAgent; query?: string };
   /** Turns of the caller's own thread (BE-03); see {@link ThreadReadInput}. */
@@ -740,6 +741,17 @@ type Parsers = {
   [A in SessionAction]: (input: Record<string, unknown>) => SessionInputs[A];
 };
 
+/**
+ * A `memory.*` call's `about` (FE-218): `"you"` reaches the Assistant's
+ * profile of the user instead of the project's notes; left out, the notes.
+ */
+function aboutOf(value: unknown): { about?: typeof PROFILE_ABOUT } {
+  if (value === undefined || value === null || value === "") return {};
+  if (value !== PROFILE_ABOUT)
+    fail(`about must be "${PROFILE_ABOUT}" or left out`);
+  return { about: PROFILE_ABOUT };
+}
+
 const SCHEMAS: {
   [A in SessionAction]: { fields: readonly string[]; parse: Parsers[A] };
 } = {
@@ -980,7 +992,7 @@ const SCHEMAS: {
     parse: (input) => ({ chainId: parseChainId(input.chainId) }),
   },
   "memory.append": {
-    fields: ["text"],
+    fields: ["text", "about"],
     parse: (input) => {
       if (typeof input.text !== "string" || !input.text.trim())
         fail("Provide text as a non-empty string: the one fact to add");
@@ -988,11 +1000,11 @@ const SCHEMAS: {
         fail(
           `text is longer than ${MEMORY_NOTES_MAX} characters: add one short fact`,
         );
-      return { text: input.text.trim() };
+      return { text: input.text.trim(), ...aboutOf(input.about) };
     },
   },
   "memory.write": {
-    fields: ["notes"],
+    fields: ["notes", "about"],
     parse: (input) => {
       if (typeof input.notes !== "string")
         fail('Provide notes as a string; "" clears them');
@@ -1000,7 +1012,7 @@ const SCHEMAS: {
         fail(
           `notes is longer than ${MEMORY_NOTES_MAX} characters: keep what matters, they replace the old ones`,
         );
-      return { notes: input.notes.trim() };
+      return { notes: input.notes.trim(), ...aboutOf(input.about) };
     },
   },
   "conductors.create": {
@@ -1319,7 +1331,9 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             Conductors only. Add the text to your notes for this project on
             a new line; the rest stays. Refused when the notes would grow
             past ${MEMORY_NOTES_MAX} characters: then rewrite them shorter
-            with memory.write. Prefer it for one new fact.`,
+            with memory.write. Prefer it for one new fact.
+            The project's Assistant only: with "about":"you", add it to
+            what it remembers about the user instead (FE-218).`,
   "models.list": `  models.list {"agent":"claude|codex|opencode","query":"sonnet"}
             The models a proposal's tasks may name, grouped by agent
             (OpenCode's by provider: the id is provider/model). A
@@ -1368,7 +1382,9 @@ export const SESSION_HELP: Record<SessionAction, string> = {
   "memory.write": `  memory.write {"notes":"Decisions, open threads, what to check next"}
             Conductors only. Replace your notes for this project, at most
             ${MEMORY_NOTES_MAX} characters: send everything worth keeping, the
-            old notes are gone. "" clears them. Lanework keeps the ledger.`,
+            old notes are gone. "" clears them. Lanework keeps the ledger.
+            The project's Assistant only: with "about":"you", rewrite what
+            it remembers about the user instead, in sections (FE-218).`,
   "conductors.create": `  conductors.create {"name":"Release captain","instructions":"## Role\\n...",
                   "icon":"Robot02Icon","agent":"${LEAD_AGENTS.join('"|"')}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",

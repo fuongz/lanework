@@ -105,6 +105,7 @@ import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { ASSISTANT_HANDOFF, useHandoffInto } from "#/stores/composer-handoff";
 import {
+  assistantProfile,
   conductorConnectors,
   conductorMemory,
   withLiveContext,
@@ -972,7 +973,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
             // directory, which moves whenever it runs `cd` (FE-132).
             readProjectRoots(project),
             conductorConnectors(project, conductor, agent),
-          ]).then(([live, memory, roots, connectors]) =>
+            assistantProfile(conductor),
+          ]).then(([live, memory, roots, connectors, profile]) =>
             conductorTurn(
               typed,
               live,
@@ -988,6 +990,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
               connectors,
               null,
               lastContextFiles(turns),
+              null,
+              profile,
             ),
           )
         : typed;

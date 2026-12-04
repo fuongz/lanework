@@ -646,6 +646,11 @@ const leads: DesktopLeadsApi = {
     ipcRenderer.invoke(leadsChannels.memory, project, id),
   saveMemoryNotes: (project, id, notes) =>
     ipcRenderer.invoke(leadsChannels.saveMemoryNotes, project, id, notes),
+  // The Assistant's profile of the user (FE-218).
+  profile: () => ipcRenderer.invoke(leadsChannels.profile),
+  saveProfile: (text) => ipcRenderer.invoke(leadsChannels.saveProfile, text),
+  setProfileEnabled: (enabled) =>
+    ipcRenderer.invoke(leadsChannels.setProfileEnabled, enabled),
   onChange: (listener) =>
     subscribe<LeadsEvent>(leadsChannels.changed, listener),
 };

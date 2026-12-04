@@ -27,6 +27,7 @@
 // worker's ({@link WORKER_AGENTS}) take it, with a `provider/model` id.
 
 import { isInstanceId } from "./accounts";
+import type { AssistantProfile } from "./assistant-profile";
 import { type ConductorAvatar, parseConductorAvatar } from "./conductor-avatar";
 import type { ConductorMemory } from "./conductor-sessions";
 import {
@@ -2217,6 +2218,12 @@ export const leadsChannels = {
   memory: "leads:memory",
   /** Replace a conductor's notes for a project, as `memory.write` does. */
   saveMemoryNotes: "leads:save-memory-notes",
+  /** The Assistant's profile of the user (FE-218). */
+  profile: "leads:profile",
+  /** Replace the profile's text; "" clears it. */
+  saveProfile: "leads:save-profile",
+  /** Turn the profile on or off. */
+  setProfileEnabled: "leads:set-profile-enabled",
   /** Main → renderer: the leads changed. */
   changed: "leads:changed",
 } as const;
@@ -2340,6 +2347,14 @@ export interface DesktopLeadsApi {
     id: string,
     notes: string,
   ) => Promise<{ notesLength: number; updatedAt: number }>;
+  /** What the Assistant remembers of the user, in every project (FE-218). */
+  profile: () => Promise<AssistantProfile>;
+  /** Replace it, trimmed, at most `PROFILE_MAX` characters; "" clears it. */
+  saveProfile: (
+    text: string,
+  ) => Promise<{ profileLength: number; updatedAt: number }>;
+  /** Off: kept, but out of the prompt and not added to. */
+  setProfileEnabled: (enabled: boolean) => Promise<AssistantProfile>;
   onChange: (listener: (event: LeadsEvent) => void) => () => void;
 }
 

@@ -116,6 +116,7 @@ import {
 } from "../accounts/instances";
 import { instanceQuota } from "../accounts/quota";
 import { settingSlot } from "../app-db/settings";
+import { AssistantProfileStore } from "../assistant/profile";
 import { assistantPolicyOf } from "../autonomy/service";
 import { activeClaude } from "../connectors/active-claude";
 import { connectorInventory } from "../connectors/inventory";
@@ -142,7 +143,7 @@ import {
   teamLeadOf,
 } from "../orchestration/leads";
 import { readInstances } from "../orchestration/quota";
-import { conductorMemoryFile } from "../paths";
+import { assistantProfileFile, conductorMemoryFile } from "../paths";
 import { setPermissionConductors } from "../permissions/gate";
 import { knownProject, terminalFolder } from "../projects";
 import { watchProjectTurns } from "../projects/move-turns";
@@ -630,6 +631,14 @@ async function conductorMemoryPath(
 export const conductorMemory = new ConductorMemoryStore({
   fileOf: conductorMemoryPath,
 });
+
+/**
+ * The Assistant's profile of the user (FE-218): one store for its own
+ * `memory.*` calls and the settings page.
+ */
+export const assistantProfile = new AssistantProfileStore(() =>
+  assistantProfileFile(),
+);
 
 /**
  * What the control server asks of a conductor's sessions: who a token is,
@@ -2036,6 +2045,7 @@ export function registerConversation(
     emitChain: (event) => broadcast(chainChannels.event, event),
     createConductor,
     memory: conductorMemory,
+    profile: assistantProfile,
     leadOf: (project, id) => teamLeadOf(project, id).catch(() => null),
     // FE-197/D7: models.list names every harness instance, with its quota.
     instances: () =>
