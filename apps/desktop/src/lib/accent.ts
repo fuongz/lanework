@@ -199,6 +199,9 @@ export function accentStylesheet(hex: string): string {
     `  --muted: ${tone(0.269, 0.008)};`,
     `  --accent: ${tone(0.269, 0.008)};`,
     `  --sidebar-accent: ${tone(0.269, 0.008)};`,
+    // NOTE: Restated, as every property `:root` sets above: this sheet comes
+    // after the app's, so its light value would beat the app's `.dark` one.
+    "  --sidebar-border: oklch(1 0 0 / 10%);",
     `  --panel-rule: ${tone(0.235, 0.008)};`,
     `  --panel-edge: ${tone(0.2, 0.009)};`,
     "}",
