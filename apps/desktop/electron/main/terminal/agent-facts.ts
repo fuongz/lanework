@@ -345,6 +345,22 @@ function parse(piece: Buffer): Line | null {
 const count = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 
+/** Whether the CLI wrote `value` as a number at all, 0 included. */
+const known = (value: unknown): boolean =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+/**
+ * A turn's input split into what the cache gave and the rest, or nothing
+ * when the cache's share is not known or does not fit in the input.
+ */
+function split(
+  tokens: number,
+  cached: number | null,
+): { cached: number; fresh: number } | Record<never, never> {
+  if (cached === null || cached > tokens) return {};
+  return { cached, fresh: tokens - cached };
+}
+
 /** A non-blank string, trimmed, or null. */
 const str = (value: unknown): string | null =>
   typeof value === "string" && value.trim() ? value.trim() : null;
@@ -370,7 +386,8 @@ interface ClaudeNotes {
   answered: Hit<string> | null;
   /** The newest attachment that names the model the CLI started on. */
   attached: Hit<string> | null;
-  context: Hit<number> | null;
+  /** The newest answer's input, and the part of it read from the cache. */
+  context: Hit<{ tokens: number; cached: number | null }> | null;
   recap: Hit<NonNullable<AgentFacts["recap"]>> | null;
   /** The answers newer than `cost`, by message id. */
   since: Map<string, Hit<Usage>>;
@@ -450,7 +467,15 @@ const claudeFold = (full: boolean): Fold<ClaudeNotes> => ({
           count(usage.cache_creation_input_tokens);
         const output = count(usage.output_tokens);
         if (notes.context === null && input > 0)
-          notes.context = { value: input, at };
+          notes.context = {
+            value: {
+              tokens: input,
+              // Only when the CLI wrote the cache's share: a missing field
+              // is not a 0.
+              cached: known(usage.cache_read_input_tokens) ? cached : null,
+            },
+            at,
+          };
         // A line with no id is its own answer: where it begins names it.
         const key = typeof message.id === "string" ? message.id : `#${at}`;
         if (notes.cost === null && input + output > 0 && !notes.since.has(key))
@@ -535,7 +560,8 @@ const claudeFold = (full: boolean): Fold<ClaudeNotes> => ({
  * several lines that share its `message.id`. `stale` says the rest lag.
  *
  * The context is the newest answer's own input: what that turn sent the
- * model. Claude records no window size, so none is guessed (FE-38/D2).
+ * model, split into its cache reads and the rest. Claude records no window
+ * size, so none is guessed (FE-38/D2).
  *
  * @param full Read back until the model, the context and the newest recap
  *   are found too, not only the newest `cost-state`.
@@ -593,7 +619,14 @@ async function claudeFacts(
     costUSD: some(count(saved?.totalCostUSD)),
     stale: saved !== null && since.size > 0,
     tokens,
-    context: context === null ? null : { tokens: context, window: null },
+    context:
+      context === null
+        ? null
+        : {
+            tokens: context.tokens,
+            window: null,
+            ...split(context.tokens, context.cached),
+          },
     lines: added + removed > 0 ? { added, removed } : null,
     duration:
       wall > 0
@@ -648,8 +681,8 @@ const codexFold: Fold<CodexNotes> = {
  * A Codex rollout's numbers, read from its end.
  *
  * - The newest `token_count`: the running total for the whole thread, the
- *   newest turn's own input as the context, and the window when Codex says
- *   it.
+ *   newest turn's own input as the context (with its cached part when
+ *   written), and the window when Codex says it.
  * - The newest `turn_context`: the model and effort.
  *
  * Codex records no cost and no recap.
@@ -668,6 +701,10 @@ async function codexFacts(file: string): Promise<AgentFacts> {
   const input = count(total.input_tokens);
   const output = count(total.output_tokens);
   const context = count(last.input_tokens);
+  // Codex's `input_tokens` counts its cached part, as Claude's sum does.
+  const cached = known(last.cached_input_tokens)
+    ? count(last.cached_input_tokens)
+    : null;
   const turned = turn as Record<string, unknown> | null;
   return {
     agent: "codex",
@@ -681,7 +718,11 @@ async function codexFacts(file: string): Promise<AgentFacts> {
         : null,
     context:
       context > 0
-        ? { tokens: context, window: some(count(read?.model_context_window)) }
+        ? {
+            tokens: context,
+            window: some(count(read?.model_context_window)),
+            ...split(context, cached),
+          }
         : null,
     lines: null,
     duration: null,

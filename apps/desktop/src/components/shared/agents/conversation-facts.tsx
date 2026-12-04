@@ -3,13 +3,20 @@ import {
   ArrowDataTransferVerticalIcon,
   ArrowRight01Icon,
   Coins01Icon,
+  DashboardSpeed02Icon,
+  DashedLineCircleIcon,
+  Database01Icon,
+  FlashIcon,
   InformationCircleIcon,
+  PlusSignIcon,
   Timer02Icon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useState } from "react";
 import type { AgentFacts } from "#/../shared/terminal";
 import {
+  type ContextPart,
+  contextParts,
   contextUse,
   exact,
   STALE_NOTE,
@@ -20,6 +27,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { ContextRing, type Fact, FactList, Facts } from "./facts";
@@ -44,6 +56,179 @@ function contextText(facts: AgentFacts): string {
 /** Why a Claude window is a guess: the CLI writes none down (FE-38/D2). */
 const WINDOW_NOTE =
   "Claude does not record its window: it is taken from the model, 1M unless it is Haiku.";
+
+/** Why a Codex or OpenCode context has no share: no window was written. */
+const NO_WINDOW_NOTE =
+  "The CLI did not record its window, so no share is shown.";
+
+/** Each part of the context bar, by its tone; Free is the muted track. */
+const PART_TONE: Record<ContextPart["key"], string> = {
+  cached: "bg-tone-teal",
+  fresh: "bg-tone-blue",
+  used: "bg-tone-blue",
+  free: "bg-foreground/10",
+};
+
+/** One row of the context card's table: its icon, label and value. */
+function ContextRow({
+  icon,
+  label,
+  value,
+  note,
+}: {
+  icon: IconSvgElement;
+  label: string;
+  value: string;
+  /** Why the value is a guess, behind an info icon. */
+  note?: string;
+}) {
+  return (
+    <div className="flex h-7 min-w-0 items-center gap-2">
+      <HugeiconsIcon
+        icon={icon}
+        className="text-muted-foreground size-3.5 shrink-0"
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+      <dt className="text-muted-foreground flex shrink-0 items-center gap-1">
+        {label}
+        {note && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={note}
+                  className="hover:text-foreground focus-visible:ring-ring/30 grid size-4 place-items-center rounded-sm outline-none focus-visible:ring-2"
+                />
+              }
+            >
+              <HugeiconsIcon
+                icon={InformationCircleIcon}
+                className="size-3"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            </TooltipTrigger>
+            <TooltipContent>{note}</TooltipContent>
+          </Tooltip>
+        )}
+      </dt>
+      <dd className="ms-auto min-w-0 truncate tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+/**
+ * The composer's context, as a small chart card.
+ *
+ * Its share of the window and the count, one segmented bar with its legend,
+ * then the exact numbers. The bar splits the newest turn into Cached and New
+ * this turn only when the CLI wrote that split; otherwise it is Used and
+ * Free. With no window known there is no share and no Free, and a muted line
+ * says why.
+ */
+function ContextCard({ facts }: { facts: AgentFacts }) {
+  const context = contextParts(facts);
+  if (!context)
+    return (
+      <p className="text-muted-foreground p-1.5 text-xs text-pretty">
+        The CLI has not written this conversation's context yet.
+      </p>
+    );
+  const { used, window, guessed, share, free, cached, fresh, parts } = context;
+  // A bar of parts with nothing to compare them to says nothing.
+  const bar = parts.length > 1 ? parts.filter((part) => part.tokens > 0) : [];
+  return (
+    <section
+      aria-label="Context"
+      data-testid="context-card"
+      className="flex flex-col gap-3 p-1.5 text-[13px]"
+    >
+      <header className="flex flex-col gap-0.5">
+        <h3 className="text-muted-foreground text-xs font-medium">Context</h3>
+        <p className="flex items-baseline gap-2">
+          <span className="text-2xl leading-tight font-semibold tabular-nums">
+            {share !== null ? `${Math.round(share * 100)}%` : tokenText(used)}
+          </span>
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {window !== null
+              ? `${tokenText(used)} of ${tokenText(window)}`
+              : "tokens"}
+          </span>
+        </p>
+      </header>
+      {bar.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="flex h-2 gap-0.5" aria-hidden="true">
+            {bar.map((part) => (
+              <span
+                key={part.key}
+                className={cn(
+                  "h-full min-w-1 rounded-full",
+                  PART_TONE[part.key],
+                )}
+                style={{ flexGrow: part.tokens, flexBasis: 0 }}
+              />
+            ))}
+          </div>
+          <ul className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            {parts.map((part) => (
+              <li key={part.key} className="flex items-center gap-1.5">
+                <span
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    PART_TONE[part.key],
+                  )}
+                  aria-hidden="true"
+                />
+                {part.label}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {window === null && (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {NO_WINDOW_NOTE}
+        </p>
+      )}
+      <dl className="border-border flex flex-col border-t pt-1.5">
+        <ContextRow icon={Database01Icon} label="Used" value={exact(used)} />
+        {free !== null && (
+          <ContextRow
+            icon={DashedLineCircleIcon}
+            label="Free"
+            value={exact(free)}
+          />
+        )}
+        {window !== null && (
+          <ContextRow
+            icon={DashboardSpeed02Icon}
+            label="Window"
+            value={exact(window)}
+            note={guessed ? WINDOW_NOTE : undefined}
+          />
+        )}
+        {cached !== null && (
+          <ContextRow icon={FlashIcon} label="Cached" value={exact(cached)} />
+        )}
+        {fresh !== null && (
+          <ContextRow
+            icon={PlusSignIcon}
+            label="New this turn"
+            value={exact(fresh)}
+          />
+        )}
+      </dl>
+      {facts.stale && (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {STALE_NOTE}
+        </p>
+      )}
+    </section>
+  );
+}
 
 /**
  * The model popover's facts: model, cost ≈, tokens in and out, context.
@@ -234,9 +419,10 @@ export function ModelButton({
 }
 
 /**
- * {@link ModelButton} for the chat composer's corner: the context ring alone.
+ * {@link ModelButton}'s ring for the chat composer's corner, alone.
  *
- * The composer already names the model; this opens the same usage.
+ * The composer already names the model; this opens the context only, as
+ * {@link ContextCard}. Cost and tokens stay in {@link ModelButton}'s list.
  */
 export function ContextButton({
   facts,
@@ -273,7 +459,7 @@ export function ContextButton({
           )}
         />
       </PopoverTrigger>
-      <PopoverContent align="end" side="top" className="w-72 gap-1 p-1.5">
+      <PopoverContent align="end" side="top" className="w-80 gap-1 p-1.5">
         {costNote && (
           // The same tinted alert as the chat's notice, its icon first.
           <div className="bg-tone-amber/10 text-foreground/80 mb-1 flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs leading-relaxed">
@@ -286,7 +472,7 @@ export function ContextButton({
             <p className="min-w-0 text-pretty">{costNote}</p>
           </div>
         )}
-        <FactList facts={modelFacts(facts)} data-testid="model-facts" />
+        <ContextCard facts={facts} />
       </PopoverContent>
     </Popover>
   );

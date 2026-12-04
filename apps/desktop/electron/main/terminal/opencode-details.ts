@@ -45,7 +45,8 @@ export function opencodeModelName(
  * - Cost: the row's `cost` in USD, null at 0. OpenCode Go and other
  *   subscriptions are not billed per token, and write 0.
  * - Context: what the newest answer was sent (its input and cache), with no
- *   window: OpenCode does not record one.
+ *   window: OpenCode does not record one. Split into the cache's reads and
+ *   the rest when the answer wrote its cache.
  * - Lines: OpenCode's own summary of its edits, when it wrote one.
  *
  * None of it is read from a transcript, so nothing is ever `partial` or
@@ -87,7 +88,17 @@ export async function opencodeFacts(
             (num(tokens?.input) ?? 0) +
             (num(cache.read) ?? 0) +
             (num(cache.write) ?? 0);
-          if (sent > 0) context = { tokens: sent, window: null };
+          // The cache's reads, when the answer wrote them; its writes and
+          // the uncached input are what this turn added.
+          const read = num(cache.read);
+          if (sent > 0)
+            context = {
+              tokens: sent,
+              window: null,
+              ...(read !== null && read >= 0 && read <= sent
+                ? { cached: read, fresh: sent - read }
+                : {}),
+            };
           // The newest answer's model: a session switched mid-way names the
           // one it was started on.
           const answered =

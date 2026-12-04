@@ -778,8 +778,18 @@ export interface AgentFacts {
    *
    * The window only when the CLI records it: Codex does, Claude does not
    * (FE-38/D2).
+   *
+   * `cached` and `fresh` split `tokens` when the CLI wrote the split for that
+   * turn: `cached` was read from the prompt cache, `fresh` is the rest (cache
+   * writes and uncached input). Missing or null when it did not; never a
+   * breakdown by system prompt, tools or messages, which no transcript keeps.
    */
-  context: { tokens: number; window: number | null } | null;
+  context: {
+    tokens: number;
+    window: number | null;
+    cached?: number | null;
+    fresh?: number | null;
+  } | null;
   /** Claude and OpenCode: lines its edits added and removed. */
   lines: { added: number; removed: number } | null;
   /**

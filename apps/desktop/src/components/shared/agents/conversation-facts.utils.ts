@@ -23,6 +23,59 @@ export function contextUse(
   };
 }
 
+/** One part of the context bar, by what it holds. */
+export interface ContextPart {
+  key: "cached" | "fresh" | "used" | "free";
+  label: string;
+  tokens: number;
+}
+
+/**
+ * The context as the composer's card draws it: how much is used, of what
+ * window, and the bar's parts.
+ *
+ * The parts are Cached, New this turn and Free when the CLI wrote the
+ * newest turn's split; Used and Free when it did not. No Free part when the
+ * window is not known. Never a breakdown the transcript does not keep.
+ */
+export function contextParts(facts: AgentFacts): {
+  used: number;
+  window: number | null;
+  guessed: boolean;
+  share: number | null;
+  free: number | null;
+  cached: number | null;
+  fresh: number | null;
+  parts: ContextPart[];
+} | null {
+  const use = contextUse(facts);
+  if (!facts.context || !use) return null;
+  const used = facts.context.tokens;
+  const cached = facts.context.cached ?? null;
+  const fresh = facts.context.fresh ?? null;
+  const split = cached !== null && fresh !== null;
+  const free = use.window !== null ? Math.max(use.window - used, 0) : null;
+  const parts: ContextPart[] =
+    cached !== null && fresh !== null
+      ? [
+          { key: "cached", label: "Cached", tokens: cached },
+          { key: "fresh", label: "New this turn", tokens: fresh },
+        ]
+      : [{ key: "used", label: "Used", tokens: used }];
+  if (free !== null) parts.push({ key: "free", label: "Free", tokens: free });
+  return {
+    used,
+    window: use.window,
+    guessed: use.guessed,
+    share: use.share,
+    free,
+    // Both or neither, so the table never shows half a split.
+    cached: split ? cached : null,
+    fresh: split ? fresh : null,
+    parts,
+  };
+}
+
 /**
  * What a long conversation costs (FE-178), one short paragraph: each reply
  * re-reads about `tokens`; a fresh one starts near `fresh`, and a long pause
