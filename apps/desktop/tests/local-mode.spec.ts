@@ -122,6 +122,14 @@ test("Skip for now opens a local board that survives a restart", async () => {
   }
 });
 
+async function enableHarness(page: Page, slug: string, name: string) {
+  await page.goto(`app://lanework/settings/harness/${slug}`);
+  const enabled = page.getByRole("switch", { name: `Enable ${name}` });
+  await expect(enabled).toBeVisible();
+  if (!(await enabled.isChecked())) await enabled.click();
+  await expect(enabled).toBeChecked();
+}
+
 test("cloud-only features are hidden in local mode and come back after sign-in", async () => {
   const profile = await mkdtemp(join(tmpdir(), "lanew-local-d10-"));
   const home = await mkdtemp(join(tmpdir(), "lanew-local-d10-home-"));
@@ -159,7 +167,9 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
 
     // App-wide (D10): no machine, no account, a Sign in button instead.
     await page.goto("app://lanework/settings/account");
-    await expect(page.getByText("Not signed in")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Not signed in" }),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Sign in", exact: true }).last(),
     ).toBeVisible();
@@ -168,9 +178,9 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
 
     // D9: the checkpoint hook writes to the local store, so its switch stays
     // in local mode; only the machine credential row is cloud-only.
-    await page.goto("app://lanework/settings/harness");
+    await enableHarness(page, "claude", "Claude Code");
     await expect(
-      page.getByRole("heading", { name: "Harness", exact: true }),
+      page.getByRole("heading", { name: "Claude Code", level: 1, exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("switch", {
@@ -196,9 +206,11 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
     await page.goto("app://lanework/settings/account");
     await expect(page.getByText("Machine name")).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-    await expect(page.getByText("Not signed in")).toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: "Not signed in" }),
+    ).toBeHidden();
 
-    await page.goto("app://lanework/settings/agents");
+    await page.goto("app://lanework/settings/harness/claude");
     await expect(
       page.getByRole("switch", {
         name: "Save progress for the next agent — Claude Code",
@@ -208,23 +220,30 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
     // D6a: the local project stays, beside the account's, marked Local and
     // one click from the cloud. The rail no longer says "Local mode".
     await page.goto("app://lanework/settings/projects");
+    const localProject = page.getByRole("link", {
+      name: new RegExp(`^${PROJECT}`),
+    });
+    const cloudProject = page.getByRole("link", { name: /^Cloud project/ });
+    await expect(localProject).toBeVisible();
+    await expect(cloudProject).toBeVisible();
     await expect(
-      page.getByRole("button", { name: `Select ${PROJECT}` }),
+      localProject.getByText("Local", { exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Select Cloud project" }),
-    ).toBeVisible();
-    await expect(
-      page
-        .getByRole("button", { name: `Select ${PROJECT}` })
-        .getByText("Local", { exact: true }),
-    ).toBeVisible();
+    await localProject.click();
     await expect(
       page.getByRole("button", { name: `Sync ${PROJECT} to cloud` }),
+    ).toBeVisible();
+    await page.goto("app://lanework/settings/projects/cloud-project");
+    await expect(
+      page.getByRole("button", { name: "Rename Cloud project" }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Sync Cloud project to cloud" }),
     ).toHaveCount(0);
+    await page.getByRole("link", { name: "Back to app" }).click();
+    await expect(
+      page.getByRole("button", { name: /^Switch project/ }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Local mode" })).toHaveCount(
       0,
     );
@@ -235,7 +254,7 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
   }
 });
 
-// D8/V7: Settings → Agents adds the `lanework` MCP entry. In local mode it is
+// D8/V7: Settings → Harness adds the `lanework` MCP entry. In local mode it is
 // the offline server over stdio (the app's shim); once signed in, the app
 // points the same entry at the cloud over HTTP. Both config files live under
 // the test profile (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), never the real ones.
@@ -252,8 +271,11 @@ test("the lanework MCP entry is stdio in local mode and HTTP after sign-in", asy
     let page: Page;
     ({ app, page } = await launch(launchEnv({ profile, home })));
     await skipSignIn(page);
-    await page.goto("app://lanework/settings/agents");
-    for (const agent of ["Claude Code", "Codex"]) {
+    for (const [slug, agent] of [
+      ["claude", "Claude Code"],
+      ["codex", "Codex"],
+    ]) {
+      await enableHarness(page, slug, agent);
       const toggle = page.getByRole("switch", {
         name: `Lanework MCP — ${agent}`,
       });

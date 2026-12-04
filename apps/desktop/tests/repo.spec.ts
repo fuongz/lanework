@@ -310,7 +310,7 @@ test("Changes stages and commits, and History shows the commit", async () => {
   const { page, cleanup } = await open(repo);
   try {
     await page.goto("app://lanework/w/alpha/changes");
-    const list = page.getByRole("complementary", { name: "Changed files" });
+    const list = page.getByRole("group", { name: "Changes", exact: true });
     await expect(list.getByText("router.tsx")).toBeVisible({ timeout: 15_000 });
     await expect(list.getByText("+2").first()).toBeVisible();
     // The diff is drawn by `@pierre/diffs` in an open shadow root.
@@ -395,7 +395,7 @@ test("History searches loaded commits by message, author and SHA, and loads more
   const { page, cleanup } = await open(repo, other);
   try {
     await page.goto("app://lanework/w/alpha/history");
-    const search = page.getByRole("searchbox", { name: "Search commits" });
+    const search = page.getByRole("textbox", { name: "Search commits" });
     const list = page.getByRole("navigation", { name: "Commits" });
     await expect(search).toBeVisible({ timeout: 15_000 });
     await expect(list.getByRole("link")).toHaveCount(100);
@@ -421,7 +421,7 @@ test("History searches loaded commits by message, author and SHA, and loads more
 
     await search.fill(firstSha);
     await expect(list.getByRole("link")).toHaveCount(0);
-    await expect(list.getByRole("status")).toHaveText(
+    await expect(list.getByRole("status")).toContainText(
       "No matching commits in the loaded history.",
     );
     await list.getByRole("button", { name: "Load more commits" }).click();
@@ -433,13 +433,11 @@ test("History searches loaded commits by message, author and SHA, and loads more
       list.getByRole("button", { name: "Load more commits" }),
     ).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Clear", exact: true }).click();
+    // The shared search field clears with Escape.
+    await search.press("Escape");
     await expect(search).toHaveValue("");
     await expect(list.getByRole("link")).toHaveCount(103);
     await expect(list.getByRole("heading")).toHaveCount(3);
-    await search.fill("no such commit");
-    await search.press("Escape");
-    await expect(list.getByRole("link")).toHaveCount(103);
 
     await search.fill("unique history");
     await page.goto("app://lanework/w/beta/history");
@@ -486,30 +484,36 @@ test("switching projects never shows the last one's history, and a return is ins
     // ⚠️ The rail's project, not the URL: the location moves a tick before
     // the old screen unmounts, and that tick is the old project's own screen.
     await page.evaluate(() => {
-      const seen: { project: string; text: string }[] = [];
+      const seen: { project: string; text: string; loading: boolean }[] = [];
       (window as unknown as { seen: typeof seen }).seen = seen;
-      new MutationObserver(() =>
+      new MutationObserver(() => {
+        const main = document.querySelector("main");
+        const inGit = /\/(history|changes)(\/|$)/.test(location.pathname);
         seen.push({
           project:
             document
               .querySelector('[aria-label^="Switch project"]')
               ?.getAttribute("aria-label") ?? "",
-          text:
-            location.pathname.includes("/history") ||
-            location.pathname.includes("/changes")
-              ? (document.querySelector("main")?.textContent ??
-                document.body.textContent ??
-                "")
-              : "",
-        }),
-      ).observe(document.body, {
+          text: inGit ? (main?.textContent ?? "") : "",
+          loading:
+            inGit &&
+            !!main?.querySelector(
+              '[aria-label="Reading the history"], [aria-label="Reading the repository"]',
+            ),
+        });
+      }).observe(document.body, {
         childList: true,
         subtree: true,
         characterData: true,
+        attributes: true,
+        attributeFilter: ["aria-label"],
       });
     });
 
     await switchTo("Beta");
+    // A project with no saved Git view opens on its board. The Commits
+    // link opens Changes first, where History is available.
+    await page.getByRole("link", { name: /^Commits/ }).click();
     await page
       .getByRole("group", { name: "Commits" })
       .getByRole("button", { name: "History" })
@@ -529,8 +533,11 @@ test("switching projects never shows the last one's history, and a return is ins
 
     const seen = await page.evaluate(
       () =>
-        (window as unknown as { seen: { project: string; text: string }[] })
-          .seen,
+        (
+          window as unknown as {
+            seen: { project: string; text: string; loading: boolean }[];
+          }
+        ).seen,
     );
     expect(
       seen.filter(
@@ -543,11 +550,7 @@ test("switching projects never shows the last one's history, and a return is ins
     expect(
       seen
         .slice(mark)
-        .filter(
-          (frame) =>
-            frame.project.endsWith("Alpha") &&
-            /Reading the (history|repository)/.test(frame.text),
-        ),
+        .filter((frame) => frame.project.endsWith("Alpha") && frame.loading),
     ).toEqual([]);
   } finally {
     await cleanup();
@@ -604,7 +607,7 @@ test("the rail switches branch, folders fold, and restore has a tooltip", async 
   const { page, cleanup } = await open(repo);
   try {
     await page.goto("app://lanework/w/alpha/changes");
-    const list = page.getByRole("complementary", { name: "Changed files" });
+    const list = page.getByRole("group", { name: "Changes", exact: true });
     await expect(list.getByText("router.tsx")).toBeVisible({ timeout: 15_000 });
 
     // A folder row folds its files away and says how many it is hiding.
@@ -650,7 +653,7 @@ test("the rail counts changes with the board, before Changes is opened", async (
   try {
     await page.goto("app://lanework/w/alpha/issues");
     // router.tsx +2 −1, notes.md −1, scratch.txt +1.
-    await expect(page.getByRole("link", { name: "Changes +3 −2" })).toBeVisible(
+    await expect(page.getByRole("link", { name: "Commits +3 −2" })).toBeVisible(
       {
         timeout: 15_000,
       },
@@ -753,7 +756,7 @@ test("FE-39: Changes marks the one file a conversation edited since HEAD, and it
       await terminal.pullAgentSessions("ws-alpha", ["claude"]);
     });
     await page.goto("app://lanework/w/alpha/changes");
-    const list = page.getByRole("complementary", { name: "Changed files" });
+    const list = page.getByRole("group", { name: "Changes", exact: true });
     await expect(list.getByText("notes.md")).toBeVisible({ timeout: 15_000 });
     const mark = list.getByRole("button", {
       name: "Edited by “Wire the router” in Claude",
@@ -785,9 +788,9 @@ test("FE-39: Changes marks the one file a conversation edited since HEAD, and it
     // Its Changes: git's count of what it edited — the router's one line,
     // not notes.md's. The router opens its diff; `src/new.ts` (committed
     // since) and `src/helper.ts` (never on disk here) have nothing to show.
-    // In the agent's header, which is the window's title bar (FE-58).
-    const changes = page
-      .locator('[data-slot="window-titlebar"]')
+    // The Changes control is in the agent's page header.
+    const changes = agent
+      .locator('[data-slot="page-header"]')
       .getByTestId("agent-changes");
     await expect(changes).toHaveAccessibleName(
       "Changes: 3 files edited, +1 −0 in git",

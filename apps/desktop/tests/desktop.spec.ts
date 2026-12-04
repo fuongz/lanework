@@ -27,17 +27,18 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       page.getByRole("button", { name: /^Switch project/ }),
     ).toBeVisible();
     if (process.platform === "darwin") {
-      // ⚠️ Clearance is VERTICAL now: the window buttons sit over the top of the
-      // rail, so the first control in it has to start below them rather than to
-      // the right of them. Same bug class as before, different geometry.
+      // ⚠️ Clearance is HORIZONTAL again: the project switcher sits in the
+      // title bar on the same line as the window buttons (`trafficLightPosition`
+      // x 20, three 14pt lights and their gaps, ~78pt), so it has to start to
+      // the right of them rather than below them. Same bug class, other axis.
       await expect
         .poll(async () => {
           const bounds = await page
             .getByRole("button", { name: /^Switch project/ })
             .boundingBox();
-          return bounds?.y ?? 0;
+          return bounds?.x ?? 0;
         })
-        .toBeGreaterThanOrEqual(36);
+        .toBeGreaterThanOrEqual(80);
       await expect(page.locator("body")).toHaveCSS(
         "background-color",
         "rgba(0, 0, 0, 0)",
@@ -58,7 +59,7 @@ test("production SPA supports native IPC, navigation and persisted preferences",
     }
     // Settings is its own full window, so there is no page called "Settings":
     // it lands on Account, and the version lives under About.
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: /^Settings/ }).click();
     await expect(
       page.getByRole("heading", { name: "Account", exact: true }),
     ).toBeVisible();
@@ -68,8 +69,8 @@ test("production SPA supports native IPC, navigation and persisted preferences",
     // coverage `settings.spec.ts` cannot give, because it never quits the app.
     await page.getByRole("link", { name: "Appearance", exact: true }).click();
     await page
-      .getByRole("radiogroup", { name: "Theme" })
-      .getByRole("radio", { name: "Dark" })
+      .getByRole("group", { name: "Theme" })
+      .getByRole("button", { name: "Dark" })
       .click();
     await expect(page.locator("html")).toHaveClass(/dark/);
     if (process.platform === "darwin")
@@ -102,14 +103,31 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "git",
       "worktree",
       "terminal",
-      // FE-28: Settings → Agents, the checkpoint hook on and off.
+      "conversation",
+      "dictation",
+      "notifications",
+      "notificationHistory",
+      "attention",
+      "metrics",
+      "storage",
+      "routines",
+      "updater",
       "handoff",
-      // FE-30: whether a project's folder is ready for an agent.
       "readiness",
-      // FE-36: what Claude Code remembers about a project, read-only.
+      "harness",
       "memory",
       "instructions",
       "agentSetup",
+      "agentConfig",
+      "laneworkMcp",
+      "orchestration",
+      "jev",
+      "leads",
+      "conductors",
+      "fsSearch",
+      "permissions",
+      "connectors",
+      "autonomy",
     ]);
     expect(
       await page.evaluate(
@@ -131,13 +149,13 @@ test("production SPA supports native IPC, navigation and persisted preferences",
     // Survived a full quit and relaunch, not merely a reload.
     await expect(page.locator("html")).toHaveClass(/dark/);
     // Settings lands on Account, so the theme card is a click further in.
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: /^Settings/ }).click();
     await page.getByRole("link", { name: "Appearance", exact: true }).click();
     await expect(
       page
-        .getByRole("radiogroup", { name: "Theme" })
-        .getByRole("radio", { name: "Dark" }),
-    ).toBeChecked();
+        .getByRole("group", { name: "Theme" })
+        .getByRole("button", { name: "Dark" }),
+    ).toHaveAttribute("aria-pressed", "true");
   } finally {
     await reopened.close();
     await removeProfile(profile);

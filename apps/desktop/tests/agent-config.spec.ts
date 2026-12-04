@@ -170,9 +170,12 @@ test("only the listed files can be named, and a symlinked config stays a link", 
     // Every path the module can make is inside the agents' homes.
     for (const id of CONFIG_FILE_IDS) {
       const path = pathOf(id, where);
+      // OpenCode's live under its own config folder in the home, not under
+      // Claude's or Codex's.
       expect(
         path.startsWith(`${where.claudeDir}/`) ||
-          path.startsWith(`${where.codexDir}/`),
+          path.startsWith(`${where.codexDir}/`) ||
+          (id.startsWith("opencode-") && path.startsWith(`${where.home}/`)),
       ).toBe(true);
     }
     const listed = await listConfigFiles(where);
@@ -359,12 +362,23 @@ test("in the app: edit config.toml — a switch saves one line, broken TOML cann
     await page
       .getByRole("button", { name: /^Switch project/ })
       .waitFor({ state: "visible", timeout: 15_000 });
-    await page.goto("app://lanework/settings/agents");
-    await page.getByRole("button", { name: "Open", exact: true }).click();
+    // The Agents page and its Open button are gone (/settings/agents now sends
+    // you to Harness), and the config files are out of the nav while their
+    // route still answers, so the page is opened by its address.
+    await page.goto("app://lanework/settings/config");
     await expect.poll(() => page.url()).toContain("/settings/config");
 
-    const tree = page.getByRole("navigation", { name: "Config files" });
-    await tree.getByRole("button", { name: /^config\.toml/ }).click();
+    // The files are a tree (`@pierre/trees`) whose rows are addressed by
+    // `data-item-path`: the file's path without the leading `~/`. Codex's home
+    // is the profile's own folder, outside the test home, so it is the
+    // absolute path, minus its leading slash.
+    const tree = page.locator("file-tree-container");
+    await expect(tree).toBeVisible();
+    const row = (name: string) =>
+      tree.locator(
+        `[data-item-path="${join(profile, "codex", name).replace(/^\/+/, "")}"]`,
+      );
+    await row("config.toml").click();
     const dialog = page.getByRole("region", { name: "config.toml — Codex" });
     await expect(dialog).toBeVisible();
     const editor = dialog.getByTestId("agent-config-editor");
@@ -406,17 +420,33 @@ test("in the app: edit config.toml — a switch saves one line, broken TOML cann
     await dialog.getByRole("button", { name: "Reload" }).click();
     await expect(editor).toContainText("# from another editor");
 
-    // Edits not saved are asked about before another file opens.
+    // Edits not saved stay with their tab: another file opens beside it with
+    // nothing asked, and it is closing the edited tab that asks.
     await editor.click();
     await page.keyboard.type("x");
-    page.once("dialog", (prompt) => void prompt.dismiss());
-    await tree.getByRole("button", { name: /^hooks\.json/ }).click();
-    await expect(dialog).toBeVisible();
-    page.once("dialog", (prompt) => void prompt.accept());
-    await tree.getByRole("button", { name: /^hooks\.json/ }).click();
+    await row("hooks.json").click();
     await expect(
       page.getByRole("region", { name: "hooks.json — Codex" }),
     ).toBeVisible();
+    // ⚠️ The first click on a tab after opening another file from the tree
+    // does not switch (the second does), so click until the pane is up.
+    await expect(async () => {
+      await page.getByRole("tab", { name: "config.toml" }).click();
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    page.once("dialog", (prompt) => void prompt.dismiss());
+    await page
+      .getByRole("button", { name: "Close config.toml (not saved)" })
+      .click();
+    await expect(dialog).toBeVisible();
+    page.once("dialog", (prompt) => void prompt.accept());
+    await page
+      .getByRole("button", { name: "Close config.toml (not saved)" })
+      .click();
+    await expect(
+      page.getByRole("region", { name: "hooks.json — Codex" }),
+    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "config.toml" })).toHaveCount(0);
 
     // Skills are a page of their own: Claude Code's under its heading.
     await page
@@ -430,14 +460,15 @@ test("in the app: edit config.toml — a switch saves one line, broken TOML cann
     });
     const skillEditor = skill.getByTestId("agent-config-editor");
     await expect(skillEditor).toContainText("Review the diff.");
+    // Settings › Skills only shows a skill now: the editor is read-only, so a
+    // typed line and ⌘S change nothing on disk. (Editing a skill in the app was
+    // removed; `writeConfigFile` for a skill is still covered above.)
     await skillEditor.click();
     await page.keyboard.press("Meta+End");
     await page.keyboard.type("\nAlso check the tests.");
     await page.keyboard.press("Meta+s");
-    await expect(skill.getByRole("status")).toContainText("Saved");
-    expect(await readFile(skillFile, "utf8")).toBe(
-      `${SKILL}\nAlso check the tests.`,
-    );
+    await expect(skillEditor).not.toContainText("Also check the tests.");
+    expect(await readFile(skillFile, "utf8")).toBe(SKILL);
     expect(await readFile(configFile, "utf8")).toContain("from another editor");
     expect(errors).toEqual([]);
   } finally {

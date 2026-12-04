@@ -307,10 +307,11 @@ test("FE-37: rules load at launch or on matching files; files in subfolders say 
     "  [import/launch] docs/web.md",
   ]);
   const [desktop, web] = tree.list.nested;
-  // A CLAUDE.md at the root keeps Claude off AGENTS.md: Codex alone reads it.
-  expect(desktop?.agents).toEqual(["codex"]);
+  // A CLAUDE.md at the root keeps Claude off AGENTS.md: Codex and OpenCode
+  // (whose read tool brings in a file's folder's AGENTS.md) read it.
+  expect(desktop?.agents).toEqual(["codex", "opencode"]);
   expect(desktop?.note).toBe(
-    "Codex reads it when it starts in apps/desktop/ or below.",
+    "Codex reads it when it starts in apps/desktop/ or below. OpenCode reads it once it reads a file in apps/desktop/.",
   );
   expect(web?.agents).toEqual(["claude"]);
   expect(web?.note).toBe("Claude reads it once it opens a file in apps/web/.");
@@ -398,13 +399,17 @@ async function switchTo(page: Page, name: string) {
   ).toBeVisible();
 }
 
-/** Settings › <section>, opened from the app's Settings link (FE-51). */
+/**
+ * Settings › <section>. Memory and Instructions are out of the Settings nav
+ * for now (settings-catalog.ts) while their routes still answer, so the page
+ * is opened by its address, from inside Settings.
+ */
 async function openSettings(page: Page, section: string) {
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page
-    .getByRole("navigation", { name: "Settings sections" })
-    .getByRole("link", { name: section, exact: true })
-    .click();
+  await page.getByRole("link", { name: /^Settings/ }).click();
+  await expect(
+    page.getByRole("navigation", { name: "Settings sections" }),
+  ).toBeVisible();
+  await page.goto(`app://lanework/settings/${section.toLowerCase()}`);
 }
 
 /** The project Settings › Memory/Instructions shows (FE-51/D3). */
@@ -465,7 +470,11 @@ test("FE-37: Instructions shows what each agent reads, follows an @import, shows
     );
 
     const list = page.getByRole("navigation", { name: "Instruction files" });
-    await expect(list.getByRole("heading")).toHaveText(["Claude", "Codex"]);
+    await expect(list.getByRole("heading")).toHaveText([
+      "Claude",
+      "Codex",
+      "OpenCode",
+    ]);
     await list.getByRole("link", { name: /^CLAUDE\.md/ }).click();
     const claude = page.getByRole("region", {
       name: "Instructions — CLAUDE.md",
@@ -493,7 +502,7 @@ test("FE-37: Instructions shows what each agent reads, follows an @import, shows
     // Read by both: Claude through the import, Codex on its own.
     await expect(
       agents.getByTestId("instruction-meta").getByRole("definition").first(),
-    ).toHaveText("Claude (Import), Codex (Project)");
+    ).toHaveText("Claude (Import), Codex (Project), OpenCode (Project)");
     await page.goBack();
     await expect(claude).toBeVisible();
 

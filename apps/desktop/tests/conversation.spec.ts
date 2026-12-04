@@ -770,14 +770,27 @@ function appendTurn(transcript: string, repo: string) {
 }
 
 /** Boot on a profile holding a long conversation of `prompts` prompts. */
-async function openLong(prompts: number) {
+async function openLong(
+  prompts: number,
+  options: { installed?: boolean } = {},
+) {
   const plane = await startStubPlane({ projects });
   plane.setBoard("ws-alpha", board);
   const { profile, home, repo, agentHome } = await seedProfile(plane.origin);
   const transcript = await seedLong(agentHome, repo, prompts);
+  // A Claude that is not installed is turned off, and a turned-off harness
+  // shows "Claude is turned off" in place of the composer. Only the test that
+  // needs the composer asks for one; the stand-in only has to exist.
+  let claudeBin = join(profile, "no-such-claude");
+  if (options.installed) {
+    claudeBin = join(profile, "claude-stand-in.sh");
+    await writeFile(claudeBin, '#!/bin/sh\necho "claude 2.1.400"\n', {
+      mode: 0o755,
+    });
+  }
   const app = await boot(profile, home, plane.origin, {
     LANEWORK_TEST_AGENT_HOME: agentHome,
-    LANEWORK_CLAUDE_BIN: join(profile, "no-such-claude"),
+    LANEWORK_CLAUDE_BIN: claudeBin,
   });
   const page = await app.firstWindow();
   await switchTo(page, "Alpha");
@@ -886,7 +899,9 @@ test("V6: a long conversation stays responsive", async () => {
  */
 test("V6: a long conversation opens at its end and follows a new turn", async () => {
   test.setTimeout(60_000);
-  const { row, chat, repo, transcript, close } = await openLong(60);
+  const { row, chat, repo, transcript, close } = await openLong(60, {
+    installed: true,
+  });
   try {
     await row.click();
     await expect(

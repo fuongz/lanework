@@ -80,6 +80,7 @@ import {
   subagentRequest,
 } from "../electron/main/terminal/subagent-transcript";
 import { openSessionStore } from "../electron/session-store";
+import type { DesktopNotificationsApi } from "../shared/notifications";
 import {
   AGENT_FACTS_READ_MAX,
   type AgentSession,
@@ -1463,6 +1464,11 @@ test("a listing and the watcher both say which card a working agent is on — an
   const stop = watchAgentActivity(home, folder, (agent, _id, working, card) =>
     seen.push(`${agent}:${working}:${card?.card ?? "-"}`),
   );
+  // Claude's own reports. The watcher tells of every agent of the folder, and
+  // macOS can report the seeded Codex rollout, written just before the watch
+  // began, after Claude's first news: that idle report is no news of Claude.
+  const claudeSaid = () =>
+    seen.filter((entry) => entry.startsWith("claude:")).at(-1);
   try {
     await expect(async () => {
       await appendFile(
@@ -1470,7 +1476,7 @@ test("a listing and the watcher both say which card a working agent is on — an
         line({ type: "user", message: { content: "Go" } }) + call("FE-1"),
       );
       await expect
-        .poll(() => seen.at(-1), { timeout: 1_500 })
+        .poll(claudeSaid, { timeout: 1_500 })
         .toBe("claude:true:FE-1");
     }).toPass({ timeout: 15_000 });
     const listed = await pulledRail(home, folder);
@@ -1480,19 +1486,19 @@ test("a listing and the watcher both say which card a working agent is on — an
     });
     // Moving on to another card moves the mark (D5).
     await appendFile(claude, call("FE-2"));
-    await expect.poll(() => seen.at(-1)).toBe("claude:true:FE-2");
+    await expect.poll(claudeSaid).toBe("claude:true:FE-2");
     // Writes that name no card keep the one it is on.
     await appendFile(
       claude,
       line({ type: "user", message: { content: "ok" } }),
     );
     await new Promise((resolve) => setTimeout(resolve, 800));
-    expect(seen.at(-1)).toBe("claude:true:FE-2");
+    expect(claudeSaid()).toBe("claude:true:FE-2");
     await appendFile(
       claude,
       line({ type: "system", subtype: "turn_duration" }),
     );
-    await expect.poll(() => seen.at(-1)).toBe("claude:false:-");
+    await expect.poll(claudeSaid).toBe("claude:false:-");
     expect(
       (await pulledRail(home, folder)).find((entry) => entry.agent === "claude")
         ?.card,
@@ -1956,28 +1962,33 @@ process.stdin.resume();
  * A new `agent` conversation, on screen in the main view (FE-26).
  *
  * ⚠️ The rail's New agent menu is gone (FE-98): a blank agent in a pty is
- * what a card or Settings › Agents starts, through the terminal surface, so
- * it is started that way here. Its own row in Sessions opens it, in the app
- * and with no page load, so the terminal panel stays as it was.
+ * what Settings › Agents starts, through the terminal surface, so it is
+ * started that way here, and opened at its own URL as terminal.spec's
+ * `newAgent` does. Started from here, behind the renderer's store, it is
+ * only listed once the page lists again: the window's port to the pty host,
+ * which hears a spawn, connects on its first terminal view. Its row in
+ * Sessions is then the one on screen.
  */
 async function startAgent(page: Page, agent: "Claude" | "Codex") {
   const kind: TerminalAgent = agent === "Claude" ? "claude" : "codex";
-  await page.evaluate(
+  const id = await page.evaluate(
     (kind) =>
       (
         window as unknown as { desktop: { terminal: DesktopTerminalApi } }
       ).desktop.terminal
         .spawn("ws-alpha", 120, 36, kind)
-        .then(() => undefined),
+        .then((session) => session.id),
     kind,
   );
-  await page
-    .getByRole("navigation", { name: "Sessions" })
-    .getByRole("button", { name: `Open new ${agent} session` })
-    .click();
+  await page.goto(`app://lanework/w/alpha/agents/${id}`);
   await expect(
     page.getByRole("region", { name: `${agent} — New ${agent} session` }),
   ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Sessions" })
+      .getByRole("button", { name: `Open new ${agent} session` }),
+  ).toHaveAttribute("aria-current", "page");
 }
 
 async function openProject(page: Page, name: string) {
@@ -2064,6 +2075,15 @@ test("FE-49: completed main-agent turns notify once with sound and restore the w
       };
     });
     const page = await app.firstWindow();
+    // A new install sends sessions to the Inbox only (FE-201/D3): banners
+    // are something the person switches on, as here.
+    await page.evaluate(() =>
+      (
+        window as unknown as {
+          desktop: { notifications: DesktopNotificationsApi };
+        }
+      ).desktop.notifications.set("sessions", "push"),
+    );
     await openProject(page, "Alpha");
     // Only a conversation Lanework holds notifies (FE-112): pull them in.
     await pullThroughMain(page);
@@ -2343,15 +2363,18 @@ test("FE-41: the terminal bar shows Codex's usage until each window resets, and 
     await expect(quota).toContainText("—");
 
     // Its agent view says what the goal is, where it stands, and its tokens
-    // against its budget (FE-41/D4).
-    await codexRow.click();
+    // against its budget (FE-41/D4). In a terminal, from the row's menu: the
+    // row itself opens the chat (FE-98).
+    await codexRow.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Open in terminal" }).click();
     const view = page.getByRole("region", {
       name: "Codex — Settings page cleanup",
     });
     await expect(view).toBeVisible();
-    // The goal is among the header's facts, in the window's title bar (FE-58).
+    // The goal is among the header's facts (FE-58), at the top of the page's
+    // card since FE-144.
     const goal = page
-      .locator('[data-slot="window-titlebar"]')
+      .locator('[data-slot="page-header"]')
       .getByTestId("agent-facts");
     await expect(goal).toContainText("Ship the quota bar");
     await expect(goal).toContainText("usage limit");
@@ -3142,7 +3165,12 @@ test("FE-53/FE-54: the terminal bar shows the usage of the agent on screen — C
     await expect(strip).toHaveAccessibleName(
       "Claude usage: 5h 11% used, weekly 23% used",
     );
-    await expect(strip).toHaveText(/^11%resets (\S+ )?at \d{1,2}:\d{2}/);
+    // As drawn: the reading's off-screen copy, kept for its width, is not
+    // text anybody sees, and "resets" is held to it by a no-break space.
+    await expect(strip).toHaveText(
+      /^11%\s+resets\s+(\S+\s+)?at\s+\d{1,2}:\d{2}/,
+      { useInnerText: true },
+    );
     // In the terminal bar, not in the rail's footer beside Codex.
     await expect(page.getByTestId("claude-quota")).toHaveCount(1);
     await expect(page.locator("aside").getByTestId("claude-quota")).toHaveCount(
@@ -3179,21 +3207,24 @@ test("FE-53/FE-54: the terminal bar shows the usage of the agent on screen — C
     await expect(strip).toHaveAccessibleName(
       "Claude usage: 5h 17% used, weekly 23% used",
     );
-    // The open panel's header carries the same strip.
+    // The panel open, the strip stays where it was: one, in the bar under
+    // the page's card, not in the panel's header (FE-144).
     await page.getByRole("button", { name: "Terminal", exact: true }).click();
     const panel = page.getByRole("region", { name: "Terminal" });
-    await expect(panel.getByTestId("claude-quota")).toHaveAccessibleName(
+    await expect(panel).toBeVisible();
+    await expect(panel.getByTestId("claude-quota")).toHaveCount(0);
+    await expect(strip).toHaveAccessibleName(
       "Claude usage: 5h 17% used, weekly 23% used",
     );
     // A Codex agent on screen swaps the strip for Codex's usage (FE-54)…
     await startAgent(page, "Codex");
-    await expect(panel.getByTestId("codex-quota")).toHaveAccessibleName(
+    await expect(codex).toHaveAccessibleName(
       "Codex usage: 5h 6% used, weekly 1% used",
     );
     await expect(strip).toHaveCount(0);
     // …back to the Claude agent, Claude's again…
     await page.goBack();
-    await expect(panel.getByTestId("claude-quota")).toBeVisible();
+    await expect(strip).toBeVisible();
     await expect(codex).toHaveCount(0);
     // …and with no agent on screen and a shell tab, none.
     await page
@@ -3334,7 +3365,7 @@ test("FE-53: refresh asks main through IPC, spins while it waits, and an error k
     await expect(weekly).toContainText("Resets in 4d 6h");
     await expect(page.getByTestId("claude-usage-error")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(strip).toHaveText("3%resets now");
+    await expect(strip).toHaveText("3% resets now", { useInnerText: true });
 
     // A failed refresh: main answers the last snapshot with `error`.
     await strip.click();

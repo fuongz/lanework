@@ -14,6 +14,7 @@
     "package": "bun run build && node scripts/electron-builder.mjs --dev --dir --config electron-builder.package.yml",
     "dist": "bun run build && node scripts/electron-builder.mjs --notarize",
     "test": "playwright test --project=production",
+    "test:load": "out=$(playwright test --list 2>&1); code=$?; if [ $code -ne 0 ] || echo \"$out\" | grep -qE '^ *([A-Za-z]*Error|Error:)'; then echo \"$out\"; echo 'test:load: a spec file failed to load' >&2; exit 1; fi; echo \"$out\" | tail -1",
     "test:unit": "node scripts/test-unit.mjs",
     "test:dev": "playwright test --project=development",
     "test:packaged": "playwright test --project=packaged",

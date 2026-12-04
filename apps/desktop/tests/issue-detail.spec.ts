@@ -161,11 +161,10 @@ test("the title stays in view as row two while the issue scrolls", async () => {
     const page = await app.firstWindow();
     await openIssue(page);
     const title = page.getByLabel("Card title");
-    // The issue's header is in the window's title bar (FE-58), so the scroll
-    // area starts at the top of the page's card: the title sticks there.
-    const pane = await page.locator("main").first().boundingBox();
-    if (!pane) throw new Error("no issue pane");
-    const below = pane.y;
+    const initialY = (await title.boundingBox())?.y;
+    const size = () => title.evaluate((el) => getComputedStyle(el).fontSize);
+    const initialSize = await size();
+    if (initialY === undefined) throw new Error("no issue title");
 
     await page
       .getByText("Paragraph 60 of a long description.")
@@ -177,21 +176,19 @@ test("the title stays in view as row two while the issue scrolls", async () => {
     // …and the title is still there, stuck at the top of the card.
     await expect(title).toBeInViewport();
     const stuck = (await title.boundingBox())?.y ?? -1;
-    expect(stuck).toBeGreaterThanOrEqual(below - 1);
-    expect(stuck).toBeLessThan(below + 12);
-    // Smaller while it is stuck, over frosted glass rather than a flat fill.
-    const size = () => title.evaluate((el) => getComputedStyle(el).fontSize);
-    await expect.poll(size).toBe("15px");
+    expect(Math.abs(stuck - initialY)).toBeLessThan(12);
+    // The redesigned title keeps its size as it sticks over frosted glass.
+    await expect.poll(size).toBe(initialSize);
     expect(
       await title.evaluate(
         (el) => getComputedStyle(el.parentElement as Element).backdropFilter,
       ),
     ).toContain("blur");
-    // Back at the top it is the page's title again, full size.
+    // Scroll back and check the title keeps its original size.
     await page
       .getByText("Paragraph 1 of a long description.", { exact: true })
       .scrollIntoViewIfNeeded();
-    await expect.poll(size).toBe("20px");
+    await expect.poll(size).toBe(initialSize);
   } finally {
     await app.close();
     await plane.close();
@@ -211,6 +208,7 @@ test("the issue page carries the card's labels, people, files and sub-issues", a
   });
   try {
     const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1600, height: 900 });
     const errors = await openIssue(page);
 
     // The breadcrumb names the project and the card, in that order.
@@ -231,7 +229,7 @@ test("the issue page carries the card's labels, people, files and sub-issues", a
     // Sub-issues, with the fraction counted off the lane ROLES rather than a
     // lane called "Done".
     await expect(
-      page.getByRole("button", { name: "Sub-issues" }),
+      page.getByRole("button", { name: "Sub-issues 1/2" }),
     ).toBeVisible();
     await expect(page.getByText("1/2")).toBeVisible();
     await expect(
@@ -344,6 +342,7 @@ test("following, starring, assigning and labelling all reach the board", async (
   });
   try {
     const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1600, height: 900 });
     const errors = await openIssue(page);
     const read = () => plane.readCard("ws-cloud-project", "c-parent");
 
@@ -391,7 +390,7 @@ test("following, starring, assigning and labelling all reach the board", async (
 
     // Add a label from the board's own vocabulary.
     await page.getByRole("button", { name: "Add label" }).click();
-    await page.getByRole("menuitem", { name: "Feature" }).click();
+    await page.getByRole("option", { name: "Feature" }).click();
     await page.keyboard.press("Escape");
     await expect.poll(() => read()?.tags).toEqual(["bug", "feature"]);
 
@@ -440,11 +439,13 @@ test("a checkpoint shows where the agent stopped and copies the resume command",
     });
     await expect(block).toBeVisible();
     await expect(block.getByText("Claude Code stopped here")).toBeVisible();
+    await expect(block.getByText("Wire the settings switch")).toBeVisible();
+    await block.getByRole("button", { name: "Details" }).click();
     await expect(
       block.getByText("fuongz-m1.local", { exact: false }),
     ).toBeVisible();
-    await expect(block.getByText("Wire the settings switch")).toBeVisible();
-    await expect(block.getByText(/from Claude Code/)).toBeVisible();
+    await expect(block.getByText("Next step from")).toBeVisible();
+    await expect(block.getByText(/^Claude Code,/)).toBeVisible();
     await expect(block.getByText("refs/lanework/wip/FE-11")).toBeVisible();
 
     await block.getByRole("button", { name: "Copy resume for Codex" }).click();

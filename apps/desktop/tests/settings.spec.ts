@@ -17,7 +17,16 @@ import {
 
 /** An enrolled install talking to a stub, so every test starts past the gate. */
 async function open(
-  options: { owner?: boolean; claudeSettings?: unknown; profile?: string } = {},
+  options: {
+    owner?: boolean;
+    claudeSettings?: unknown;
+    profile?: string;
+    /**
+     * CLIs that read as installed. A harness that is not installed is off, and
+     * an off harness shows only its card, with none of the hook rows.
+     */
+    installed?: ("claude" | "codex")[];
+  } = {},
 ): Promise<{
   app: ElectronApplication;
   page: Page;
@@ -38,9 +47,23 @@ async function open(
       JSON.stringify(options.claudeSettings),
     );
   }
+  // Without a `LANEWORK_<AGENT>_BIN` a test run reads the agent as not
+  // installed; a stand-in that answers `--version` makes it installed.
+  const standIns: Record<string, string> = {};
+  for (const agent of options.installed ?? []) {
+    await mkdir(join(profile, "bin"), { recursive: true });
+    const file = join(profile, "bin", `${agent}-stand-in.sh`);
+    await writeFile(file, `#!/bin/sh\necho "${agent} 1.0.0"\n`, {
+      mode: 0o755,
+    });
+    standIns[`LANEWORK_${agent.toUpperCase()}_BIN`] = file;
+  }
   const app = await electron.launch({
     args: [process.cwd()],
-    env: launchEnv({ profile, home, apiUrl: plane.origin }),
+    env: {
+      ...launchEnv({ profile, home, apiUrl: plane.origin }),
+      ...standIns,
+    },
   });
   const page = await app.firstWindow();
   // ⚠️ Wait for the first load to settle before any test navigates. A `goto`
@@ -70,7 +93,7 @@ async function open(
 test("settings is a full window, and every section deep-links", async () => {
   const { page, cleanup } = await open();
   try {
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: /^Settings/ }).click();
 
     // Bare /settings lands on Account by name, not on whichever section is
     // first — reordering the nav must not move where this goes.
@@ -87,7 +110,7 @@ test("settings is a full window, and every section deep-links", async () => {
     ).toBeVisible();
 
     await page.getByRole("link", { name: "Appearance", exact: true }).click();
-    await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
 
     // A reload straight onto a section is the real test of the route split.
     await page.goto("app://lanework/settings/about");
@@ -97,7 +120,12 @@ test("settings is a full window, and every section deep-links", async () => {
     await expect(
       page.getByRole("link", { name: "About", exact: true }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(page.getByText("0.1.0", { exact: true })).toBeVisible();
+    // The Version row reads `v<package version>`, plus a build suffix when run
+    // from source. Read from package.json so a release bump moves nothing here.
+    const { version } = JSON.parse(
+      await readFile(join(process.cwd(), "package.json"), "utf8"),
+    ) as { version: string };
+    await expect(page.getByText(`v${version}`)).toBeVisible();
 
     await page.getByRole("link", { name: "Back to app" }).click();
     await expect(
@@ -116,7 +144,7 @@ test("search filters both the sidebar and the page", async () => {
     const nav = page.getByRole("navigation", { name: "Settings sections" });
 
     await expect(nav.getByRole("link", { name: "Account" })).toBeVisible();
-    await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
 
     // A word that exists only under Account: the sidebar narrows to it, and the
     // open page — which has no match — says so instead of going blank.
@@ -131,7 +159,7 @@ test("search filters both the sidebar and the page", async () => {
 
     await search.fill("theme");
     await expect(nav.getByRole("link", { name: "Appearance" })).toBeVisible();
-    await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
   } finally {
     await cleanup();
   }
@@ -151,7 +179,14 @@ test("the account page shows what the API gives a machine, and no secret", async
     await expect(
       page.getByText("test@example.test", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("test-user", { exact: true })).toBeVisible();
+    // The ids are no longer printed: each one sits behind a copy button
+    // beside its value.
+    await expect(
+      page.getByRole("button", { name: "Copy account ID" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Copy machine ID" }),
+    ).toBeVisible();
     await expect(page.getByText("test-machine").first()).toBeVisible();
 
     const body = (await page.locator("body").textContent()) ?? "";
@@ -170,7 +205,11 @@ test("a control plane that sends no owner still gives a usable account page", as
     await expect(
       page.getByRole("heading", { name: "Account", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("test-user", { exact: true })).toBeVisible();
+    // The name and email read "—"; the account id stays reachable behind its
+    // copy button.
+    await expect(
+      page.getByRole("button", { name: "Copy account ID" }),
+    ).toBeVisible();
     await expect(page.getByText("Test Person")).toBeHidden();
     // Sign-out still works, which is the part that would matter most.
     await expect(
@@ -221,28 +260,34 @@ test("appearance switches the window between light, dark and the system", async 
   const { app, page, cleanup } = await open();
   try {
     await page.goto("app://lanework/settings/appearance");
-    const group = page.getByRole("radiogroup", { name: "Theme" });
+    const group = page.getByRole("group", { name: "Theme" });
     const html = page.locator("html");
     const themeSource = () =>
       app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
 
     // The whole chain in one pass: renderer → IPC → nativeTheme → the resolved
     // answer coming back → the `.dark` class the tokens hang off.
-    await group.getByRole("radio", { name: "Dark" }).click();
+    await group.getByRole("button", { name: "Dark" }).click();
     await expect(html).toHaveClass(/dark/);
     expect(await themeSource()).toBe("dark");
     // The chosen card is the one marked, so the page shows its own state.
-    // A native radio carries this as a property, not an aria attribute.
-    await expect(group.getByRole("radio", { name: "Dark" })).toBeChecked();
-    await expect(group.getByRole("radio", { name: "Light" })).not.toBeChecked();
+    // Each card is a toggle button: the pressed one is the chosen one.
+    await expect(group.getByRole("button", { name: "Dark" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(group.getByRole("button", { name: "Light" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
 
-    await group.getByRole("radio", { name: "Light" }).click();
+    await group.getByRole("button", { name: "Light" }).click();
     await expect(html).not.toHaveClass(/dark/);
     expect(await themeSource()).toBe("light");
 
     // Survives a reload: the choice is a persisted preference, not a state the
     // window happened to be left in.
-    await group.getByRole("radio", { name: "Dark" }).click();
+    await group.getByRole("button", { name: "Dark" }).click();
     await expect(html).toHaveClass(/dark/);
     await page.reload();
     await expect(html).toHaveClass(/dark/);
@@ -251,8 +296,8 @@ test("appearance switches the window between light, dark and the system", async 
     // "System" hands the decision back to the OS, so the assertion is that we
     // stopped forcing one and that the class agrees with what main resolved.
     await page
-      .getByRole("radiogroup", { name: "Theme" })
-      .getByRole("radio", { name: "System" })
+      .getByRole("group", { name: "Theme" })
+      .getByRole("button", { name: "System" })
       .click();
     await expect.poll(themeSource).toBe("system");
     const dark = await app.evaluate(
@@ -356,8 +401,8 @@ test("settings looks the way it was reviewed", async () => {
     // kind of thing that looks fine in one theme and wrong in the other.
     await page.goto("app://lanework/settings/appearance");
     await page
-      .getByRole("radiogroup", { name: "Theme" })
-      .getByRole("radio", { name: "Dark" })
+      .getByRole("group", { name: "Theme" })
+      .getByRole("button", { name: "Dark" })
       .click();
     await expect(page.locator("html")).toHaveClass(/dark/);
     await page.screenshot({
@@ -376,7 +421,10 @@ test("Agents: the switch installs the hook and its credential, and removes only 
     model: "opus",
     hooks: { Stop: [{ hooks: [{ type: "command", command: "notify.sh" }] }] },
   };
-  const { page, profile, cleanup } = await open({ claudeSettings: theirs });
+  const { page, profile, cleanup } = await open({
+    claudeSettings: theirs,
+    installed: ["claude"],
+  });
   const settingsFile = join(profile, "claude", "settings.json");
   const secretFile = join(profile, "hook-secret");
   // `launchEnv` sets LANEWORK_HOME to <profile>/home, where the shim lives.
@@ -384,10 +432,12 @@ test("Agents: the switch installs the hook and its credential, and removes only 
   const hookConfig = join(profile, "home", "hooks", "config.json");
   const read = async () => JSON.parse(await readFile(settingsFile, "utf8"));
   try {
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: /^Settings/ }).click();
     await page.getByRole("link", { name: "Harness" }).click();
+    // Each CLI has its own page under Harness, and the hook's switch is there.
+    await page.getByRole("link", { name: /^Claude Code/ }).click();
     await expect(
-      page.getByRole("heading", { name: "Harness", exact: true }),
+      page.getByRole("heading", { name: "Claude Code", level: 1 }),
     ).toBeVisible();
 
     const main = page.getByRole("switch", {
@@ -401,8 +451,18 @@ test("Agents: the switch installs the hook and its credential, and removes only 
 
     await main.click();
     await expect(main).toBeChecked();
-    // The handoff's state is a line under the page's description now.
-    await expect(page.getByText("No checkpoint yet.")).toBeVisible();
+    // The handoff's state is a line under the Harness list's description.
+    await page
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("link", { name: "Harness" })
+      .click();
+    // ⚠️ "No checkpoint yet." on a clean machine. The hook's state folder is
+    // under the real `~/.cache/lanework`, which `LANEWORK_HOME` does not move, so
+    // a machine that has ever checkpointed shows "Last checkpoint: …" instead.
+    await expect(
+      page.getByText(/^(No checkpoint yet\.|Last checkpoint: )/),
+    ).toBeVisible();
+    await page.getByRole("link", { name: /^Claude Code/ }).click();
     const on = await read();
     expect(on.model).toBe("opus");
     const commands = on.hooks.Stop.flatMap(
@@ -464,9 +524,9 @@ test("Agents: the Codex switch installs its hook and waits for Codex's approval"
   await mkdir(codexHome, { recursive: true });
   await writeFile(hooksFile, JSON.stringify(supacode));
   await writeFile(configFile, "[features]\nhooks = true\n");
-  const { page, cleanup } = await open({ profile });
+  const { page, cleanup } = await open({ profile, installed: ["codex"] });
   try {
-    await page.goto("app://lanework/settings/agents");
+    await page.goto("app://lanework/settings/harness/codex");
     const codex = page.getByRole("switch", {
       name: "Save progress for the next agent — Codex",
     });
@@ -553,9 +613,15 @@ test("Agents: startup leaves another install's hook alone and upgrades a pre-shi
     join(profile, "codex", "hooks.json"),
     JSON.stringify(legacyCodex),
   );
-  const { page, cleanup } = await open({ profile, claudeSettings: foreign });
+  // A harness that is off keeps its hook exactly as it is, so both CLIs read as
+  // installed: otherwise startup would skip them.
+  const { page, cleanup } = await open({
+    profile,
+    claudeSettings: foreign,
+    installed: ["claude", "codex"],
+  });
   try {
-    await page.goto("app://lanework/settings/agents");
+    await page.goto("app://lanework/settings/harness/claude");
     const shim = join(profile, "home", "hooks", "lanework-checkpoint");
     await expect
       .poll(

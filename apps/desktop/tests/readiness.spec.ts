@@ -302,10 +302,10 @@ test.describe("in the app", () => {
     };
   }
 
-  /** Settings › Projects, managing the project `slug` (the open one). */
+  /** Settings › Projects › the project `slug`, which now has its own page. */
   async function openReadiness(page: Page, slug: string) {
     await page.goto(`app://lanework/w/${slug}/issues`);
-    await page.goto("app://lanework/settings/projects");
+    await page.goto(`app://lanework/settings/projects/${slug}`);
     await expect(
       page.getByRole("heading", { name: "Ready for agents" }),
     ).toBeVisible({ timeout: 15_000 });

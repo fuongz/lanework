@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,36 +72,31 @@ async function switchTo(page: Page, name: string): Promise<void> {
   ).toBeVisible();
 }
 
-/**
- * Open one project's import panel from Settings → Projects.
- *
- * ⚠️ Not the rail any more: linking a folder and sending it to the cloud is a
- * per-project act, so it lives next to the project it acts on (see
- * `ImportLocalDialog`). Every test that used to click "Local folder" in the
- * rail comes through here.
- */
-async function openImport(page: Page, project: string): Promise<void> {
+/** Open a project's own page from the Settings project list. */
+async function openProjectSettings(page: Page, name: string): Promise<void> {
   await page.goto("app://lanework/settings/projects");
+  await page.getByRole("link", { name: new RegExp(`^${name}`) }).click();
+  await expect(
+    page.getByRole("button", { name: `${name}, switch project` }),
+  ).toBeVisible();
+}
+
+async function openImport(page: Page, project: string): Promise<void> {
+  await openProjectSettings(page, project);
   await page
     .getByRole("button", { name: `Import from local into ${project}` })
     .click();
 }
 
-/**
- * Point Settings → Projects at one project, through the picker in its title
- * bar.
- *
- * ⚠️ The pages have no list of projects any more: the picker chooses which
- * one they are about, and picking there does not open it.
- */
+/** Change the project being managed without switching the open board. */
 async function pickInSettings(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name: /^Pick a project/ }).click();
+  await page.getByRole("button", { name: /, switch project$/ }).click();
   await page
     .getByRole("listbox", { name: "Projects" })
     .getByRole("option", { name })
     .click();
   await expect(
-    page.getByRole("button", { name: `Pick a project — currently ${name}` }),
+    page.getByRole("button", { name: `${name}, switch project` }),
   ).toBeVisible();
 }
 
@@ -765,18 +762,11 @@ test("opening a project shows its cloud board, and a tick carries the revision",
     await expect(
       page.getByRole("heading", { name: "Decisions" }),
     ).toBeVisible();
-    // ⚠️ A tick is a DRAFT until Save (FE-13/D7): the box shows it, the row is
-    // marked, and the header offers to save — but nothing has been sent.
     const sent = plane.boardPreconditions.length;
-    await page.getByRole("checkbox").first().click();
-    await expect(page.getByRole("checkbox").first()).toBeChecked();
-    await expect(page.getByText("Not saved yet:")).toHaveCount(1);
-    const save = page.getByRole("button", { name: "Save change" });
-    await expect(save).toBeVisible();
-    expect(plane.boardPreconditions.length).toBe(sent);
-    // ⚠️ The unsaved marker's screen-reader text must not make the WINDOW
-    // scrollable — it once sat outside every positioned box, and the whole app
-    // slid up under a grey band.
+    const tick = page.getByRole("checkbox", { name: /Keep the draft/ });
+    await tick.click();
+    await expect(tick).toBeChecked();
+    // Checklist controls must stay inside the scrolling issue pane.
     expect(
       await page.evaluate(() => {
         const root = (
@@ -789,43 +779,30 @@ test("opening a project shows its cloud board, and a tick carries the revision",
         return root.scrollHeight - root.clientHeight;
       }),
     ).toBeLessThanOrEqual(0);
-    await save.click();
     await expect
-      .poll(() => plane.boardPreconditions)
-      .toEqual(expect.arrayContaining(["4"]));
-    // ⚠️ ONE write for the whole draft — the card's activity once got a line
-    // per box.
-    expect(plane.boardPreconditions.length).toBe(sent + 1);
-    await expect(page.getByRole("checkbox").first()).toBeChecked();
-    await expect(save).toHaveCount(0);
+      .poll(() => plane.boardPreconditions.slice(sent))
+      .toEqual(["4"]);
+    await expect
+      .poll(
+        () =>
+          plane.readCard("ws-cloud-project", "card-1")?.checklist?.[0]?.checked,
+      )
+      .toBe(true);
 
-    // A lost race shows both sides instead of "try again" — sent with ⌘S.
+    // A stale revision is refused and the persisted tick stays in place.
     plane.setChecklistConflict(true);
-    await page.getByRole("checkbox").first().click();
-    await page.keyboard.press("ControlOrMeta+s");
-    // The heading of the both-sides panel; the notice island says it too.
+    await tick.click();
     await expect(
-      page.getByRole("heading", { name: "Someone else changed this card" }),
+      page.getByText("Someone else changed this card", { exact: true }),
     ).toBeVisible();
+    await expect(tick).toBeChecked();
     plane.setChecklistConflict(false);
 
-    // The refused untick is still a draft, so leaving asks before dropping it.
-    await page
-      .getByRole("link", { name: "Cloud project", exact: true })
-      .click();
-    const leave = page.getByRole("alertdialog", { name: "Discard changes?" });
-    await expect(leave).toBeVisible();
-    await leave.getByRole("button", { name: "Discard" }).click();
-
-    // A move is one request, and the list files the row under where it went:
-    // the card's Status moves it, and the list groups by lane (FE-75).
-    // ⚠️ The card's breadcrumb names the PROJECT, not "Issues" — it reads
-    // "Cloud project › FE-01", the way the design draws it. The sidebar's own
-    // Issues link carries a count in its accessible name, so it is not an exact
-    // match for "Issues" either.
-    await page.getByRole("link", { name: /Cache the composer input/ }).click();
+    // The properties panel floats above the issue at this window width.
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
     await page.getByRole("combobox", { name: "Status" }).click();
     await page.getByRole("option", { name: "In Progress" }).click();
+    await page.keyboard.press("Escape");
     await expect(
       page
         .getByRole("region", { name: "In Progress" })
@@ -847,7 +824,9 @@ test("opening a project shows its cloud board, and a tick carries the revision",
     await expect(island.getByRole("button", { name: "Dismiss" })).toHaveCount(
       0,
     );
-    await expect(page.getByText(/Cache the composer/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Cache the composer input/ }),
+    ).toBeVisible();
 
     expect(errors).toEqual([]);
   } finally {
@@ -1338,17 +1317,13 @@ test("the project menu shows the agents running in each project", async () => {
     // A Claude in a terminal tab, started through the terminal surface: the
     // rail's "New conversation" opens a chat now (FE-98), and a fresh chat
     // has no engine until its first send.
-    const started = await page.evaluate(
+    const { id: terminalId } = await page.evaluate(
       (project) =>
-        (globalThis as unknown as { desktop: DesktopApi }).desktop.terminal
-          .spawn(project, 80, 24, "claude")
-          .then(
-            () => "started",
-            (error: Error) => error.message,
-          ),
+        (
+          globalThis as unknown as { desktop: DesktopApi }
+        ).desktop.terminal.spawn(project, 80, 24, "claude"),
       "ws-lanework",
     );
-    expect(started).toBe("started");
 
     // From ANOTHER project, the menu still says what Lanework has running —
     // and says nothing about a project with no agent.
@@ -1381,12 +1356,24 @@ test("the project menu shows the agents running in each project", async () => {
     await expect(order().first()).toHaveAccessibleName(/^Lanework/);
     await sortBy("Name");
     await page.keyboard.press("Escape");
-    await page.keyboard.press(
-      process.platform === "darwin" ? "Meta+1" : "Control+1",
-    );
+    await switchTo(page, "Lanework");
+    await page.keyboard.press("Alt+ControlOrMeta+1");
+    await expect(page).toHaveURL(/\/w\/cloud-project\//);
     await expect(
       page.getByRole("button", { name: /^Switch project/ }),
     ).toHaveAccessibleName("Switch project — currently Cloud project");
+
+    await expect(
+      page.getByRole("button", { name: /^Refresh board — Live/ }),
+    ).toBeVisible();
+    // Finish the stand-in session before reopening the same profile.
+    await page.evaluate(
+      (id) =>
+        (
+          globalThis as unknown as { desktop: DesktopApi }
+        ).desktop.terminal.kill(id),
+      terminalId,
+    );
 
     // The order is kept: a restart opens the switcher still sorted by name.
     await app.close();
@@ -1401,7 +1388,11 @@ test("the project menu shows the agents running in each project", async () => {
     });
     try {
       const next = await again.firstWindow();
-      await next.getByRole("button", { name: /^Switch project/ }).click();
+      const switcher = next.getByRole("button", {
+        name: "Switch project — currently Cloud project",
+      });
+      await expect(switcher).toBeVisible();
+      await switcher.click();
       await expect(
         next
           .getByRole("listbox", { name: "Projects" })
@@ -1423,7 +1414,7 @@ test("the project menu shows the agents running in each project", async () => {
   }
 });
 
-test("projects are put in order from the switcher, and ⌘1 follows it (FE-32)", async () => {
+test("projects are put in order from the switcher, and ⌥⌘1 follows it (FE-32)", async () => {
   const plane = await startStubPlane({ projects });
   for (const id of ["ws-lanework", "ws-cloud-project"])
     plane.setBoard(id, {
@@ -1488,13 +1479,13 @@ test("projects are put in order from the switcher, and ⌘1 follows it (FE-32)",
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await page.keyboard.press("Escape");
 
-    // The switcher lists them in that order, and ⌘1 is the new first one.
+    // The switcher lists them in that order, and ⌥⌘1 is the new first one.
     await page.goto("app://lanework/w/lanework/issues");
     await expect(
       page.getByRole("button", { name: "Switch project — currently Lanework" }),
     ).toBeVisible();
     expect(await menuOrder(page)).toEqual(["Cloud project", "Lanework"]);
-    await page.keyboard.press("Meta+1");
+    await page.keyboard.press("Alt+ControlOrMeta+1");
     await expect(
       page.getByRole("button", {
         name: "Switch project — currently Cloud project",
@@ -1561,7 +1552,9 @@ test("an issue is written on its own page, and the board mints its key", async (
     // comma in it. `normalizeTag` turns spaces into hyphens and leaves commas
     // alone, so a field that took the whole string would have made `ui,-electron`.
     await page.getByRole("button", { name: "Add label" }).click();
-    await page.getByRole("textbox", { name: "New label" }).fill("ui, electron");
+    await page
+      .getByRole("combobox", { name: "Search or create a label" })
+      .fill("ui, electron");
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Remove ui" })).toBeVisible();
@@ -1591,6 +1584,7 @@ test("an issue is written on its own page, and the board mints its key", async (
     await expect(
       page.getByText("Written on the page, not in a one-line field."),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
     await expect(
       page.getByRole("combobox", { name: "Priority" }),
     ).toContainText("High");
@@ -1605,6 +1599,8 @@ test("an issue is written on its own page, and the board mints its key", async (
     await expect(
       page.getByRole("button", { name: "Remove electron" }),
     ).toBeVisible();
+
+    await page.keyboard.press("Escape");
 
     // And Cancel leaves a draft behind rather than writing it.
     await page.keyboard.press("ControlOrMeta+n");
@@ -1661,16 +1657,17 @@ test("the description is a markdown editor: lists continue, ⌘↵ saves, Escape
     await page
       .getByRole("textbox", { name: "Issue title" })
       .fill("Saved by ⌘↵");
+    await page.getByRole("combobox", { name: "Category" }).click();
+    await page.getByRole("option", { name: "Frontend" }).click();
     await page.getByRole("textbox", { name: "Description" }).click();
     await page.keyboard.type("Written and filed without leaving the keyboard.");
     await page.keyboard.press("ControlOrMeta+Enter");
 
-    // No category, so the card has no key to be opened by — the list is where
-    // it is reachable, and that is where the composer sends it.
-    await expect(page.getByText("No issue selected")).toBeVisible();
+    // The shortcut opens the saved issue and adds it to the list.
     await expect(
       page.getByRole("listitem").filter({ hasText: "Saved by ⌘↵" }),
     ).toBeVisible();
+    await expect(page.getByLabel("Card title")).toHaveValue("Saved by ⌘↵");
 
     expect(errors).toEqual([]);
   } finally {
@@ -1707,7 +1704,7 @@ test("labels are picked from the board's vocabulary, and free text still lands",
 
     // A label the board has named is picked, and the chip says its NAME.
     await page.getByRole("button", { name: "Add label" }).click();
-    await page.getByRole("menuitem", { name: "UI Polish" }).click();
+    await page.getByRole("option", { name: "UI Polish" }).click();
     await expect(
       page.getByRole("button", { name: "Remove UI Polish" }),
     ).toBeVisible();
@@ -1719,7 +1716,9 @@ test("labels are picked from the board's vocabulary, and free text still lands",
     // ⚠️ The chip carries what the BOARD will store, not what was typed: a
     // comma ends a tag, which is how people type a list, and `normalizeTag` is
     // the same mirror the main process compares against.
-    const field = page.getByRole("textbox", { name: "New label" });
+    const field = page.getByRole("combobox", {
+      name: "Search or create a label",
+    });
     await field.click();
     await page.keyboard.type("Electron App,");
     await page.keyboard.press("Enter");
@@ -1946,6 +1945,7 @@ test("issues read as list and detail: j/k move, Properties folds away, /board la
   });
   try {
     const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1600, height: 900 });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await switchTo(page, "Cloud project");
@@ -2262,12 +2262,37 @@ test("a project name becomes a slug the service will accept", () => {
   expect(slugify("日本語")).toMatch(/^project-[a-z0-9]{6}$/);
 });
 
+function cloudCreationEnv(profile: string, home: string, apiUrl: string) {
+  const repo = join(profile, "repo");
+  mkdirSync(repo);
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync(
+    "git",
+    ["remote", "add", "origin", "https://github.com/example/cloud-board.git"],
+    { cwd: repo },
+  );
+  return {
+    ...launchEnv({ profile, home, apiUrl }),
+    LANEWORK_TEST_FOLDERS: repo,
+  };
+}
+
+async function chooseCloudDestination(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Add folders/ }).click();
+  await page
+    .getByRole("combobox", { name: "Where this project lives" })
+    .click();
+  await page
+    .getByRole("option", { name: /^Link github.com\/example\/cloud-board/ })
+    .click();
+}
+
 test("a project can be created from the app, and opens straight away", async () => {
   const plane = await startStubPlane({ projects });
   const profile = await mkdtemp(join(tmpdir(), "lanew-create-"));
   const home = join(profile, "home");
   await seedCredential(home, plane.origin);
-  const env = launchEnv({ profile, home, apiUrl: plane.origin });
+  const env = cloudCreationEnv(profile, home, plane.origin);
   let app = await electron.launch({ args: [process.cwd()], env });
   try {
     let page = await app.firstWindow();
@@ -2279,6 +2304,7 @@ test("a project can be created from the app, and opens straight away", async () 
     // not lead with a text input.
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByLabel("New project name").fill("Dự án của tôi");
+    await chooseCloudDestination(page);
     await page.getByRole("button", { name: "Create project" }).click();
 
     // ⚠️ Created AND opened: the new project is the active one, without a
@@ -2289,7 +2315,9 @@ test("a project can be created from the app, and opens straight away", async () 
       }),
     ).toBeVisible();
     // The slug this app minted is what the service was asked for.
-    expect(plane.calls).toContain("POST /v1/sync/state/workspace");
+    await expect
+      .poll(() => plane.calls)
+      .toContain("POST /v1/sync/state/workspace");
 
     // And it is remembered, which is what makes "created" different from
     // "showing on screen".
@@ -2361,15 +2389,14 @@ test("a project is created from the folders a person picked, primary first", asy
       }),
     ).toBeVisible();
 
-    // ⚠️ The projects page names the PRIMARY, and the panel names the rest. A
-    // folder chosen at creation that never appears again is one the app forgot.
-    await openImport(page, "Repo Project");
-    await expect(page.getByText("Also in this project")).toBeVisible();
-    await expect(page.getByText(repo, { exact: true })).toBeVisible();
+    // Settings names the primary and the folder editor lists all saved paths.
+    await openProjectSettings(page, "Repo Project");
+    await page
+      .getByRole("button", { name: "Source folders for Repo Project" })
+      .click();
+    await expect(rows.first()).toContainText(extra);
+    await expect(rows.filter({ hasText: repo })).toBeVisible();
     await page.keyboard.press("Escape");
-    // The selected-project section names the primary and counts the rest:
-    // "<extra> + 1 more" (FE-14). There is no list of projects under it any
-    // more to say it twice.
     await expect(page.getByText(`${extra} + 1 more`)).toHaveCount(1);
 
     // And the link survives a relaunch, which is what makes it a link rather
@@ -2381,7 +2408,7 @@ test("a project is created from the folders a person picked, primary first", asy
     await page
       .getByRole("button", { name: /^Switch project/ })
       .waitFor({ state: "visible", timeout: 15_000 });
-    await page.goto("app://lanework/settings/projects");
+    await openProjectSettings(page, "Repo Project");
     await expect(page.getByText(`${extra} + 1 more`)).toHaveCount(1);
 
     expect(errors).toEqual([]);
@@ -2412,13 +2439,10 @@ test("projects are managed from settings: folders changed, deleted, created", as
       .getByRole("button", { name: /^Switch project/ })
       .waitFor({ state: "visible", timeout: 15_000 });
 
-    await page.goto("app://lanework/settings/projects");
+    await openProjectSettings(page, "Cloud project");
     await expect(
       page.getByRole("heading", { name: "General", exact: true }),
     ).toBeVisible();
-    // Any project on the ACCOUNT, not just the one that is open — picked in
-    // the title bar for the page below (FE-14).
-    await pickInSettings(page, "Cloud project");
     // It has no folder on this machine yet, and the page says so.
     await expect(page.getByText("No folder on this machine")).toHaveCount(1);
 
@@ -2455,13 +2479,16 @@ test("projects are managed from settings: folders changed, deleted, created", as
 
     // And a project can be created from here too, with the same dialog: the
     // picker's New project, which then picks it.
-    await page.getByRole("button", { name: /^Pick a project/ }).click();
+    await openProjectSettings(page, "Cloud project");
+    await page
+      .getByRole("button", { name: "Cloud project, switch project" })
+      .click();
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByLabel("New project name").fill("From Settings");
     await page.getByRole("button", { name: "Create project" }).click();
     await expect(
       page.getByRole("button", {
-        name: "Pick a project — currently From Settings",
+        name: "From Settings, switch project",
       }),
     ).toBeVisible();
 
@@ -2505,8 +2532,7 @@ test("a project with no cloud id says why it cannot be renamed or deleted", asyn
       .getByRole("button", { name: /^Switch project/ })
       .waitFor({ state: "visible", timeout: 15_000 });
 
-    await page.goto("app://lanework/settings/projects");
-    await pickInSettings(page, "Legacy project");
+    await openProjectSettings(page, "Legacy project");
     const remove = page.getByRole("button", { name: "Delete Legacy project" });
     await expect(remove).toBeDisabled();
     await expect(remove).toHaveAttribute("title", /no cloud id/i);
@@ -2558,11 +2584,10 @@ test("every issue is removed from settings, once the key is typed", async () => 
     // board read, and the dialog would rightly say "every issue" instead of a
     // count it never saw.
     await page.getByRole("link", { name: /^Settings/ }).click();
-    // Settings → Project → General: the project's own page (it was
-    // "Projects" before Settings was regrouped).
+    // The Projects link opens the active project's own settings.
     await page
       .getByRole("navigation", { name: "Settings sections" })
-      .getByRole("link", { name: "General" })
+      .getByRole("link", { name: "Projects" })
       .click();
     await page
       .getByRole("button", { name: "Remove all issues in Cloud project" })
@@ -2599,7 +2624,7 @@ test("every issue is removed from settings, once the key is typed", async () => 
     // ⚠️ A service older than the route answers 404, and the page says what
     // that means rather than "not found" about a board that is right there.
     plane.setPurgeMissing(true);
-    await page.goto("app://lanework/settings/projects");
+    await openProjectSettings(page, "Cloud project");
     await page
       .getByRole("button", { name: "Remove all issues in Cloud project" })
       .click();
@@ -2642,8 +2667,7 @@ test("a project is renamed from settings, and its key does not move", async () =
     // not move the selection — the whole reason main answers with `load()`.
     await switchTo(page, "Lanework");
 
-    await page.goto("app://lanework/settings/projects");
-    await pickInSettings(page, "Cloud project");
+    await openProjectSettings(page, "Cloud project");
     await page.getByRole("button", { name: "Rename Cloud project" }).click();
 
     // The field arrives holding the current name — a rename is an edit, not an
@@ -2715,7 +2739,7 @@ test("a taken key and an old service are told apart, and the name is kept", asyn
   const profile = await mkdtemp(join(tmpdir(), "lanew-create-fail-"));
   const home = join(profile, "home");
   await seedCredential(home, plane.origin);
-  const env = launchEnv({ profile, home, apiUrl: plane.origin });
+  const env = cloudCreationEnv(profile, home, plane.origin);
   const app = await electron.launch({ args: [process.cwd()], env });
   try {
     const page = await app.firstWindow();
@@ -2724,6 +2748,7 @@ test("a taken key and an old service are told apart, and the name is kept", asyn
     await page.getByRole("button", { name: /^Switch project/ }).click();
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByLabel("New project name").fill("Cloud Project");
+    await chooseCloudDestination(page);
     await page.getByRole("button", { name: "Create project" }).click();
     await expect(page.getByText(/already uses the key/)).toBeVisible();
     // ⚠️ The typed name survives the refusal: "that key is taken" is an
@@ -2805,10 +2830,10 @@ test("a linked folder is migrated to the cloud from here, then handed over", asy
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.getByText(/Sent — 4 imported/)).toBeVisible();
 
-    // The lanes went first, with the tag cap, and every card arrived with its
-    // checklist and the repo-relative ref the CLI would have sent.
+    // The six lanes, including Review, went first with the tag cap. Every
+    // card arrived with its checklist and repo-relative ref.
     expect(plane.pushedConfig).toEqual({
-      columns: 5,
+      columns: 6,
       categories: 5,
       tagMax: 3,
     });
@@ -3192,7 +3217,7 @@ test("a filter is the service's, and ⌘K opens a card that is not loaded", asyn
     ).toBeVisible();
     await page.keyboard.press("Meta+k");
     await page
-      .getByPlaceholder("Jump to a card, a project, or a command…")
+      .getByRole("textbox", { name: "Search and commands" })
       .fill("FE-297");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/issues\/FE-297/);
@@ -3262,9 +3287,7 @@ test("⌘K finds a card that is not loaded, asking the service once per pause", 
 
     const mark = plane.calls.length;
     await page.keyboard.press("Meta+k");
-    const field = page.getByPlaceholder(
-      "Jump to a card, a project, or a command…",
-    );
+    const field = page.getByRole("textbox", { name: "Search and commands" });
     // Typed faster than the debounce: one pause, one request.
     await field.pressSequentially("zebra mig", { delay: 30 });
     const option = page.getByRole("option", { name: /Zebra migration plan/ });
@@ -3303,7 +3326,7 @@ test("a search the service cannot answer keeps the loaded matches, and says so",
     await expect(page.getByText("Card number 2")).toBeVisible();
     await page.keyboard.press("Meta+k");
     await page
-      .getByPlaceholder("Jump to a card, a project, or a command…")
+      .getByRole("textbox", { name: "Search and commands" })
       .fill("card number 2");
     await expect(page.getByText("Showing loaded cards only")).toBeVisible();
     await expect(

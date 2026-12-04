@@ -20,6 +20,7 @@ import {
   type ElectronApplication,
   _electron as electron,
   expect,
+  type Locator,
   type Page,
   test,
 } from "@playwright/test";
@@ -49,11 +50,11 @@ import {
 } from "./auth-fixtures";
 
 /**
- * The window's title bar (FE-58). An agent's header — its name, facts, Model,
- * Tasks, Stop — is drawn there, outside the page's region, so a locator for
- * any of it starts here.
+ * The page's header (FE-58): an agent's name, facts, Model, Tasks, Stop. Once
+ * portalled into the window's title bar, it heads the page's own card since
+ * FE-144, and the title bar holds the session tabs.
  */
-const titlebar = (page: Page) => page.locator('[data-slot="window-titlebar"]');
+const titlebar = (page: Page) => page.locator('[data-slot="page-header"]');
 
 /** A card's row in the Issues list (FE-75), found by its title. */
 const issueRow = (page: Page, title: string) =>
@@ -64,6 +65,14 @@ const issueRow = (page: Page, title: string) =>
  * opens its chat (FE-62/D3). Not "Open new … session", a nameless agent's.
  */
 const CONVERSATION_ROW = /^(Resume|Open) “/;
+
+/**
+ * A Sessions row's dot under its icon: a pty or the chat's engine runs its
+ * conversation, or a turn is open in it. The row's native tooltip that said
+ * "running" or "working" is a hover card of its model and usage now, so
+ * the dot is what says it.
+ */
+const liveDot = (row: Locator) => row.locator(".ring-sidebar");
 
 /**
  * Close the turn `seedBackgroundTasks` leaves open on `CLAUDE_BG_ID`, as
@@ -267,8 +276,9 @@ test("⌘` opens a terminal in the project's folder, and hiding it folds it into
   const app = await boot(profile, home, plane.origin);
   try {
     const page = await app.firstWindow();
-    // The View menu toggles on ⌘` and starts one on ⌘T — each with the key
-    // FE-19/D6 first picked (⌃`, ⌃⇧`) kept as a hidden second one.
+    // The View menu toggles on ⌘` (with ⌃`, the key FE-19/D6 first picked,
+    // kept as a hidden second one) and starts one on ⌃⇧` only: ⌘T is the
+    // page's, a new session tab (FE-144).
     const accelerators = await app.evaluate(({ Menu }) => {
       const item = (id: string) =>
         Menu.getApplicationMenu()?.getMenuItemById(id);
@@ -285,9 +295,9 @@ test("⌘` opens a terminal in the project's folder, and hiding it folds it into
       toggle: "CommandOrControl+`",
       ctrl: "Ctrl+`",
       ctrlHidden: true,
-      add: "CommandOrControl+T",
-      addCtrl: "Ctrl+Shift+`",
-      addCtrlHidden: true,
+      add: "Ctrl+Shift+`",
+      addCtrl: undefined,
+      addCtrlHidden: false,
     });
     // ⌘W is bound to nothing: in a one-window app, Close Window on it took
     // the whole app off the screen. The item stays in File, without a key.
@@ -623,7 +633,7 @@ test("the Sessions + opens a new conversation, and a new agent opens in the main
     await menu(app, "terminal-toggle");
     await expect(tabs(page)).toHaveCount(1);
     await panel(page).getByRole("button", { name: "New terminal" }).click();
-    await expect(page.getByRole("menuitem")).toHaveText([/^Terminal\s*⌘T$/]);
+    await expect(page.getByRole("menuitem")).toHaveText([/^Terminal\s*⌃⇧`$/]);
     await page.keyboard.press("Escape");
 
     // The Sessions group has a folder to run in, so it shows — with its +,
@@ -767,10 +777,8 @@ test("a running agent keeps ONE row as its CLI moves between conversations (FE-3
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
     // One Sessions group now (FE-98): what was Running is told by a row's
-    // tooltip, which says "running" (or "working", mid-turn) while a pty has
-    // its conversation.
+    // dot, there while a pty has its conversation.
     const group = sessions(page);
-    const live = /\n(Claude|Codex), (running|working)/;
     const type = async (region: string, line: string) => {
       await page
         .getByRole("region", { name: region })
@@ -798,7 +806,7 @@ test("a running agent keeps ONE row as its CLI moves between conversations (FE-3
       name: "Open “Respond to hello”",
     });
     await expect(hello).toHaveCount(1);
-    await expect(hello).toHaveAttribute("title", live);
+    await expect(liveDot(hello)).toHaveCount(1);
     await expect(
       group.getByRole("button", { name: "Open new Codex session" }),
     ).toHaveCount(0);
@@ -820,7 +828,7 @@ test("a running agent keeps ONE row as its CLI moves between conversations (FE-3
       name: claudeRowName("Read readme"),
     });
     await expect(readme).toHaveCount(1);
-    await expect(readme).toHaveAttribute("title", live);
+    await expect(liveDot(readme)).toHaveCount(1);
 
     // `/clear`: the agent is on an empty conversation now, and the one it
     // left is a transcript — no longer running.
@@ -829,12 +837,12 @@ test("a running agent keeps ONE row as its CLI moves between conversations (FE-3
       group.getByRole("button", { name: "Open new Claude session" }),
     ).toBeVisible();
     await expect(readme).toHaveCount(1);
-    await expect(readme).not.toHaveAttribute("title", live);
+    await expect(liveDot(readme)).toHaveCount(0);
 
     // `/resume` back to it: ONE row again, running — though nothing was
     // written to its transcript.
     await type("Claude — New Claude session", "/resume");
-    await expect(readme).toHaveAttribute("title", live);
+    await expect(liveDot(readme)).toHaveCount(1);
     await expect(
       group.getByRole("button", { name: "Open new Claude session" }),
     ).toHaveCount(0);
@@ -895,12 +903,11 @@ test("an Agents row resumes its conversation in the main view, which outlives le
     await switchTo(page, "Alpha");
     // The seeded conversations are on the rail once pulled (FE-112).
     await pullSessions(page);
-    // One Sessions group (FE-98): a row whose conversation a pty runs says
-    // "running" (or "working") in its tooltip, where it used to move to a
-    // Running group. Both CLIs' rows open the chat; a terminal is the row's
-    // context menu's (FE-62).
+    // One Sessions group (FE-98): a row whose conversation a pty runs has a
+    // dot under its icon, where it used to move to a Running group. Both
+    // CLIs' rows open the chat; a terminal is the row's context menu's
+    // (FE-62).
     const group = sessions(page);
-    const live = /\n(Claude|Codex), (running|working)/;
     const claudeRow = group.getByRole("button", {
       name: claudeRowName("Flaky login test"),
     });
@@ -910,8 +917,8 @@ test("an Agents row resumes its conversation in the main view, which outlives le
     await expect(
       group.getByRole("button", { name: CONVERSATION_ROW }),
     ).toHaveCount(2);
-    await expect(claudeRow).not.toHaveAttribute("title", live);
-    await expect(codexRow).not.toHaveAttribute("title", live);
+    await expect(liveDot(claudeRow)).toHaveCount(0);
+    await expect(liveDot(codexRow)).toHaveCount(0);
 
     await resumeClaudeInTerminal(page, "Flaky login test");
     const claude = page.getByRole("region", {
@@ -922,8 +929,8 @@ test("an Agents row resumes its conversation in the main view, which outlives le
     );
     await expect(claudeRow).toHaveAttribute("aria-current", "page");
     // Running now, and only it.
-    await expect(claudeRow).toHaveAttribute("title", live);
-    await expect(codexRow).not.toHaveAttribute("title", live);
+    await expect(liveDot(claudeRow)).toHaveCount(1);
+    await expect(liveDot(codexRow)).toHaveCount(0);
     const first = page.url();
 
     // The terminal panel is its own: no agent tab in it, and a shell opened
@@ -954,7 +961,7 @@ test("an Agents row resumes its conversation in the main view, which outlives le
     );
 
     // A running row has Stop in its context menu.
-    await expect(codexRow).toHaveAttribute("title", live);
+    await expect(liveDot(codexRow)).toHaveCount(1);
     await codexRow.click({ button: "right" });
     await expect(page.getByRole("menuitem", { name: "Stop" })).toBeVisible();
     // FE-57/D4: a running conversation cannot be deleted — off in the menu,
@@ -1000,8 +1007,8 @@ test("an Agents row resumes its conversation in the main view, which outlives le
     await codexRow.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Stop" }).click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    await expect(codexRow).not.toHaveAttribute("title", live);
-    await expect(claudeRow).toHaveAttribute("title", live);
+    await expect(liveDot(codexRow)).toHaveCount(0);
+    await expect(liveDot(claudeRow)).toHaveCount(1);
     await codexRow.click({ button: "right" });
     await expect(page.getByRole("menuitem", { name: "Pin" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Stop" })).toHaveCount(0);
@@ -1058,7 +1065,7 @@ test("an Agents row resumes its conversation in the main view, which outlives le
     await expect(again).toHaveCount(0);
     await expect(page).toHaveURL(/\/issues/);
     await expect(claudeRow).not.toHaveAttribute("aria-current", "page");
-    await expect(claudeRow).not.toHaveAttribute("title", live);
+    await expect(liveDot(claudeRow)).toHaveCount(0);
 
     // Another project has no conversations and no folder: no group at all.
     await switchTo(page, "Beta");
@@ -1097,11 +1104,11 @@ test("an Agents row is renamed and pinned from its context menu, and spins while
     await switchTo(page, "Alpha");
     await pullSessions(page);
     // One Sessions group (FE-98): a pinned row leads it, with a pin mark,
-    // rather than moving to a Pinned group. Claude's row is told from Codex's
-    // by its tooltip.
+    // rather than moving to a Pinned group. Claude's row is the one that is
+    // not Codex's "Settings page cleanup": its own name changes below.
     const rows = () =>
       sessions(page).getByRole("button", { name: CONVERSATION_ROW });
-    const claude = () => rows().and(page.getByTitle(/\nClaude, /));
+    const claude = () => rows().filter({ hasNotText: "Settings page cleanup" });
     const pinMark = () => claude().getByLabel("Pinned");
     await expect(claude()).toHaveAccessibleName(
       claudeRowName("Flaky login test"),
@@ -1207,10 +1214,11 @@ test("FE-57: an Agents row's transcript is deleted for good from its context men
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
     await pullSessions(page);
-    // Both CLIs' rows read "Open “…”" now (FE-98); the tooltip says which.
+    // Both CLIs' rows read "Open “…”" now (FE-98): each is found by its
+    // conversation's title.
     const rows = sessions(page).getByRole("button", { name: CONVERSATION_ROW });
-    const claude = rows.and(page.getByTitle(/\nClaude, /));
-    const codex = rows.and(page.getByTitle(/\nCodex, /));
+    const claude = rows.filter({ hasText: "Flaky login test" });
+    const codex = rows.filter({ hasText: "Settings page cleanup" });
     await expect(claude).toHaveAccessibleName(
       claudeRowName("Flaky login test"),
     );
@@ -1407,7 +1415,27 @@ test("a conversation's sub-agents sit under its row — folded until one works (
     await expect(fold).toHaveAttribute("title", "3 sub-agents");
 
     // One just spawned: listed once it writes, going — and a fourth folds
-    // the oldest away (D4).
+    // the oldest away (D4). Its conversation calls it first, as Claude does:
+    // since FE-112 the row is read from the store, which takes in a
+    // conversation's sub-agents when its own transcript moves or works.
+    await appendFile(
+      join(claudeDir, `${CLAUDE_ID}.jsonl`),
+      line({ type: "user", message: { content: "Probe it" } }) +
+        line({
+          type: "assistant",
+          message: {
+            stop_reason: "tool_use",
+            content: [
+              {
+                type: "tool_use",
+                id: "toolu_fresh",
+                name: "Agent",
+                input: { description: "Fresh probe", subagent_type: "Explore" },
+              },
+            ],
+          },
+        }),
+    );
     await writeFile(
       join(subagents, "agent-fresh.meta.json"),
       JSON.stringify({ agentType: "Explore", description: "Fresh probe" }),
@@ -1653,15 +1681,25 @@ test("FE-38: an agent's view shows its conversation's numbers and Claude's recap
     await switchTo(page, "Alpha");
     await pullSessions(page);
 
-    // A row's tooltip has its cost and context once it is hovered — read
-    // then, and not before (FE-38/D5).
+    // A row's hover card has its context once it is hovered — read then, and
+    // not before (FE-38/D5). It took the place of the row's tooltip.
     const codexRow = page.getByRole("button", {
       name: claudeRowName("Settings page cleanup"),
     });
-    await expect(codexRow).toHaveAttribute("title", /\nCodex, /);
-    await expect(codexRow).not.toHaveAttribute("title", /context/);
-    await codexRow.hover();
-    await expect(codexRow).toHaveAttribute("title", /\ncontext 88k \(34%\)$/);
+    const card = page.locator('[data-slot="preview-card-content"]');
+    await expect(card).toHaveCount(0);
+    // ⚠️ Hovered again until it opens: the rail lists again after the Pull,
+    // and a hover that lands on a row being redrawn is not seen.
+    await expect(async () => {
+      await page.mouse.move(0, 0);
+      await codexRow.hover();
+      await expect(card).toContainText("Settings page cleanup", {
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 15_000 });
+    await expect(card).toContainText(/34%\s*88k \//);
+    // Off the row again, so the card does not cover what comes next.
+    await page.mouse.move(0, 0);
 
     await resumeClaudeInTerminal(page, "Flaky login test");
     const claude = page.getByRole("region", {
@@ -2173,8 +2211,12 @@ test("the panel opens tall, and at the height it was dragged to — after a hide
     await switchTo(page, "Alpha");
     await menu(app, "terminal-toggle");
     await expect(tabs(page)).toHaveCount(1);
-    // The first time: 40% of the column, not the 96px minimum.
-    const column = await page.evaluate(() => window.innerHeight);
+    // The first time: 40% of the column, not the 96px minimum. The column is
+    // the page's card, the page and the panel in it: under the session tabs
+    // since FE-144, so no longer the window's whole height.
+    const column =
+      (await page.locator('[id="lanework:terminal"]').boundingBox())?.height ??
+      0;
     const opened = await height(page);
     expect(opened / column).toBeGreaterThan(0.36);
     expect(opened / column).toBeLessThan(0.44);
@@ -2512,6 +2554,41 @@ function handCard(
   };
 }
 
+/**
+ * A stand-in `codex app-server` for a card's chat (FE-173): it answers the
+ * engine's requests (`initialize`, `thread/start` naming the conversation,
+ * `turn/start`) and does nothing with the turn.
+ */
+async function codexAppServer(dir: string) {
+  const file = join(dir, "codex-app-server-stand-in.cjs");
+  await writeFile(
+    file,
+    `#!${process.execPath}
+const results = {
+  "thread/start": { thread: { id: "01a0e5e8-3b95-7df3-a823-0000000000fe" } },
+  "turn/start": { turn: { id: "turn-1" } },
+};
+let buffer = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  let at;
+  while ((at = buffer.indexOf("\\n")) >= 0) {
+    const line = buffer.slice(0, at);
+    buffer = buffer.slice(at + 1);
+    let message;
+    try { message = JSON.parse(line); } catch { continue; }
+    if (typeof message.id !== "number" || !message.method) continue;
+    const result = results[message.method] ?? {};
+    process.stdout.write(JSON.stringify({ id: message.id, result }) + "\\n");
+  }
+});
+`,
+    { mode: 0o755 },
+  );
+  return file;
+}
+
 async function bootHanding(cards: StubCard[]) {
   const plane = await startStubPlane({ projects: handProjects });
   plane.setBoard(handBoardId, {
@@ -2528,7 +2605,8 @@ async function bootHanding(cards: StubCard[]) {
   const app = await boot(profile, home, plane.origin, {
     LANEWORK_TERMINAL_AGENTS: "claude,codex",
     LANEWORK_CLAUDE_BIN: await standIn(profile, "claude", "arg[%s]"),
-    LANEWORK_CODEX_BIN: await standIn(profile, "codex", "arg[%s]"),
+    // A card's agent is a chat now (FE-173): Codex's runs an app-server.
+    LANEWORK_CODEX_BIN: await codexAppServer(profile),
   });
   const page = await app.firstWindow();
   await switchTo(page, "Alpha");
@@ -2545,6 +2623,18 @@ const toBoard = (page: Page) =>
     .getByRole("navigation", { name: "Project" })
     .getByRole("link", { name: /^Issues/ })
     .click();
+/**
+ * The trust question a card's agent asks first in a folder its CLI does not
+ * trust yet (FE-173): answered without trusting, since Lanework never
+ * trusts a folder by itself (FE-77/D3).
+ */
+async function startUntrusted(page: Page, agent: "Claude" | "Codex") {
+  const ask = page.getByRole("alertdialog", {
+    name: `Trust this folder for ${agent}?`,
+  });
+  await ask.getByRole("button", { name: "Start without trusting" }).click();
+  await expect(ask).toHaveCount(0);
+}
 const checklistWrites = (calls: string[], card: string) =>
   calls.filter(
     (call) => call === `PUT /v1/boards/${handBoardId}/items/${card}/checklist`,
@@ -2581,18 +2671,23 @@ test("FE-34: a settled card starts its agent at once; an open one is approved as
     await page.keyboard.press("Escape");
     await page.goto(issues);
 
-    // Settled: the header's menu starts Claude straight away, no question.
+    // Settled: the header's menu starts Claude straight away, no question
+    // about the card. It opens a chat now (FE-173), its brief the first
+    // message; only the folder's trust is asked first.
     await expect(handRow(page, "FE-41")).toHaveCount(1);
     await expect(handRow(page, "FE-42")).toHaveCount(1);
     await handRow(page, "FE-41").getByRole("link").click();
-    await page.getByRole("button", { name: "Assign to agent" }).click();
-    // (Codex's two theme marks carry their own `<title>` text.)
+    // "Assign to agent", or "Assign" in a narrow issue pane.
+    await page.getByRole("button", { name: /^Assign( to agent)?$/ }).click();
+    // (Codex's two theme marks carry their own `<title>` text.) The
+    // autonomy levels under them are radio items.
     await expect(page.getByRole("menuitem")).toHaveText([/Claude$/, /Codex$/]);
     await page.getByRole("menuitem", { name: "Claude" }).click();
-    const claude = agentView(page, "Claude").locator(".xterm-rows");
-    await expect(claude).toContainText("arg[claude]");
-    await expect(claude).toContainText("arg[--session-id]");
-    await expect(claude).toContainText(`arg[Work lanework card FE-41 on board`);
+    await startUntrusted(page, "Claude");
+    await expect(page).toHaveURL(/\/agents\/chat\//);
+    await expect(agentView(page, "Claude")).toContainText(
+      `Work lanework card FE-41 on board ${handBoardId} end to end.`,
+    );
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     expect(checklistWrites(plane.calls, "card-41")).toEqual([]);
     // D2: the agent is on the card now.
@@ -2604,6 +2699,7 @@ test("FE-34: a settled card starts its agent at once; an open one is approved as
     await toBoard(page);
     await handRow(page, "FE-42").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Assign to Claude" }).click();
+    await startUntrusted(page, "Claude");
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("Hand FE-42 to Claude?");
     await expect(dialog.locator("[data-pick]")).toHaveText([
@@ -2621,13 +2717,14 @@ test("FE-34: a settled card starts its agent at once; an open one is approved as
     // only then does Codex start, briefed to work the card.
     await handRow(page, "FE-42").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Assign to Codex" }).click();
+    await startUntrusted(page, "Codex");
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Approve and start" })
       .click();
-    const codex = agentView(page, "Codex").locator(".xterm-rows");
-    await expect(codex).toContainText("arg[codex]");
-    await expect(codex).toContainText(`arg[Work lanework card FE-42 on board`);
+    await expect(agentView(page, "Codex")).toContainText(
+      `Work lanework card FE-42 on board ${handBoardId} end to end.`,
+    );
     expect(checklistWrites(plane.calls, "card-42")).toHaveLength(1);
     const approved = plane.readCard(handBoardId, "card-42");
     expect(
@@ -2647,6 +2744,24 @@ test("FE-34: a settled card starts its agent at once; an open one is approved as
     expect(approved?.assignees?.agents).toEqual(["codex"]);
 
     // D8: a card whose agent is still running is opened, not handed out again.
+    // Its chat keeps no tab, so the agent here is one in a terminal, started
+    // for the card through the terminal surface (what the menu used to do),
+    // and the page reloaded to list it, as entering the project does.
+    expect(
+      await page.evaluate(
+        (ws) =>
+          (
+            window as unknown as { desktop: { terminal: DesktopTerminalApi } }
+          ).desktop.terminal
+            .spawn(ws, 120, 36, "claude", undefined, {
+              card: "FE-41",
+              mode: "work",
+            })
+            .then(() => "started"),
+        handBoardId,
+      ),
+    ).toBe("started");
+    await page.reload();
     await toBoard(page);
     await handRow(page, "FE-41").click({ button: "right" });
     await expect(
@@ -2675,15 +2790,17 @@ test("FE-34: a group with no recommendation can only be reviewed in session — 
   try {
     await handRow(page, "FE-43").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Assign to Claude" }).click();
+    await startUntrusted(page, "Claude");
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("entry has no recommended option");
     await expect(
       dialog.getByRole("button", { name: "Approve and start" }),
     ).toHaveCount(0);
     await dialog.getByRole("button", { name: "Review in session" }).click();
-    await expect(
-      agentView(page, "Claude").locator(".xterm-rows"),
-    ).toContainText("arg[Review lanework card FE-43 on board");
+    // A chat now (FE-173), the review brief its first message.
+    await expect(agentView(page, "Claude")).toContainText(
+      `Review lanework card FE-43 on board ${handBoardId} with me first`,
+    );
     // Nothing was approved for the person.
     expect(checklistWrites(plane.calls, "card-43")).toEqual([]);
 
@@ -2836,17 +2953,20 @@ test("folded, the window gets a title bar and the rail shows each agent as an ic
       expect(box?.x ?? 0).toBeGreaterThanOrEqual(56);
     };
     await below(page.getByRole("heading", { level: 1 }).first());
-    await rail.getByRole("link", { name: "Changes", exact: true }).click();
-    await below(
-      page
-        .locator(".window-titlebar-slot")
-        .getByText("Changes", { exact: true }),
-    );
-    await rail.getByRole("link", { name: "History", exact: true }).click();
+    // Changes and History are the two views of Commits now, its one link.
+    await rail.getByRole("link", { name: "Commits", exact: true }).click();
+    await below(page.getByRole("heading", { level: 1, name: "Changes" }));
+    await page
+      .getByRole("group", { name: "Commits" })
+      .getByRole("button", { name: "History" })
+      .click();
     await below(page.getByPlaceholder(/Search commits/));
-    // Pull requests are a tab of Issues now (FE-75).
-    await rail.getByRole("link", { name: "Issues", exact: true }).click();
-    await page.getByRole("button", { name: "Pull requests" }).click();
+    // Pull requests are a tab of Inbox now (FE-203).
+    await rail.getByRole("link", { name: "Inbox", exact: true }).click();
+    await page
+      .getByRole("group", { name: "Show" })
+      .getByRole("button", { name: "Pull requests" })
+      .click();
     await below(page.getByRole("heading", { level: 2 }).first());
     await page.screenshot({
       path: "../../.agents/artifacts/test-results/mini-agents.png",

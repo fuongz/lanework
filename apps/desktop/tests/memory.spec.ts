@@ -342,13 +342,17 @@ async function switchTo(page: Page, name: string) {
   ).toBeVisible();
 }
 
-/** Settings › <section>, opened from the app's Settings link (FE-51). */
+/**
+ * Settings › <section>. Memory and Instructions are out of the Settings nav
+ * for now (settings-catalog.ts) while their routes still answer, so the page
+ * is opened by its address, from inside Settings.
+ */
 async function openSettings(page: Page, section: string) {
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page
-    .getByRole("navigation", { name: "Settings sections" })
-    .getByRole("link", { name: section, exact: true })
-    .click();
+  await page.getByRole("link", { name: /^Settings/ }).click();
+  await expect(
+    page.getByRole("navigation", { name: "Settings sections" }),
+  ).toBeVisible();
+  await page.goto(`app://lanework/settings/${section.toLowerCase()}`);
 }
 
 /** The project Settings › Memory/Instructions shows (FE-51/D3). */

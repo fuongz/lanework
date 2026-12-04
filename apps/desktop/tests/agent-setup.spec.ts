@@ -698,7 +698,7 @@ test.describe("in the app", () => {
     { id: "ws-beta", slug: "beta", name: "Beta", path: null, baseBranch: null },
   ];
 
-  test("Settings › Projects shows the setup: every group, dimmed entries, a command opened, no secret", async () => {
+  test("Settings › MCP shows a project's servers: dimmed entries with the reason, no folder, no secret", async () => {
     const plane = await startStubPlane({ projects });
     for (const project of projects)
       plane.setBoard(project.id as string, {
@@ -737,11 +737,22 @@ test.describe("in the app", () => {
     if (previous === undefined) delete process.env.LANEWORK_HOME;
     else process.env.LANEWORK_HOME = previous;
 
+    // A harness that is not installed is turned off, and the MCP page lists no
+    // servers for a turned-off harness: Claude Code and Codex read as installed.
+    const standIns: Record<string, string> = {};
+    for (const agent of ["claude", "codex"]) {
+      const file = join(profile, `${agent}-stand-in.sh`);
+      await writeFile(file, `#!/bin/sh\necho "${agent} 9.9.9"\n`, {
+        mode: 0o755,
+      });
+      standIns[`LANEWORK_${agent.toUpperCase()}_BIN`] = file;
+    }
     const app = await electron.launch({
       args: [process.cwd()],
       env: {
         ...launchEnv({ profile, home, apiUrl: plane.origin }),
         LANEWORK_TEST_AGENT_HOME: agentHome,
+        ...standIns,
       },
     });
     try {
@@ -751,76 +762,43 @@ test.describe("in the app", () => {
       await page
         .getByRole("button", { name: /^Switch project/ })
         .waitFor({ state: "visible", timeout: 15_000 });
-      await page.goto("app://lanework/settings/projects");
-      await page.getByRole("button", { name: "Select Alpha" }).click();
-
-      const section = page.getByRole("region", { name: "Agent setup" });
-      for (const group of [
-        "MCP servers",
-        "Commands",
-        "Hooks",
-        "Permissions",
-        "Plugins",
-      ])
-        await expect(section.getByRole("region", { name: group })).toBeVisible({
-          timeout: 15_000,
-        });
+      // The "Agent setup" section of Settings › Projects (MCP servers, Commands,
+      // Hooks, Permissions, Plugins in one place) was removed from the app. Its
+      // MCP servers live on Settings › MCP, scoped by the "Applying settings for"
+      // row, which starts on "All projects". Commands, Hooks and Plugins have
+      // no page any more, and Skills and Permissions have their own.
+      await page.goto("app://lanework/settings/mcp");
+      const scope = page.getByRole("button", {
+        name: /^Applying settings for/,
+      });
+      const pick = async (name: string) => {
+        await scope.click();
+        await page.getByRole("option", { name }).click();
+        await expect(scope).toContainText(name);
+      };
+      await pick("Alpha");
 
       // D3: a server off for this folder is dimmed, with the reason.
-      const mcp = section.getByRole("region", { name: "MCP servers" });
-      const off = mcp.locator("[data-disabled]", { hasText: "off-server" });
-      await expect(off).toBeVisible();
+      const off = page.locator("[data-disabled]", { hasText: "off-server" });
+      await expect(off).toBeVisible({ timeout: 15_000 });
       await expect(off.getByTestId("agent-setup-disabled")).toContainText(
         "disabledMcpjsonServers",
       );
       await expect(
-        mcp.locator("[data-disabled]", { hasText: "mcp.lanework.dev" }),
+        page.locator("[data-disabled]", { hasText: "mcp.lanework.dev" }),
       ).toHaveCount(0);
-      const plugins = section.getByRole("region", { name: "Plugins" });
-      await expect(
-        plugins.locator("[data-disabled]", { hasText: "quiet@market" }),
-      ).toContainText("Turned off in");
-
-      // Skills have their own page now (FE-47/D9), not a group here.
-      await expect(section.getByRole("region", { name: "Skills" })).toHaveCount(
-        0,
-      );
-
-      // D4: a command opens read-only, its body as markdown.
-      const commands = section.getByRole("region", { name: "Commands" });
-      await commands.getByRole("button", { name: "Open /ship" }).click();
-      const dialog = page.getByRole("dialog");
-      await expect(dialog.getByText("Steps.")).toBeVisible();
-      await expect(
-        dialog.getByRole("button", { name: "Reveal in Finder" }),
-      ).toBeEnabled();
-      await dialog.getByRole("button", { name: "Close" }).first().click();
-      await expect(dialog).toBeHidden();
 
       // Nothing secret anywhere on the page.
       expect(await page.content()).not.toContain(SECRET);
 
-      // D5: Lanework's checkpoint hook is marked and leads to Settings › Harness.
-      const hooks = section.getByRole("region", { name: "Hooks" });
-      await expect(
-        hooks.getByText("Lanework checkpoint").first(),
-      ).toBeVisible();
-
       // V3: a project with no folder here says so with ui/empty.
-      await page.getByRole("button", { name: "Select Beta" }).click();
+      await pick("Beta");
       await expect(
-        section.locator('[data-slot="empty"]', { hasText: "No folder linked" }),
+        page.locator('[data-slot="empty"]', {
+          hasText: "no folder on this machine",
+        }),
       ).toBeVisible();
-      await expect(
-        section.getByRole("region", { name: "Commands" }),
-      ).toHaveCount(0);
-
-      await page.getByRole("button", { name: "Select Alpha" }).click();
-      await hooks
-        .getByRole("button", { name: /Settings › Harness/ })
-        .first()
-        .click();
-      await expect.poll(() => page.url()).toContain("/settings/harness");
+      await expect(page.locator("[data-disabled]")).toHaveCount(0);
       expect(errors).toEqual([]);
     } finally {
       await app.close();

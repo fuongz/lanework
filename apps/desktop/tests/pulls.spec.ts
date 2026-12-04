@@ -815,15 +815,19 @@ test("the renderer learns who is signed in, and nothing more", async () => {
           .desktop.git,
       ).sort(),
     );
-    // Every read and write is keyed by the project's slug. None takes an
-    // `owner/repo`, so none can be pointed at a repo the renderer names.
+    // Account status is redacted. Repository operations use the project slug;
+    // main resolves the configured repository and checks comment node IDs.
     expect(surface).toEqual([
       "account",
       "activity",
+      "branches",
+      "changeBase",
       "check",
       "comment",
       "commitDiff",
       "commits",
+      "deleteComment",
+      "editComment",
       "fileText",
       // The repo's GitHub issues, beside its pull requests (FE-75).
       "issue",
@@ -832,6 +836,7 @@ test("the renderer learns who is signed in, and nothing more", async () => {
       "onAccountChange",
       "pull",
       "pulls",
+      "react",
       "repo",
       "review",
       "selectRepo",
@@ -918,8 +923,10 @@ test("opens a diff, folds unchanged lines, and scrolls", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json")).toBeVisible({
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
     // Rendered by `@pierre/diffs` inside an open shadow root. Playwright
@@ -966,7 +973,9 @@ test("opens a diff, folds unchanged lines, and scrolls", async () => {
 
     // The last file is only reachable by scrolling. That proves the list
     // virtualizes rather than rendering every line of every file.
-    await expect(page.getByText("README.md")).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByRole("button", { name: "Collapse README.md" }),
+    ).toBeInViewport({ timeout: 15_000 });
   } finally {
     await cleanup();
   }
@@ -977,7 +986,7 @@ test("folds a file shut and opens it again", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
     await expect(page.getByText('"@types/node": "^22.1.0",')).toBeVisible({
       timeout: 15_000,
     });
@@ -989,10 +998,11 @@ test("folds a file shut and opens it again", async () => {
     await fold.click();
 
     // The header stays; the diff under it goes.
-    await expect(page.getByText("package.json")).toBeVisible();
+    const expand = page.getByRole("button", { name: "Expand package.json" });
+    await expect(expand).toBeVisible();
     await expect(page.getByText('"@types/node": "^22.1.0",')).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Expand package.json" }).click();
+    await expand.click();
     await expect(page.getByText('"@types/node": "^22.1.0",')).toBeVisible();
   } finally {
     await cleanup();
@@ -1004,8 +1014,10 @@ test("starts the file list flush against the header", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json")).toBeVisible({
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
@@ -1033,7 +1045,7 @@ test("names a file by its type, and by its folder apart from its name", async ()
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
     const header = page.getByRole("button", {
       name: "Collapse src/lib/utils.ts",
     });
@@ -1081,7 +1093,7 @@ test("hands over the file path, once you point at the file", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
     const header = page.getByRole("button", {
       name: "Collapse src/lib/utils.ts",
     });
@@ -1139,8 +1151,10 @@ test("puts the changed files in a tree, and jumps the diff to the one you pick",
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json")).toBeVisible({
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
@@ -1168,26 +1182,24 @@ test("puts the changed files in a tree, and jumps the diff to the one you pick",
   }
 });
 
-test("the header names the branches as badges, not as text with an arrow in it", async () => {
+test("the diff header shows both branches as separate breadcrumb segments", async () => {
   const { page, cleanup } = await open();
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json").first()).toBeVisible({
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
-    // Both branches are on screen, each as its own element, so the long
-    // one can truncate on its own.
-    await expect(
-      page.getByTitle("dependabot/npm_and_yarn/types/node-22.1.0"),
-    ).toBeVisible();
-    await expect(page.getByTitle("main")).toBeVisible();
-
-    // The arrow between them is an icon, not a typed "→". A text arrow
-    // takes the font's baseline, not the icon metrics the row aligns to.
-    await expect(page.getByText("→")).toHaveCount(0);
+    const branches = page.getByRole("navigation", { name: "Branches" });
+    const head = "dependabot/npm_and_yarn/types/node-22.1.0";
+    await expect(branches.getByTitle(head)).toBeVisible();
+    await expect(branches.getByTitle("main")).toBeVisible();
+    await expect(branches.getByText("›", { exact: true })).toBeVisible();
+    await expect(branches.getByText("→", { exact: true })).toHaveCount(0);
   } finally {
     await cleanup();
   }
@@ -1198,27 +1210,27 @@ test("the files panel starts under the title row, not beside it", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
     const panel = page.getByRole("complementary", { name: "Files changed" });
     await expect(panel).toBeVisible({ timeout: 15_000 });
 
-    // The tree starts below the title row. Beside the title it would cut
-    // short the header that describes the whole pull request.
     const panelBox = await panel.boundingBox();
-    const listBox = await page.getByTestId("list").boundingBox();
-    const header = await page.getByRole("tab", { name: "Code" }).boundingBox();
-    if (panelBox === null || listBox === null || header === null)
+    const title = await page
+      .getByRole("heading", {
+        name: "chore(deps): bump @types/node",
+        exact: true,
+      })
+      .boundingBox();
+    const tabs = await page
+      .getByRole("tablist", { name: "Pull request" })
+      .boundingBox();
+    if (panelBox === null || title === null || tabs === null)
       throw new Error("no box");
 
-    // The title row is the window's title bar, above the whole card, so
-    // the tree starts at the card's top: level with the list, and below the
-    // row the tab control sits in.
-    expect(Math.abs(panelBox.y - listBox.y)).toBeLessThanOrEqual(1);
-    expect(panelBox.y).toBeGreaterThan(header.y + header.height);
-    // It runs the full height of the diff beside it: a column of the
-    // detail pane, not a box inside the diff. It stops at the review footer,
-    // which spans both, because approving is about the pull request, not the
-    // file on screen.
+    // The title and tabs span the detail pane. The tree starts below them
+    // and runs the full height of the diff beside it.
+    expect(panelBox.y).toBeGreaterThan(title.y + title.height);
+    expect(panelBox.y).toBeGreaterThanOrEqual(tabs.y + tabs.height - 1);
     const diffBox = await page.getByTestId("diff").boundingBox();
     if (diffBox === null) throw new Error("no diff box");
     expect(Math.round(panelBox.y)).toBe(Math.round(diffBox.y));
@@ -1234,26 +1246,26 @@ test("the files panel starts under the title row, not beside it", async () => {
   }
 });
 
-test("the summary has no file tree beside it", async () => {
+test("the overview has no file tree beside it", async () => {
   const { page, cleanup } = await open();
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
     const panel = page.getByRole("complementary", { name: "Files changed" });
     await expect(panel).toBeVisible({ timeout: 15_000 });
 
     // A tree beside a description navigates nothing. The row with the
     // commit picker goes with it: both describe a diff.
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     await expect(panel).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Hide file tree" }),
     ).toHaveCount(0);
 
-    // The choice survives the trip. Hiding the panel to draw the summary
+    // The choice survives the trip. Hiding the panel to draw the overview
     // must not be recorded as "they closed the file tree".
-    await page.getByRole("tab", { name: "Code" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
     await expect(panel).toBeVisible();
   } finally {
     await cleanup();
@@ -1267,10 +1279,11 @@ test("one commit can be reviewed on its own, and the whole pull request again", 
       (call) => flag(call, "--json") === "commits",
     ).length;
   try {
-    await gotoPulls(page);
-    await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json").first()).toBeVisible({
+    // A direct link bypasses Overview, which also needs the commits for its activity.
+    await page.goto(`app://lanework/w/${SLUG}/inbox/pulls/7?view=code`);
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
@@ -1285,11 +1298,15 @@ test("one commit can be reviewed on its own, and the whole pull request again", 
     expect(await commitListReads()).toBe(0);
 
     await picker.click();
-    await page.getByText("Commits", { exact: true }).hover();
+    await page.getByRole("menuitem", { name: /^Commits/ }).hover();
     await expect(
-      page.getByText("docs: note the bump in the changelog"),
+      page.getByRole("menuitem", {
+        name: /docs: note the bump in the changelog/,
+      }),
     ).toBeVisible({ timeout: 15_000 });
-    await page.getByText("docs: note the bump in the changelog").click();
+    await page
+      .getByRole("menuitem", { name: /docs: note the bump in the changelog/ })
+      .click();
 
     // The diff is now that commit's, and only that commit's. The pull
     // request touches four files; this commit touches one.
@@ -1321,7 +1338,7 @@ test("one commit can be reviewed on its own, and the whole pull request again", 
     );
 
     await picker.click();
-    await page.getByText("All PR changes").click();
+    await page.getByRole("menuitem", { name: /^All PR changes/ }).click();
     await expect(page.getByText('"@types/node": "^22.1.0",')).toBeVisible({
       timeout: 15_000,
     });
@@ -1333,51 +1350,52 @@ test("one commit can be reviewed on its own, and the whole pull request again", 
   }
 });
 
-test("summary and code are two tabs, and the tab is in the URL", async () => {
+test("Overview and Files changed have distinct URLs and browser history", async () => {
   const { page, cleanup } = await open();
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await expect(page.getByText("Description")).toBeVisible({
-      timeout: 15_000,
+    const description = page.getByRole("button", {
+      name: "Description",
+      exact: true,
     });
+    await expect(description).toBeVisible({ timeout: 15_000 });
 
-    // Summary is the landing tab, spelled by absence: a `view` in a link
-    // means somebody went to the code.
-    const summary = page.getByRole("tab", { name: "Summary" });
-    await expect(summary).toHaveAttribute("aria-selected", "true");
+    const overview = page.getByRole("tab", { name: "Overview", exact: true });
+    const files = page.getByRole("tab", { name: /^Files changed/ });
+    await expect(overview).toHaveAttribute("aria-selected", "true");
     expect(page.url()).not.toContain("view=");
 
-    const code = page.getByRole("tab", { name: "Code" });
-    await code.click();
-    await expect(code).toHaveAttribute("aria-selected", "true");
+    await files.click();
+    await expect(files).toHaveAttribute("aria-selected", "true");
     expect(page.url()).toContain("view=code");
-    await expect(page.getByText("package.json").first()).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible();
 
-    await summary.click();
-    await expect(summary).toHaveAttribute("aria-selected", "true");
+    await overview.click();
+    await expect(overview).toHaveAttribute("aria-selected", "true");
     expect(page.url()).not.toContain("view=");
 
-    // The summary is about the pull request, so it carries the facts the
-    // header stopped carrying: the branches, and the description.
-    await expect(page.getByText("Description")).toBeVisible();
-    // `exact`: the merge box's "No conflicts with base branch" also says it.
-    await expect(page.getByText("Branch", { exact: true })).toBeVisible();
-
-    // The branch row is on the summary, so the diff's second row, the one
-    // with the commit picker, is gone here.
+    await expect(description).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Show file tree" }),
-    ).toHaveCount(0);
+      page.getByText("wants to merge into", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTitle("main", { exact: true })).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Hide file tree" }),
+      page.getByTitle("dependabot/npm_and_yarn/types/node-22.1.0", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Show|Hide) file tree$/ }),
     ).toHaveCount(0);
 
-    // Back returns to the diff rather than leaving the pull request. That
-    // is why the tab lives in the URL and not in a `useState`.
     await page.goBack();
-    await expect(code).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByText("package.json").first()).toBeVisible();
+    await expect(files).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible();
   } finally {
     await cleanup();
   }
@@ -1391,12 +1409,14 @@ test("the switch between tabs keeps the list's own filters", async () => {
     // beside the diff would reset to every open pull request.
     await page.goto(`app://lanework/w/${SLUG}/issues/pulls?tab=all&status=all`);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json").first()).toBeVisible({
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     await expect(page.getByText("Description")).toBeVisible();
     expect(page.url()).toContain("tab=all");
     expect(page.url()).toContain("status=all");
@@ -1410,8 +1430,10 @@ test("the columns can be dragged, and the separator is a real one", async () => 
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json").first()).toBeVisible({
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
@@ -1445,8 +1467,10 @@ test("focus mode puts the other columns away, and gives them back", async () => 
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByText("package.json").first()).toBeVisible({
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
@@ -1484,19 +1508,19 @@ test("the files panel can be filtered by name", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Code" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
     const filter = page.getByLabel("Filter files");
     await expect(filter).toBeVisible({ timeout: 15_000 });
 
     // The count is in the placeholder. It costs no row, and it goes away
     // once somebody types, which is when "how many files" stops mattering.
-    await expect(filter).toHaveAttribute("placeholder", /\d+ files?…/);
+    await expect(filter).toHaveAttribute("placeholder", /^Filter \d+ files?…$/);
   } finally {
     await cleanup();
   }
 });
 
-test("the timeline is read for the summary, and not before", async () => {
+test("the timeline is read on Overview and reused on return", async () => {
   const { page, gh, cleanup } = await open();
   // The one read that carries the timeline: `gh pr view --json author,…`.
   const activityReads = async () =>
@@ -1506,13 +1530,15 @@ test("the timeline is read for the summary, and not before", async () => {
   try {
     // Straight to the code, as a link carrying `view=code` does: reading a
     // diff must not also read the timeline.
-    await page.goto(`app://lanework/w/${SLUG}/issues/pulls/7?view=code`);
-    await expect(page.getByText("package.json").first()).toBeVisible({
+    await page.goto(`app://lanework/w/${SLUG}/inbox/pulls/7?view=code`);
+    await expect(
+      page.getByRole("button", { name: "Collapse package.json" }),
+    ).toBeVisible({
       timeout: 15_000,
     });
     expect(await activityReads()).toBe(0);
 
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     await expect(page.getByText("opened this pull request")).toBeVisible();
     const after = await activityReads();
     expect(after).toBeGreaterThan(0);
@@ -1522,8 +1548,8 @@ test("the timeline is read for the summary, and not before", async () => {
 
     // Going back is free. The tab unmounts and remounts on every switch, so
     // a read per mount would be a request per click.
-    await page.getByRole("tab", { name: "Code" }).click();
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: /^Files changed/ }).click();
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     await expect(page.getByText("opened this pull request")).toBeVisible();
     expect(await activityReads()).toBe(after);
   } finally {
@@ -1536,7 +1562,7 @@ test("checks are counted rather than summed into a verdict", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: /^Checks/ }).click();
 
     await expect(page.getByText("typecheck")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("build")).toBeVisible();
@@ -1560,7 +1586,7 @@ test("a repository with no CI is told so in words", async () => {
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: /^Checks/ }).click();
 
     await expect(page.getByText("No CI checks")).toBeVisible({
       timeout: 15_000,
@@ -1575,7 +1601,7 @@ test("a comment is posted and read back, and a refusal leaves the draft", async 
   try {
     await gotoPulls(page);
     await page.getByText("chore(deps): bump @types/node").click();
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     const box = page.getByLabel("Leave a comment");
     await expect(box).toBeVisible({ timeout: 15_000 });
 
@@ -1633,8 +1659,7 @@ test("a merged pull request offers no verdict, but still takes a comment", async
     // `exact`, because "Needs my review" is also a button whose name
     // contains "Review".
     const verdict = page.getByRole("button", { name: "Review", exact: true });
-    // The open one still offers it. It lands on the summary, which is where
-    // the verdict sits beside the comment box.
+    // The open one still offers a review in its header.
     await expect(verdict).toBeVisible({ timeout: 15_000 });
 
     // The merged one, by its own title: each state is a distinct pull
@@ -1644,7 +1669,7 @@ test("a merged pull request offers no verdict, but still takes a comment", async
 
     // Commenting survives. "Why was this done this way" is asked about
     // merged work; only the verdict is meaningless once it has shipped.
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     await expect(page.getByLabel("Leave a comment")).toBeVisible();
   } finally {
     await cleanup();
@@ -1652,13 +1677,14 @@ test("a merged pull request offers no verdict, but still takes a comment", async
 });
 
 test("FE50 merge split buttons share methods, cancel safely and send viewed head", async () => {
+  const testInfo = test.info();
   const { page, gh, cleanup } = await open();
   try {
     await gotoPulls(page);
     await page
       .getByText("chore(deps): bump @types/node", { exact: true })
       .click();
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Choose merge method" }),
     ).toHaveCount(2);
@@ -1673,7 +1699,7 @@ test("FE50 merge split buttons share methods, cancel safely and send viewed head
       page.getByRole("button", { name: "Squash and merge", exact: true }),
     ).toHaveCount(2);
     await page.screenshot({
-      path: "../../.agents/artifacts/2026-10-09-fe50-header.png",
+      path: testInfo.outputPath("2026-10-09-fe50-header.png"),
     });
 
     await page
@@ -1698,10 +1724,12 @@ test("FE50 merge split buttons share methods, cancel safely and send viewed head
       .first()
       .click();
     await page.screenshot({
-      path: "../../.agents/artifacts/2026-10-09-fe50-merge.png",
+      path: testInfo.outputPath("2026-10-09-fe50-merge.png"),
     });
     await page.keyboard.press("Escape");
-    await page.setViewportSize({ width: 760, height: 800 });
+    // Match the Electron window's minimum width.
+    const narrowWidth = 900;
+    await page.setViewportSize({ width: narrowWidth, height: 800 });
     for (const control of [
       page.getByRole("link", { name: "Open on GitHub" }),
       page.getByRole("button", { name: "Focus the diff" }),
@@ -1712,7 +1740,7 @@ test("FE50 merge split buttons share methods, cancel safely and send viewed head
           const bounds = await control.boundingBox();
           return bounds ? bounds.x + bounds.width : Number.POSITIVE_INFINITY;
         })
-        .toBeLessThanOrEqual(760);
+        .toBeLessThanOrEqual(narrowWidth);
     }
     await page
       .getByRole("button", { name: "Rebase and merge", exact: true })
@@ -1723,7 +1751,7 @@ test("FE50 merge split buttons share methods, cancel safely and send viewed head
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await expect(page.getByRole("menu")).toBeHidden();
     await page.screenshot({
-      path: "../../.agents/artifacts/2026-10-09-fe50-narrow.png",
+      path: testInfo.outputPath("2026-10-09-fe50-narrow.png"),
     });
     await page.setViewportSize({ width: 1120, height: 800 });
     await page
@@ -1963,20 +1991,31 @@ test("FE50 guarded IPC sends each method and refuses changed head, invalid input
       .getByText("chore(deps): bump @types/node", { exact: true })
       .click();
     await page.getByRole("button", { name: "Review", exact: true }).click();
+    const verdicts = page.getByRole("radiogroup", { name: "Verdict" });
     await expect(
-      page.getByText(/does not allow approving or requesting changes/),
+      verdicts.getByText(
+        "Pull request authors can't approve their own pull requests.",
+      ),
+    ).toBeVisible();
+    await expect(
+      verdicts.getByText(
+        "Pull request authors can't request changes on their own pull requests.",
+      ),
     ).toBeVisible();
     await page
       .getByRole("textbox", { name: "Review note" })
       .fill("A note for this PR.");
     await expect(
-      page.getByRole("button", { name: "Approve", exact: true }),
+      verdicts.getByRole("radio", { name: /^Approve / }),
     ).toBeDisabled();
     await expect(
-      page.getByRole("button", { name: "Request changes", exact: true }),
+      verdicts.getByRole("radio", { name: /^Request changes / }),
     ).toBeDisabled();
+    const comment = verdicts.getByRole("radio", { name: /^Comment / });
+    await expect(comment).toBeEnabled();
+    await expect(comment).toBeChecked();
     await expect(
-      page.getByRole("button", { name: "Comment", exact: true }),
+      page.getByRole("button", { name: /^Submit review/ }),
     ).toBeEnabled();
     // Main has no guard of its own here, so GitHub's refusal is what comes
     // back, as a sentence. An approval carries no body, so no stdin.

@@ -227,7 +227,8 @@ test.describe("harness rules", () => {
 });
 
 /**
- * A Codex stand-in at 0.162.1 whose `update` moves it to 0.163.0 — or fails,
+ * A Codex stand-in at 0.170.1 (just over Lanework's floor, CLI_MINIMUMS: below
+ * it the island says "outdated", not "available") whose `update` moves it to 0.171.0 — or fails,
  * the way npm does without permission — and an enrolled, offline app around
  * it. Main asks no network and no brew in a test run.
  */
@@ -236,7 +237,7 @@ async function openWithCodex(options: { fail: boolean }) {
   const home = join(profile, "home");
   await seedCredential(home);
   const version = join(profile, "codex-version");
-  await writeFile(version, "0.162.1");
+  await writeFile(version, "0.170.1");
   const codex = join(profile, "codex-stand-in.sh");
   await writeFile(
     codex,
@@ -246,7 +247,7 @@ case "$1" in
   update) sleep 1; ${
     options.fail
       ? "echo 'npm error code EACCES' >&2; exit 243"
-      : `printf '0.163.0' > '${version}'`
+      : `printf '0.171.0' > '${version}'`
   };;
 esac
 `,
@@ -259,7 +260,7 @@ esac
       LANEWORK_TERMINAL_SHELL: "/bin/sh",
       LANEWORK_CODEX_BIN: codex,
       LANEWORK_HARNESS_METHOD_CODEX: "npm",
-      LANEWORK_HARNESS_LATEST_CODEX: "0.163.0",
+      LANEWORK_HARNESS_LATEST_CODEX: "0.171.0",
     },
   });
   const page = await app.firstWindow();
@@ -285,12 +286,12 @@ test.describe("harness island", () => {
       });
       await expect(island).toHaveAttribute("data-state", "available");
       await expect(island).toContainText("Codex");
-      await expect(island).toContainText("0.163.0");
+      await expect(island).toContainText("0.171.0");
 
       await island.hover();
       await expect(island).toHaveAttribute("data-view", "panel");
       const row = page.getByTestId("harness-row-codex");
-      await expect(row).toContainText("0.162.1");
+      await expect(row).toContainText("0.170.1");
       await row.getByRole("button", { name: "Update" }).click();
       await expect(island).toHaveAttribute("data-state", "updating");
       await expect(island).toHaveAttribute("data-state", "done", {

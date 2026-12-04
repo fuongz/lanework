@@ -219,23 +219,24 @@ test("signed in, Sync to cloud moves the local board, and a failed upload loses 
       const { projects } = (globalThis as unknown as Desktop).desktop;
       const listed = await projects.load();
       if (!listed.ok) throw new Error("read failed");
-      const snapshot = listed.snapshot;
       let error = "";
       try {
         await projects.syncToCloud(ws);
       } catch (caught) {
         error = (caught as Error).message;
       }
-      // The view is read again only once the failure is over: nothing about
-      // it should linger in this machine's own boards.
+      // Read the project and its cards again after the upload stops.
+      const after = await projects.load();
+      if (!after.ok) throw new Error("read after failed sync failed");
+      const local = after.snapshot.projects.find((entry) => entry.id === ws);
       const view = await projects.board.load(ws);
       const write = await projects.board.create(ws, {
         title: "Written after the failure",
       });
       return {
-        local: snapshot.projects.find((entry) => entry.id === ws)?.origin,
+        local: local?.origin,
         error,
-        movedTo: snapshot.projects.find((entry) => entry.id === ws)?.movedTo,
+        movedTo: local?.movedTo,
         cards: view.cards.map((card) => card.title).sort(),
         write: write.kind,
       };
@@ -253,19 +254,22 @@ test("signed in, Sync to cloud moves the local board, and a failed upload loses 
       const { projects } = (globalThis as unknown as Desktop).desktop;
       const result = await projects.syncToCloud(ws);
       const write = await projects.board.create(ws, { title: "Too late" });
-      const local = result.snapshot.projects.find((entry) => entry.id === ws);
       return {
         cloudId: result.cloudId,
         cards: result.cards,
         active: result.snapshot.active?.id,
-        movedTo: local?.movedTo,
+        localStillListed: result.snapshot.projects.some(
+          (entry) => entry.id === ws,
+        ),
         write: write.kind,
       };
     }, localId);
     expect(moved.cloudId).toBe("ws-offline-board");
     expect(moved.cards).toBe(3);
     expect(moved.active).toBe("ws-offline-board");
-    expect(moved.movedTo).toBe("ws-offline-board");
+    // The sealed local board is retired from the picker, while old writes
+    // addressed to its ID are still refused.
+    expect(moved.localStillListed).toBe(false);
     expect(moved.write).toBe("error");
     expect(plane.sealed).toEqual([{ items: 3, manifest: expect.any(String) }]);
     const carried = plane.imported.find((entry) => entry.checklist === 1);
