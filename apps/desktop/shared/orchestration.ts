@@ -1641,6 +1641,14 @@ export interface TeamLead {
   connectors?: { disabled: string[] };
   /** Tools denied to the conductor's own process (FE-179). Absent denies none. */
   toolPolicy?: LeadToolPolicy;
+  /**
+   * The project's Assistant (FE-206): the one conductor the user talks to
+   * every day, which directs the others under an autonomy policy
+   * (`shared/assistant.ts`). Exactly one per project, provisioned by the
+   * app; never created, duplicated or deleted by the user. Only a personal
+   * conductor may carry it: a project's file never can. Absent: false.
+   */
+  assistant?: boolean;
   source: LeadSource;
 }
 
@@ -1985,6 +1993,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "permission",
       "connectors",
       "toolPolicy",
+      "assistant",
       "source",
     ],
     "The team lead",
@@ -2038,6 +2047,13 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       !/^[A-Za-z0-9._-]{1,200}$/.test(input.instance))
   )
     fail("instance must be an account id");
+  // FE-206: only the app makes an Assistant, and only of the user's own.
+  if (source === "repo" && input.assistant != null)
+    fail(
+      "assistant is not allowed in a project's conductor: the app provisions the Assistant",
+    );
+  if (input.assistant != null && typeof input.assistant !== "boolean")
+    fail("assistant must be true or false");
   const avatar =
     input.avatar == null ? null : parseConductorAvatar(input.avatar);
   if (input.avatar != null && !avatar) fail("avatar is not a valid avatar");
@@ -2066,6 +2082,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
         : oneOf(input.permission, PERMISSIONS, "permission"),
     ...(connectors ? { connectors } : {}),
     ...(toolPolicy ? { toolPolicy } : {}),
+    ...(input.assistant === true ? { assistant: true } : {}),
     source: oneOf(source, LEAD_SOURCES, "source"),
   };
 }

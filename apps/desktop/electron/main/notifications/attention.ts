@@ -109,6 +109,53 @@ export function attentionItems(): AttentionItem[] {
   return items;
 }
 
+/**
+ * The proposals awaiting approval now, as the pages last sent them (FE-206:
+ * the Assistant's attention list), less those dismissed from it.
+ */
+export function pendingProposals(): readonly AttentionProposal[] {
+  return proposals.filter((proposal) => !dismissedProposals.has(proposal.id));
+}
+
+/** Proposals the user denied from the Assistant's list, by id. */
+const dismissedProposals = new Set<string>();
+
+type ProposalsListener = () => void;
+const proposalsListeners = new Set<ProposalsListener>();
+
+/** Hear every change of {@link pendingProposals}. Returns the unsubscribe. */
+export function onProposalsChanged(listener: ProposalsListener): () => void {
+  proposalsListeners.add(listener);
+  return () => proposalsListeners.delete(listener);
+}
+
+function proposalsChanged(): void {
+  for (const listener of proposalsListeners) {
+    try {
+      listener();
+    } catch (error) {
+      console.error("A proposals listener failed", error);
+    }
+  }
+}
+
+/**
+ * Take a proposal off the attention count and the menu bar: the user denied
+ * it from the Assistant's list (FE-206). Its card in the chat is the page's
+ * to draw; nothing runs until someone approves it there.
+ */
+/** Whether the user denied proposal `id` from the Assistant's list. */
+export function isDismissedProposal(id: string): boolean {
+  return dismissedProposals.has(id);
+}
+
+export function dismissProposal(id: string): void {
+  dismissedProposals.add(id);
+  dismissed.add(`proposal:${id}`);
+  refresh();
+  proposalsChanged();
+}
+
 let lastSignature = "";
 
 /** Push the current items to the dock and the menu bar when they changed. */
@@ -237,6 +284,7 @@ export function registerAttention(devUrl: string | undefined): void {
       };
     });
     refresh();
+    proposalsChanged();
   });
   void loadStoredRuns().catch((error: unknown) =>
     console.warn("Unable to read stored runs for attention", error),

@@ -78,6 +78,7 @@ export function MiniRail({
   slug,
   accountSeed,
   projectSwitcher,
+  assistant,
   agents,
   onExpand,
   appear = false,
@@ -86,6 +87,8 @@ export function MiniRail({
   accountSeed: string;
   /** The open rail's switcher in its compact form, handed in by the rail. */
   projectSwitcher: ReactNode;
+  /** The project's Assistant as one icon (FE-206), or null. */
+  assistant?: ReactNode;
   /** The project's agents as icons (running, pinned, recent), or null. */
   agents: ReactNode;
   onExpand: () => void;
@@ -160,6 +163,7 @@ export function MiniRail({
               aria-label="Project"
               className="flex flex-col items-center gap-1 pt-2"
             >
+              {assistant}
               <Slot
                 label="Issues"
                 icon={ListViewIcon}

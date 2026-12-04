@@ -1,4 +1,5 @@
 import {
+  AiChat02Icon,
   Analytics01Icon,
   Archive02Icon,
   BatteryEcoChargingIcon,
@@ -161,6 +162,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         icon: DashboardSpeed02Icon,
         keywords:
           "autonomy dial level ask recommended full overnight custom reset not set permission mode supervised auto-accept edits full access auto approve decisions commit locally move to review lane assign agent card hand off",
+      },
+      {
+        to: "/settings/assistant",
+        label: "Assistant",
+        icon: AiChat02Icon,
+        keywords:
+          "assistant policy autonomy level do it tell me ask me always ask read investigate hand work conductor delegate editing session workers paid step credits commit push release card done locked brief morning wrap evening check-ins schedule time",
       },
       {
         to: "/settings/archived",

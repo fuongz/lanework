@@ -6,6 +6,8 @@
 //   an optional `instance`: the harness instance (one account of Claude
 //   Code or Codex) the session or worker runs on.
 // - run_list and models_list say they list those instances with their quota.
+// - thread_read takes an optional `conversation`, and conversations_list and
+//   conversation_message say what the project's Assistant reaches (FE-206).
 //
 // NOTE: Literals only: every description sits in the agent's cached prompt
 // prefix. `scripts/mcp-parity.mjs` checks the server against this list, so
@@ -54,6 +56,25 @@ const OVERLAY: Record<
   run_list: {
     describe:
       "run.instances lists every harness instance (one account of Claude Code or Codex) with its display name and its own quota, also as quota lines; run_delegate and run_retry may name one as instance.",
+  },
+  // FE-206: the project's Assistant reaches every conductor conversation.
+  thread_read: {
+    properties: {
+      conversation: {
+        type: "string",
+        maxLength: 64,
+        description:
+          "The project's Assistant only: another conductor conversation's id (to, from conversations_list) to read instead of your own thread",
+      },
+    },
+  },
+  conversations_list: {
+    describe:
+      "The project's Assistant gets every conductor conversation of its project, each with its conductor, role and status (idle, running, waiting).",
+  },
+  conversation_message: {
+    describe:
+      "The project's Assistant may name any conductor conversation by its to id, or a conductor's id for its newest one.",
   },
   models_list: {
     describe:

@@ -10,6 +10,12 @@
 //   then the instructions as markdown. Its context files (FE-96) are the
 //   `context:` list in the frontmatter.
 //
+// FE-206: each project's own set holds exactly one Assistant (`assistant:
+// true`), provisioned the first time the project's conductors are listed,
+// inside the serial write queue, so two loads at once never make two. The
+// user may edit it but never create, duplicate or delete one: every write
+// here refuses that, whatever the page sent.
+//
 // A repo lead is `repo:<id>` (FE-89/D3), so a file a project checks in never stands in for
 // a lead the user trusts, and it may not carry `jev` (D1). A repo file that
 // fails to read or parse is left out and reported with its repo-relative
@@ -35,6 +41,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import {
+  ASSISTANT_DEFAULT_ID,
+  ASSISTANT_DEFAULT_NAME,
+} from "../../../../shared/assistant";
 import {
   type ContextEntry,
   type ContextPick,
@@ -225,6 +235,34 @@ function parseOverlays(value: unknown): Bucket["overlays"] {
   return out;
 }
 
+/**
+ * The Assistant a project gains when it has none (FE-206). No process
+ * starts: its conversation starts when the user opens it.
+ */
+export function assistantLead(taken: ReadonlySet<string>): TeamLead {
+  return parseTeamLead(
+    {
+      id: freeLeadId(ASSISTANT_DEFAULT_ID, taken),
+      name: ASSISTANT_DEFAULT_NAME,
+      icon: "SparklesIcon",
+      lead: { agent: "claude", model: "claude-opus-5-5", effort: null },
+      instructions: "",
+      contextFiles: [],
+      workers: [],
+      maxWorkers: 3,
+      checks: [],
+      jev: null,
+      permission: null,
+      assistant: true,
+    },
+    "personal",
+  );
+}
+
+/** The project's Assistant in `bucket`, or undefined. */
+const assistantOf = (bucket: Bucket) =>
+  bucket.leads.find((lead) => lead.assistant === true);
+
 /** One stored set, every entry checked; an unreadable one is left out. */
 function parseBucket(value: unknown): Bucket {
   const raw = (value ?? {}) as {
@@ -236,7 +274,11 @@ function parseBucket(value: unknown): Bucket {
   for (const entry of Array.isArray(raw.leads) ? raw.leads : []) {
     try {
       const lead = parseTeamLead(entry, "personal");
-      if (!leads.some((other) => other.id === lead.id)) leads.push(lead);
+      if (leads.some((other) => other.id === lead.id)) continue;
+      // FE-206: never two Assistants; a second one is a plain conductor.
+      if (lead.assistant && leads.some((other) => other.assistant))
+        delete lead.assistant;
+      leads.push(lead);
     } catch {
       // One unreadable entry does not cost the others.
     }
@@ -457,16 +499,26 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
     return { leads, errors };
   }
 
-  async function list(project: string | null): Promise<LeadsList> {
+  async function list(
+    project: string | null,
+    provisioned = false,
+  ): Promise<LeadsList> {
     const [file, repo] = await Promise.all([readPersonal(), readRepo(project)]);
     // Version 1's set goes to the first project listed, and to no other.
     if (project && file.legacy) {
       if (!Object.keys(file.projects).length)
         await serial(() => adoptLegacy(project));
       else await serial(dropLegacy);
-      return list(project);
+      return list(project, provisioned);
     }
     const personal = bucketOf(file, project);
+    // FE-206: the project's Assistant, made once. Checked again inside the
+    // write, so a second load that saw none before the first wrote adds
+    // nothing. `provisioned` stops a failed write from looping.
+    if (project && !provisioned && !assistantOf(personal)) {
+      await serial(() => provisionAssistant(project));
+      return list(project, true);
+    }
     // A Map keeps the first place an id took, and the last value set there.
     const merged = new Map<string, TeamLead>();
     for (const lead of personal.leads) merged.set(lead.id, lead);
@@ -493,6 +545,31 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
   }
 
   const changed = (project: string) => deps.broadcast({ project });
+
+  /** Give `project` its Assistant, unless its set already holds one. */
+  async function provisionAssistant(project: string): Promise<void> {
+    // A file that does not parse is left for the user to see, never
+    // replaced by a list holding only the Assistant.
+    const raw = await readFile(personalPath, "utf8").catch(() => null);
+    if (raw !== null) {
+      try {
+        JSON.parse(raw);
+      } catch {
+        return;
+      }
+    }
+    const file = await readPersonal();
+    const bucket = bucketOf(file, project);
+    if (assistantOf(bucket)) return;
+    const lead = assistantLead(new Set(bucket.leads.map((entry) => entry.id)));
+    // NOTE: Past the cap it still joins: the Assistant is not one of the
+    // user's own to count, and a project never goes without it.
+    bucket.leads.unshift(lead);
+    file.projects[project] = bucket;
+    file.legacy = null;
+    await writePersonal(file);
+    changed(project);
+  }
 
   /** Give version 1's set to `project`, unless a project has one. */
   async function adoptLegacy(project: string): Promise<void> {
@@ -574,6 +651,14 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
           }
           const lead = parseTeamLead(input, "personal");
           const at = bucket.leads.findIndex((entry) => entry.id === lead.id);
+          // FE-206: the Assistant keeps its flag through any edit, and no
+          // other conductor gains it: a save cannot create or duplicate one.
+          const assistant = assistantOf(bucket);
+          if (assistant && assistant.id === lead.id) lead.assistant = true;
+          else if (lead.assistant)
+            throw new Error(
+              "A project has exactly one Assistant: it cannot be created or duplicated.",
+            );
           if (at === -1 && bucket.leads.length >= PERSONAL_LEADS_MAX)
             throw new Error(
               `A project keeps at most ${PERSONAL_LEADS_MAX} conductors of your own. Remove one first.`,
@@ -590,6 +675,10 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
           if (bucket.leads.length >= PERSONAL_LEADS_MAX)
             throw new Error(
               `A project keeps at most ${PERSONAL_LEADS_MAX} conductors of your own. Remove one first.`,
+            );
+          if ((input as { assistant?: unknown }).assistant === true)
+            throw new Error(
+              "A project has exactly one Assistant: it cannot be created or duplicated.",
             );
           const taken = new Set(bucket.leads.map((entry) => entry.id));
           const id = freeLeadId(leadSlug(input.name), taken);
@@ -608,6 +697,8 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
           leadId(id);
           if (!bucket.leads.some((entry) => entry.id === id))
             throw new Error(`"${id}" is not one of this project's conductors.`);
+          if (assistantOf(bucket)?.id === id)
+            throw new Error("The project's Assistant cannot be deleted.");
           bucket.leads = bucket.leads.filter((entry) => entry.id !== id);
           const stillKnown = repoIds.get(project)?.has(id) ?? false;
           if (bucket.defaultId === id && !stillKnown) bucket.defaultId = null;
@@ -638,8 +729,14 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
         const taken = new Set(target.leads.map((entry) => entry.id));
         const kept: TeamLead[] = [];
         let moved = 0;
+        // FE-206: `to` keeps its own Assistant; `from`'s stays behind then.
+        const hasAssistant = target.leads.some((entry) => entry.assistant);
         for (const lead of source.leads) {
           if (taken.has(lead.id)) continue;
+          if (lead.assistant && hasAssistant) {
+            kept.push(lead);
+            continue;
+          }
           if (target.leads.length >= PERSONAL_LEADS_MAX) {
             kept.push(lead);
             continue;

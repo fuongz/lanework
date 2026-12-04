@@ -1,3 +1,4 @@
+import { BubbleChatSparkIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { TeamLead } from "#/../shared/orchestration";
 import { AvatarFace } from "#/components/shared/projects/project-avatar";
@@ -9,14 +10,15 @@ import { cn } from "#/lib/utils";
  * project's kind: icon, emoji or letter on a colour), else its line icon.
  *
  * `className` sizes it as it sized the icon; a colour in it tints only the
- * line icon, never the avatar's white face.
+ * line icon, never the avatar's white face. The project's Assistant
+ * (FE-206) wears its own chat mark rather than one from the icon picker.
  */
 export function ConductorMark({
   lead,
   className,
   strokeWidth = 1.5,
 }: {
-  lead: Pick<TeamLead, "icon" | "avatar"> | null | undefined;
+  lead: Pick<TeamLead, "icon" | "avatar" | "assistant"> | null | undefined;
   className?: string;
   strokeWidth?: number;
 }) {
@@ -36,7 +38,7 @@ export function ConductorMark({
     );
   return (
     <HugeiconsIcon
-      icon={leadIcon(lead?.icon)}
+      icon={lead?.assistant ? BubbleChatSparkIcon : leadIcon(lead?.icon)}
       className={className}
       strokeWidth={strokeWidth}
       aria-hidden="true"

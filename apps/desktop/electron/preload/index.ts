@@ -13,6 +13,11 @@ import {
   type DesktopAgentSetupApi,
 } from "../../shared/agent-setup";
 import {
+  type AssistantEvent,
+  assistantChannels,
+  type DesktopAssistantApi,
+} from "../../shared/assistant";
+import {
   authChannels,
   type DesktopAuthApi,
   type DesktopLaneworkMcpApi,
@@ -1326,6 +1331,44 @@ const autonomy: DesktopAutonomyApi = {
 };
 
 /**
+ * The project's Assistant (FE-206): a project slug, a policy, an item id.
+ * Main checks every value; nothing here names a folder or a command.
+ */
+const assistant: DesktopAssistantApi = {
+  get: (project) => ipcRenderer.invoke(assistantChannels.get, project),
+  getPolicy: (project) =>
+    ipcRenderer.invoke(assistantChannels.policyGet, project),
+  setPolicy: (project, policy) =>
+    ipcRenderer.invoke(assistantChannels.policySet, project, policy),
+  attention: (project) =>
+    ipcRenderer.invoke(assistantChannels.attentionList, project),
+  resolveAttention: (project, resolution) =>
+    ipcRenderer.invoke(assistantChannels.attentionResolve, project, resolution),
+  activity: (project, limit, before) =>
+    before !== undefined
+      ? ipcRenderer.invoke(
+          assistantChannels.activityList,
+          project,
+          limit ?? null,
+          before,
+        )
+      : limit === undefined
+        ? ipcRenderer.invoke(assistantChannels.activityList, project)
+        : ipcRenderer.invoke(assistantChannels.activityList, project, limit),
+  activitySince: (project) =>
+    ipcRenderer.invoke(assistantChannels.activitySince, project),
+  markSeen: (project) =>
+    ipcRenderer.invoke(assistantChannels.activitySeen, project),
+  getRhythm: (project) =>
+    ipcRenderer.invoke(assistantChannels.rhythmGet, project),
+  setRhythm: (project, rhythm) =>
+    ipcRenderer.invoke(assistantChannels.rhythmSet, project, rhythm),
+  days: (project) => ipcRenderer.invoke(assistantChannels.days, project),
+  onChanged: (listener) =>
+    subscribe<AssistantEvent>(assistantChannels.changed, listener),
+};
+
+/**
  * Connectors (FE-166): the MCP servers an agent reaches from a project. A
  * project slug and an agent name only; main finds the folder. `DesktopApi`
  * gains `connectors` with the shared contract.
@@ -1373,5 +1416,6 @@ const desktop: DesktopApi = {
   permissions,
   connectors,
   autonomy,
+  assistant,
 };
 contextBridge.exposeInMainWorld("desktop", desktop);

@@ -84,6 +84,19 @@ export async function isTeamLeadKept(
 }
 
 /**
+ * `project`'s Assistant (FE-206), provisioned on the first ask: listing the
+ * project's conductors makes it when the project has none. Writes one entry
+ * to `personal.json`; starts no process.
+ */
+export async function projectAssistant(project: string): Promise<TeamLead> {
+  const { leads } = await store().list(project);
+  const assistant = leads.find((lead) => lead.assistant === true);
+  if (!assistant)
+    throw new Error("This project's Assistant could not be made.");
+  return assistant;
+}
+
+/**
  * Save a new conductor of `project`'s own, under an id no other one has
  * (BE-01: `lanework-control conductors.create`). The rail hears it through
  * the store's broadcast, as it does a save from the dialog.

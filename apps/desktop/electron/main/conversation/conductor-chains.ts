@@ -407,6 +407,20 @@ export class ChainRunner {
     extraRounds: number | undefined,
   ): Promise<ChainView> {
     const chain = await this.own(conductor, chainId);
+    await this.continueChain(chain, extraRounds);
+    return this.view(chain);
+  }
+
+  /**
+   * As `chain.continue`, given the chain: what the conductor's call and the
+   * user's OK from the Assistant's page (FE-206) both run.
+   *
+   * @throws {ControlInputError} When there is nothing to continue.
+   */
+  private async continueChain(
+    chain: Chain,
+    extraRounds: number | undefined,
+  ): Promise<void> {
     const out: { refusal: string | null } = { refusal: null };
     await this.serial(chain.id, async () => {
       out.refusal = this.continueRefusal(chain, extraRounds);
@@ -426,7 +440,6 @@ export class ChainRunner {
       await this.advance(chain);
     });
     if (out.refusal) refuse(out.refusal);
-    return this.view(chain);
   }
 
   private continueRefusal(
@@ -541,6 +554,57 @@ export class ChainRunner {
     });
     if (out.error) throw new Error(out.error);
     return this.info(chain);
+  }
+
+  /**
+   * The user's OK on a paid step, or on more rounds for a capped chain
+   * (FE-206: from the Assistant's attention list), through the same steps
+   * as the conductor's `chain.continue`. Its conductor hears as it would.
+   *
+   * @throws When the chain is unknown, or waits on neither.
+   */
+  async continueByUser(
+    project: string,
+    chainId: string,
+    extraRounds?: number,
+  ): Promise<ChainInfo> {
+    const chain = await this.byId(project, chainId);
+    if (chain.status === "waiting" && chain.waiting?.reason === "round-cap")
+      extraRounds ??= 1;
+    if (chain.status === "capped") extraRounds ??= 1;
+    if (
+      !(chain.status === "waiting" && chain.waiting?.reason === "paid-step") &&
+      chain.status !== "capped" &&
+      !(chain.status === "waiting" && chain.waiting?.reason === "round-cap")
+    )
+      throw new Error(
+        `Chain ${chain.id} waits on neither a paid step nor more rounds.`,
+      );
+    try {
+      await this.continueChain(chain, extraRounds);
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : String(error));
+    }
+    return this.info(chain);
+  }
+
+  /**
+   * A project's chains that wait on the user (FE-206): a paid step to OK,
+   * a check command to approve, or a capped loop. A step's permission
+   * request is its conductor's to answer, so it is left out.
+   */
+  async waitingOnUser(project: string): Promise<ChainInfo[]> {
+    return (await this.all())
+      .filter(
+        (chain) =>
+          chain.project === project &&
+          (chain.status === "capped" ||
+            (chain.status === "waiting" &&
+              chain.waiting !== null &&
+              chain.waiting.reason !== "permission")),
+      )
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .map((chain) => this.info(chain));
   }
 
   /** The user stops a chain; its conductor is told. */

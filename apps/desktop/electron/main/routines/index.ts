@@ -136,6 +136,8 @@ interface Live {
   failure: string | null;
   /** Its routine was deleted: nothing is recorded or told. */
   removed: boolean;
+  /** A built-in routine's run (FE-206): its conversation is not its own. */
+  builtin: boolean;
   ending: boolean;
   /**
    * What the agent last asked of a self-paced loop (FE-172): the next run
@@ -153,6 +155,130 @@ interface Live {
 
 /** Run id → the run going on. */
 const live = new Map<string, Live>();
+
+// ── Built-in routines (FE-206) ──────────────────────────────────────────────
+
+/**
+ * Routines a feature provisions and runs in a conversation of its own (the
+ * project Assistant's morning brief and evening wrap), instead of a fresh
+ * headless one. They are listed, scheduled, timed out and turned off like
+ * any other; they are never deleted, and their conversation is never
+ * closed, archived or moved to a worktree.
+ */
+export interface BuiltinRoutines {
+  /** Whether `routine` is one of them. */
+  owns(routine: Pick<Routine, "id">): boolean;
+  /**
+   * Start a run of `routine` in the conversation it targets. `attach` names
+   * that conversation before anything is sent, so its first events are
+   * heard as the run's.
+   *
+   * @throws With why it could not start; the run fails with it.
+   */
+  start(
+    routine: Routine,
+    runId: string,
+    attach: (project: string, conversation: string, folder: string) => void,
+  ): Promise<EngineState>;
+  /** A run ended: how, and the agent's last answer. */
+  ended(
+    routine: Routine,
+    run: {
+      runId: string;
+      status: RoutineRunStatus;
+      answer: string;
+      project: string | null;
+      conversation: string | null;
+    },
+  ): void;
+}
+
+let builtins: BuiltinRoutines | null = null;
+
+/** Hand the routines their built-in kind (FE-206); null takes it back. */
+export function setBuiltinRoutines(next: BuiltinRoutines | null): void {
+  builtins = next;
+}
+
+const isBuiltin = (routine: Pick<Routine, "id">) =>
+  builtins?.owns(routine) ?? false;
+
+/** A routine by id, or null. */
+export function routineById(id: string): Routine | null {
+  return store().getRoutine(id);
+}
+
+/**
+ * Make a built-in routine unless one with its id is stored: what is stored
+ * wins, so the person's edits and their Off stay.
+ *
+ * @throws When the input does not check.
+ */
+export function provideRoutine(
+  project: string,
+  id: string,
+  input: RoutineInput,
+): Routine {
+  const found = store().getRoutine(id);
+  if (found) return found;
+  const checked = checkRoutineInput(input);
+  const refused = checked ? scheduleError(checked) : "it is not complete";
+  if (!checked || refused)
+    throw new Error(`A built-in routine does not check: ${refused}`);
+  const now = new Date();
+  const at = now.toISOString();
+  const routine = scheduled(
+    {
+      ...checked,
+      id,
+      project,
+      nextRunAt: null,
+      createdAt: at,
+      updatedAt: at,
+    },
+    now,
+  );
+  store().saveRoutine(routine);
+  changed(project, routine.id);
+  return routine;
+}
+
+/**
+ * Set a stored routine's schedule, zone and whether it is on, the rest
+ * kept, as the page's update does.
+ *
+ * @throws When there is no such routine, or the schedule does not parse.
+ */
+export function rescheduleRoutine(
+  id: string,
+  patch: Pick<RoutineInput, "schedule" | "timezone" | "enabled">,
+): Routine {
+  const before = existing(id);
+  const {
+    id: _id,
+    project,
+    nextRunAt: _next,
+    createdAt,
+    updatedAt: _u,
+    ...rest
+  } = before;
+  const input = inputArg({ ...rest, ...patch });
+  const now = new Date();
+  const routine = scheduled(
+    {
+      ...input,
+      id,
+      project,
+      nextRunAt: null,
+      createdAt,
+      updatedAt: now.toISOString(),
+    },
+    now,
+  );
+  store().saveRoutine(routine);
+  changed(project, id);
+  return routine;
+}
 /** `project\0conversation` → run id, for the chat's events. */
 const byConversation = new Map<string, string>();
 /**
@@ -276,10 +402,16 @@ async function finish(run: Live, error: string | null): Promise<void> {
   const engines = sharedEngines();
   // NOTE: Its engine stays warm for a follow-up only in the project's own
   // folder: a worktree is about to go, and an archived conversation is
-  // done.
-  if (run.conversation && engines && (run.tree || status !== "succeeded"))
+  // done. A built-in run's conversation is never the run's to close.
+  if (
+    !run.builtin &&
+    run.conversation &&
+    engines &&
+    (run.tree || status !== "succeeded")
+  )
     await engines.close(run.key ?? project, run.conversation).catch(() => {});
   if (
+    !run.builtin &&
     status === "nothing_to_report" &&
     run.conversation &&
     run.folder &&
@@ -309,6 +441,18 @@ async function finish(run: Live, error: string | null): Promise<void> {
   live.delete(run.runId);
   if (run.conversation)
     byConversation.delete(keyOf(run.key ?? project, run.conversation));
+  if (run.builtin && !run.removed)
+    try {
+      builtins?.ended(run.routine, {
+        runId: run.runId,
+        status,
+        answer,
+        project: run.key,
+        conversation: run.conversation,
+      });
+    } catch (cause) {
+      console.warn("A built-in routine's end failed", cause);
+    }
   if (!run.removed && !closed) {
     const endedAt = new Date();
     store().updateRoutineRun(run.runId, {
@@ -405,6 +549,7 @@ function launch(routine: Routine, runId: string): void {
     lastText: "",
     timedOut: false,
     removed: false,
+    builtin: isBuiltin(routine),
     ending: false,
     failure: null,
     pace: null,
@@ -432,6 +577,8 @@ async function start(run: Live): Promise<void> {
   const { agent } = routine;
   const engines = sharedEngines();
   if (!engines) throw new Error("Conversations are not ready yet.");
+  // FE-206: a built-in routine runs in its own target conversation.
+  if (run.builtin && builtins) return startBuiltin(run, builtins);
   // FE-202: a run on a disabled harness fails with why, before any
   // worktree is made.
   assertHarnessEnabled(agent);
@@ -537,6 +684,35 @@ async function start(run: Live): Promise<void> {
     !run.ending &&
     ended(engine) &&
     !engines.pending(project, conversation)?.working
+  )
+    endedWith(run, engine);
+}
+
+/** Start a built-in routine's run through its owner (FE-206). */
+async function startBuiltin(run: Live, owner: BuiltinRoutines): Promise<void> {
+  const engine = await owner.start(
+    run.routine,
+    run.runId,
+    (project, conversation, folder) => {
+      run.key = project;
+      run.root = folder;
+      run.folder = folder;
+      attach(run, conversation);
+    },
+  );
+  const conversation = run.conversation;
+  if (!conversation) throw new Error("The routine named no conversation.");
+  if (engine.state === "running" || engine.state === "starting")
+    run.working = true;
+  if (!run.ending) {
+    store().updateRoutineRun(run.runId, { conversation });
+    changed(run.routine.project, run.routine.id);
+  }
+  const engines = sharedEngines();
+  if (
+    !run.ending &&
+    ended(engine) &&
+    !engines?.pending(run.key ?? run.routine.project, conversation)?.working
   )
     endedWith(run, engine);
 }
@@ -923,6 +1099,11 @@ export function registerRoutines(devUrl?: string): void {
   handle(routinesChannels.remove, devUrl, async (args): Promise<void> => {
     if (args.length !== 1) throw new Error("A routine is required.");
     const routine = existing(idArg(args[0]));
+    // FE-206: a built-in routine is turned off, never deleted.
+    if (isBuiltin(routine))
+      throw new Error(
+        "This routine comes with the project's Assistant: turn it off instead.",
+      );
     await stopRunsOf(routine.id);
     store().removeRoutine(routine.id);
     changed(routine.project, routine.id);

@@ -257,14 +257,20 @@ export function claudeMcpArgs(
  * `--allowedTools` does: Codex takes an `approval_mode` per MCP tool
  * (`approve` skips the prompt). Every other tool keeps Codex's default, so
  * `sessions_answer` asks as the session's policy says.
+ *
+ * `asking` (FE-206) are the project Assistant's control tools its policy
+ * asks before: never approved up front on its process.
  */
 export function codexControlArgs(
   control: string,
   conductor = false,
   threadRead = true,
   routine = false,
+  asking: readonly string[] = [],
 ): string[] {
-  const allowed = allowedTools(conductor, threadRead, routine);
+  const allowed = allowedTools(conductor, threadRead, routine).filter(
+    (tool) => !asking.includes(tool),
+  );
   const tools = allowed.length
     ? `,tools={${allowed.map((tool) => `${tool}={approval_mode="approve"}`).join(",")}}`
     : "";

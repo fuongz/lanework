@@ -31,7 +31,8 @@ export const useLastRoute = create<LastRouteState>((set) => ({
 /**
  * A callback that opens a project where it was left.
  *
- * The first time, it opens the project's issues.
+ * The first time, it opens the project's Assistant (FE-206), which opens
+ * its issues instead when the project has no folder here.
  */
 export function useOpenProject() {
   const navigate = useNavigate();
@@ -40,7 +41,7 @@ export function useOpenProject() {
       const href = useLastRoute.getState().bySlug[slug];
       void (href
         ? navigate({ href })
-        : navigate({ to: "/w/$slug/issues", params: { slug }, search: {} }));
+        : navigate({ to: "/w/$slug/assistant", params: { slug } }));
     },
     [navigate],
   );

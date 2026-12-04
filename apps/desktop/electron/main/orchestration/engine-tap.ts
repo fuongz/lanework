@@ -23,6 +23,7 @@
 //
 // Nothing here imports Electron or the engines.
 
+import type { AssistantAskPlan } from "../../../shared/assistant";
 import { SESSIONS_ENV } from "../../../shared/conductor-sessions";
 import type { ConversationEvent } from "../../../shared/conversation";
 import { CONTROL_ENV } from "../../../shared/orchestration";
@@ -220,6 +221,15 @@ export interface ConnectorSource {
     target: EngineTarget,
     agent: "claude" | "codex",
   ) => string[] | Promise<string[]>;
+  /**
+   * The ask plan of the project's Assistant (FE-206) when `target` is its
+   * own conversation; null for any other process, a session it started
+   * included.
+   */
+  asks?: (
+    target: EngineTarget,
+    agent: "claude" | "codex",
+  ) => AssistantAskPlan | null | Promise<AssistantAskPlan | null>;
 }
 
 let connectorSource: ConnectorSource | undefined;
@@ -302,6 +312,30 @@ export async function conductorToolDeny(
   } catch {
     // A policy that cannot be read starts the process as it always did.
     return [];
+  }
+}
+
+/**
+ * What the Assistant's own process must ask the user before (FE-206): its
+ * policy's `ask` and `always_ask` rows as permission rules. Null for every
+ * other process. Read once at process start, as {@link conductorToolDeny}.
+ *
+ * NOTE: A policy that cannot be read is the defaults (`assistantPolicyOf`),
+ * so the locked rows always ask; only a source that throws starts the
+ * process without the plan.
+ */
+export async function assistantAsks(
+  target: EngineTarget,
+  agent: "claude" | "codex",
+  conductor: boolean,
+): Promise<AssistantAskPlan | null> {
+  if (!conductor) return null;
+  try {
+    if (tap.worker?.(target) === true) return null;
+    return (await connectorSource?.asks?.(target, agent)) ?? null;
+  } catch (error) {
+    console.error("Could not read the Assistant's policy", error);
+    return null;
   }
 }
 

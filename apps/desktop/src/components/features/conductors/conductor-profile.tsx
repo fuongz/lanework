@@ -1,6 +1,7 @@
 import { BubbleChatIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
+import { isAssistantLead } from "#/../shared/assistant";
 import {
   DEFAULT_SETTINGS,
   EFFORT_LABELS,
@@ -127,7 +128,7 @@ export function ConductorProfile({
             {lead.name}
           </strong>
           <span className="shrink-0 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-            Conductor
+            {isAssistantLead(lead) ? "Assistant" : "Conductor"}
           </span>
         </div>
         <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-muted-foreground">
@@ -190,7 +191,11 @@ export function ConductorProfile({
             onProfile();
           }}
         >
-          {lead.source === "personal" ? "Conductor settings" : "Connectors"}
+          {isAssistantLead(lead)
+            ? "Assistant settings"
+            : lead.source === "personal"
+              ? "Conductor settings"
+              : "Connectors"}
         </Button>
         <Button
           variant="secondary"

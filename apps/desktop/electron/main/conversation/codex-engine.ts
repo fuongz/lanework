@@ -25,6 +25,7 @@ import { type ChildProcess, spawn as spawnChild } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import type { AssistantAskPlan } from "../../../shared/assistant";
 import {
   CREATE_CONDUCTOR_HINT,
   SESSIONS_ENV,
@@ -51,6 +52,7 @@ import {
 import { belowMinimumNow } from "../harness/minimums";
 import {
   agentEnv,
+  assistantAsks,
   conductorToolDeny,
   connectorPlan,
   type EngineTarget,
@@ -65,6 +67,7 @@ import {
   type PermissionSubject,
   unwrapShell,
 } from "../permissions/matcher";
+import { assistantCommandAsks } from "./assistant-gate";
 import type { ClaudeCli } from "./claude-cli";
 import type { ConversationEngine } from "./conversation-engine";
 import {
@@ -401,6 +404,11 @@ export class CodexEngine implements ConversationEngine {
    * process but a conductor's own.
    */
   denied: string[] = [];
+  /**
+   * The project Assistant's ask plan (FE-206), read at process start; null
+   * for any process but the Assistant's own.
+   */
+  asks: AssistantAskPlan | null = null;
   /** The images of the running turn and its steers, removed when it ends. */
   dirs: string[] = [];
   /** The running turn's error said `usageLimitExceeded`. */
@@ -604,6 +612,9 @@ export class CodexEngine implements ConversationEngine {
     // FE-155: the control tools, for a process holding a control token; a
     // conductor's runs its safe ones without asking.
     const control = controlMcpFor(env);
+    // FE-206: the Assistant's policy; its asking control tools are not
+    // approved up front.
+    this.asks = await assistantAsks(target, "codex", asConductor);
     // FE-168/D2: an older Codex asks before thread_read as before.
     if (control)
       overrides.push(
@@ -612,6 +623,7 @@ export class CodexEngine implements ConversationEngine {
           asConductor,
           !belowMinimumNow("codex"),
           asRoutine,
+          this.asks?.controlTools ?? [],
         ),
       );
     // FE-158: this build's lwk for the kit, unless its backend is ts.
@@ -1035,7 +1047,10 @@ export class CodexEngine implements ConversationEngine {
           },
           { kind: "command" },
           // A command run in another folder than the checkout asks.
+          // FE-206: an Assistant's `always_ask` command goes to the user,
+          // never to the project's rules.
           command &&
+            !assistantCommandAsks(this.asks, unwrapShell(command)) &&
             (!str(params.cwd) || isInside(this.folder, str(params.cwd) ?? ""))
             ? { kind: "bash", command: unwrapShell(command) }
             : null,

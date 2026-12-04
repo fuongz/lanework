@@ -519,6 +519,15 @@ export interface SessionResults {
       agent: TerminalAgent;
       /** Its conversation runs a turn now: a message waits for its end. */
       busy: boolean;
+      /** The conductor whose conversation it is (FE-206). */
+      conductor?: string;
+      /** What that conductor does, in one line; empty when unsaid. */
+      role?: string;
+      /**
+       * Where it stands: running a turn, waiting on the user for a
+       * permission or a question, or idle.
+       */
+      status?: "idle" | "running" | "waiting";
     }[];
   };
   "conversations.message":
@@ -587,6 +596,12 @@ export interface ThreadReadInput {
   limit?: number;
   /** Tool calls' outputs too; by default only their name and summary. */
   includeTools?: boolean;
+  /**
+   * Another conductor conversation of this project, by the `to` id
+   * `conversations.list` gives it (FE-206): only the project's Assistant
+   * may read one. Absent: the caller's own thread.
+   */
+  conversation?: string;
 }
 
 /** One turn as `thread.read` returns it. */
@@ -849,9 +864,25 @@ const SCHEMAS: {
     },
   },
   "thread.read": {
-    fields: ["ref", "textOffset", "session", "after", "limit", "includeTools"],
+    fields: [
+      "ref",
+      "textOffset",
+      "session",
+      "after",
+      "limit",
+      "includeTools",
+      "conversation",
+    ],
     parse: (input) => {
       const out: SessionInputs["thread.read"] = {};
+      if (input.conversation !== undefined) {
+        if (
+          typeof input.conversation !== "string" ||
+          !/^[A-Za-z0-9_-]{4,64}$/.test(input.conversation)
+        )
+          fail("conversation must be a to id from conversations.list");
+        out.conversation = input.conversation;
+      }
       if (input.ref !== undefined) {
         if (
           typeof input.ref !== "string" ||
@@ -1311,7 +1342,9 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             Whom you may message (PD-06): a conductor, the other
             conductors of this project; a session a conductor started,
             that conductor ("to":"conductor"). Each with its agent and
-            whether it is busy.`,
+            whether it is busy. The project's Assistant gets every
+            conductor conversation, "to" its conversation id, with its
+            conductor, role and status (idle, running, waiting).`,
   "conversations.message": `  conversations.message {"to":"<conductor id>|conductor","text":"...",
                          "summary":"A few words"}
             Message another conversation of this project (PD-06). The

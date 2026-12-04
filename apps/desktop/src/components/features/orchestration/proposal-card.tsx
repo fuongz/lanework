@@ -61,6 +61,7 @@ import {
 } from "#/lib/orchestration-prompt";
 import { TONE_TEXT } from "#/lib/orchestration-status";
 import { cn } from "#/lib/utils";
+import { findDesktopSurface } from "#/server/desktop";
 import { useProposalEdits } from "./orchestration-panel.store";
 
 const POINT_LABELS: Record<JudgePoint, string> = {
@@ -734,6 +735,14 @@ export function ProposalCard({
   const cancel = () => {
     patch(proposal.id, { cancelled: true });
     setFocusNext("undo");
+    // FE-206: off the Assistant's list of what waits on the user too. Not
+    // there (no Assistant, or already gone) is fine.
+    void findDesktopSurface("assistant")
+      ?.resolveAttention(project, {
+        id: `prop:${lead}:${proposal.id}`,
+        decision: "deny",
+      })
+      .catch(() => undefined);
   };
 
   const undoCancel = () => {

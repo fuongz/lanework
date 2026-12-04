@@ -217,9 +217,13 @@ export function ConductorDialog({
     [],
   );
 
-  const save = async (input: TeamLeadInput) => {
+  const save = async (parsedInput: TeamLeadInput) => {
     const surface = window.desktop?.leads;
     if (!surface) return;
+    // FE-206: only an edit of the Assistant saves the flag; New and
+    // Duplicate always make a plain conductor.
+    const { assistant: _assistant, ...plain } = parsedInput;
+    const input = mode.kind === "edit" ? parsedInput : plain;
     setBusy(true);
     try {
       await surface.savePersonal(project, input);

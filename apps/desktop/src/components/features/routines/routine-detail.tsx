@@ -23,6 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { assistantRoutineKind } from "#/../shared/assistant";
 import { PERMISSION_COPY } from "#/../shared/conversation";
 import type { Routine, RoutineRun } from "#/../shared/routines";
 import { costText, tokenText } from "#/components/shared/agents/facts.utils";
@@ -706,28 +707,31 @@ export function RoutineDetail() {
           >
             <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={1.8} />
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="More actions"
-                />
-              }
-            >
-              <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={1.8} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => setDeleting(true)}
+          {/* The Assistant's brief and wrap (FE-206) are built in: turn them off, never delete them. */}
+          {assistantRoutineKind(routine.id) === null && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="More actions"
+                  />
+                }
               >
-                <HugeiconsIcon icon={Delete02Icon} strokeWidth={1.8} />
-                Delete routine…
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={1.8} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setDeleting(true)}
+                >
+                  <HugeiconsIcon icon={Delete02Icon} strokeWidth={1.8} />
+                  Delete routine…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button
             size="sm"
             disabled={starting || running}

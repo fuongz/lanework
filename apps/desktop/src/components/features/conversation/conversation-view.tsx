@@ -36,6 +36,10 @@ import {
 } from "#/../shared/conversation";
 import { canLead } from "#/../shared/orchestration";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
+import {
+  AssistantAttention,
+  AssistantUpdates,
+} from "#/components/features/assistant/assistant-panels";
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
 import { ContextButton } from "#/components/shared/agents/conversation-facts";
 import { contextCostNote } from "#/components/shared/agents/conversation-facts.utils";
@@ -133,6 +137,7 @@ import {
 } from "./conductor-sessions";
 import { ConductorChains } from "./conversation-view.chains";
 import { useClearConversation } from "./conversation-view.clear";
+import { DayDivider, useDayBreaks } from "./conversation-view.days";
 import {
   drawnTurns,
   useAnchoredTurns,
@@ -1077,6 +1082,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   // NOTE: An in-place handoff (`thread`) is drawn by its marker turn among
   // the thread's turns, never as a link to a chat of its own.
   const links = useHandoffLinks(project, id, turns.length);
+  const dayBreaks = useDayBreaks(project, id, turns);
 
   const stop = () => {
     if (!project) return;
@@ -1269,16 +1275,21 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
           {!asWorker && placeKnown && (
             <>
               {/* Where it sits in the rail: a conductor's own chat under
-                  Conductors, any other under Sessions. */}
-              <span className="text-muted-foreground shrink-0 text-[14px] leading-5">
-                {conductor || launcher ? "Conductors" : "Sessions"}
-              </span>
-              <span
-                aria-hidden="true"
-                className="text-muted-foreground/60 shrink-0 text-[14px] leading-5"
-              >
-                /
-              </span>
+                  Conductors, any other under Sessions. The Assistant is a
+                  row of Project itself (FE-206): no parent to name. */}
+              {!conductor?.assistant && (
+                <>
+                  <span className="text-muted-foreground shrink-0 text-[14px] leading-5">
+                    {conductor || launcher ? "Conductors" : "Sessions"}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="text-muted-foreground/60 shrink-0 text-[14px] leading-5"
+                  >
+                    /
+                  </span>
+                </>
+              )}
               {/* NOTE: A session a conductor started (FE-128) is hidden from
                   the rail: its conductor is the way back, so it is a step of
                   the breadcrumb, not a dead end under Sessions. */}
@@ -1335,6 +1346,10 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
             {title}
           </h1>
           <span className="ml-auto" />
+          {/* What the Assistant did while the user was away (FE-206). */}
+          {project && conductor?.assistant && (
+            <AssistantUpdates project={project} slug={slug} />
+          )}
           {/* A conductor's own sessions (FE-128): hidden from the rail, so
               its chat is where they are found, in a panel beside it. */}
           {project && (
@@ -1467,6 +1482,9 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                         )}
                         {visible.map((turn, index) => (
                           <Fragment key={turn.id}>
+                            {dayBreaks.has(turn.id) && turn.role === "user" && (
+                              <DayDivider at={turn.at} />
+                            )}
                             <TurnView
                               turn={turn}
                               delta={turn === lastOpen ? delta : ""}
@@ -1630,6 +1648,11 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       proposal={awaiting}
                     />
                   </div>
+                )}
+                {/* What waits on the user anywhere in the project, in the
+                    Assistant's chat, where its own permission cards stand. */}
+                {!readOnly && project && conductor?.assistant && (
+                  <AssistantAttention project={project} slug={slug} />
                 )}
                 {!readOnly && (
                   <PermissionStack

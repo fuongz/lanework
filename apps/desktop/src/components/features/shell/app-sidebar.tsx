@@ -232,6 +232,26 @@ export function AppSidebar({
     return () => window.removeEventListener("keydown", onKey);
   }, [navigate, slug]);
 
+  // ⇧⌘A (Ctrl+Shift+A off macOS) opens the project's Assistant (FE-206).
+  // Nothing else takes it: the menu binds no ⇧⌘A, and the screens' own
+  // handlers listen for other keys (`lib/keybindings.ts`).
+  useEffect(() => {
+    if (!slug) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== "a" ||
+        !event.shiftKey ||
+        event.altKey ||
+        !(event.metaKey || event.ctrlKey)
+      )
+        return;
+      event.preventDefault();
+      void navigate({ to: "/w/$slug/assistant", params: { slug } });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate, slug]);
+
   // The orb's seed, not a label (see `AccountOrb`). Empty when the control
   // plane never said who owns this machine: then there is no mark to draw,
   // rather than a mark standing for nobody.
@@ -262,6 +282,19 @@ export function AppSidebar({
           slug={slug}
           accountSeed={accountSeed}
           projectSwitcher={<ProjectSwitcher compact />}
+          assistant={
+            projectKey && slug ? (
+              <ConductorsNav
+                project={projectKey}
+                slug={slug}
+                hasFolder={hasFolder}
+                row={ROW}
+                active={ACTIVE.className}
+                mini
+                part="assistant"
+              />
+            ) : null
+          }
           agents={
             projectKey && slug ? (
               <>
@@ -343,6 +376,18 @@ export function AppSidebar({
               <SectionLabel className="shrink-0 py-0">Project</SectionLabel>
               <BranchSwitcher slug={slug} />
             </div>
+            {/* The project's Assistant (FE-206): the one conductor the user
+                talks to every day, first in the project. */}
+            {projectKey && (
+              <ConductorsNav
+                project={projectKey}
+                slug={slug}
+                hasFolder={hasFolder}
+                row={ROW}
+                active={ACTIVE.className}
+                part="assistant"
+              />
+            )}
             <RefreshMenu onRefresh={() => void reloadBoard()}>
               <Link
                 to="/w/$slug/issues"

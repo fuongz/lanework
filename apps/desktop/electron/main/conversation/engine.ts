@@ -23,6 +23,7 @@
 // again against the fixed lists (`checkSettings`) and the id is a UUID.
 import { type ChildProcess, spawn as spawnChild } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import type { AssistantAskPlan } from "../../../shared/assistant";
 import {
   CREATE_CONDUCTOR_HINT,
   SESSIONS_ENV,
@@ -58,6 +59,7 @@ import {
 import { belowMinimumNow } from "../harness/minimums";
 import {
   agentEnv,
+  assistantAsks,
   type ConnectorPlan,
   conductorToolDeny,
   connectorPlan,
@@ -71,6 +73,7 @@ import {
 } from "../orchestration/engine-tap";
 import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
 import { claudeSubject } from "../permissions/matcher";
+import { assistantGate } from "./assistant-gate";
 import { cardRunMayUse } from "./card-runs";
 import type { ClaudeCli } from "./claude-cli";
 import { claudeJsonFor, isClaudeTrusted } from "./claude-trust";
@@ -222,6 +225,10 @@ interface EngineDeps {
  * `denied` (FE-179) is a conductor's own tool policy, `conductorToolDeny`'s
  * answer: [] for any other process, its sessions and workers included.
  *
+ * `ask` (FE-206) is the project Assistant's `permissions.ask` rules, from its
+ * autonomy policy: the CLI asks before them even in a mode that would not.
+ * [] for any other process.
+ *
  * @throws When the settings are off the lists or `id` is not a session id.
  */
 export function engineArgs(
@@ -238,6 +245,7 @@ export function engineArgs(
   connectors: ConnectorPlan | null = null,
   routine = false,
   denied: readonly string[] = [],
+  ask: readonly string[] = [],
 ): string[] {
   const settings = checkSettings(value);
   if (!settings || !isAgentSessionId(id)) throw new Error("Unknown settings");
@@ -263,8 +271,12 @@ export function engineArgs(
   ];
   // `fastMode` is the CLI's own settings key (its init line reports
   // `fast_mode_state`); an account or model without fast mode ignores it.
-  if (settings.fast)
-    args.push("--settings", JSON.stringify({ fastMode: true }));
+  // FE-206: the Assistant's ask rules ride in the same flag, never a second.
+  const flagSettings: Record<string, unknown> = {};
+  if (settings.fast) flagSettings.fastMode = true;
+  if (ask.length) flagSettings.permissions = { ask: [...ask] };
+  if (Object.keys(flagSettings).length)
+    args.push("--settings", JSON.stringify(flagSettings));
   if (!trusted) args.push("--setting-sources", "user");
   // FE-121/D9: this conversation's board is on this machine.
   // FE-155: plus the control tools, for a process holding a control token.
@@ -391,6 +403,8 @@ class Engine implements ConversationEngine {
   child: ChildProcess | null = null;
   /** The process's settings: as started, then as control requests changed. */
   applied: ComposerSettings | null = null;
+  /** The Assistant's ask plan (FE-206), as its process started; null otherwise. */
+  private asks: AssistantAskPlan | null = null;
   busy = false;
   starting = false;
   stopping = false;
@@ -652,14 +666,17 @@ class Engine implements ConversationEngine {
     // and `lanework-kit` entries too, so it needs both of ours in the args.
     // FE-179: the denied tools are the conductor's own process only; never
     // its sessions' or workers'.
-    const [connectors, denied] = await Promise.all([
+    // FE-206: the Assistant's policy, its own process only.
+    const [connectors, denied, asks] = await Promise.all([
       connectorPlan(target, "claude", {
         conductor: asConductor,
         inherited,
         strictOk: Boolean(localMcp && kit),
       }),
       conductorToolDeny(target, "claude", asConductor),
+      assistantAsks(target, "claude", asConductor),
     ]);
+    this.asks = asks;
     const child = spawn(
       cli.file,
       engineArgs(
@@ -681,6 +698,7 @@ class Engine implements ConversationEngine {
         connectors,
         asRoutine,
         denied,
+        asks?.ask ?? [],
       ),
       { cwd: this.folder, env, stdio: ["pipe", "pipe", "pipe"] },
     );
@@ -1143,17 +1161,34 @@ class Engine implements ConversationEngine {
         tool === "AskUserQuestion" ? askQuestions(request.input) : null,
     };
     this.inputs.set(id, request.input ?? {});
-    // FE-175: a card's agent works the card with the board tools unasked.
-    if (cardRunMayUse(this.project, this.conversation, tool)) {
-      this.respond(id, { behavior: "allow" });
-      return;
-    }
     const subject = claudeSubject(tool, request.input);
     noteSubject(permission, subject);
     const show = () => {
       this.permissions.set(id, permission);
       this.emit({ type: "permission", request: permission });
     };
+    // FE-206: the Assistant's policy. An `always_ask` row reaches the user
+    // whatever the project's rules say; a board move its `card_done` rule
+    // caught but that is no move to done goes through as its mode would.
+    const gate = assistantGate(
+      this.asks,
+      tool,
+      request.input,
+      this.applied?.permission ?? null,
+    );
+    if (gate === "allow") {
+      this.respond(id, { behavior: "allow" });
+      return;
+    }
+    if (gate === "user") {
+      show();
+      return;
+    }
+    // FE-175: a card's agent works the card with the board tools unasked.
+    if (cardRunMayUse(this.project, this.conversation, tool)) {
+      this.respond(id, { behavior: "allow" });
+      return;
+    }
     // FE-165: the project's rules first. Still waiting: its input is kept
     // and no card is up (a turn's end clears the inputs).
     const waiting = () => this.inputs.has(id) && !this.permissions.has(id);

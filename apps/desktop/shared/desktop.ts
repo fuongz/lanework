@@ -1,5 +1,6 @@
 import type { DesktopAgentConfigApi } from "./agent-config";
 import type { DesktopAgentSetupApi } from "./agent-setup";
+import type { DesktopAssistantApi } from "./assistant";
 import type { DesktopAuthApi, DesktopLaneworkMcpApi } from "./auth";
 import type { DesktopAutonomyApi } from "./autonomy";
 import type { DesktopConductorsApi } from "./conductor-sessions";
@@ -157,6 +158,8 @@ export interface DesktopApi {
   routines: DesktopRoutinesApi;
   /** A project's autonomy dial for agents handed a card (PD-08). */
   autonomy: DesktopAutonomyApi;
+  /** The project's Assistant, its policy, attention and activity (FE-206). */
+  assistant: DesktopAssistantApi;
   /** Updates from GitHub Releases, and What's New after one (INF-11). */
   updater: DesktopUpdaterApi;
   /** Settings → Agents: the checkpoint hook for Claude Code. */

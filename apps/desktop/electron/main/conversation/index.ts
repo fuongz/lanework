@@ -15,6 +15,12 @@ import { isAbsolute, join } from "node:path";
 import { app, BrowserWindow, dialog, shell, type WebContents } from "electron";
 import { defaultInstanceId, isInstanceId } from "../../../shared/accounts";
 import {
+  assistantAskPlan,
+  conductorRole,
+  DEFAULT_ASSISTANT_POLICY,
+  isAssistantLead,
+} from "../../../shared/assistant";
+import {
   type ChainInfo,
   chainChannels,
 } from "../../../shared/conductor-chains";
@@ -50,6 +56,7 @@ import {
   type CustomModel,
   checkSettings,
   conversationChannels,
+  DEFAULT_SETTINGS,
   type EarlierProposal,
   type EngineRetry,
   type EngineState,
@@ -71,6 +78,7 @@ import {
   setCodexModels,
   setCustomModels,
   setOpenCodeModels,
+  settingsFor,
   splitSummary,
   type ToolOutput,
   type Turn,
@@ -108,6 +116,7 @@ import {
 } from "../accounts/instances";
 import { instanceQuota } from "../accounts/quota";
 import { settingSlot } from "../app-db/settings";
+import { assistantPolicyOf } from "../autonomy/service";
 import { activeClaude } from "../connectors/active-claude";
 import { connectorInventory } from "../connectors/inventory";
 import { assertHarnessEnabled, isHarnessEnabled } from "../harness/enabled";
@@ -120,6 +129,7 @@ import {
   controlEndpoint,
   isWorkerConversation,
   isWorkerFolder,
+  visibleText,
   workerFolderOf,
 } from "../orchestration";
 import {
@@ -397,6 +407,121 @@ export function pendingPermission(
   return pendingCards(project, conversation, id);
 }
 
+// ─── The project Assistant's reach (FE-206) ─────────────────────────────────
+//
+// What `assistant/` needs of the chat: what waits on the user, the page's
+// own answer to a permission card, a conductor's chains, a conversation's
+// turns, and a hidden turn sent to the Assistant. Every call is the one the
+// page's IPC makes, never a copy of it.
+
+/** A conversation whose engine waits on the user, with what it asks. */
+export interface AwaitingConversation {
+  /** The thread's head, as the page names it. */
+  conversation: string;
+  agent: ConversationAgent;
+  /** Its conductor answers it (a managed session), not the user. */
+  managed: boolean;
+  /** Epoch ms its first open request was asked. */
+  since: number;
+  /** Its open requests, in full, oldest first. */
+  requests: PermissionRequest[];
+}
+
+export interface AssistantConversationBridge {
+  /** Every conversation of `project` an engine waits on the user in. */
+  awaiting(project: string): AwaitingConversation[];
+  /**
+   * Answer a permission or question card as the page's `answerPermission`
+   * does, its gate included.
+   *
+   * @throws When a conductor manages the session, or it was answered.
+   */
+  answer(
+    project: string,
+    conversation: string,
+    id: string,
+    answer: PermissionAnswer,
+  ): Promise<void>;
+  /** A project's chains waiting on the user (`ChainRunner.waitingOnUser`). */
+  chainsWaiting(project: string): Promise<ChainInfo[]>;
+  /** The page's approve or deny of a chain's check (`chain:approve-check`). */
+  approveCheck(
+    project: string,
+    chainId: string,
+    allow: boolean,
+  ): Promise<ChainInfo>;
+  /** The user's OK on a paid step or more rounds. */
+  continueChain(project: string, chainId: string): Promise<ChainInfo>;
+  /** The page's Stop of a chain (`chain:stop`). */
+  stopChain(project: string, chainId: string): Promise<ChainInfo>;
+  /** Every turn of a conversation, as `read` with `full` answers it. */
+  read(project: string, conversation: string): Promise<Conversation>;
+  /** Whether a process runs for the conversation's newest session now. */
+  alive(project: string, conversation: string): boolean;
+  /** Whether its newest session runs a turn now. */
+  working(project: string, conversation: string): boolean;
+  /** The thread's head of native session `conversation`. */
+  headOf(conversation: string): string;
+  /** The conductor whose own conversation it is, or null. */
+  conductorOf(project: string, conversation: string): Promise<string | null>;
+  /**
+   * Send `text` to a conductor's conversation as main tells a conductor of
+   * its sessions: one turn, on its own settings. Starts its process when
+   * none runs.
+   */
+  sendHidden(
+    project: string,
+    conversation: string,
+    text: string,
+  ): Promise<EngineState>;
+}
+
+let assistantReach: AssistantConversationBridge | null = null;
+
+/**
+ * The chat's side of the project Assistant (FE-206).
+ *
+ * @throws Before the conversation view registered.
+ */
+export function assistantBridge(): AssistantConversationBridge {
+  if (!assistantReach) throw new Error("Conversations are not ready yet.");
+  return assistantReach;
+}
+
+type EventListener = (event: ConversationEvent) => void;
+const eventListeners = new Set<EventListener>();
+
+/**
+ * Hear every engine event in main, as the chat's own listener does (FE-206:
+ * the Assistant is told when a conductor's turn ends). Returns the
+ * unsubscribe.
+ */
+export function onConversationEvent(listener: EventListener): () => void {
+  eventListeners.add(listener);
+  return () => eventListeners.delete(listener);
+}
+
+/** A control call a conversation's process made, and what it answered. */
+export interface ConductorCallDone {
+  project: string;
+  /** The caller's own conversation; null before it has an id. */
+  conversation: string | null;
+  call: SessionCall;
+  result: SessionResults[SessionAction];
+}
+type CallListener = (done: ConductorCallDone) => void;
+const callListeners = new Set<CallListener>();
+
+/**
+ * Hear every control call that succeeded (FE-206: the Assistant's activity
+ * log records what it started and whom it messaged). Returns the
+ * unsubscribe.
+ */
+export function onConductorCall(listener: CallListener): () => void {
+  callListeners.add(listener);
+  return () => callListeners.delete(listener);
+}
+
 /** The most conversations {@link registerConversation} remembers a conductor of. */
 const CONDUCTOR_SEEN_MAX = 256;
 /** The most permission requests remembered as notified to the person. */
@@ -510,6 +635,9 @@ export const conductorMemory = new ConductorMemoryStore({
  * What the control server asks of a conductor's sessions: who a token is,
  * and one call for it. Refused before the conversation view registered.
  */
+/** Control calls already passed to {@link onConductorCall}'s listeners. */
+const heardCalls = new WeakSet<Promise<unknown>>();
+
 export const conductorSessionsControl = {
   callerOf: (token: string) => sessions?.callerOf(token) ?? null,
   call: (
@@ -518,7 +646,31 @@ export const conductorSessionsControl = {
     requestId: string,
   ): Promise<SessionResults[SessionAction]> => {
     if (!sessions) throw new Error("Conversations are not ready yet.");
-    return sessions.call(caller, call, requestId);
+    const answer = sessions.call(caller, call, requestId);
+    // NOTE: A retry under the same request id answers the same promise:
+    // heard once.
+    if (heardCalls.has(answer)) return answer;
+    heardCalls.add(answer);
+    // FE-206: heard once it succeeded; a listener never changes the answer.
+    void answer.then(
+      (result) => {
+        const done: ConductorCallDone = {
+          project: caller.project,
+          conversation: caller.conversation(),
+          call,
+          result,
+        };
+        for (const listener of callListeners) {
+          try {
+            listener(done);
+          } catch (error) {
+            console.error("A control call listener failed", error);
+          }
+        }
+      },
+      () => undefined,
+    );
+    return answer;
   },
 };
 
@@ -1561,6 +1713,14 @@ export function registerConversation(
     sessions?.onEvent(event);
     // FE-99: a routine's run ends when its turn does.
     routines.onEvent(event);
+    // FE-206: the project Assistant hears its conductors' turns.
+    for (const listener of eventListeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error("A conversation event listener failed", error);
+      }
+    }
     if (event.type === "state" && typeof event.conversation === "string")
       void learnConductor(event.project, event.conversation);
     // A refused request Codex waits minutes to retry (a 429): say so, or
@@ -1889,6 +2049,23 @@ export function registerConversation(
       signedIn: isSignedIn,
     },
     readThread: async (project, conversation, input) => {
+      const { conversation: other, ...rest } = input;
+      // FE-206: the project's Assistant reads any conductor conversation of
+      // its own project, by the id conversations.list gives it.
+      if (other) {
+        const { out, assistant } = await reachableFrom(project, conversation);
+        const target = assistant
+          ? out.find((entry) => entry.to === other)
+          : undefined;
+        if (!target)
+          throw new Error(
+            assistant
+              ? `"${other}" is no conductor conversation of this project. Call conversations.list for their ids.`
+              : "Only the project's Assistant may read another conversation.",
+          );
+        conversation = handoffs.now.newestOf(target.head);
+        input = rest;
+      }
       const sessions = await threadSessions(project, conversation);
       return readThread(
         {
@@ -1918,6 +2095,80 @@ export function registerConversation(
   });
   const conductors = sessions;
   setChainSteps((project, id) => conductors.isChainStep(project, id));
+
+  /**
+   * The page's answer to a permission or question card: its gate (a session
+   * a conductor manages is refused), then the engine. `answerPermission`
+   * and the Assistant's attention list (FE-206) both run this.
+   */
+  const answerAsUser = async (
+    project: unknown,
+    conversation: unknown,
+    request: unknown,
+    raw: unknown,
+  ): Promise<void> => {
+    const id = key(request, "request");
+    const answer = permissionAnswer(raw);
+    const native = await userNativeOf([project, conversation]);
+    engines.answer(native.project, native.conversation, id, answer);
+  };
+  assistantReach = {
+    awaiting: (project) =>
+      awaiting
+        .list()
+        .filter((entry) => entry.project === project)
+        .map((entry) => {
+          const native = handoffs.now.newestOf(entry.conversation);
+          return {
+            conversation: entry.conversation,
+            agent: entry.agent,
+            managed: managedNow(entry.conversation),
+            since: Date.parse(entry.since) || Date.now(),
+            requests: engines.permissions(project, native),
+          };
+        }),
+    answer: (project, conversation, id, answer) =>
+      answerAsUser(project, conversation, id, answer),
+    chainsWaiting: (project) => conductors.chains.waitingOnUser(project),
+    approveCheck: (project, chainId, allow) =>
+      conductors.chains.approveCheck(project, chainId, allow),
+    continueChain: (project, chainId) =>
+      conductors.chains.continueByUser(project, chainId),
+    stopChain: (project, chainId) =>
+      conductors.chains.stopByUser(project, chainId),
+    read: (project, conversation) => readWhole(project, conversation),
+    alive: (project, conversation) =>
+      engines.alive(project).includes(handoffs.now.newestOf(conversation)),
+    working: (project, conversation) =>
+      engines.pending(project, handoffs.now.newestOf(conversation))?.working ??
+      false,
+    headOf: (conversation) => handoffs.now.headOf(conversation),
+    conductorOf: (project, conversation) => conductorNow(project, conversation),
+    sendHidden: async (project, conversation, text) => {
+      const native = handoffs.now.newestOf(conversation);
+      const folder = await folderOf(project);
+      const agent =
+        engines.pending(project, native)?.agent ??
+        (await agentOf(folder, native).catch(() => null)) ??
+        "claude";
+      const known =
+        engines.settingsOf(native) ??
+        (await store.of(native).catch(() => null));
+      return engines.send(
+        project,
+        native,
+        folder,
+        {
+          id: randomUUID(),
+          text: visibleText(text),
+          attachments: [],
+          content: [{ type: "text", text }],
+          settings: settingsFor(agent, known ?? DEFAULT_SETTINGS),
+        },
+        agent,
+      );
+    },
+  };
 
   // ─── A conductor's session chains, as the page sees them (FE-180) ─────────
 
@@ -2018,8 +2269,22 @@ export function registerConversation(
       agent: ConversationAgent;
       head: string;
     }[] = [];
+    // FE-206: the project's Assistant reaches every conductor conversation
+    // of its project, each by its own id: a conductor may have several.
+    const assistant =
+      conductor !== null &&
+      isAssistantLead(await teamLeadOf(project, conductor).catch(() => null));
     for (const entry of all) {
-      if (conductor && entry.conductor !== conductor)
+      if (assistant && entry.conductor !== conductor)
+        out.push({
+          to: entry.id,
+          conductor: entry.conductor,
+          name: await conductorName(project, entry.conductor, entry.title),
+          agent: entry.agent,
+          head: entry.id,
+        });
+      else if (assistant) continue;
+      else if (conductor && entry.conductor !== conductor)
         out.push({
           to: entry.conductor,
           conductor: entry.conductor,
@@ -2036,8 +2301,20 @@ export function registerConversation(
           head: entry.id,
         });
     }
-    return { conductor, manager, out };
+    return { conductor, manager, out, assistant };
   };
+  /** Where a conversation stands, for the Assistant's list (FE-206). */
+  const statusOf = (project: string, native: string) =>
+    engines.pending(project, native)?.working
+      ? ("running" as const)
+      : awaiting
+            .list()
+            .some(
+              (entry) =>
+                entry.project === project && entry.conversation === native,
+            )
+        ? ("waiting" as const)
+        : ("idle" as const);
   const messagingPolicy = createMessagingPolicy({
     allowed: settingSlot("messaging", allowedPairsOf, allowedPairsOf(null)),
     ask: async (from, to, preview): Promise<Consent> => {
@@ -2100,7 +2377,21 @@ export function registerConversation(
     project: string,
     native: string,
   ): Promise<SessionResults["conversations.list"]> => {
-    const { conductor, out } = await reachableFrom(project, native);
+    const { conductor, out, assistant } = await reachableFrom(project, native);
+    const roles = new Map<string, string>();
+    if (assistant)
+      for (const entry of out)
+        if (!roles.has(entry.conductor))
+          roles.set(
+            entry.conductor,
+            conductorRole(
+              (await teamLeadOf(project, entry.conductor).catch(
+                () => null,
+              )) ?? {
+                instructions: "",
+              },
+            ),
+          );
     return {
       you: {
         name: conductor
@@ -2115,6 +2406,13 @@ export function registerConversation(
         busy:
           engines.pending(project, handoffs.now.newestOf(entry.head))
             ?.working ?? false,
+        ...(assistant
+          ? {
+              conductor: entry.conductor,
+              role: roles.get(entry.conductor) ?? "",
+              status: statusOf(project, handoffs.now.newestOf(entry.head)),
+            }
+          : {}),
       })),
     };
   };
@@ -2123,8 +2421,13 @@ export function registerConversation(
     native: string,
     input: SessionInputs["conversations.message"],
   ): Promise<SessionResults["conversations.message"]> => {
-    const { conductor, out } = await reachableFrom(project, native);
-    const target = out.find((entry) => entry.to === input.to);
+    const { conductor, out, assistant } = await reachableFrom(project, native);
+    // FE-206: the Assistant may also name a conductor: its newest listed one.
+    const target =
+      out.find((entry) => entry.to === input.to) ??
+      (assistant
+        ? out.find((entry) => entry.conductor === input.to)
+        : undefined);
     if (!target)
       throw new MessagingError(
         conductor
@@ -2230,6 +2533,21 @@ export function registerConversation(
       if (!id) return [];
       const lead = await teamLeadOf(target.project, id).catch(() => null);
       return lead?.toolPolicy?.deny ?? [];
+    },
+    // FE-206: the project Assistant's own conversation only, as `denied`.
+    // A policy that cannot be read is the defaults, never none.
+    asks: async (target, agent) => {
+      const conversation = target.conversation ?? target.named?.() ?? null;
+      if (!conversation || launcherOfConversation(conversation)) return null;
+      const id = await conductorOfThread(target.project, agent, conversation);
+      if (!id) return null;
+      const lead = await teamLeadOf(target.project, id).catch(() => null);
+      if (!isAssistantLead(lead)) return null;
+      return assistantAskPlan(
+        await assistantPolicyOf(target.project).catch(() => ({
+          ...DEFAULT_ASSISTANT_POLICY,
+        })),
+      );
     },
     // A run worker: the project's cached connectors, Lanework's left out.
     all: async (project, agent) => {
@@ -3671,10 +3989,7 @@ export function registerConversation(
     async (args): Promise<void> => {
       if (args.length !== 4)
         throw new Error("A conversation, a request and an answer are required");
-      const id = key(args[2], "request");
-      const answer = permissionAnswer(args[3]);
-      const { project, conversation } = await userNativeOf(args.slice(0, 2));
-      engines.answer(project, conversation, id, answer);
+      await answerAsUser(args[0], args[1], args[2], args[3]);
     },
   );
 

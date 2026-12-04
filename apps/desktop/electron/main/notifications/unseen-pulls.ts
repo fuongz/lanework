@@ -9,7 +9,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { app } from "electron";
-import type { PullsView } from "../../../shared/git";
+import { formatRepoRef, type PullsView } from "../../../shared/git";
 import { notificationChannels } from "../../../shared/notifications";
 import { broadcast } from "../ipc";
 
@@ -195,4 +195,67 @@ export function seenAt(path: string): void {
 export async function unseenPullCounts(): Promise<Record<string, number>> {
   await readStore();
   return counts();
+}
+
+/** A pull request that waits on the person (FE-206). */
+export interface PullNeedingYou {
+  number: number;
+  title: string;
+  url: string;
+  /** `owner/name`. */
+  repo: string;
+  /** Epoch ms it was opened. */
+  createdAt: number;
+  /** Why it needs them: new to them, or their review is asked. */
+  why: "new" | "review";
+}
+
+/** Review-requested pull requests the person dismissed, by `slug#number`. */
+const dismissedReviews = new Set<string>();
+
+/**
+ * The pull requests of `slug`'s last open list that wait on the person
+ * (FE-206: the Assistant's attention list): ready ones not seen yet, and
+ * ones whose review they are asked for, until dismissed. Oldest first.
+ */
+export async function pullsNeedingYou(slug: string): Promise<PullNeedingYou[]> {
+  const all = await readStore();
+  const view = latest.get(slug);
+  const entry = all[slug];
+  if (!view || !entry) return [];
+  const fresh = new Set(unseen(entry, view));
+  const out: PullNeedingYou[] = [];
+  for (const pull of view.pulls) {
+    if (pull.draft) continue;
+    const review =
+      pull.reviewRequested && !dismissedReviews.has(`${slug}#${pull.number}`);
+    if (!fresh.has(pull.number) && !review) continue;
+    out.push({
+      number: pull.number,
+      title: pull.title,
+      url: pull.url,
+      repo: formatRepoRef(view.repo),
+      createdAt: Date.parse(pull.createdAt) || 0,
+      why: review ? "review" : "new",
+    });
+  }
+  return out.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/**
+ * The person saw pull request `number` of `slug` from the Assistant's list:
+ * it counts as seen, as on the Pull requests tab, and a review asked of
+ * them leaves the list for this run.
+ */
+export async function markPullSeen(
+  slug: string,
+  number: number,
+): Promise<void> {
+  const all = await readStore();
+  dismissedReviews.add(`${slug}#${number}`);
+  const entry = all[slug];
+  if (!entry || entry.seen.includes(number)) return;
+  addSeen(entry, [number]);
+  persist(all);
+  send();
 }

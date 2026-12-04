@@ -274,6 +274,12 @@ export const KEYBINDINGS: Keybinding[] = [
     where: "notification-center.tsx",
   },
   {
+    command: "Assistant: Open Assistant",
+    keys: ["⇧⌘A"],
+    when: "Project open",
+    where: "app-sidebar.tsx",
+  },
+  {
     command: "Issues: New Issue",
     keys: ["⌘N"],
     when: "Project open",

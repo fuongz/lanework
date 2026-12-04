@@ -45,6 +45,7 @@ import { installLwk, setDevLwk } from "./agent-setup/lwk-install";
 import { ensureControlMcpShim } from "./agent-setup/mcp-entry";
 import { chatManagementPref } from "./agent-setup/prefs";
 import { closeAppDb } from "./app-db/db";
+import { registerAssistantFeed, rhythmRoutines } from "./assistant";
 import { registerAuth } from "./auth";
 import { registerAutonomy } from "./autonomy";
 import {
@@ -115,7 +116,7 @@ import { readFolders } from "./projects/store";
 import { registerAppProtocol } from "./protocol";
 import { registerReadiness } from "./readiness";
 import { registerFileSearch, registerRepoSearch } from "./repo-search";
-import { registerRoutines, stopRoutines } from "./routines";
+import { registerRoutines, setBuiltinRoutines, stopRoutines } from "./routines";
 import { appOrigin, isTrustedUrl } from "./security";
 import { registerStorage } from "./storage";
 import { registerStructuralSearch } from "./structural-search";
@@ -627,6 +628,9 @@ app
       kill: (id) => (id.startsWith("pid:") ? pids.kill(id) : killTerminal(id)),
       onRunningChanged,
     });
+    // FE-206: the Assistant's brief and wrap run in its own conversation;
+    // known before the first tick, which may run a missed slot at once.
+    setBuiltinRoutines(rhythmRoutines);
     // FE-99: after the conversation view, whose engines a run starts on.
     registerRoutines(devUrl);
     // FE-165: no work until a project's first permission request.
@@ -727,6 +731,10 @@ app
     registerNotifications(devUrl, showWindow);
     registerNotificationHistory(devUrl);
     registerAttention(devUrl);
+    // FE-206: the Assistant's attention, activity and daily rhythm. After
+    // the conversation view, the routines and autonomy, whose stub
+    // handlers it takes over.
+    registerAssistantFeed(devUrl);
     registerMetrics(devUrl);
     registerStorage(devUrl);
     // INF-11: what a restart to install an update would stop.

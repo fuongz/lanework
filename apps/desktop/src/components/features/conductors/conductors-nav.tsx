@@ -1,7 +1,8 @@
 import { Add01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isAssistantLead } from "#/../shared/assistant";
 import {
   type ConductorStopPreview,
   hasConductorStop,
@@ -25,6 +26,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "#/components/ui/alert-dialog";
+import { Badge } from "#/components/ui/badge";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -49,6 +51,7 @@ import { orderConductors } from "#/lib/conductors";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
+import { useAttentionCount } from "#/stores/assistant";
 import { useChatEngines } from "#/stores/chat-engines";
 import { useContextCost } from "#/stores/context-cost";
 import { notify } from "#/stores/notify";
@@ -134,6 +137,11 @@ function ConductorIcon({
  * - Stop, in the same menu, ends every engine the conductor still runs in
  *   the project, after a dialog that lists them.
  *
+ * With `part="assistant"` it draws only the project's Assistant (FE-206):
+ * one row above the Project section, with a badge counting what waits on
+ * the user. It opens `/w/$slug/assistant`; its menu has no Duplicate and no
+ * Delete. The Conductors section lists every other conductor.
+ *
  * Draws nothing for a project with no folder here: a conductor's
  * conversation runs in it.
  */
@@ -144,6 +152,7 @@ export function ConductorsNav({
   row,
   active,
   mini = false,
+  part = "conductors",
 }: {
   project: string;
   slug: string;
@@ -152,13 +161,29 @@ export function ConductorsNav({
   active: string;
   /** The folded rail: one icon per conductor. */
   mini?: boolean;
+  /** The Assistant's own row, or the Conductors section without it. */
+  part?: "conductors" | "assistant";
 }) {
   const navigate = useNavigate();
+  const matchRoute = useMatchRoute();
   const list = useTeamLeads(project, hasFolder);
+  const assistantPart = part === "assistant";
   // NOTE: Memoized: the statuses read every conductor's whole transcript
   // whenever this list changes identity, so a fresh array each render
   // re-read them on every render, and each read rendered again.
-  const conductors = useMemo(() => orderConductors(list), [list]);
+  const conductors = useMemo(
+    () =>
+      orderConductors(list).filter(
+        (lead) => isAssistantLead(lead) === assistantPart,
+      ),
+    [list, assistantPart],
+  );
+  const waiting = useAttentionCount(
+    assistantPart && hasFolder ? project : null,
+  );
+  const onAssistantPage = Boolean(
+    matchRoute({ to: "/w/$slug/assistant", params: { slug } }),
+  );
   const live = useConductorStatuses(project, conductors);
   const finished = useFinishedConductors((state) => state.keys);
   const releaseConductor = useAgentSessions((state) => state.releaseConductor);
@@ -224,6 +249,7 @@ export function ConductorsNav({
   }) as { lead?: string; conversation?: string };
   const isCurrent = (lead: TeamLead, status: ConductorStatus) =>
     viewingLead === lead.id ||
+    (isAssistantLead(lead) && onAssistantPage) ||
     (status.conversation !== null && viewing === status.conversation);
 
   // A conductor that stops working while another screen is open keeps a
@@ -256,6 +282,16 @@ export function ConductorsNav({
           : status;
 
   if (!hasFolder || (mini && (!list || conductors.length === 0))) return null;
+  // The Assistant's row: none until the listing has made it.
+  if (assistantPart && list && conductors.length === 0) return null;
+  if (assistantPart && !list)
+    return (
+      <ListSkeleton
+        label="Reading the Assistant"
+        rows={1}
+        className={mini ? "px-0 py-0" : "px-0 pt-3 pb-0"}
+      />
+    );
   // Still reading them: the section's shape, so the rail does not jump.
   if (!list)
     return (
@@ -274,10 +310,14 @@ export function ConductorsNav({
     );
 
   const open = (lead: TeamLead) =>
-    void navigate({
-      to: "/w/$slug/conductors/$lead",
-      params: { slug, lead: lead.id },
-    });
+    void (isAssistantLead(lead)
+      ? navigate({ to: "/w/$slug/assistant", params: { slug } })
+      : navigate({
+          to: "/w/$slug/conductors/$lead",
+          params: { slug, lead: lead.id },
+        }));
+  const waitingLabel =
+    waiting === 1 ? "1 item waits on you" : `${waiting} items wait on you`;
   const openDialog = (mode: ConductorDialogMode) =>
     setDialog({ key: Date.now(), mode });
 
@@ -360,9 +400,12 @@ export function ConductorsNav({
           Connectors…
         </Item>
       )}
-      <Item onClick={() => openDialog({ kind: "duplicate", lead })}>
-        Duplicate
-      </Item>
+      {/* FE-206: a project has exactly one Assistant. */}
+      {!isAssistantLead(lead) && (
+        <Item onClick={() => openDialog({ kind: "duplicate", lead })}>
+          Duplicate
+        </Item>
+      )}
       <Item
         onClick={() =>
           void setDefault(list.defaultId === lead.id ? null : lead)
@@ -402,7 +445,7 @@ export function ConductorsNav({
       {stops[lead.id] && hasConductorStop(stops[lead.id]) && (
         <Item onClick={() => askStop(lead, stops[lead.id])}>Stop</Item>
       )}
-      {lead.source === "personal" && (
+      {lead.source === "personal" && !isAssistantLead(lead) && (
         <>
           <Separator />
           <Item
@@ -487,21 +530,32 @@ export function ConductorsNav({
                   <button
                     type="button"
                     onClick={() => open(lead)}
-                    aria-label={`${lead.name}, ${status.reason.toLowerCase()}`}
+                    aria-label={`${lead.name}, ${status.reason.toLowerCase()}${assistantPart && waiting > 0 ? `, ${waitingLabel}` : ""}`}
                     aria-current={isCurrent(lead, status) ? "page" : undefined}
                     aria-busy={status.state === "working" || undefined}
-                    className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-[current]:bg-foreground/[0.08] aria-[current]:text-foreground grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150"
+                    className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-[current]:bg-foreground/[0.08] aria-[current]:text-foreground relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150"
                   />
                 }
               >
                 <ConductorIcon
                   lead={lead}
                   state={status.state}
-                  className="size-4"
+                  className={assistantPart ? "size-[18px]" : "size-4"}
                 />
+                {assistantPart && waiting > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="bg-accent-brand text-accent-brand-foreground absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-1 text-[9px] leading-none font-medium tabular-nums"
+                  >
+                    {waiting > 9 ? "9+" : waiting}
+                  </span>
+                )}
               </TooltipTrigger>
               <TooltipContent side="right" className="max-w-56">
                 {lead.name}: {status.reason}
+                {assistantPart && waiting > 0 && (
+                  <span className="opacity-60">{waitingLabel}</span>
+                )}
               </TooltipContent>
             </Tooltip>
           );
@@ -511,29 +565,38 @@ export function ConductorsNav({
       </>
     );
 
+  const Group = assistantPart ? "div" : "nav";
   return (
-    <nav aria-label="Conductors" className="flex flex-col gap-0.5">
-      <div className="flex min-w-0 items-center justify-between gap-2 pt-4 pr-1 pb-1">
-        <span className="text-muted-foreground px-2 text-[11px] font-medium tracking-wide uppercase">
-          Conductors
-        </span>
-        {/* Empty, the row below says it; the + comes with the first one. */}
-        {conductors.length > 0 && (
-          <button
-            type="button"
-            aria-label="New conductor"
-            title="New conductor"
-            onClick={() => openDialog({ kind: "new" })}
-            className="hover:bg-foreground/[0.06] text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors"
-          >
-            <HugeiconsIcon
-              icon={Add01Icon}
-              className="size-3.5"
-              strokeWidth={2}
-            />
-          </button>
-        )}
-      </div>
+    // The Assistant is a row of the rail's Project group (FE-206), not a
+    // landmark of its own.
+    <Group
+      {...(assistantPart
+        ? { className: "contents" }
+        : { "aria-label": "Conductors", className: "flex flex-col gap-0.5" })}
+    >
+      {!assistantPart && (
+        <div className="flex min-w-0 items-center justify-between gap-2 pt-4 pr-1 pb-1">
+          <span className="text-muted-foreground px-2 text-[11px] font-medium tracking-wide uppercase">
+            Conductors
+          </span>
+          {/* Empty, the row below says it; the + comes with the first one. */}
+          {conductors.length > 0 && (
+            <button
+              type="button"
+              aria-label="New conductor"
+              title="New conductor"
+              onClick={() => openDialog({ kind: "new" })}
+              className="hover:bg-foreground/[0.06] text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors"
+            >
+              <HugeiconsIcon
+                icon={Add01Icon}
+                className="size-3.5"
+                strokeWidth={2}
+              />
+            </button>
+          )}
+        </div>
+      )}
       {conductors.map((lead) => {
         const status = statuses[lead.id] ?? {
           state: "idle" as const,
@@ -608,7 +671,7 @@ export function ConductorsNav({
                                 .open(slug, status.conversation);
                           }}
                           aria-current={current ? "page" : undefined}
-                          aria-label={`${lead.name}, ${status.reason.toLowerCase()}`}
+                          aria-label={`${lead.name}, ${status.reason.toLowerCase()}${assistantPart && waiting > 0 ? `, ${waitingLabel}` : ""}`}
                           aria-busy={status.state === "working" || undefined}
                           className={`${row} w-full text-left group-focus-within/row:pe-7 group-hover/row:pe-7 ${current ? active : ""}`}
                         />
@@ -619,7 +682,7 @@ export function ConductorsNav({
                   <ConductorIcon
                     lead={lead}
                     state={status.state}
-                    className="size-3.5"
+                    className={assistantPart ? "size-4" : "size-3.5"}
                   />
                   <span
                     className={cn(
@@ -629,6 +692,16 @@ export function ConductorsNav({
                   >
                     {lead.name}
                   </span>
+                  {/* What waits on the user, as Inbox's count of new pull
+                      requests: hidden under the ⋯ while the row is hovered. */}
+                  {assistantPart && waiting > 0 && (
+                    <Badge
+                      aria-hidden="true"
+                      className="h-4 min-w-4 shrink-0 rounded-[4px] bg-accent-brand px-1 text-[10px] leading-none text-accent-brand-foreground tabular-nums group-focus-within/row:invisible group-hover/row:invisible"
+                    >
+                      {waiting > 99 ? "99+" : waiting}
+                    </Badge>
+                  )}
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-max min-w-40">
                   {items(lead, status, ContextMenuItem, ContextMenuSeparator)}
@@ -661,7 +734,7 @@ export function ConductorsNav({
           </div>
         );
       })}
-      {conductors.length === 0 && (
+      {!assistantPart && conductors.length === 0 && (
         <button
           type="button"
           onClick={() => openDialog({ kind: "new" })}
@@ -711,6 +784,6 @@ export function ConductorsNav({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </nav>
+    </Group>
   );
 }
