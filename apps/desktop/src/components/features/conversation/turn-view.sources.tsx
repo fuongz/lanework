@@ -1,6 +1,6 @@
+import { LinkIcon } from "#/components/shared/conversation/link-icon";
 import { cn } from "#/lib/utils";
 import type { WebSource } from "#/lib/web-sources";
-import { LinkIcon } from "./link-icon";
 
 /** How many marks the button stacks. */
 const STACKED = 3;

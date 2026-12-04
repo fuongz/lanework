@@ -5,7 +5,7 @@ import type { BoardCard, BoardChecklistItem } from "#/../shared/projects";
 import {
   SECTION_NAME,
   sections,
-} from "#/components/features/board/issue-detail.checklist.utils";
+} from "#/components/shared/board/issue-detail.checklist.utils";
 import { IssueSection } from "#/components/shared/board/issue-section";
 import { InlineMarkdown } from "#/components/shared/common/markdown-body";
 import { Checkbox } from "#/components/ui/checkbox";

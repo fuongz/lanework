@@ -39,7 +39,7 @@ import type {
   ReactionCount,
 } from "../../../../shared/git";
 import { CommentReactions } from "./github-comment.reactions";
-import { toggledReactions } from "./github-comment.reactions.utils";
+import { toggledReactions } from "./github-comment.reactions-utils";
 
 /** A write's answer: the failure, ready to show, or nothing. */
 type Outcome = Promise<{ error?: string }>;

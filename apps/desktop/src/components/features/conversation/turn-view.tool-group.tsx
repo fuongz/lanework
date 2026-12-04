@@ -31,6 +31,7 @@ import type {
 import { maskToolNames } from "#/../shared/tool-names";
 import { ImageThumb } from "#/components/shared/common/markdown-body";
 import { ImageViewerContext } from "#/components/shared/common/markdown-body.context";
+import { ToolName } from "#/components/shared/conversation/tool-name";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Badge } from "#/components/ui/badge";
@@ -52,7 +53,6 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { type JsonTokenKind, jsonTokens, prettyJson } from "#/lib/json-tokens";
 import { cn } from "#/lib/utils";
-import { ToolName } from "./tool-name";
 
 const KIND_ICONS: Record<ToolKind, IconSvgElement> = {
   edit: PencilEdit02Icon,

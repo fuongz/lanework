@@ -37,8 +37,8 @@ import {
   LIST_ACTION_ICON,
 } from "#/components/shared/common/list-search";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
-import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
+import { splitPath } from "#/components/shared/diff/patch-view-file-header.utils";
 import {
   buildTree,
   entryName,

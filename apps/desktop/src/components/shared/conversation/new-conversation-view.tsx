@@ -35,7 +35,7 @@ import { ASSISTANT_HANDOFF, useHandoffInto } from "#/stores/composer-handoff";
 import { withLiveContext } from "#/stores/conductor-context";
 import { useNewChats } from "#/stores/new-chats";
 import { BoardPicks, ConductorPicks } from "./new-conversation-view.picks";
-import { cardPrompt } from "./new-conversation-view.picks.utils";
+import { cardPrompt } from "./new-conversation-view-picks.utils";
 import { conductorFirstTurn, startConversation } from "./start-conversation";
 
 const ROUTE = "/_app/w/$slug/agents/chat/new" as const;

@@ -43,6 +43,11 @@ import {
 } from "#/../shared/terminal";
 import type { WorktreeFile } from "#/../shared/worktree";
 import {
+  PeerAvatar,
+  useConductorOf,
+  useSessionTitle,
+} from "#/components/features/conversation/turn-view.peer";
+import {
   BackgroundTaskRow,
   useOpenBackgroundTask,
   useStopBackgroundTask,
@@ -54,14 +59,9 @@ import {
   PanelPages,
   usePanelPage,
 } from "#/components/shared/common/panel-pages";
-import {
-  PeerAvatar,
-  useConductorOf,
-  useSessionTitle,
-} from "#/components/shared/conversation/turn-view.peer";
 import { toneOf } from "#/components/shared/conversation/turn-view.peer.utils";
-import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
+import { splitPath } from "#/components/shared/diff/patch-view-file-header.utils";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { stateIcon, stateLabel } from "#/components/shared/pulls/pull-state";
 import { MARK } from "#/components/shared/repo/file-tree";

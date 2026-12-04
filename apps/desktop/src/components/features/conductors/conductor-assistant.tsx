@@ -20,11 +20,12 @@ import {
   type AssistantAppearance as AssistantAppearanceValue,
   type AssistantVoice,
 } from "#/../shared/orchestration";
-import { MessengerContext } from "#/components/shared/conversation/turn-view.context";
+import { MessengerContext } from "#/components/features/conversation/turn-view.context";
 import {
   Bubble,
   MessengerDay,
-} from "#/components/shared/conversation/turn-view.messenger";
+} from "#/components/features/conversation/turn-view.messenger";
+import { ConductorPage } from "#/components/shared/conductors/conductor-page";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import type {
   SettingsRowSpec,
@@ -49,7 +50,6 @@ import {
 } from "#/lib/assistant-appearance";
 import { cn } from "#/lib/utils";
 import { useAssistantPolicy, useAssistantStore } from "#/stores/assistant";
-import { ConductorPage } from "./conductor-page";
 
 const LOCKED_HINT = "Lanework always asks you first. This can't be changed.";
 

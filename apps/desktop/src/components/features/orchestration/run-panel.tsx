@@ -32,12 +32,12 @@ import type {
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
+import { StepGlyph } from "#/components/features/orchestration/run-steps";
+import { taskWaves } from "#/components/features/orchestration/run-steps.utils";
 import { durationText } from "#/components/shared/agents/facts.utils";
 import { FileBadge } from "#/components/shared/common/markdown-body";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
-import { StepGlyph } from "#/components/shared/orchestration/run-steps";
-import { taskWaves } from "#/components/shared/orchestration/run-steps.utils";
 import {
   ReadOnlyBadge,
   StatusPill,

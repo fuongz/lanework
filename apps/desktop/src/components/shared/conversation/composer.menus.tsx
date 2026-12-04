@@ -62,8 +62,8 @@ import { Switch } from "#/components/ui/switch";
 import { cn } from "#/lib/utils";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { isModelOffered, usePreferences } from "#/stores/preferences";
-import { handoffAgent } from "./composer.limit.utils";
 import { arrangeModels, useModels } from "./composer.models";
+import { handoffAgent } from "./composer-limit.utils";
 
 /** A pill in the composer's bottom row. */
 export const PILL =

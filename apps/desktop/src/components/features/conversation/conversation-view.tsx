@@ -42,6 +42,21 @@ import {
   AssistantUpdates,
 } from "#/components/features/assistant/assistant-panels";
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
+import {
+  type TurnHandlers,
+  TurnView,
+  UserBubble,
+} from "#/components/features/conversation/turn-view";
+import {
+  ConductorNames,
+  MessengerContext,
+} from "#/components/features/conversation/turn-view.context";
+import {
+  MessengerDay,
+  newDay,
+  TypingBubble,
+} from "#/components/features/conversation/turn-view.messenger";
+import { promptLines } from "#/components/features/conversation/turn-view.utils";
 import { ContextButton } from "#/components/shared/agents/conversation-facts";
 import { contextCostNote } from "#/components/shared/agents/conversation-facts.utils";
 import { useConversationFacts } from "#/components/shared/agents/use-agent-facts";
@@ -53,21 +68,6 @@ import {
   type ComposerHandle,
   type Unqueued,
 } from "#/components/shared/conversation/composer";
-import {
-  type TurnHandlers,
-  TurnView,
-  UserBubble,
-} from "#/components/shared/conversation/turn-view";
-import {
-  ConductorNames,
-  MessengerContext,
-} from "#/components/shared/conversation/turn-view.context";
-import {
-  MessengerDay,
-  newDay,
-  TypingBubble,
-} from "#/components/shared/conversation/turn-view.messenger";
-import { promptLines } from "#/components/shared/conversation/turn-view.utils";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
 import {
   type TrustAsk,

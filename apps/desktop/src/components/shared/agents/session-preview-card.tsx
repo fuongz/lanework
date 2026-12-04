@@ -26,12 +26,12 @@ import {
 } from "#/../shared/conversation";
 import type { TierModel } from "#/../shared/orchestration";
 import type { AgentFacts, AgentSession } from "#/../shared/terminal";
-import { handoffAgent } from "#/components/shared/conversation/composer.limit.utils";
 import {
   ModelFace,
   PermissionIcon,
 } from "#/components/shared/conversation/composer.menus";
 import { useModels } from "#/components/shared/conversation/composer.models";
+import { handoffAgent } from "#/components/shared/conversation/composer-limit.utils";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   PreviewCard,

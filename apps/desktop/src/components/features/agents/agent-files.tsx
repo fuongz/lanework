@@ -16,8 +16,8 @@ import type {
   TerminalAgent,
 } from "#/../shared/terminal";
 import { linesFact } from "#/components/shared/agents/conversation-facts.utils";
-import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
+import { splitPath } from "#/components/shared/diff/patch-view-file-header.utils";
 import {
   buildTree,
   type Folder,

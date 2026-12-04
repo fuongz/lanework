@@ -3,8 +3,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { userMayActOn } from "#/../shared/terminal";
+import type { LaunchedSession } from "#/components/features/conversation/turn-view.launched-session.utils";
 import { StatusPing } from "#/components/shared/agents/status-ping";
-import type { LaunchedSession } from "#/components/shared/conversation/turn-view.launched-session.utils";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";

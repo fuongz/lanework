@@ -29,6 +29,7 @@ import {
   TITLE_MAX,
   WORKERS_MAX,
 } from "#/../shared/orchestration";
+import { taskWaves } from "#/components/features/orchestration/run-steps.utils";
 import { useInstanceChoice } from "#/components/shared/accounts/instance-picker";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { ModelMenu } from "#/components/shared/conversation/composer.menus";
@@ -36,7 +37,6 @@ import {
   ListSkeleton,
   TextSkeleton,
 } from "#/components/shared/loading/skeletons";
-import { taskWaves } from "#/components/shared/orchestration/run-steps.utils";
 import {
   ReadOnlyBadge,
   StatusPill,

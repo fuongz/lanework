@@ -17,7 +17,7 @@ import {
 } from "#/../shared/conversation";
 import { maskToolNames } from "#/../shared/tool-names";
 import { PermissionAlwaysAllow } from "#/components/features/conversation/permission-always-allow";
-import { JsonCode } from "#/components/shared/common/json-code";
+import { JsonCode } from "#/components/shared/conversation/permission-card.json-code";
 import { Button } from "#/components/ui/button";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { canBeRule, seededAskFor, seededReason } from "#/lib/permission-rules";

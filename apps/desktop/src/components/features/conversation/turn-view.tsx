@@ -33,6 +33,10 @@ import {
   splitSummary,
 } from "#/../shared/conversation";
 import {
+  ConductorNames,
+  MessengerContext,
+} from "#/components/features/conversation/turn-view.context";
+import {
   LinkedText,
   MarkdownBody,
 } from "#/components/shared/common/markdown-body";
@@ -40,10 +44,12 @@ import {
   FileOpenerContext,
   ImageViewerContext,
 } from "#/components/shared/common/markdown-body.context";
+import { AttachmentPreview } from "#/components/shared/conversation/composer.attachments";
 import {
-  ConductorNames,
-  MessengerContext,
-} from "#/components/shared/conversation/turn-view.context";
+  IssuePill,
+  issueMentions,
+} from "#/components/shared/conversation/composer.issues";
+import { useKnown } from "#/components/shared/conversation/composer.known";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
   Tooltip,
@@ -64,9 +70,6 @@ import { splitQuotes } from "#/lib/quote";
 import { cn } from "#/lib/utils";
 import { answerSources } from "#/lib/web-sources";
 import { useBoard } from "#/stores/board";
-import { AttachmentPreview } from "./composer.attachments";
-import { IssuePill, issueMentions } from "./composer.issues";
-import { useKnown } from "./composer.known";
 import { AssistantActions, UserActions } from "./turn-view.actions";
 import { CompactionDivider } from "./turn-view.compaction";
 import { HandoffDivider } from "./turn-view.handoff";

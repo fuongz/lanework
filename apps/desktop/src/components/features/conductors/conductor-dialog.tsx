@@ -17,6 +17,10 @@ import type {
   TeamLead,
   TeamLeadInput,
 } from "#/../shared/orchestration";
+import {
+  ConductorPage,
+  ConductorPageHead,
+} from "#/components/shared/conductors/conductor-page";
 import { RailHover } from "#/components/shared/navigation/rail-hover";
 import { AvatarEditor } from "#/components/shared/projects/avatar-dialog";
 import { AvatarFace } from "#/components/shared/projects/project-avatar";
@@ -58,7 +62,6 @@ import {
   slugify,
 } from "./conductor-editor";
 import { ConductorMemory } from "./conductor-memory";
-import { ConductorPage, ConductorPageHead } from "./conductor-page";
 import { ConductorSpecialists, ConductorToolPolicy } from "./conductor-roles";
 
 /** The pages only the project's Assistant has. */

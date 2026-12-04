@@ -36,6 +36,7 @@ import {
   type LeadMemory,
 } from "#/../shared/orchestration";
 import { useContextKinds } from "#/components/shared/conductors/conductor-context";
+import { ConductorPage } from "#/components/shared/conductors/conductor-page";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { SettingsCard } from "#/components/shared/settings/settings-page";
@@ -57,7 +58,6 @@ import {
 import { Switch } from "#/components/ui/switch";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
-import { ConductorPage } from "./conductor-page";
 
 type Kind = "text" | "file";
 const KIND_LABELS: Record<Kind, string> = { text: "Text", file: "File" };

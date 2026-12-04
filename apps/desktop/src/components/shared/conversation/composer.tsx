@@ -87,9 +87,9 @@ import {
 } from "./composer.issues";
 import { known, looked, remember } from "./composer.known";
 import { LimitTab, useUsageLimit } from "./composer.limit";
-import { handoffAgent } from "./composer.limit.utils";
 import { AttachMenu, ModelMenu, PermissionMenu } from "./composer.menus";
 import { QuotesTab } from "./composer.quotes";
+import { handoffAgent } from "./composer-limit.utils";
 
 /**
  * Send and Stop: glassy, the brand colour lit from above. A gradient from a

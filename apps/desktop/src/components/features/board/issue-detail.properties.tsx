@@ -4,6 +4,10 @@ import {
   PriorityIcon,
   StatusIcon,
 } from "#/components/shared/board/glyphs";
+import {
+  SECTION_NAME,
+  sections,
+} from "#/components/shared/board/issue-detail.checklist.utils";
 import { LabelChip } from "#/components/shared/board/label-chip";
 import { LabelPicker } from "#/components/shared/board/label-picker";
 import { Avatar } from "#/components/shared/board/people";
@@ -36,7 +40,6 @@ import { categoryOf, columnOf } from "#/lib/board-view";
 import { useBoard } from "#/stores/board";
 import { presenceKind } from "#/stores/board-presence";
 import { useChecklistTicks } from "./issue-detail.checklist";
-import { SECTION_NAME, sections } from "./issue-detail.checklist.utils";
 
 /**
  * A moment in the rail: the day and the time of day.

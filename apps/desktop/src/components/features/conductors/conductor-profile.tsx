@@ -20,12 +20,12 @@ import {
   usePastTotals,
 } from "#/components/shared/agents/session-preview-card";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
-import { handoffAgent } from "#/components/shared/conversation/composer.limit.utils";
 import {
   ModelFace,
   PermissionIcon,
 } from "#/components/shared/conversation/composer.menus";
 import { useModels } from "#/components/shared/conversation/composer.models";
+import { handoffAgent } from "#/components/shared/conversation/composer-limit.utils";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import {

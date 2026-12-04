@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { DiffFileHeader } from "#/components/shared/diff/patch-view.file-header";
 import {
   Empty,
   EmptyDescription,
@@ -24,7 +25,6 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { useDark } from "#/hooks/use-dark";
-import { DiffFileHeader } from "./diff-file-header";
 
 interface FileCounts {
   additions: number;

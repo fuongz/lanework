@@ -13,16 +13,16 @@ import type { IconSvgElement } from "@hugeicons/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import {
+  BRANCH_CHIP,
+  BranchChip,
+  ChipDivider,
+} from "#/components/features/pulls/branch-chip";
+import {
   githubLink,
   linkMentions,
 } from "#/components/shared/common/github-link";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { UserAvatar } from "#/components/shared/common/user-avatar";
-import {
-  BRANCH_CHIP,
-  BranchChip,
-  ChipDivider,
-} from "#/components/shared/git/branch-chip";
 import { replyDraft } from "#/components/shared/pulls/github-comment.utils";
 import { MergeControl } from "#/components/shared/pulls/merge-control";
 import { checksLabel, checksTone } from "#/components/shared/pulls/pull-state";

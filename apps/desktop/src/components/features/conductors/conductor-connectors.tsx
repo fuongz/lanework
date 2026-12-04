@@ -47,6 +47,7 @@ import type {
 } from "#/../shared/connectors";
 import { AGENT_LABELS } from "#/../shared/conversation";
 import type { TeamLeadInput } from "#/../shared/orchestration";
+import { ConductorPage } from "#/components/shared/conductors/conductor-page";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { SettingsCard } from "#/components/shared/settings/settings-page";
 import { Alert, AlertDescription } from "#/components/ui/alert";
@@ -74,7 +75,6 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
-import { ConductorPage } from "./conductor-page";
 
 /** The page's tabs, each a set of sources, in the order drawn. */
 const TABS = [

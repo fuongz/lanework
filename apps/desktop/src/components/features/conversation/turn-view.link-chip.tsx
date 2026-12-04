@@ -5,6 +5,10 @@ import { memo } from "react";
 import { isOpenableUrl, isPreviewUrl } from "#/../shared/conversation";
 import { parsePullUrl } from "#/../shared/git";
 import type { LinkRenderer } from "#/components/shared/common/markdown-body";
+import {
+  LinkIcon,
+  usePreview,
+} from "#/components/shared/conversation/link-icon";
 import { PullChip } from "#/components/shared/pulls/pull-card";
 import {
   ContextMenu,
@@ -20,7 +24,6 @@ import {
 import { cn } from "#/lib/utils";
 import { notify } from "#/stores/notify";
 import { useIsProjectRepo } from "#/stores/project-pulls";
-import { LinkIcon, usePreview } from "./link-icon";
 
 /** A link's host, for a link written as its own URL that main won't preview. */
 function hostOf(href: string): string {

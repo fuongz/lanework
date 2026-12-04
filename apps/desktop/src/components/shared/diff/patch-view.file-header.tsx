@@ -6,8 +6,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
-import { splitPath } from "#/components/shared/diff/diff-file-header.utils";
-import { FileTypeIcon } from "./diff-icons";
+import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
+import { splitPath } from "#/components/shared/diff/patch-view-file-header.utils";
 
 /**
  * Copy, with the tick that says it happened.

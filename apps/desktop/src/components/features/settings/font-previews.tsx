@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
+import { chatLink } from "#/components/features/conversation/turn-view.link-chip";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
-import { chatLink } from "#/components/shared/conversation/turn-view.link-chip";
 
 /** The box each font's sample sits in, under its row. */
 const BOX =

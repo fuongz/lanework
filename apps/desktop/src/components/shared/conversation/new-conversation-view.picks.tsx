@@ -7,7 +7,7 @@ import {
   StatusIcon,
 } from "#/components/shared/board/glyphs";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
-import { pickableCards } from "#/components/shared/conversation/new-conversation-view.picks.utils";
+import { pickableCards } from "#/components/shared/conversation/new-conversation-view-picks.utils";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { cn } from "#/lib/utils";
 

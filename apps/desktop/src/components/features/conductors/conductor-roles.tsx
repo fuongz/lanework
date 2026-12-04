@@ -26,6 +26,7 @@ import {
   type TierModel,
 } from "#/../shared/orchestration";
 import { ConductorContext } from "#/components/shared/conductors/conductor-context";
+import { ConductorPage } from "#/components/shared/conductors/conductor-page";
 import { ModelMenu } from "#/components/shared/conversation/composer.menus";
 import { SettingsCard } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
@@ -46,7 +47,6 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
-import { ConductorPage } from "./conductor-page";
 
 /** The first of `New specialist`, `New specialist 2`… no specialist has yet (case-insensitive). */
 function freeSpecialistName(workers: readonly TeamLeadWorker[]): string {
