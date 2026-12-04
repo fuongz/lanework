@@ -28,6 +28,12 @@ interface Pages {
 const PagesContext = createContext<Pages | null>(null);
 
 /**
+ * Where the open page's Back and name go: the header of the panel round the
+ * card, in place of its title. Without one, the page draws its own header.
+ */
+export const PanelPageHead = createContext<HTMLElement | null>(null);
+
+/**
  * A card whose rows open their sub items as pages, one over another, rather
  * than unfolding in place (the conductor's Sessions panel).
  *
@@ -64,6 +70,7 @@ export function PanelPages({ children }: { children: ReactNode }) {
     else next?.focus();
   });
 
+  const head = useContext(PanelPageHead);
   const value = useMemo<Pages>(
     () => ({ stack, slots, open }),
     [stack, slots, open],
@@ -93,6 +100,36 @@ export function PanelPages({ children }: { children: ReactNode }) {
       </div>
       {stack.map((page, index) => {
         const top = index === stack.length - 1;
+        const pageHeader = (
+          <header
+            className={
+              head
+                ? "-ml-1.5 flex min-w-0 flex-1 items-center gap-1"
+                : "border-border flex h-9 min-w-0 items-center gap-1 border-b px-1.5 text-[13px]"
+            }
+          >
+            <button
+              ref={top ? backRef : undefined}
+              type="button"
+              onClick={back}
+              aria-label="Back"
+              className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04] focus-visible:ring-accent-brand grid size-6 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
+            >
+              <HugeiconsIcon
+                icon={ArrowLeft01Icon}
+                className="size-4"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            </button>
+            <h3 className="min-w-0 truncate font-medium">{page.label}</h3>
+            {/* The row's own count, kept live by the row. */}
+            <span
+              ref={slotFor(`${page.id}:count`)}
+              className="text-muted-foreground/80 ml-auto shrink-0 pr-1.5 tabular-nums"
+            />
+          </header>
+        );
         return (
           <section
             key={page.id}
@@ -105,30 +142,8 @@ export function PanelPages({ children }: { children: ReactNode }) {
               back();
             }}
           >
-            <header className="border-border flex h-9 min-w-0 items-center gap-1 border-b px-1.5 text-[13px]">
-              <button
-                ref={top ? backRef : undefined}
-                type="button"
-                onClick={back}
-                aria-label="Back"
-                className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04] focus-visible:ring-accent-brand grid size-6 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
-              >
-                <HugeiconsIcon
-                  icon={ArrowLeft01Icon}
-                  className="size-4"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-              </button>
-              <h3 className="min-w-0 truncate font-medium" title={page.label}>
-                {page.label}
-              </h3>
-              {/* The row's own count, kept live by the row. */}
-              <span
-                ref={slotFor(`${page.id}:count`)}
-                className="text-muted-foreground/80 ml-auto shrink-0 pr-1.5 tabular-nums"
-              />
-            </header>
+            {/* Only the top page's header: the panel's head holds one. */}
+            {head ? top && createPortal(pageHeader, head) : pageHeader}
             <ul ref={slotFor(page.id)} className="flex flex-col py-1" />
           </section>
         );

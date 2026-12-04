@@ -3,6 +3,7 @@ import {
   ArrowDown01Icon,
   ArrowLeft01Icon,
   Flowchart01Icon,
+  InboxIcon,
   MessageMultiple01Icon,
   MoreHorizontalIcon,
   SecurityCheckIcon,
@@ -38,6 +39,7 @@ import { canLead } from "#/../shared/orchestration";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
 import {
   AssistantAttention,
+  AssistantNeedsYou,
   AssistantUpdates,
 } from "#/components/features/assistant/assistant-panels";
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
@@ -168,6 +170,10 @@ const ROUTE = "/_app/w/$slug/agents/chat/$conversation" as const;
  * pixel, so it sits on the middle of the lower-case text it leads rather
  * than of the line box.
  */
+/** The header's and the chat's ease as the docked Sessions panel opens. */
+const DOCK_EASE =
+  "transition-[margin] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none [[data-panel-resizing]_&]:transition-none";
+
 const TITLE_MARK = "flex h-5 shrink-0 items-center";
 /** Stable empties: a memoized turn compares these by reference. */
 /** Closer than this to the end and the view sticks to it as text streams. */
@@ -1230,17 +1236,31 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     !toolRunning &&
     waiting.length === 0 &&
     asking.length === 0;
+  // Docked, the Sessions panel takes its width from the header and the chat
+  // rather than covering them (FE-128).
+  const dockedPx =
+    project && sessionsPanel.open && sessionsPanel.docked
+      ? sessionsPanel.width
+      : 0;
 
   return (
     <TooltipProvider delay={200}>
       <section
         aria-label={`${label} — ${title}`}
-        className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+        // The positioning box of the Sessions panel: docked, it runs the
+        // section's full height, header included (FE-128).
+        className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col"
       >
         {/* The chat's own header, on the page's card rather than in the
             window's title bar: its mark, its title and the Sessions toggle
             belong to this chat, not to the window. */}
-        <header className="flex h-12 min-w-0 shrink-0 items-center gap-2.5 px-5">
+        <header
+          style={{ marginRight: dockedPx }}
+          className={cn(
+            "flex h-12 min-w-0 shrink-0 items-center gap-2.5 px-5",
+            DOCK_EASE,
+          )}
+        >
           {/* A worker's way back to its lead's conversation: Back, its
               title only in the tooltip, so the worker's own name has the
               bar. */}
@@ -1383,7 +1403,12 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
         )}
 
         <div className="relative flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            // Docked, the Sessions panel takes its width from the chat
+            // rather than covering it (FE-128).
+            style={{ marginRight: dockedPx }}
+            className={cn("flex min-h-0 min-w-0 flex-1 flex-col", DOCK_EASE)}
+          >
             <div className="relative min-h-0 flex-1">
               <div
                 ref={scroller}
@@ -1773,45 +1798,76 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
               </div>
             </div>
           </div>
-          {project && (
-            // Its files open in Files, as the chat's file badges do. A chat
-            // that is no conductor's gets the panel too, with its own
-            // details only.
-            <FileOpenerProvider slug={slug} project={project} conversation={id}>
-              <ConductorSessionsPanel
-                project={project}
-                slug={slug}
-                conductor={conductor?.id ?? null}
-                chat={sessionsChat}
-                open={sessionsPanel.open}
-                onOpenChange={sessionsPanel.setOpen}
-                self={conductorSelf}
-                runs={
-                  conductor && (
-                    <LeadRuns
-                      slug={slug}
-                      orchestration={earlierRuns.lead}
-                      frame={(count, rows) => (
-                        <PanelSection>
-                          <PanelGroup
-                            icon={Flowchart01Icon}
-                            label="Runs"
-                            count={count}
-                            // LeadRuns counts "N running" while one runs, else
-                            // a number.
-                            live={typeof count === "string"}
-                          >
-                            {rows}
-                          </PanelGroup>
-                        </PanelSection>
-                      )}
-                    />
-                  )
-                }
-              />
-            </FileOpenerProvider>
-          )}
         </div>
+        {project && (
+          // Its files open in Files, as the chat's file badges do. A chat
+          // that is no conductor's gets the panel too, with its own
+          // details only.
+          <FileOpenerProvider slug={slug} project={project} conversation={id}>
+            <ConductorSessionsPanel
+              project={project}
+              slug={slug}
+              conductor={conductor?.id ?? null}
+              chat={sessionsChat}
+              state={sessionsPanel}
+              self={conductorSelf}
+              title={
+                conductor && (
+                  <>
+                    <ConductorMark
+                      lead={conductor}
+                      className="size-4 shrink-0"
+                      strokeWidth={1.5}
+                    />
+                    <span className="min-w-0 truncate">{conductor.name}</span>
+                  </>
+                )
+              }
+              needsYou={
+                conductor?.assistant && (
+                  <AssistantNeedsYou
+                    project={project}
+                    slug={slug}
+                    frame={(count, rows) => (
+                      <PanelSection label="Assistant">
+                        <PanelGroup
+                          icon={InboxIcon}
+                          label="Needs you"
+                          count={count}
+                          live={count > 0}
+                        >
+                          {rows}
+                        </PanelGroup>
+                      </PanelSection>
+                    )}
+                  />
+                )
+              }
+              runs={
+                conductor && (
+                  <LeadRuns
+                    slug={slug}
+                    orchestration={earlierRuns.lead}
+                    frame={(count, rows) => (
+                      <>
+                        <PanelGroup
+                          icon={Flowchart01Icon}
+                          label="Runs"
+                          count={count}
+                          // LeadRuns counts "N running" while one runs, else
+                          // a number.
+                          live={typeof count === "string"}
+                        >
+                          {rows}
+                        </PanelGroup>
+                      </>
+                    )}
+                  />
+                )
+              }
+            />
+          </FileOpenerProvider>
+        )}
       </section>
     </TooltipProvider>
   );

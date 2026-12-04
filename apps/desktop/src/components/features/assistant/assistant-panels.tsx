@@ -213,6 +213,98 @@ export function AssistantAttention({
   );
 }
 
+/**
+ * "Needs you" in the chat's details panel (FE-206): what waits on the user
+ * anywhere in the project, one row each, as a menu the panel opens as a page
+ * of its own. A row opens where it is answered; the approval cards above the
+ * Assistant's prompt answer it in place.
+ *
+ * `frame` draws the group around the rows, as the panel's own blocks are
+ * drawn (`LeadRuns`): this file never imports the panel.
+ */
+export function AssistantNeedsYou({
+  project,
+  slug,
+  frame,
+}: {
+  project: string;
+  slug: string;
+  frame: (count: number, rows: ReactNode) => ReactNode;
+}) {
+  const items = useAttention(project) ?? [];
+  const navigate = useNavigate();
+  const now = useClock();
+  const open = (item: AttentionItem) => {
+    const { payload } = item;
+    switch (payload.kind) {
+      case "permission":
+      case "session_waiting":
+      case "proposal":
+        void navigate({
+          to: CHAT,
+          params: { slug, conversation: payload.conversation },
+        });
+        return;
+      case "chain_wait":
+        void navigate({
+          to: CHAT,
+          params: { slug, conversation: payload.conductorConversation },
+        });
+        return;
+      case "card_review":
+        void navigate({
+          to: "/w/$slug/issues/$taskId",
+          params: { slug, taskId: payload.card },
+        });
+        return;
+      case "pull_request":
+        void navigate({
+          to: "/w/$slug/inbox/pulls/$number",
+          params: { slug, number: String(payload.number) },
+          search: parsePullSearch({}),
+        });
+        return;
+      case "notification":
+        if (payload.route) void navigate({ to: payload.route });
+        return;
+    }
+  };
+  return frame(
+    items.length,
+    items.length === 0 ? (
+      <li className="text-muted-foreground px-3 py-2 text-[13px]">
+        Nothing waits on you.
+      </li>
+    ) : (
+      items.map((item) => {
+        const age = shortAge(new Date(item.createdAt).toISOString(), now);
+        return (
+          <li key={item.id}>
+            <button
+              type="button"
+              onClick={() => open(item)}
+              className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+            >
+              <HugeiconsIcon
+                icon={KIND_ICON[item.kind]}
+                className="text-muted-foreground/80 size-4 shrink-0"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              {age && (
+                <span className="text-muted-foreground/80 shrink-0 text-xs tabular-nums">
+                  {age}
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })
+    ),
+  );
+}
+
 /** What waits on the user: one approval card per item, oldest first. */
 function AttentionList({
   items,

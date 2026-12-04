@@ -467,7 +467,7 @@ function Facts({
   const single = workspaces.length === 1 ? workspaces[0] : null;
   const where =
     workspaces.length === 0 ? null : (
-      <Section>
+      <Section label="Repository">
         {single ? (
           <>
             <Fact icon={FolderGitTwoIcon} label="Worktree">
@@ -522,7 +522,7 @@ function Facts({
     subagents.length > 0 ||
     thread.length > 0 ||
     tasks ? (
-      <Section>
+      <Section label="Activity">
         {commits.length > 0 && <CommitsGroup commits={commits} now={now} />}
         {files.files.length > 0 && (
           <ChangesGroup
@@ -860,8 +860,7 @@ function CommitsGroup({
 }
 
 /**
- * The dropdown's content: its blocks one under another, a hairline between.
- * A block that draws nothing leaves no line behind.
+ * The dropdown's content: its blocks one under another, no rule between.
  */
 export function PanelCard({ children }: { children: ReactNode }) {
   return (
@@ -871,15 +870,36 @@ export function PanelCard({ children }: { children: ReactNode }) {
     >
       {/* A group opens as a page of the card, with Back at its top. */}
       <PanelPages>
-        <div className="divide-border flex flex-col divide-y">{children}</div>
+        <div className="flex flex-col">{children}</div>
       </PanelPages>
     </div>
   );
 }
 
-/** One block of the card: rows grouped together. */
-export function Section({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col">{children}</div>;
+/**
+ * One block of the card: rows grouped together, under a label as the
+ * sidebar's sections have ("Repository").
+ */
+export function Section({
+  label,
+  children,
+}: {
+  label?: string;
+  children: ReactNode;
+}) {
+  if (!label) return <div className="flex flex-col">{children}</div>;
+  return (
+    <section
+      aria-label={label}
+      // A label with nothing under it is not drawn.
+      className="group/section flex flex-col has-[>h3:last-child]:hidden"
+    >
+      <h3 className="text-muted-foreground px-3 pt-4 pb-1 text-[11px] font-medium tracking-wide uppercase group-first/section:pt-3">
+        {label}
+      </h3>
+      {children}
+    </section>
+  );
 }
 
 /** A row of the card: its icon, what it says, anything at its end. */
