@@ -88,6 +88,11 @@ export interface StoredSession extends SessionMarks {
   card: AgentCard | null;
   background: BackgroundCount;
   sourcePath: string | null;
+  /**
+   * The conductor whose own conversation it was, and in which project,
+   * until it let it go (FE-210); null for one that never was or still is.
+   */
+  formerConductor: { id: string; project: string } | null;
   /** Newest first. */
   subagents: AgentSubagent[];
 }

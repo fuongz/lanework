@@ -45,7 +45,11 @@ import { installLwk, setDevLwk } from "./agent-setup/lwk-install";
 import { ensureControlMcpShim } from "./agent-setup/mcp-entry";
 import { chatManagementPref } from "./agent-setup/prefs";
 import { closeAppDb } from "./app-db/db";
-import { registerAssistantFeed, rhythmRoutines } from "./assistant";
+import {
+  conductorRoutines,
+  registerAssistantFeed,
+  rhythmRoutines,
+} from "./assistant";
 import { registerAuth } from "./auth";
 import { registerAutonomy } from "./autonomy";
 import {
@@ -630,7 +634,7 @@ app
     });
     // FE-206: the Assistant's brief and wrap run in its own conversation;
     // known before the first tick, which may run a missed slot at once.
-    setBuiltinRoutines(rhythmRoutines);
+    setBuiltinRoutines([rhythmRoutines, conductorRoutines]);
     // FE-99: after the conversation view, whose engines a run starts on.
     registerRoutines(devUrl);
     // FE-165: no work until a project's first permission request.

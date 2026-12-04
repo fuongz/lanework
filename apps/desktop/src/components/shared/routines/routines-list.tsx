@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { modelName } from "#/../shared/conversation";
+import type { TeamLead } from "#/../shared/orchestration";
 import type { Routine } from "#/../shared/routines";
 import { ErrorState } from "#/components/shared/common/error-state";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
@@ -18,6 +19,12 @@ import { shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useRoutines } from "#/stores/routines";
 import { describeSchedule, duration, fullTime } from "./routine-format";
+import {
+  RoutineOwner,
+  routineOwner,
+  runsInConductor,
+  useRoutineLeads,
+} from "./routine-owner";
 import { RoutineStateMark } from "./routine-status";
 import { lastRun, routineState, shortUntil } from "./routine-status.utils";
 
@@ -54,10 +61,13 @@ function Row({
   routine,
   slug,
   now,
+  owner,
 }: {
   routine: Routine;
   slug: string;
   now: number;
+  /** The conductor it runs in (FE-211); null for a new chat per run. */
+  owner: TeamLead | null;
 }) {
   const runs = useRoutines((state) => state.runs[routine.id]);
   const state = routineState(routine, runs);
@@ -120,11 +130,16 @@ function Row({
             whole, as the Issues rows do, rather than cutting mid-word. */}
         <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[11.5px] leading-4">
           <RoutineStateMark state={state} />
+          {/* Whose chat it runs in; a project's runs in a new one. */}
+          {owner && <RoutineOwner lead={owner} className="shrink-0" />}
           <span className="min-w-0 truncate">
             {describeSchedule(routine.schedule, routine.timezone)}
           </span>
-          {/* The model only: the detail names the agent beside it. */}
-          {model && <span className="shrink-0">{model}</span>}
+          {/* The model only: the detail names the agent beside it. A
+              conductor's routine runs on the conductor's. */}
+          {model && !runsInConductor(routine) && (
+            <span className="shrink-0">{model}</span>
+          )}
         </span>
       </Link>
       {/* Beside the link, not in it: flipping it must not open the row.
@@ -145,6 +160,7 @@ export function RoutinesList() {
   const refresh = useRoutines((state) => state.refresh);
   const openEditor = useRoutines((state) => state.openEditor);
   const now = useNow();
+  const leads = useRoutineLeads(slug);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -217,7 +233,13 @@ export function RoutinesList() {
           <RailHover backgroundClassName="rounded-lg bg-foreground/[0.03]">
             <ul className="flex flex-col gap-0.5 px-2 pb-2">
               {routines.map((routine) => (
-                <Row key={routine.id} routine={routine} slug={slug} now={now} />
+                <Row
+                  key={routine.id}
+                  routine={routine}
+                  slug={slug}
+                  now={now}
+                  owner={routineOwner(routine, leads)}
+                />
               ))}
             </ul>
           </RailHover>

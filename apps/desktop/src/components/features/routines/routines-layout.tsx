@@ -1,5 +1,6 @@
 import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { RoutineForm } from "#/components/shared/routines/routine-form";
 import { RoutinesList } from "#/components/shared/routines/routines-list";
 import {
   ResizableHandle,
@@ -8,7 +9,6 @@ import {
 } from "#/components/ui/resizable";
 import { usePersistedLayout } from "#/hooks/use-persisted-layout";
 import { useRoutines } from "#/stores/routines";
-import { RoutineForm } from "./routine-form";
 
 /**
  * The Routines screen (FE-99): the list that stays, and one routine

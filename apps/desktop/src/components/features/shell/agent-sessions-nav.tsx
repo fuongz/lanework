@@ -7,7 +7,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
-import { RenameAgentDialog } from "#/components/shared/agents/rename-agent-dialog";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
@@ -49,6 +48,7 @@ import {
   StopItem,
 } from "./agent-sessions-nav.row";
 import { useAgentRail } from "./agent-sessions-nav.sessions";
+import { RenameAgentDialog } from "./rename-agent-dialog";
 
 /** What would have found a deleted conversation again, per CLI. */
 const RESUME_COMMAND: Record<TerminalAgent, string> = {

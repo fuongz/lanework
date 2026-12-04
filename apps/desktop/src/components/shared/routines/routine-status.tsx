@@ -7,7 +7,6 @@ import {
   AlertCircleIcon,
   CheckmarkCircle02Icon,
   Clock01Icon,
-  PauseIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 
@@ -61,7 +60,7 @@ const STATE_MARK: Partial<
 > = {
   running: { icon: null, word: "Running", tone: "text-tone-blue" },
   queued: { icon: Clock01Icon, word: "Queued", tone: "text-muted-foreground" },
-  paused: { icon: PauseIcon, word: "Paused", tone: "text-muted-foreground" },
+  // No "Paused": the routine's switch already says it is off.
   failing: { icon: AlertCircleIcon, word: "Failing", tone: "text-tone-rose" },
   done: {
     icon: CheckmarkCircle02Icon,

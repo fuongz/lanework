@@ -4,6 +4,7 @@
 // at `/w/$slug/routines` lists, edits and runs them by hand.
 
 import { type ComposerSettings, checkSettings } from "./conversation";
+import { LEAD_REF_PATTERN } from "./orchestration";
 
 /** The agents a routine can run: the two with a headless engine. */
 export const ROUTINE_AGENTS = ["claude", "codex"] as const;
@@ -83,6 +84,13 @@ export interface RoutineInput {
   /** A run still going after this is stopped and `timed_out`. */
   timeoutMinutes: number;
   enabled: boolean;
+  /**
+   * The conductor (a team lead, by id) it is the routine of (FE-211): a run
+   * is a hidden turn in that conductor's own chat, which says what it runs
+   * on, rather than a fresh conversation. Absent or null for a project's
+   * routine; null on an edit makes it the project's again.
+   */
+  conductor?: string | null;
 }
 
 export interface Routine extends RoutineInput {
@@ -315,7 +323,10 @@ export function checkRoutineInput(value: unknown): RoutineInput | null {
     !isTimeZone(v.timezone) ||
     !isInt(v.graceMinutes, 0, 7 * 24 * 60) ||
     !isInt(v.timeoutMinutes, 1, 24 * 60) ||
-    typeof v.enabled !== "boolean"
+    typeof v.enabled !== "boolean" ||
+    (v.conductor !== undefined &&
+      v.conductor !== null &&
+      (typeof v.conductor !== "string" || !LEAD_REF_PATTERN.test(v.conductor)))
   )
     return null;
   return {
@@ -329,6 +340,9 @@ export function checkRoutineInput(value: unknown): RoutineInput | null {
     graceMinutes: v.graceMinutes,
     timeoutMinutes: v.timeoutMinutes,
     enabled: v.enabled,
+    ...(typeof v.conductor === "string" || v.conductor === null
+      ? { conductor: v.conductor }
+      : {}),
   };
 }
 

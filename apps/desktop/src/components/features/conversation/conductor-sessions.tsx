@@ -1,32 +1,35 @@
 import {
+  BubbleChatIcon,
+  Copy01Icon,
   DragDropVerticalIcon,
   LayoutListIcon,
-  PanelRightIcon,
-  SquareArrowShrink02Icon,
+  Tick02Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Link } from "@tanstack/react-router";
 import {
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
 import { PanelPageHead } from "#/components/shared/common/panel-pages";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
+import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { shortAge } from "#/lib/relative-time";
 import { readStored, writeStored } from "#/lib/stored";
 import { cn } from "#/lib/utils";
+import { useAgentSessions } from "#/stores/agent-sessions";
 import {
   ConductorOverview,
   Group,
@@ -40,9 +43,14 @@ export { Group as PanelGroup, Section as PanelSection };
 
 import { SessionHeader, SessionItem } from "./conductor-sessions.item";
 import { useConductorSessions } from "./conductor-sessions.list";
+import {
+  PanelTabBar,
+  PanelTabsContext,
+  usePanelTabs,
+} from "./conductor-sessions.tabs";
 
-// The conductor's work and the sessions it started (FE-128): floating over
-// its chat, or docked beside it.
+// The conductor's work and the sessions it started (FE-128), in a panel
+// docked beside its chat (FE-210), its blocks as tabs.
 //
 // The sessions are the conductor's own: the Agents rail lists them read-only,
 // and this is where the user sees them with their conductor. A toggle on the chat's title bar shows or
@@ -51,10 +59,8 @@ import { useConductorSessions } from "./conductor-sessions.list";
 // session together; a session's own details are one click in.
 
 /** Stable empty list: a selector that allocates one re-renders forever. */
-const _NONE: AgentSession[] = [];
+const NONE: AgentSession[] = [];
 
-/** The dropdown's width, px. */
-const PANEL_PX = 272;
 /** How long it takes to open, ms; it closes at once. */
 const GLIDE_MS = 140;
 /**
@@ -71,10 +77,6 @@ const selectedIn = new Map<string, string | null>();
 const DOCK_MIN = 260;
 const DOCK_DEFAULT = 320;
 const DOCK_MAX = 560;
-/** How long it takes to float out or dock in, ms. */
-const MORPH_MS = 220;
-
-const DOCK_KEY = "lanework.sessions-panel.docked";
 const WIDTH_KEY = "lanework.sessions-panel.width";
 
 const clampWidth = (px: number) =>
@@ -86,10 +88,8 @@ function storedWidth(): number {
 }
 
 /**
- * Whether `chat`'s Sessions panel is open, remembered while the app runs;
- * and whether it floats under its toggle or is docked beside the chat, with
- * its docked width. Docked and width are one choice for every chat, kept
- * across restarts.
+ * Whether `chat`'s Sessions panel is open, remembered while the app runs,
+ * and its width: one for every chat, kept across restarts.
  */
 export function useSessionsPanel(chat: string) {
   const [open, setOpenState] = useState(() => shownIn.get(chat) ?? false);
@@ -100,18 +100,13 @@ export function useSessionsPanel(chat: string) {
     },
     [chat],
   );
-  const [docked, setDockedState] = useState(() => readStored(DOCK_KEY) === "1");
-  const setDocked = useCallback((next: boolean) => {
-    writeStored(DOCK_KEY, next ? "1" : null);
-    setDockedState(next);
-  }, []);
   const [width, setWidthState] = useState(storedWidth);
   const setWidth = useCallback((next: number, save = true) => {
     const px = clampWidth(next);
     if (save) writeStored(WIDTH_KEY, String(px));
     setWidthState(px);
   }, []);
-  return { open, setOpen, docked, setDocked, width, setWidth };
+  return { open, setOpen, width, setWidth };
 }
 
 export type SessionsPanelState = ReturnType<typeof useSessionsPanel>;
@@ -183,59 +178,48 @@ export function ConductorSessionsToggle({
 }
 
 /**
- * The Sessions panel (FE-128): a card hung under its toggle at the top right
- * of the chat, over it; or docked beside it, the chat's full height, with
- * the chat narrowed to make room (`state.docked`). Its header's button moves
- * it between the two, morphing from one shape to the other.
+ * The Sessions panel (FE-128): docked beside the chat, the chat's full
+ * height, the chat narrowed to make room. It stays until its toggle hides
+ * it; its left edge drags to resize. Its header is its tabs (FE-210); an
+ * open page of the card puts its Back and name there in their place.
  *
- * Floating or docked, it stays until its toggle hides it: a press elsewhere
- * or Escape leaves it open. Docked, its left edge drags to resize.
- *
- * It grows from the toggle's corner. Shut, it is unmounted once that is over.
+ * Shut, it is unmounted once its slide out is over.
  */
 export function ConductorSessionsPanel({
   project,
   slug,
   conductor,
   chat,
+  sessionId,
   state,
   self,
   runs,
   needsYou,
-  title,
+  routines,
 }: {
   project: string;
   slug: string;
   /** null on a chat that is no conductor's: its own details only. */
   conductor: string | null;
   chat: string;
+  /** The chat's own session id, which the header's last button copies. */
+  sessionId: string;
   state: SessionsPanelState;
   /** The conductor's own conversation, counted in the overview. */
   self: ConductorSelf | null;
-  /** The runs it led, drawn between the overview and the sessions. */
+  /** The runs it led, in Team between its chats and its sessions. */
   runs?: ReactNode;
-  /** The Assistant's "Needs you" (FE-206), drawn first. */
+  /** The Assistant's "Needs you" (FE-206), its own tab. */
   needsYou?: ReactNode;
-  /**
-   * Its header: the conductor's mark and name, as the panel is that
-   * conductor's overview. Absent on a chat that is no conductor's: Details.
-   */
-  title?: ReactNode;
+  /** The conductor's routines (FE-211), its own tab. */
+  routines?: ReactNode;
 }) {
-  const {
-    open,
-    docked,
-    setDocked,
-    width,
-    setWidth,
-  } = state;
+  const { open, width, setWidth } = state;
   // Still drawn while it closes.
   const [present, setPresent] = useState(open);
   /** Where an open page of the card puts its Back and name. */
   const [pageHead, setPageHead] = useState<HTMLDivElement | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  /** Where it stood before a dock or undock, to morph from. */
-  const from = useRef<DOMRect | null>(null);
+  const tabs = usePanelTabs(chat);
   useEffect(() => {
     if (open) {
       setPresent(true);
@@ -245,42 +229,7 @@ export function ConductorSessionsPanel({
     return () => window.clearTimeout(timer);
   }, [open]);
 
-  const toggleDock = () => {
-    const node = panel.current;
-    from.current = node ? node.getBoundingClientRect() : null;
-    setDocked(!docked);
-  };
-
-  // The morph (FLIP): from where it stood to where it stands now, on its
-  // box (place, size, corners), never scaling what is inside.
-  useLayoutEffect(() => {
-    const node = panel.current;
-    const before = from.current;
-    from.current = null;
-    if (!node || !before || !node.offsetParent) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const box = node.offsetParent.getBoundingClientRect();
-    const after = node.getBoundingClientRect();
-    const frame = (rect: DOMRect, round: string) => ({
-      top: `${rect.top - box.top}px`,
-      left: `${rect.left - box.left}px`,
-      right: "auto",
-      bottom: "auto",
-      width: `${rect.width}px`,
-      height: `${rect.height}px`,
-      maxHeight: "none",
-      borderRadius: round,
-    });
-    node.animate(
-      [
-        frame(before, docked ? "16px" : "0px"),
-        frame(after, docked ? "0px" : "16px"),
-      ],
-      { duration: MORPH_MS, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
-    );
-  }, [docked]);
-
-  // Docked, its left edge resizes it; the width is kept once let go.
+  // Its left edge resizes it; the width is kept once let go.
   const onResizeStart = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const handle = event.currentTarget;
@@ -308,106 +257,65 @@ export function ConductorSessionsPanel({
 
   return (
     <div
-      ref={panel}
       id={panelId(chat)}
       inert={!open}
-      style={{ width: docked ? width : PANEL_PX }}
+      style={{ width }}
       className={cn(
         // No clipping here: the resize grip stands half outside its edge.
         // The content clips itself, inside.
-        "bg-popover border-border absolute z-30 flex flex-col",
-        docked
-          ? "top-0 right-0 bottom-0 border-l"
-          : // Under the chat's 48px header, its right edge on the toggle's.
-            "top-[54px] right-3 max-h-[min(78vh,calc(100%-3.75rem))] origin-top-right rounded-2xl border shadow-[0_8px_24px_-8px_rgb(0_0_0/0.14)]",
-        // Opens as every menu does (`.menu-pop`, app.css): out of its toggle
-        // in 140ms; docked, in from the right edge. Shut, it goes at once.
+        "bg-popover border-border absolute top-0 right-0 bottom-0 z-30 flex flex-col border-l",
+        // In from the right edge in 140ms; shut, it goes at once.
         open
-          ? "translate-x-0 translate-y-0 scale-100 opacity-100 transition-[transform,opacity] duration-[140ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
-          : docked
-            ? "pointer-events-none translate-x-3 opacity-0"
-            : "pointer-events-none -translate-y-1 scale-[0.97] opacity-0",
+          ? "translate-x-0 opacity-100 transition-[transform,opacity] duration-[140ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+          : "pointer-events-none translate-x-3 opacity-0",
         !open && !present && "hidden",
       )}
     >
-      {docked && (
-        // The same grip as every resizable split (`ui/resizable`): a 9px
-        // target on the edge, and a small pill in its middle on hover or
-        // while dragged.
-        <div
-          aria-hidden="true"
-          onPointerDown={onResizeStart}
-          onDoubleClick={() => setWidth(DOCK_DEFAULT)}
-          className="group/edge absolute inset-y-0 left-0 z-10 w-[9px] -translate-x-1/2 cursor-col-resize"
-        >
-          <span className="bg-popover border-border text-muted-foreground pointer-events-none absolute top-1/2 left-1/2 grid h-6 w-3.5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md border opacity-0 shadow-sm transition-opacity duration-150 group-hover/edge:opacity-100 group-active/edge:opacity-100">
-            <HugeiconsIcon
-              icon={DragDropVerticalIcon}
-              className="size-3"
-              strokeWidth={2}
-            />
-          </span>
-        </div>
-      )}
+      {/* The same grip as every resizable split (`ui/resizable`): a 9px
+          target on the edge, and a small pill in its middle on hover or
+          while dragged. */}
+      <div
+        aria-hidden="true"
+        onPointerDown={onResizeStart}
+        onDoubleClick={() => setWidth(DOCK_DEFAULT)}
+        className="group/edge absolute inset-y-0 left-0 z-10 w-[9px] -translate-x-1/2 cursor-col-resize"
+      >
+        <span className="bg-popover border-border text-muted-foreground pointer-events-none absolute top-1/2 left-1/2 grid h-6 w-3.5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md border opacity-0 shadow-sm transition-opacity duration-150 group-hover/edge:opacity-100 group-active/edge:opacity-100">
+          <HugeiconsIcon
+            icon={DragDropVerticalIcon}
+            className="size-3"
+            strokeWidth={2}
+          />
+        </span>
+      </div>
       {(open || present) && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
-          <div
-            className={cn(
-              "flex shrink-0 items-center gap-2",
-              // Docked, its header lines up with the chat's.
-              docked ? "h-12 px-4" : "px-3 pt-2.5 pb-1",
-            )}
-          >
-            {/* An open page's Back and name take the title's place. */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {/* Lines up with the chat's 48px header. */}
+          <div className="flex h-12 shrink-0 items-center px-3">
+            {/* An open page's Back and name take the tabs' place. */}
             <div
               ref={setPageHead}
-              className={cn(
-                "peer flex min-w-0 flex-1 items-center font-medium empty:hidden",
-                docked ? "text-[14px] leading-5" : "text-[13px] leading-5",
-              )}
+              className="peer flex min-w-0 flex-1 items-center ps-1 text-[14px] leading-5 font-medium empty:hidden"
             />
-            <h2
-              className={cn(
-                "flex min-w-0 flex-1 items-center gap-2 font-medium peer-[:not(:empty)]:hidden",
-                docked ? "text-[14px] leading-5" : "text-[13px] leading-5",
-              )}
-            >
-              {title ?? <span className="text-muted-foreground">Details</span>}
-            </h2>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={toggleDock}
-                    aria-pressed={docked}
-                    aria-label={docked ? "Float the panel" : "Dock the panel"}
-                    className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md transition-colors"
-                  />
-                }
-              >
-                <HugeiconsIcon
-                  icon={docked ? SquareArrowShrink02Icon : PanelRightIcon}
-                  className="size-3.5"
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-              </TooltipTrigger>
-              <TooltipContent>
-                {docked ? "Float over the chat" : "Dock beside the chat"}
-              </TooltipContent>
-            </Tooltip>
+            <PanelTabBar
+              tabs={tabs}
+              className="min-w-0 flex-1 peer-[:not(:empty)]:hidden"
+            />
+            <CopySessionId id={sessionId} />
           </div>
           <PanelPageHead.Provider value={pageHead}>
-            <SessionsList
-              project={project}
-              slug={slug}
-              conductor={conductor}
-              chat={chat}
-              self={self}
-              runs={runs}
-              needsYou={needsYou}
-            />
+            <PanelTabsContext.Provider value={tabs.value}>
+              <SessionsList
+                project={project}
+                slug={slug}
+                conductor={conductor}
+                chat={chat}
+                self={self}
+                runs={runs}
+                needsYou={needsYou}
+                routines={routines}
+              />
+            </PanelTabsContext.Provider>
           </PanelPageHead.Provider>
         </div>
       )}
@@ -437,6 +345,7 @@ function SessionsList({
   self,
   runs,
   needsYou,
+  routines,
 }: {
   project: string;
   slug: string;
@@ -445,6 +354,7 @@ function SessionsList({
   self: ConductorSelf | null;
   runs?: ReactNode;
   needsYou?: ReactNode;
+  routines?: ReactNode;
 }) {
   const { sessions, listing } = useConductorSessions(project, conductor);
   const [selected, setSelectedState] = useState<string | null>(
@@ -501,16 +411,20 @@ function SessionsList({
           <div className="shrink-0 px-2 pt-2 pb-1">{sessionHeader}</div>
         )}
         <div className="min-h-0 overflow-y-auto">
-          <PanelCard>
-            <SessionDetails
-              key={shown.session.id}
-              session={shown.session}
-              working={shown.activity === "working"}
-              project={project}
-              slug={slug}
-              now={now}
-            />
-          </PanelCard>
+          {/* No tabs in a session's details: its blocks draw under their
+              labels, one under another. */}
+          <PanelTabsContext.Provider value={null}>
+            <PanelCard>
+              <SessionDetails
+                key={shown.session.id}
+                session={shown.session}
+                working={shown.activity === "working"}
+                project={project}
+                slug={slug}
+                now={now}
+              />
+            </PanelCard>
+          </PanelTabsContext.Provider>
         </div>
       </aside>
     );
@@ -521,8 +435,9 @@ function SessionsList({
       className="flex min-h-0 flex-col"
     >
       <div className="min-h-0 overflow-y-auto">
-        {/* One card: where and what (the overview), the runs, the
-            sessions, one under another with no rule between. */}
+        {/* One card, a tab of it at a time: Needs you, where (with the
+            chat's session id) and what (the overview), then the team: its
+            chats, the runs, the sessions. */}
         <PanelCard>
           {needsYou}
           {listing ? (
@@ -539,32 +454,145 @@ function SessionsList({
               onOpenSession={select}
             />
           )}
-          <Section label="Team">
-            {runs}
-            {sessions.length > 0 && (
-              <Group
-                icon={UserGroupIcon}
-                label="Sessions"
-                count={working > 0 ? `${working} working` : sessions.length}
-                live={working > 0}
-              >
-                {sessions.map(({ session, activity }) => (
-                  <li key={session.id}>
-                    <SessionItem
-                      session={session}
-                      activity={activity}
-                      project={project}
-                      slug={slug}
-                      now={now}
-                      onSelect={() => select(session.id)}
-                    />
-                  </li>
-                ))}
-              </Group>
-            )}
-          </Section>
+          {conductor && (
+            <Section label="Team">
+              <ChatsGroup
+                project={project}
+                slug={slug}
+                conductor={conductor}
+                current={self?.id ?? null}
+                now={now}
+              />
+              {runs}
+              {sessions.length > 0 && (
+                <Group
+                  icon={UserGroupIcon}
+                  label="Sessions"
+                  count={working > 0 ? `${working} working` : sessions.length}
+                  live={working > 0}
+                >
+                  {sessions.map(({ session, activity }) => (
+                    <li key={session.id}>
+                      <SessionItem
+                        session={session}
+                        activity={activity}
+                        project={project}
+                        slug={slug}
+                        now={now}
+                        onSelect={() => select(session.id)}
+                      />
+                    </li>
+                  ))}
+                </Group>
+              )}
+            </Section>
+          )}
+          {routines && <Section label="Routines">{routines}</Section>}
         </PanelCard>
       </div>
     </aside>
+  );
+}
+
+/**
+ * The conductor's own chats (FE-210): the one it talks in now, first, then
+ * every one it let go with /clear, Reset or Wrap up, newest first. Each
+ * opens its chat.
+ */
+function ChatsGroup({
+  project,
+  slug,
+  conductor,
+  current,
+  now,
+}: {
+  project: string;
+  slug: string;
+  conductor: string;
+  /** The chat it talks in now, by id. */
+  current: string | null;
+  now: number;
+}) {
+  const all = useAgentSessions((state) => state.byProject[project] ?? NONE);
+  const chats = useMemo(
+    () =>
+      all
+        .filter(
+          (session) =>
+            session.conductor === conductor ||
+            session.formerConductor === conductor,
+        )
+        .sort(
+          (a, b) =>
+            Number(b.conductor === conductor) -
+              Number(a.conductor === conductor) ||
+            b.updatedAt.localeCompare(a.updatedAt),
+        ),
+    [all, conductor],
+  );
+  if (chats.length === 0) return null;
+  return (
+    <Group icon={BubbleChatIcon} label="Chats" count={chats.length}>
+      {chats.map((session) => {
+        const isCurrent = session.conductor === conductor;
+        return (
+          <li key={`${session.agent}:${session.id}`}>
+            <Link
+              to="/w/$slug/agents/chat/$conversation"
+              params={{ slug, conversation: session.id }}
+              aria-current={session.id === current ? "page" : undefined}
+              className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 min-w-0 items-center gap-2.5 px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+            >
+              <TerminalKindIcon
+                kind={session.agent}
+                className="size-4 shrink-0"
+              />
+              <span className="min-w-0 flex-1 truncate">
+                {session.title || "Untitled chat"}
+              </span>
+              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                {isCurrent ? "Current" : shortAge(session.updatedAt, now)}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </Group>
+  );
+}
+
+/** Copy the chat's session id: what the header's ⋯ menu had (FE-210). */
+function CopySessionId({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(id)
+                .then(() => setCopied(true));
+            }}
+            aria-label="Copy session id"
+            className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md transition-colors"
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={copied ? Tick02Icon : Copy01Icon}
+          className="size-3.5"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      </TooltipTrigger>
+      <TooltipContent>{copied ? "Copied" : "Copy session id"}</TooltipContent>
+    </Tooltip>
   );
 }

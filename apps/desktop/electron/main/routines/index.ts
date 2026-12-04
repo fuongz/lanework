@@ -159,15 +159,20 @@ const live = new Map<string, Live>();
 // ── Built-in routines (FE-206) ──────────────────────────────────────────────
 
 /**
- * Routines a feature provisions and runs in a conversation of its own (the
- * project Assistant's morning brief and evening wrap), instead of a fresh
- * headless one. They are listed, scheduled, timed out and turned off like
- * any other; they are never deleted, and their conversation is never
+ * Routines a feature runs in a conversation of its own (the project
+ * Assistant's morning brief and evening wrap; a conductor's routines,
+ * FE-211), instead of a fresh headless one. They are listed, scheduled,
+ * timed out and turned off like any other; their conversation is never
  * closed, archived or moved to a worktree.
  */
 export interface BuiltinRoutines {
   /** Whether `routine` is one of them. */
-  owns(routine: Pick<Routine, "id">): boolean;
+  owns(routine: Routine): boolean;
+  /**
+   * Provisioned by the feature, so never deleted, only turned off (the
+   * Assistant's); a conductor's routines are the user's to delete.
+   */
+  permanent: boolean;
   /**
    * Start a run of `routine` in the conversation it targets. `attach` names
    * that conversation before anything is sent, so its first events are
@@ -193,15 +198,18 @@ export interface BuiltinRoutines {
   ): void;
 }
 
-let builtins: BuiltinRoutines | null = null;
+let builtins: readonly BuiltinRoutines[] = [];
 
-/** Hand the routines their built-in kind (FE-206); null takes it back. */
-export function setBuiltinRoutines(next: BuiltinRoutines | null): void {
+/** Hand the routines their built-in kinds (FE-206, FE-211); [] takes them back. */
+export function setBuiltinRoutines(next: readonly BuiltinRoutines[]): void {
   builtins = next;
 }
 
-const isBuiltin = (routine: Pick<Routine, "id">) =>
-  builtins?.owns(routine) ?? false;
+/** The kind that runs `routine` in a conversation of its own, if one does. */
+const ownerOf = (routine: Routine) =>
+  builtins.find((owner) => owner.owns(routine)) ?? null;
+
+const isBuiltin = (routine: Routine) => ownerOf(routine) !== null;
 
 /** A routine by id, or null. */
 export function routineById(id: string): Routine | null {
@@ -443,7 +451,7 @@ async function finish(run: Live, error: string | null): Promise<void> {
     byConversation.delete(keyOf(run.key ?? project, run.conversation));
   if (run.builtin && !run.removed)
     try {
-      builtins?.ended(run.routine, {
+      ownerOf(run.routine)?.ended(run.routine, {
         runId: run.runId,
         status,
         answer,
@@ -578,7 +586,8 @@ async function start(run: Live): Promise<void> {
   const engines = sharedEngines();
   if (!engines) throw new Error("Conversations are not ready yet.");
   // FE-206: a built-in routine runs in its own target conversation.
-  if (run.builtin && builtins) return startBuiltin(run, builtins);
+  const owner = run.builtin ? ownerOf(routine) : null;
+  if (owner) return startBuiltin(run, owner);
   // FE-202: a run on a disabled harness fails with why, before any
   // worktree is made.
   assertHarnessEnabled(agent);
@@ -1085,6 +1094,10 @@ export function registerRoutines(devUrl?: string): void {
         ...input,
         id: before.id,
         project: before.project,
+        // An edit that says nothing of it keeps the conductor it belongs
+        // to; null makes it the project's again (FE-211).
+        conductor:
+          input.conductor === undefined ? before.conductor : input.conductor,
         nextRunAt: null,
         createdAt: before.createdAt,
         updatedAt: now.toISOString(),
@@ -1100,7 +1113,7 @@ export function registerRoutines(devUrl?: string): void {
     if (args.length !== 1) throw new Error("A routine is required.");
     const routine = existing(idArg(args[0]));
     // FE-206: a built-in routine is turned off, never deleted.
-    if (isBuiltin(routine))
+    if (ownerOf(routine)?.permanent)
       throw new Error(
         "This routine comes with the project's Assistant: turn it off instead.",
       );

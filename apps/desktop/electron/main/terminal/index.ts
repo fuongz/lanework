@@ -840,7 +840,8 @@ function railOf(listed: AgentSession[], now = Date.now()): AgentSession[] {
     if (
       !session.cliTitle &&
       session.conductor === null &&
-      session.launchedBy === undefined
+      session.launchedBy === undefined &&
+      session.formerConductor === undefined
     )
       continue;
     // A session a conductor started (FE-128) never takes a place the user's
@@ -848,7 +849,8 @@ function railOf(listed: AgentSession[], now = Date.now()): AgentSession[] {
     const kept =
       session.pinnedAt !== null ||
       session.conductor !== null ||
-      session.launchedBy !== undefined;
+      session.launchedBy !== undefined ||
+      session.formerConductor !== undefined;
     if (!kept && rest >= AGENT_SESSION_LIMIT) continue;
     if (!kept) rest += 1;
     const working =
@@ -895,6 +897,7 @@ function railRowOf(agent: TerminalAgent, id: string): AgentSession | null {
     updatedAt: row.updatedAt,
     pinnedAt: row.pinnedAt,
     conductor: row.conductor?.id ?? null,
+    ...(row.formerConductor ? { formerConductor: row.formerConductor.id } : {}),
     working: row.working,
     card: row.card,
     subagents: row.subagents,

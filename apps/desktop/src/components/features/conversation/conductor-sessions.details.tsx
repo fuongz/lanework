@@ -74,6 +74,7 @@ import { mergeWebSearches, type WebSearch } from "#/lib/web-sources";
 import { useProjectPull, useSessionPulls } from "#/stores/project-pulls";
 import { useWorktree } from "#/stores/worktree";
 import { SourceRows } from "./conductor-sessions.sources";
+import { PanelTabsContext } from "./conductor-sessions.tabs";
 import { ThreadRow } from "./conductor-sessions.thread";
 
 /**
@@ -877,8 +878,9 @@ export function PanelCard({ children }: { children: ReactNode }) {
 }
 
 /**
- * One block of the card: rows grouped together, under a label as the
- * sidebar's sections have ("Repository").
+ * One block of the card: rows grouped together. A labeled one is a tab of
+ * the panel's header (FE-210), shown while its tab is; outside the tabs (a
+ * session's details) it draws under its label, as the sidebar's sections.
  */
 export function Section({
   label,
@@ -887,16 +889,28 @@ export function Section({
   label?: string;
   children: ReactNode;
 }) {
+  const tabs = useContext(PanelTabsContext);
+  const register = tabs?.register;
+  useEffect(
+    () => (label && register ? register(label) : undefined),
+    [label, register],
+  );
   if (!label) return <div className="flex flex-col">{children}</div>;
+  if (tabs)
+    return (
+      <section
+        aria-label={label}
+        hidden={tabs.active !== label}
+        // Its first group's title sits close under the tabs.
+        className="flex flex-col [&>section:first-child>h4]:h-5 [&>section:first-child>h4]:pt-0"
+      >
+        {children}
+      </section>
+    );
+  // Outside the tabs (a session's details) the label is not drawn: its
+  // groups carry their own titles, and a label over them says nothing.
   return (
-    <section
-      aria-label={label}
-      // A label with nothing under it is not drawn.
-      className="group/section flex flex-col has-[>h3:last-child]:hidden"
-    >
-      <h3 className="text-muted-foreground px-3 pt-4 pb-1 text-[11px] font-medium tracking-wide uppercase group-first/section:pt-3">
-        {label}
-      </h3>
+    <section aria-label={label} className="flex flex-col">
       {children}
     </section>
   );
@@ -973,71 +987,142 @@ export function Group({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
-  // In the panel's card a group opens as a page of its own, with Back at
-  // its top, rather than unfolding in place.
-  const page = usePanelPage(label, count);
-  const paged = page.paged;
+  // In the panel's card (FE-210) a group shows its rows at once, under its
+  // row: the 5 newest first, five more on each Show more.
+  const inline = usePanelPage(label, count).paged;
+  const badge = (
+    <Badge
+      variant="secondary"
+      className={cn(
+        "rounded-[5px] px-1.5 leading-none tabular-nums",
+        live
+          ? "bg-tone-blue/10 text-tone-blue gap-1.5"
+          : // The same size as a fact's value ("main").
+            cn(QUIET, "bg-transparent px-0 text-[13px]"),
+      )}
+    >
+      {live && (
+        // The rail's working dot (StatusPing): blue, pinging.
+        <span aria-hidden="true" className="relative grid size-1.5">
+          <span className="bg-tone-blue absolute size-full animate-ping rounded-full opacity-75 motion-reduce:hidden" />
+          <span className="bg-tone-blue relative size-full rounded-full" />
+        </span>
+      )}
+      {count}
+    </Badge>
+  );
+  const head = (
+    <>
+      <HugeiconsIcon
+        icon={icon}
+        className={cn(QUIET, "size-4 shrink-0")}
+        strokeWidth={1.6}
+        aria-hidden="true"
+      />
+      <span className="shrink-0 font-medium">{label}</span>
+      {/* `[icon] [label] ··· [value]`, as a fact row. */}
+      <span className="ml-auto flex items-center">{aside}</span>
+      {badge}
+    </>
+  );
+  // Its title as the sidebar's section labels are: no icon, small caps
+  // muted, its count and aside at the end.
+  if (inline)
+    return (
+      // A gap under each group, so the next one's title stands apart.
+      <section aria-label={label} className="flex flex-col pb-3">
+        <h4 className="text-muted-foreground flex h-7 min-w-0 items-center gap-2 px-3 pt-2 text-[11px] font-medium tracking-wide uppercase">
+          <span className="min-w-0 truncate">{label}</span>
+          <span className="ml-auto flex items-center normal-case tracking-normal">
+            {aside}
+          </span>
+          {live ? (
+            badge
+          ) : (
+            <span className="tabular-nums normal-case tracking-normal">
+              {count}
+            </span>
+          )}
+        </h4>
+        <ShownRows>{children}</ShownRows>
+      </section>
+    );
   return (
     <section aria-label={label} className="flex flex-col">
       <button
         type="button"
-        onClick={(event) =>
-          paged ? page.open(event.currentTarget) : setOpen(!open)
-        }
-        aria-expanded={paged ? undefined : open}
-        aria-controls={paged ? undefined : id}
-        aria-haspopup={paged ? "true" : undefined}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls={id}
         className={cn(
           ROW,
           "hover:bg-foreground/[0.03] focus-visible:ring-accent-brand text-left outline-none focus-visible:ring-2 focus-visible:ring-inset",
         )}
       >
+        {head}
         <HugeiconsIcon
-          icon={icon}
-          className={cn(QUIET, "size-4 shrink-0")}
-          strokeWidth={1.6}
-          aria-hidden="true"
-        />
-        <span className="shrink-0 font-medium">{label}</span>
-        {/* `[icon] [label] ··· [value] [caret]`, as a fact row. */}
-        <span className="ml-auto flex items-center">{aside}</span>
-        <Badge
-          variant="secondary"
-          className={cn(
-            "rounded-[5px] px-1.5 leading-none tabular-nums",
-            live
-              ? "bg-tone-blue/10 text-tone-blue gap-1.5"
-              : // The same size as a fact's value ("main").
-                cn(QUIET, "bg-transparent px-0 text-[13px]"),
-          )}
-        >
-          {live && (
-            // The rail's working dot (StatusPing): blue, pinging.
-            <span aria-hidden="true" className="relative grid size-1.5">
-              <span className="bg-tone-blue absolute size-full animate-ping rounded-full opacity-75 motion-reduce:hidden" />
-              <span className="bg-tone-blue relative size-full rounded-full" />
-            </span>
-          )}
-          {count}
-        </Badge>
-        <HugeiconsIcon
-          icon={paged ? ArrowRight01Icon : ArrowDown01Icon}
+          icon={ArrowDown01Icon}
           className={cn(
             "text-muted-foreground size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
-            !paged && open && "rotate-180",
+            open && "rotate-180",
           )}
           strokeWidth={2}
           aria-hidden="true"
         />
       </button>
-      {paged ? (
-        page.portal(children)
-      ) : (
-        <ul id={id} hidden={!open} className="flex flex-col">
-          {children}
-        </ul>
-      )}
+      <ul id={id} hidden={!open} className="flex flex-col">
+        {children}
+      </ul>
     </section>
+  );
+}
+
+/** How many rows a group shows at first, and more on each Show more. */
+const ROWS_STEP = 5;
+
+/**
+ * A group's rows, the first {@link ROWS_STEP} shown and Show more for the
+ * rest. The rows are counted as drawn (a row may be a component of its own,
+ * as Sources' are), so the ones past the limit are hidden in place.
+ */
+function ShownRows({ children }: { children: ReactNode }) {
+  const list = useRef<HTMLUListElement>(null);
+  const [limit, setLimit] = useState(ROWS_STEP);
+  const [total, setTotal] = useState(0);
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (!node) return;
+    const apply = () => {
+      const rows = Array.from(node.children) as HTMLElement[];
+      rows.forEach((row, index) => {
+        row.hidden = index >= limit;
+      });
+      setTotal(rows.length);
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(node, { childList: true });
+    return () => observer.disconnect();
+  }, [limit]);
+  const more = total - limit;
+  return (
+    <>
+      <ul ref={list} className="flex flex-col">
+        {children}
+      </ul>
+      {more > 0 && (
+        <button
+          type="button"
+          onClick={() => setLimit(limit + ROWS_STEP)}
+          className={cn(
+            SUB_ROW,
+            "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.03] focus-visible:ring-accent-brand text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset",
+          )}
+        >
+          Show {Math.min(more, ROWS_STEP)} more
+        </button>
+      )}
+    </>
   );
 }
 

@@ -238,6 +238,7 @@ export function parseHandoff(text: string): string | null {
 /** The routines' side of the rhythm: run in the Assistant's conversation. */
 export const rhythmRoutines: BuiltinRoutines = {
   owns: (routine) => assistantRoutineKind(routine.id) !== null,
+  permanent: true,
 
   async start(routine, _runId, attach) {
     const kind = assistantRoutineKind(routine.id);

@@ -161,6 +161,25 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX routine_run_active
     ON routine_run(status) WHERE status IN ('queued', 'running');
   `,
+  // 9: the conductor a conversation was the own conversation of, once it
+  // let it go (FE-210): /clear, Reset or Wrap up. Many per conductor, so no
+  // unique index; the rail index is rebuilt with it, as in 2.
+  `
+  ALTER TABLE agent_session ADD COLUMN former_conductor_id TEXT;
+  ALTER TABLE agent_session ADD COLUMN former_conductor_project TEXT;
+  DROP INDEX agent_session_rail;
+  CREATE INDEX agent_session_rail ON agent_session(
+    project, archived_at, pinned_at, updated_at DESC,
+    conductor_id, key, agent, cli_id, cli_title, name,
+    working, card_board, card_id, bg_running, bg_total,
+    launched_by_conductor, launched_by_project, launched_user_access,
+    former_conductor_id
+  );
+  `,
+  // 10: the conductor a routine belongs to (FE-211); null for a project's.
+  `
+  ALTER TABLE routine ADD COLUMN conductor TEXT;
+  `,
 ];
 
 /** The version a fully migrated database reports. */

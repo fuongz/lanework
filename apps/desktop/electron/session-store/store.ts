@@ -92,6 +92,8 @@ interface SessionRow {
   launched_by_conductor: string | null;
   launched_by_project: string | null;
   launched_user_access: number;
+  former_conductor_id: string | null;
+  former_conductor_project: string | null;
 }
 
 /**
@@ -139,7 +141,7 @@ const UPSERT_SQL = `INSERT INTO agent_session (${CLI_COLUMNS.join(", ")})
 
 /** What the rail reads of a row; every one is in `agent_session_rail`. */
 const RAIL_COLUMNS =
-  "key, agent, cli_id, cli_title, name, updated_at, pinned_at, conductor_id, working, card_board, card_id, bg_running, bg_total, launched_by_conductor, launched_by_project, launched_user_access";
+  "key, agent, cli_id, cli_title, name, updated_at, pinned_at, conductor_id, working, card_board, card_id, bg_running, bg_total, launched_by_conductor, launched_by_project, launched_user_access, former_conductor_id";
 
 type RailRow = Pick<
   SessionRow,
@@ -159,23 +161,27 @@ type RailRow = Pick<
   | "launched_by_conductor"
   | "launched_by_project"
   | "launched_user_access"
+  | "former_conductor_id"
 >;
 
 /**
- * A project's rail: every pinned and conductor row, then the newest `limit`
- * of the rest, archived ones left out.
+ * A project's rail: every pinned and conductor row, every row a conductor
+ * started or let go (FE-210: its panel lists them all), then the newest
+ * `limit` of the rest, archived ones left out.
  *
  * NOTE: Both halves walk `agent_session_rail` and stop there; the second
  * stops after `limit` rows, however many the project has.
  */
 const RAIL_SQL = `SELECT ${RAIL_COLUMNS} FROM agent_session
   WHERE project = ? AND archived_at IS NULL
-    AND (pinned_at IS NOT NULL OR conductor_id IS NOT NULL)
+    AND (pinned_at IS NOT NULL OR conductor_id IS NOT NULL
+      OR launched_by_conductor IS NOT NULL OR former_conductor_id IS NOT NULL)
   UNION ALL
   SELECT * FROM (
     SELECT ${RAIL_COLUMNS} FROM agent_session
     WHERE project = ? AND archived_at IS NULL
       AND pinned_at IS NULL AND conductor_id IS NULL
+      AND launched_by_conductor IS NULL AND former_conductor_id IS NULL
     ORDER BY updated_at DESC
     LIMIT ?
   )
@@ -237,6 +243,9 @@ function toAgentSession(
     updatedAt: row.updated_at,
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
     conductor: row.conductor_id,
+    ...(row.former_conductor_id
+      ? { formerConductor: row.former_conductor_id }
+      : {}),
     working: Boolean(row.working),
     card: toCard(row),
     subagents,
@@ -274,6 +283,10 @@ function toStored(row: SessionRow, subagents: AgentSubagent[]): StoredSession {
         : null,
     archivedAt: row.archived_at,
     launchedBy: launchedByOf(row),
+    formerConductor:
+      row.former_conductor_id && row.former_conductor_project
+        ? { id: row.former_conductor_id, project: row.former_conductor_project }
+        : null,
     subagents,
   };
 }
@@ -303,6 +316,7 @@ interface RoutineRow {
   next_run_at: string | null;
   created_at: string;
   updated_at: string;
+  conductor: string | null;
 }
 
 interface RoutineRunRow {
@@ -342,6 +356,7 @@ function toRoutine(row: RoutineRow): Routine {
     nextRunAt: row.next_run_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    ...(row.conductor ? { conductor: row.conductor } : {}),
   };
 }
 
@@ -816,19 +831,27 @@ export class SessionStore {
       invalid("a valid conductor is required");
     return this.#write(() => {
       if (!this.hasSession(key)) return false;
+      // A conversation let go keeps who it was the conductor's (FE-210):
+      // the conductor's panel still lists it.
       if (conductor)
         this.#run(
-          "UPDATE agent_session SET conductor_id = NULL, conductor_project = NULL WHERE conductor_id = ? AND conductor_project = ? AND key <> ?",
+          "UPDATE agent_session SET former_conductor_id = conductor_id, former_conductor_project = conductor_project, conductor_id = NULL, conductor_project = NULL WHERE conductor_id = ? AND conductor_project = ? AND key <> ?",
           conductor.id,
           conductor.project,
           key,
         );
-      this.#run(
-        "UPDATE agent_session SET conductor_id = ?, conductor_project = ? WHERE key = ?",
-        conductor?.id ?? null,
-        conductor?.project ?? null,
-        key,
-      );
+      if (conductor)
+        this.#run(
+          "UPDATE agent_session SET conductor_id = ?, conductor_project = ?, former_conductor_id = NULL, former_conductor_project = NULL WHERE key = ?",
+          conductor.id,
+          conductor.project,
+          key,
+        );
+      else
+        this.#run(
+          "UPDATE agent_session SET former_conductor_id = COALESCE(conductor_id, former_conductor_id), former_conductor_project = COALESCE(conductor_project, former_conductor_project), conductor_id = NULL, conductor_project = NULL WHERE key = ?",
+          key,
+        );
       return true;
     });
   }
@@ -906,6 +929,11 @@ export class SessionStore {
         to,
         from,
       );
+      this.#run(
+        "UPDATE agent_session SET former_conductor_project = ? WHERE former_conductor_project = ?",
+        to,
+        from,
+      );
       return this.#run(
         "UPDATE agent_session SET project = ? WHERE project = ?",
         to,
@@ -960,8 +988,8 @@ export class SessionStore {
       this.#run(
         `INSERT INTO routine (id, project, name, prompt, agent, settings,
            workspace, schedule, timezone, grace_minutes, timeout_minutes,
-           enabled, next_run_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           enabled, next_run_at, created_at, updated_at, conductor)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            project = excluded.project, name = excluded.name,
            prompt = excluded.prompt, agent = excluded.agent,
@@ -970,7 +998,7 @@ export class SessionStore {
            grace_minutes = excluded.grace_minutes,
            timeout_minutes = excluded.timeout_minutes,
            enabled = excluded.enabled, next_run_at = excluded.next_run_at,
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at, conductor = excluded.conductor`,
         routine.id,
         routine.project,
         routine.name,
@@ -986,6 +1014,7 @@ export class SessionStore {
         routine.nextRunAt,
         routine.createdAt,
         routine.updatedAt,
+        routine.conductor ?? null,
       );
     });
   }

@@ -9,7 +9,6 @@ import {
   PauseIcon,
   PencilEdit02Icon,
   PlayIcon,
-  Robot02Icon,
   SecurityCheckIcon,
   Tick02Icon,
   TimeScheduleIcon,
@@ -24,9 +23,19 @@ import {
   useState,
 } from "react";
 import { assistantRoutineKind } from "#/../shared/assistant";
-import { PERMISSION_COPY } from "#/../shared/conversation";
+import {
+  EFFORT_LABELS,
+  modelEfforts,
+  modelName,
+  PERMISSION_COPY,
+} from "#/../shared/conversation";
+import type { TeamLead } from "#/../shared/orchestration";
 import type { Routine, RoutineRun } from "#/../shared/routines";
 import { costText, tokenText } from "#/components/shared/agents/facts.utils";
+import {
+  ModelFace,
+  PermissionIcon,
+} from "#/components/shared/conversation/composer.menus";
 import {
   DocumentSkeleton,
   ListSkeleton,
@@ -43,6 +52,12 @@ import {
   TRIGGER_LABELS,
   untilTime,
 } from "#/components/shared/routines/routine-format";
+import {
+  RoutineOwner,
+  routineOwner,
+  runsInConductor,
+  useRoutineLeads,
+} from "#/components/shared/routines/routine-owner";
 import {
   RoutineStateMark,
   RunStatusMark,
@@ -156,16 +171,23 @@ function Fact({
   icon,
   tone,
   title,
+  className,
   children,
 }: {
   label: string;
   icon?: IconSvgElement;
   tone?: string;
   title?: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="bg-background flex min-w-0 flex-col gap-1 px-4 py-3">
+    <div
+      className={cn(
+        "bg-background flex min-w-0 flex-col gap-1 px-4 py-3",
+        className,
+      )}
+    >
       <dt className="text-muted-foreground text-[11px] font-medium">{label}</dt>
       <dd
         className={cn(
@@ -181,8 +203,17 @@ function Fact({
             aria-hidden="true"
           />
         )}
-        <span className="min-w-0 truncate" title={title}>
-          {children}
+        {/* One line: marks and words side by side (a harness's mark, the
+            model, its effort), plain text cut with an ellipsis. */}
+        <span
+          className="flex min-w-0 items-center gap-1.5 whitespace-nowrap"
+          title={title}
+        >
+          {typeof children === "string" ? (
+            <span className="min-w-0 truncate">{children}</span>
+          ) : (
+            children
+          )}
         </span>
       </dd>
     </div>
@@ -229,11 +260,17 @@ function Summary({
   routine,
   now,
   trust,
+  owner,
 }: {
   routine: Routine;
   now: number;
   trust: FolderTrustState;
+  /** The conductor it runs in (FE-211); null for a new chat per run. */
+  owner: TeamLead | null;
 }) {
+  // A conductor's routine runs in that conductor's chat, on its agent,
+  // settings and folder: the facts of a run of its own do not apply.
+  const inConductor = runsInConductor(routine);
   const worktree = routine.workspace === "worktree";
   const schedule = describeSchedule(routine.schedule, routine.timezone);
   const works = worktree ? "New worktree per run" : "Project folder";
@@ -257,22 +294,60 @@ function Summary({
         >
           {nextRunText(routine, now)}
         </Fact>
-        <Fact label="Agent" icon={Robot02Icon}>
-          {agentModel(routine)}
-        </Fact>
-        <Fact label="Permissions">
-          {PERMISSION_COPY[routine.settings.permission].label}
-        </Fact>
         <Fact
-          label="Works in"
-          icon={worktree ? GitBranchIcon : Folder01Icon}
-          title={works}
+          label="Runs in"
+          title={owner ? `${owner.name}'s chat` : undefined}
         >
-          {works}
+          {owner ? (
+            <RoutineOwner lead={owner} />
+          ) : inConductor ? (
+            "A conductor that is gone"
+          ) : (
+            "A new chat each run"
+          )}
         </Fact>
-        <FolderFact trust={trust} />
+        {!inConductor && (
+          <>
+            {/* As the composer's pills draw them: the harness's mark, the
+                model and its effort, then the permission's mark. */}
+            <Fact label="Agent" title={agentModel(routine)}>
+              <ModelFace
+                kind={routine.agent}
+                name={modelName(routine.settings.model) || agentModel(routine)}
+                effort={
+                  modelEfforts(routine.settings.model).includes(
+                    routine.settings.effort,
+                  )
+                    ? EFFORT_LABELS[routine.settings.effort]
+                    : null
+                }
+                effortClassName="text-muted-foreground font-normal"
+              />
+            </Fact>
+            <Fact label="Permissions">
+              <PermissionIcon
+                permission={routine.settings.permission}
+                className="size-3.5"
+              />
+              <span className="min-w-0 truncate">
+                {PERMISSION_COPY[routine.settings.permission].label}
+              </span>
+            </Fact>
+            <Fact
+              label="Works in"
+              icon={worktree ? GitBranchIcon : Folder01Icon}
+              title={works}
+            >
+              {works}
+            </Fact>
+            <FolderFact trust={trust} />
+          </>
+        )}
         <Fact label="Time zone">{routine.timezone}</Fact>
-        <Fact label="Limits" title={limits}>
+        {/* Last and alone on its row (9 cells, or 5 for a conductor's):
+            it takes the whole row, so no empty cell shows the grid's gap
+            colour. */}
+        <Fact label="Limits" title={limits} className="col-span-full">
           {limits}
         </Fact>
       </dl>
@@ -608,6 +683,7 @@ export function RoutineDetail() {
   const runNow = useRoutines((state) => state.runNow);
   const setEnabled = useRoutines((state) => state.setEnabled);
   const openEditor = useRoutines((state) => state.openEditor);
+  const leads = useRoutineLeads(slug);
   const running = useRoutines((state) =>
     (state.runs[id] ?? []).some(
       (run) => run.status === "running" || run.status === "queued",
@@ -761,7 +837,12 @@ export function RoutineDetail() {
           )}
           {/* First: it explains why runs may hang. */}
           <RoutineTrust slug={slug} agent={routine.agent} trust={trust} />
-          <Summary routine={routine} now={now} trust={trust} />
+          <Summary
+            routine={routine}
+            now={now}
+            trust={trust}
+            owner={routineOwner(routine, leads)}
+          />
           <PromptSection key={routine.id} prompt={routine.prompt} />
           <RunsSection routine={routine} slug={slug} now={now} />
         </div>

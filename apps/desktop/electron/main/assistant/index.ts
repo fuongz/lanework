@@ -34,6 +34,7 @@ import { attentionOf, resolveAttention } from "./attention";
 import { forgetLeads, namesOf, type ProjectNames } from "./project";
 import { ensureRhythm, getRhythm, setRhythm } from "./rhythm";
 
+export { conductorRoutines } from "./conductor-routines";
 export { rhythmRoutines } from "./rhythm";
 
 import {

@@ -1,11 +1,13 @@
 import {
   ArrowDown01Icon,
+  BubbleChatAddIcon,
   Clock01Icon,
   Folder01Icon,
   GitBranchIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useId, useMemo, useState } from "react";
+import { assistantRoutineKind } from "#/../shared/assistant";
 import { effectiveKnobs } from "#/../shared/autonomy";
 import {
   agentOfModel,
@@ -14,6 +16,7 @@ import {
   settingsFor,
 } from "#/../shared/conversation";
 import { harnessDisabledMessage } from "#/../shared/harness-enabled";
+import type { TeamLead } from "#/../shared/orchestration";
 import {
   checkRoutineInput,
   isTimeZone,
@@ -29,6 +32,7 @@ import {
   type RoutineWorkspace,
 } from "#/../shared/routines";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
+import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import {
   ModelMenu,
   PermissionMenu,
@@ -43,6 +47,10 @@ import {
   WEEKDAY_LABELS,
   zonedToIso,
 } from "#/components/shared/routines/routine-format";
+import {
+  routineOwner,
+  useRoutineLeads,
+} from "#/components/shared/routines/routine-owner";
 import { RoutineTrust } from "#/components/shared/routines/routine-trust";
 import { SettingsPage } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
@@ -51,6 +59,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { Input } from "#/components/ui/input";
@@ -637,14 +646,33 @@ function useDialDraft(
  */
 export function RoutineForm({
   routine,
+  conductor,
   onClose,
   onSaved,
 }: {
   /** The one to edit; absent for a new one. */
   routine?: Routine;
+  /**
+   * The conductor a new one is for (FE-211), by id and name: it runs in
+   * that conductor's chat, on its agent, so the model, permission and
+   * workspace pills are not asked. An edited routine says its own.
+   */
+  conductor?: { id: string; name: string };
   onClose: () => void;
   onSaved: (routine: Routine) => void;
 }) {
+  // Who runs it (FE-211): a conductor, in its chat, or nobody, a new chat
+  // each run. The Assistant's brief and wrap are always the Assistant's.
+  const builtIn = routine ? assistantRoutineKind(routine.id) !== null : false;
+  const [runsAs, setRunsAs] = useState<string | null>(
+    () => conductor?.id ?? routine?.conductor ?? null,
+  );
+  const leads = useRoutineLeads(useRoutines((state) => state.slug));
+  const ownerLead = routine
+    ? routineOwner({ id: routine.id, conductor: runsAs }, leads)
+    : (leads.find((lead) => lead.id === runsAs) ?? null);
+  const owner = builtIn || runsAs !== null;
+  const ownerName = ownerLead?.name ?? conductor?.name ?? "the conductor";
   const id = useId();
   const create = useRoutines((state) => state.create);
   const save = useRoutines((state) => state.update);
@@ -690,9 +718,12 @@ export function RoutineForm({
     if (!("input" in read) || busy) return;
     setBusy(true);
     try {
+      // The brief and wrap say nothing of it: main keeps them the
+      // Assistant's. Any other says whose it is, null for nobody's.
+      const input = builtIn ? read.input : { ...read.input, conductor: runsAs };
       const saved = routine
-        ? await save(routine.id, read.input)
-        : await create(read.input);
+        ? await save(routine.id, input)
+        : await create(input);
       setError(null);
       onSaved(saved);
     } catch (failure) {
@@ -720,7 +751,11 @@ export function RoutineForm({
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
             <SettingsPage
               title={title}
-              description="An agent that runs on a schedule. Each run is a new conversation in Sessions."
+              description={
+                owner
+                  ? `Runs on a schedule in ${ownerName}'s chat, on its agent and settings.`
+                  : "An agent that runs on a schedule. Each run is a new conversation in Sessions."
+              }
               searchable={false}
               compact
               sections={[
@@ -730,8 +765,29 @@ export function RoutineForm({
                   content: (
                     <div className="flex flex-col gap-3">
                       <Field
+                        label="Runs as"
+                        htmlFor={`${id}-runs-as`}
+                        hint={
+                          owner
+                            ? "A hidden turn in this conductor's own chat, on its agent and settings."
+                            : "A new chat on every run, with the model and permissions below."
+                        }
+                      >
+                        <RunsAsMenu
+                          id={`${id}-runs-as`}
+                          leads={leads}
+                          value={runsAs}
+                          fixed={builtIn ? ownerLead : undefined}
+                          onChange={setRunsAs}
+                        />
+                      </Field>
+                      <Field
                         label="Prompt"
-                        hint="Sent as the first message of a new conversation on every run. If there's nothing to report, the run ends quietly."
+                        hint={
+                          owner
+                            ? "Sent to the conductor's chat on every run, as a note from Lanework."
+                            : "Sent as the first message of a new conversation on every run. If there's nothing to report, the run ends quietly."
+                        }
                         htmlFor={`${id}-prompt`}
                         after={
                           name && (
@@ -751,10 +807,13 @@ export function RoutineForm({
                           promptInvalid={invalid("prompt")}
                           modelInvalid={invalid("model")}
                           onPermission={() => setPermissionPicked(true)}
+                          bare={owner}
                         />
                       </Field>
                       {/* Under the prompt: its model pill picks the agent whose trust this is. */}
-                      <RoutineTrust slug={slug} agent={draft.agent} />
+                      {!owner && (
+                        <RoutineTrust slug={slug} agent={draft.agent} />
+                      )}
                     </div>
                   ),
                 },
@@ -839,6 +898,85 @@ export function RoutineForm({
 }
 
 /**
+ * Who runs the routine (FE-211): a new chat each run, or one of the
+ * project's conductors in its own chat. `fixed` (the Assistant's brief and
+ * wrap) shows the owner and offers nothing else.
+ */
+function RunsAsMenu({
+  id,
+  leads,
+  value,
+  fixed,
+  onChange,
+}: {
+  id: string;
+  leads: readonly TeamLead[];
+  value: string | null;
+  fixed?: TeamLead | null;
+  onChange: (conductor: string | null) => void;
+}) {
+  const picked = fixed ?? leads.find((lead) => lead.id === value) ?? null;
+  const label = picked
+    ? picked.name
+    : value
+      ? "A conductor that is gone"
+      : "New chat each run";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        id={id}
+        disabled={fixed !== undefined}
+        className={cn(PILL, "self-start border data-disabled:opacity-70")}
+      >
+        {picked ? (
+          <ConductorMark lead={picked} className="size-3.5 shrink-0" />
+        ) : (
+          <HugeiconsIcon
+            icon={BubbleChatAddIcon}
+            className="size-3.5"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        )}
+        <span>{label}</span>
+        {fixed === undefined && (
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            className="text-muted-foreground size-3.5"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sideOffset={6} className="min-w-56">
+        <DropdownMenuItem
+          onClick={() => onChange(null)}
+          className={cn(value === null && "bg-foreground/[0.08]")}
+        >
+          <HugeiconsIcon
+            icon={BubbleChatAddIcon}
+            className="size-3.5"
+            strokeWidth={1.8}
+          />
+          New chat each run
+        </DropdownMenuItem>
+        {leads.length > 0 && <DropdownMenuSeparator />}
+        {leads.map((lead) => (
+          <DropdownMenuItem
+            key={lead.id}
+            onClick={() => onChange(lead.id)}
+            className={cn(value === lead.id && "bg-foreground/[0.08]")}
+          >
+            <ConductorMark lead={lead} className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{lead.name}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
  * The prompt as the chat's composer writes one: the text, then its model
  * (any CLI's, which picks the agent), permissions and workspace as pills.
  */
@@ -849,9 +987,12 @@ function PromptBox({
   promptInvalid,
   modelInvalid,
   onPermission,
+  bare = false,
 }: {
   id: string;
   draft: Draft;
+  /** No pills: a conductor's routine runs on the conductor's own. */
+  bare?: boolean;
   update: (change: Partial<Draft>) => void;
   promptInvalid: boolean;
   /** The model can't be saved: its pill is ringed. */
@@ -873,7 +1014,10 @@ function PromptBox({
         onChange={(event) => update({ prompt: event.target.value })}
         className="max-h-80 min-h-32 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 dark:bg-transparent"
       />
-      <div className="flex flex-wrap items-center gap-0.5 px-1.5 pb-1.5">
+      <div
+        hidden={bare}
+        className="flex flex-wrap items-center gap-0.5 px-1.5 pb-1.5"
+      >
         <span
           data-invalid={modelInvalid || undefined}
           className="data-invalid:ring-destructive/40 flex rounded-lg data-invalid:ring-2"

@@ -800,6 +800,7 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
             entry.updatedAt === listed[index]?.updatedAt &&
             entry.pinnedAt === listed[index]?.pinnedAt &&
             entry.conductor === listed[index]?.conductor &&
+            entry.formerConductor === listed[index]?.formerConductor &&
             entry.launchedBy?.conductor ===
               listed[index]?.launchedBy?.conductor &&
             // `sessions.access` changes only this: the chat opens or closes.

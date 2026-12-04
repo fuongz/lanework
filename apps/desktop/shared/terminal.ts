@@ -304,6 +304,12 @@ export interface AgentSession {
    */
   conductor: string | null;
   /**
+   * The conductor whose own conversation it was until it let it go
+   * (FE-210: /clear, Reset, Wrap up): its panel lists it with its chats,
+   * and the rail leaves it out of Agents while that conductor is there.
+   */
+  formerConductor?: string;
+  /**
    * The conductor that started it with `sessions.start` (FE-128), and the
    * project it did so in. Such a session is the conductor's own: the rail
    * hides it from Agents. Absent for any session the user started. Without

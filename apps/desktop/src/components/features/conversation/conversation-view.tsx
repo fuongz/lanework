@@ -5,7 +5,6 @@ import {
   Flowchart01Icon,
   InboxIcon,
   MessageMultiple01Icon,
-  MoreHorizontalIcon,
   SecurityCheckIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -45,7 +44,6 @@ import {
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
 import { ContextButton } from "#/components/shared/agents/conversation-facts";
 import { contextCostNote } from "#/components/shared/agents/conversation-facts.utils";
-import { RenameAgentDialog } from "#/components/shared/agents/rename-agent-dialog";
 import { useConversationFacts } from "#/components/shared/agents/use-agent-facts";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
@@ -70,13 +68,6 @@ import {
 import { useProjectTrust } from "#/components/shared/settings/use-project-trust";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Alert, AlertDescription } from "#/components/ui/alert";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "#/components/ui/dropdown-menu";
 import {
   Empty,
   EmptyDescription,
@@ -137,6 +128,7 @@ import {
   PanelSection,
   useSessionsPanel,
 } from "./conductor-sessions";
+import { ConductorRoutines } from "./conductor-sessions.routines";
 import { ConductorChains } from "./conversation-view.chains";
 import { useClearConversation } from "./conversation-view.clear";
 import { DayDivider, useDayBreaks } from "./conversation-view.days";
@@ -303,7 +295,6 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   const facts = useConversationFacts(project, agent, id);
 
   const [settings, setSettings] = useState<ComposerSettings | null>(null);
-  const [renaming, setRenaming] = useState(false);
   // A conversation just started from the new page: its first message,
   // until the transcript has it.
   const {
@@ -1238,10 +1229,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     asking.length === 0;
   // Docked, the Sessions panel takes its width from the header and the chat
   // rather than covering them (FE-128).
-  const dockedPx =
-    project && sessionsPanel.open && sessionsPanel.docked
-      ? sessionsPanel.width
-      : 0;
+  const dockedPx = project && sessionsPanel.open ? sessionsPanel.width : 0;
 
   return (
     <TooltipProvider delay={200}>
@@ -1381,26 +1369,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
               onOpenChange={sessionsPanel.setOpen}
             />
           )}
-          <SessionMenu
-            slug={slug}
-            id={id}
-            // Only where the session's name is the title: a conductor's chat
-            // shows the conductor's name and a worker's its task's, so a
-            // rename there would change nothing on screen.
-            onRename={
-              listed && project && !conductor && !asWorker
-                ? () => setRenaming(true)
-                : undefined
-            }
-          />
         </header>
-        {project && (
-          <RenameAgentDialog
-            project={project}
-            session={renaming ? (listed ?? null) : null}
-            onClose={() => setRenaming(false)}
-          />
-        )}
 
         <div className="relative flex min-h-0 flex-1">
           <div
@@ -1809,20 +1778,9 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
               slug={slug}
               conductor={conductor?.id ?? null}
               chat={sessionsChat}
+              sessionId={id}
               state={sessionsPanel}
               self={conductorSelf}
-              title={
-                conductor && (
-                  <>
-                    <ConductorMark
-                      lead={conductor}
-                      className="size-4 shrink-0"
-                      strokeWidth={1.5}
-                    />
-                    <span className="min-w-0 truncate">{conductor.name}</span>
-                  </>
-                )
-              }
               needsYou={
                 conductor?.assistant && (
                   <AssistantNeedsYou
@@ -1840,6 +1798,18 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                         </PanelGroup>
                       </PanelSection>
                     )}
+                  />
+                )
+              }
+              routines={
+                conductor && (
+                  <ConductorRoutines
+                    slug={slug}
+                    conductor={{
+                      id: conductor.id,
+                      name: conductor.name,
+                      assistant: Boolean(conductor.assistant),
+                    }}
                   />
                 )
               }
@@ -1982,55 +1952,4 @@ function elapsed(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
-}
-
-/**
- * The header's `…` menu (FE-144): rename the session, copy its id, close its
- * tab. Rename is there once the session is listed (it has a name to change).
- */
-function SessionMenu({
-  slug,
-  id,
-  onRename,
-}: {
-  slug: string;
-  id: string;
-  onRename?: () => void;
-}) {
-  const closeTab = useCloseSessionTab(slug);
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            aria-label="Session actions"
-            title="Session actions"
-            className="text-muted-foreground hover:bg-rail-hover hover:text-foreground aria-expanded:bg-rail-hover aria-expanded:text-foreground grid size-7 shrink-0 place-items-center rounded-md transition-colors"
-          >
-            <HugeiconsIcon
-              icon={MoreHorizontalIcon}
-              className="size-4"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          </button>
-        }
-      />
-      <DropdownMenuContent align="end" className="min-w-44">
-        {onRename && (
-          <DropdownMenuItem onClick={onRename}>Rename…</DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          onClick={() => void navigator.clipboard.writeText(id)}
-        >
-          Copy session id
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => closeTab(id)}>
-          Close tab
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }

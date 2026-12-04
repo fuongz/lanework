@@ -181,6 +181,8 @@ export function useAgentRail(
       (session) =>
         agents.includes(session.agent) &&
         orphan(session.conductor) &&
+        // One its conductor let go lives in that conductor's panel (FE-210).
+        orphan(session.formerConductor) &&
         // A chain's step is its chain's row in the conductor's chat (FE-180).
         !session.chainStep,
     );
