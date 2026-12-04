@@ -379,6 +379,17 @@ interface Launch {
   notify?: Notify | null;
   /** The report it owes its conductor, not yet handed over (FE-133). */
   owed?: Owed | null;
+  /**
+   * Its last report said background jobs still run: one more is owed when
+   * they end (BE-11). Absent on a launch saved before: nothing awaited.
+   */
+  jobs?: Jobs | null;
+}
+
+/** Background jobs a report said still run, as saved (BE-11). */
+interface Jobs {
+  /** When the report said so. */
+  since: number;
 }
 
 /** A watch, as saved. */
@@ -395,6 +406,8 @@ interface Owed {
   cut: boolean;
   /** When it became owed. */
   since: number;
+  /** Not a turn's end: the background jobs it left running ended (BE-11). */
+  jobsDone?: boolean;
 }
 
 /** The caller, as the conductor it is. */
@@ -432,6 +445,8 @@ interface Report {
    * saved on the launch: the request ends with the app.
    */
   waiting?: SessionWaiting;
+  /** Not a turn's end: the background jobs it left running ended (BE-11). */
+  jobsDone?: boolean;
 }
 
 /** The most sessions kept on disk, over every conductor. */
@@ -446,6 +461,13 @@ const TOLD_MAX = 500;
 const REPORT_REPLY_MAX = 3000;
 /** A saved watch or report older than this is dropped at startup. */
 const OWED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** How often the jobs a report said still run are counted again (BE-11). */
+const JOBS_CHECK_MS = 30 * 1000;
+/**
+ * How long jobs a report said still run are awaited. Above the longest a
+ * count holds a job running (`SUBAGENT_STALE_MS`, an hour).
+ */
+const JOBS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 const hash = (token: string) =>
   createHash("sha256").update(token).digest("hex");
@@ -468,6 +490,14 @@ function isOwed(value: unknown): value is Owed {
     (entry.error === null || typeof entry.error === "string") &&
     typeof entry.cut === "boolean" &&
     isTime(entry.since)
+  );
+}
+
+function isJobs(value: unknown): value is Jobs {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      isTime((value as Partial<Jobs>).since),
   );
 }
 
@@ -630,6 +660,10 @@ export class ConductorSessions {
   private held = new Set<string>();
   /** Conductor key → the chain notices it is owed (FE-180). */
   private chainNotices = new Map<string, ChainNotice[]>();
+  /** Counts awaited jobs again while any launch has some (BE-11). */
+  private jobsTimer: ReturnType<typeof setInterval> | null = null;
+  /** The one {@link checkJobs} pass running now. */
+  private checkingJobs: Promise<void> | null = null;
   /** Conductors' session chains (FE-180); the page's IPC calls it too. */
   readonly chains: ChainRunner;
 
@@ -1703,11 +1737,21 @@ export class ConductorSessions {
    * any) is cleared in the same write, so a restart never sees both or
    * neither.
    */
-  private owe(launch: Launch, error: string | null, cut: boolean): void {
-    const owed: Owed = { error, cut, since: Date.now() };
+  private owe(
+    launch: Launch,
+    error: string | null,
+    cut: boolean,
+    jobsDone = false,
+  ): void {
+    const owed: Owed = {
+      error,
+      cut,
+      since: Date.now(),
+      ...(jobsDone ? { jobsDone } : {}),
+    };
     const key = keyOf(launch.project, launch.conductor);
     const list = this.reports.get(key) ?? [];
-    list.push({ launch, error, cut, owed });
+    list.push({ launch, error, cut, owed, ...(jobsDone ? { jobsDone } : {}) });
     this.reports.set(key, list);
     launch.owed = owed;
     void this.save();
@@ -1840,6 +1884,8 @@ export class ConductorSessions {
       else if (engine.state === "terminal") this.running.delete(key);
       else if (this.running.delete(key) || watch?.started) {
         void this.noteEnd(launch);
+        // BE-11: the CLI starts a turn of its own when a job ends.
+        if (launch.jobs) void this.checkJobs();
         // A chain held back by the sessions limit may start its step now.
         if (launch.conductorId)
           this.chains.sessionEnded(project, launch.conductorId);
@@ -1896,8 +1942,12 @@ export class ConductorSessions {
       >();
       let moved = false;
       for (const launch of [...(await this.all())]) {
-        if (!launch.notify && !launch.owed) continue;
+        if (!launch.notify && !launch.owed && !launch.jobs) continue;
         const fresh = (since: number) => now - since <= OWED_MAX_AGE_MS;
+        if (launch.jobs && now - launch.jobs.since > JOBS_MAX_AGE_MS) {
+          launch.jobs = null;
+          moved = true;
+        }
         if (launch.notify && !fresh(launch.notify.since)) {
           launch.notify = null;
           moved = true;
@@ -1906,7 +1956,7 @@ export class ConductorSessions {
           launch.owed = null;
           moved = true;
         }
-        if (!launch.notify && !launch.owed) continue;
+        if (!launch.notify && !launch.owed && !launch.jobs) continue;
         // NOTE: The conductor must still exist and still hold the
         // conversation the report goes to; a Reset since then hands the
         // session to its new conversation, which reads it with
@@ -1923,6 +1973,7 @@ export class ConductorSessions {
         if (!id || id !== launch.conductorId) {
           launch.notify = null;
           launch.owed = null;
+          launch.jobs = null;
           moved = true;
           continue;
         }
@@ -1930,7 +1981,13 @@ export class ConductorSessions {
         if (launch.owed) {
           const { owed } = launch;
           const list = this.reports.get(target) ?? [];
-          list.push({ launch, error: owed.error, cut: owed.cut, owed });
+          list.push({
+            launch,
+            error: owed.error,
+            cut: owed.cut,
+            owed,
+            ...(owed.jobsDone === true ? { jobsDone: true } : {}),
+          });
           this.reports.set(target, list);
           conductors.set(target, {
             project: launch.project,
@@ -1968,6 +2025,10 @@ export class ConductorSessions {
         await this.noteEnd(launch);
       }
       if (moved) await this.save();
+      // BE-11: jobs a report said still run are awaited across a restart,
+      // and counted now: they may have ended while the app was down.
+      this.armJobs();
+      void this.checkJobs();
       for (const { project, conductor } of conductors.values())
         await this.flush(project, conductor);
       // FE-180: the chains, once the launches their steps run on are read.
@@ -2143,6 +2204,63 @@ export class ConductorSessions {
     }
   }
 
+  /** Count awaited jobs again every {@link JOBS_CHECK_MS}, while any are. */
+  private armJobs(): void {
+    if (this.jobsTimer || !this.launches?.some((launch) => launch.jobs)) return;
+    this.jobsTimer = setInterval(() => void this.checkJobs(), JOBS_CHECK_MS);
+    // Never what keeps the process alive.
+    this.jobsTimer.unref?.();
+  }
+
+  /**
+   * Owe a follow-up report for each launch whose awaited jobs all ended
+   * (BE-11/D1), through the same line as a turn's end.
+   *
+   * NOTE: A launch watched again, or owed a report already, waits: that
+   * report counts its jobs anew, and awaits them again if any still run.
+   */
+  private checkJobs(): Promise<void> {
+    this.checkingJobs ??= (async () => {
+      try {
+        const now = Date.now();
+        let moved = false;
+        const awaited: Launch[] = [];
+        for (const launch of this.launches ?? []) {
+          if (!launch.jobs) continue;
+          if (now - launch.jobs.since > JOBS_MAX_AGE_MS) {
+            launch.jobs = null;
+            moved = true;
+          } else if (
+            !launch.owed &&
+            !this.watches.has(keyOf(launch.project, launch.session))
+          )
+            awaited.push(launch);
+        }
+        const counts = await inPool(awaited, 8, (launch) =>
+          this.backgroundOf(launch),
+        );
+        for (const [at, launch] of awaited.entries()) {
+          // Reported meanwhile, or still running.
+          if (!launch.jobs || launch.owed || (counts[at] ?? 0) > 0) continue;
+          launch.jobs = null;
+          moved = true;
+          this.owe(launch, null, false, true);
+          void this.flush(launch.project, launch.conductor);
+        }
+        if (moved) await this.save();
+      } catch (error) {
+        console.error("Unable to count a session's background jobs", error);
+      } finally {
+        this.checkingJobs = null;
+        if (this.jobsTimer && !this.launches?.some((launch) => launch.jobs)) {
+          clearInterval(this.jobsTimer);
+          this.jobsTimer = null;
+        }
+      }
+    })();
+    return this.checkingJobs;
+  }
+
   private async reportTurn(reports: readonly Report[]): Promise<string> {
     const cli = `"$${SESSIONS_ENV.cli}"`;
     const parts: string[] = [];
@@ -2197,25 +2315,35 @@ Read what each asks with sessions_read (or ${cli} sessions.read), then answer it
       ),
       inPool(reports, 8, ({ launch }) => this.backgroundOf(launch)),
     ]);
-    for (const [at, { launch, error, cut: wasCut }] of reports.entries()) {
+    let awaited = false;
+    for (const [at, report] of reports.entries()) {
+      const { launch, error, cut: wasCut, jobsDone } = report;
       const turns = turnsEach[at] ?? [];
       const last = [...turns].reverse().find((turn) => replyOf(turn));
       const reply = last ? cut(replyOf(last), REPORT_REPLY_MAX, true) : "";
       const jobs = jobsEach[at] ?? 0;
+      // BE-11: what it left running is awaited, and reported once it ends.
+      const jobsBefore = launch.jobs ?? null;
+      launch.jobs = jobs > 0 ? { since: Date.now() } : null;
+      if (jobsBefore || launch.jobs) awaited = true;
       lines.push(
-        `- ${launch.session} "${launch.title}": ${wasCut ? `stopped: the app restarted while it ran; its last turn may be incomplete${error ? ` (${cut(error, 300)})` : ""}` : error ? `failed: ${cut(error, 300)}` : "finished its turn"}`,
+        `- ${launch.session} "${launch.title}": ${wasCut ? `stopped: the app restarted while it ran; its last turn may be incomplete${error ? ` (${cut(error, 300)})` : ""}` : error ? `failed: ${cut(error, 300)}` : jobsDone ? "the background jobs it left running have ended" : "finished its turn"}`,
         reply
           ? `  Its last reply:\n<session_reply>\n${reply}\n</session_reply>`
           : "  It wrote no reply.",
         // NOTE: Its turn ended, but what it left running did not: not done.
         ...(jobs > 0
           ? [
-              `  ${jobs} background ${jobs === 1 ? "job it started is" : "jobs it started are"} still running, so its work is not finished. Do not report it done: check on it again with sessions_read (or ${cli} sessions.read) later.`,
+              `  ${jobs} background ${jobs === 1 ? "job it started is" : "jobs it started are"} still running, so its work is not finished. Do not report it done yet: Lanework tells you again when ${jobs === 1 ? "it ends" : "they end"}.`,
             ]
           : []),
       );
     }
-    return `${reports.length === 1 ? "A session you started has" : "Sessions you started have"} stopped:
+    if (awaited) {
+      void this.save();
+      this.armJobs();
+    }
+    return `${reports.length === 1 ? "A session you started has" : "Sessions you started have"} ${reports.every((report) => report.jobsDone) ? "no background jobs running any more" : "stopped"}:
 ${lines.join("\n")}
 Review the result (sessions_read, or ${cli} sessions.read, for more), then tell the user in a few lines what was done and what is left. Do not start more work unless they asked for it.`;
   }
@@ -2258,6 +2386,7 @@ Review the result (sessions_read, or ${cli} sessions.read, for more), then tell 
                 // is watched or owed. A malformed one is read the same.
                 if (!isNotify(entry.notify)) delete entry.notify;
                 if (!isOwed(entry.owed)) delete entry.owed;
+                if (!isJobs(entry.jobs)) delete entry.jobs;
                 return entry.project === undefined &&
                   typeof workspace === "string"
                   ? { ...entry, project: workspace }

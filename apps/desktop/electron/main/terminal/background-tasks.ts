@@ -1073,6 +1073,61 @@ export async function readBackgroundTasks(
   return readTranscriptTasks(claudeTranscriptPath(home, folder, conversation));
 }
 
+/**
+ * How many of conversation `conversation`'s background tasks still run, for
+ * a conductor's report (BE-11/D4).
+ *
+ * NOTE: A shell started before `since` (this app's start) counts only while
+ * some process still holds its output: one that died with the app before
+ * leaves its transcript silent, which reads as running for
+ * {@link STALE_MS}. A process table that cannot be read counts as before.
+ *
+ * @param since Epoch ms; by default when this process started.
+ */
+export async function runningBackgroundCount(
+  home: string,
+  folder: string,
+  conversation: string,
+  since = Date.now() - process.uptime() * 1000,
+  roots: string[] = tempRoots(),
+): Promise<number> {
+  const transcript = claudeTranscriptPath(home, folder, conversation);
+  const running = (await readTranscriptTasks(transcript)).filter(
+    (task) => task.status === "running",
+  );
+  const before = (task: BackgroundTask) =>
+    task.kind === "shell" && Date.parse(task.startedAt) < since;
+  if (!running.some(before)) return running.length;
+  let procs: Proc[];
+  let guarded: Set<number>;
+  try {
+    procs = await processTable();
+    guarded = guardedGroups(procs);
+  } catch {
+    return running.length;
+  }
+  const parsed = await parseOnce(transcript);
+  const uid = ownUid();
+  const alive = await Promise.all(
+    running.map(async (task) => {
+      if (!before(task)) return true;
+      const started = parsed.started.get(task.id);
+      if (!started) return false;
+      // Gone, never written, or held by nobody: it died with the app.
+      const groups = await shellGroups(
+        started,
+        task.id,
+        roots,
+        procs,
+        uid,
+        guarded,
+      ).catch(() => null);
+      return Boolean(groups?.size);
+    }),
+  );
+  return alive.filter(Boolean).length;
+}
+
 /** For the rail: how many are running, of how many. */
 export function backgroundCount(tasks: BackgroundTask[]): BackgroundCount {
   return {

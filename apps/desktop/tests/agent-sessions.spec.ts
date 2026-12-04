@@ -65,6 +65,7 @@ import {
   readBackgroundTasks,
   readBackgroundTasksWithPids,
   readTaskOutput,
+  runningBackgroundCount,
   stopBackgroundTask,
   taskOutputRequest,
 } from "../electron/main/terminal/background-tasks";
@@ -3419,6 +3420,33 @@ test("FE-46: new and resumed Claude launches install the default statusLine brid
     await app.close();
     await plane.close();
     await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("BE-11/D4: a shell from before the app counts as running only while a process holds its output", async () => {
+  test.skip(process.platform === "win32", "This reads Unix open files.");
+  const home = await tempDir("lanew-alive-home-");
+  const folder = join(await tempDir("lanew-alive-project-"), "repo");
+  const tmp = await tempDir("lanew-alive-tmp-");
+  const { tasks } = await seedBackgroundTasks(home, folder, tmp);
+  const count = (since: number) =>
+    runningBackgroundCount(home, folder, CLAUDE_BG_ID, since, [tmp]);
+  // Started in this run of the app: the shell and the monitor, as before.
+  expect(await count(0)).toBe(2);
+  // Started before it, and nobody holds its output: it died with the app.
+  const restart = Date.now() + 60_000;
+  expect(await count(restart)).toBe(1);
+  // A process still writes it: it outlived the app, and still runs.
+  const output = await open(join(tasks, "bgrun01.output"), "a");
+  const shell = spawn("sleep", ["60"], {
+    detached: true,
+    stdio: ["ignore", output.fd, output.fd],
+  });
+  try {
+    await expect.poll(() => count(restart)).toBe(2);
+  } finally {
+    shell.kill("SIGKILL");
+    await output.close();
   }
 });
 

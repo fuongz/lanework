@@ -156,10 +156,7 @@ import {
   settleOpencodeSession,
   threadsChanged,
 } from "../terminal";
-import {
-  backgroundCount,
-  readBackgroundTasks,
-} from "../terminal/background-tasks";
+import { runningBackgroundCount } from "../terminal/background-tasks";
 import { opencodeDataDir } from "../terminal/opencode-sessions";
 import {
   opencodeGoKey,
@@ -1849,9 +1846,8 @@ export function registerConversation(
     engines: () => engines,
     folderOf,
     // What a finished turn left running: its report says it is not done.
-    backgroundRunning: async (folder, id) =>
-      backgroundCount(await readBackgroundTasks(agentHomeDir(), folder, id))
-        .running,
+    backgroundRunning: (folder, id) =>
+      runningBackgroundCount(agentHomeDir(), folder, id),
     agentOf,
     read: readAny,
     storedSettings: (conversation) => store.of(conversation),

@@ -931,3 +931,151 @@ describe("a permission nobody watches for, and access that changes", () => {
     assert.match(sent[0]?.text ?? "", new RegExp(`${id(32)} "Session 32"`));
   });
 });
+
+describe("a session that ends its turn with background jobs running (BE-11)", () => {
+  // Lead-a's conversation 501 started session 41, watched and running; its
+  // turn ends with a background job still going.
+  const file = join(dir, "conductor-sessions-jobs.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      v: 1,
+      launches: [
+        {
+          project: "p",
+          conductor: id(501),
+          conductorAgent: "claude",
+          conductorId: "lead-a",
+          session: id(41),
+          agent: "claude",
+          title: "Session 41",
+          model: "claude-sonnet-4-5",
+          createdAt: 1,
+          notify: { started: true, since: Date.now() },
+        },
+      ],
+    }),
+  );
+  let jobs = 1;
+  const sent: { conversation: string; text: string }[] = [];
+  const states = new Map<string, string>([[id(41), "running"]]);
+  const engines = {
+    pending: () => null,
+    settingsOf: () => null,
+    state: async (_project: string, conversation: string) => ({
+      state: conversation === id(501) ? "idle" : states.get(conversation),
+    }),
+    permissions: () => [],
+    send: async (
+      _project: string,
+      conversation: string,
+      _folder: string,
+      out: { content: { text: string }[] },
+    ) => {
+      sent.push({ conversation, text: out.content[0]?.text ?? "" });
+      return { state: "running" };
+    },
+  } as unknown as SessionEngines;
+  const depsOf = (): ConductorSessionsDeps =>
+    ({
+      engines: () => engines,
+      folderOf: async () => dir,
+      backgroundRunning: async () => jobs,
+      agentOf: async () => "claude",
+      read: async () => {
+        throw new Error("no transcript");
+      },
+      storedSettings: async () => null,
+      conductorOf: async (
+        _project: string,
+        _agent: string,
+        conversation: string,
+      ) => (conversation === id(501) ? "lead-a" : null),
+      memory: { record: async () => {} } as never,
+      userMayAct: async () => false,
+      file,
+    }) as unknown as ConductorSessionsDeps;
+  const sessions = new ConductorSessions(depsOf());
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const session = (state: string) => {
+    states.set(id(41), state);
+    sessions.onEvent({
+      type: "state",
+      project: "p",
+      conversation: id(41),
+      engine: { state },
+    } as never);
+  };
+
+  test("the conductor hears once at the turn's end, and once more when the jobs end", async () => {
+    await sessions.restore();
+    session("running");
+    session("idle");
+    await settle();
+    assert.equal(sent.length, 1);
+    assert.match(
+      sent[0]?.text ?? "",
+      /1 background job it started is still running/,
+    );
+    assert.match(sent[0]?.text ?? "", /Lanework tells you again when it ends/);
+    // The CLI runs a turn of its own once the job ends.
+    jobs = 0;
+    session("running");
+    session("idle");
+    await settle();
+    assert.equal(sent.length, 2);
+    assert.match(
+      sent[1]?.text ?? "",
+      new RegExp(
+        `${id(41)} "Session 41": the background jobs it left running have ended`,
+      ),
+    );
+    assert.match(sent[1]?.text ?? "", /no background jobs running any more/);
+    // Nothing more is owed.
+    session("running");
+    session("idle");
+    await settle();
+    assert.equal(sent.length, 2);
+  });
+
+  test("jobs awaited when the app quit are counted again at startup", async () => {
+    // Session 42's jobs were awaited when the app quit, and have ended
+    // since; session 43's were awaited longer than any job runs.
+    const restored = join(dir, "conductor-sessions-jobs-restart.json");
+    const launch = (session: number, since: number) => ({
+      project: "p",
+      conductor: id(501),
+      conductorAgent: "claude",
+      conductorId: "lead-a",
+      session: id(session),
+      agent: "claude",
+      title: `Session ${session}`,
+      model: "claude-sonnet-4-5",
+      createdAt: 1,
+      jobs: { since },
+    });
+    writeFileSync(
+      restored,
+      JSON.stringify({
+        v: 1,
+        launches: [
+          launch(42, Date.now()),
+          launch(43, Date.now() - 3 * 60 * 60 * 1000),
+        ],
+      }),
+    );
+    sent.length = 0;
+    jobs = 0;
+    const restarted = new ConductorSessions({ ...depsOf(), file: restored });
+    await restarted.restore();
+    await settle();
+    assert.equal(sent.length, 1);
+    assert.match(
+      sent[0]?.text ?? "",
+      new RegExp(
+        `${id(42)} "Session 42": the background jobs it left running have ended`,
+      ),
+    );
+    assert.doesNotMatch(sent[0]?.text ?? "", new RegExp(id(43)));
+  });
+});
