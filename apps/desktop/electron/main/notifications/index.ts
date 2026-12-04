@@ -118,6 +118,11 @@ interface NotifyOptions {
    * before its project's last Resume shows no banner (FE-201/D1).
    */
   occurredAt?: number;
+  /**
+   * Whether the Inbox keeps it; true when absent. A run that finished is
+   * the OS banner's alone: the chat already shows it.
+   */
+  inbox?: boolean;
 }
 
 /**
@@ -132,7 +137,7 @@ export async function notify(options: NotifyOptions): Promise<void> {
   // FE-201/D2): the Inbox keeps what a muted project or an `inbox` kind
   // silenced, what a focused window skipped, and what an OS without
   // notifications could not show.
-  remember(options, route);
+  if (options.inbox !== false) remember(options, route);
   if (
     !allowsBanner(
       options.kind,

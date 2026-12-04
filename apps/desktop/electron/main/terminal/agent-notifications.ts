@@ -21,6 +21,8 @@ export function notifyAgentCompleted(
     title: `${agent === "claude" ? "Claude" : "Codex"} finished`,
     body: `Run completed in ${project.name}.`,
     target: { kind: "session", slug: project.slug, conversation },
+    // The system banner only: the Inbox has no use for it.
+    inbox: false,
     onScreen: tab
       ? [`/w/${encodeURIComponent(project.slug)}/agents/${tab}`]
       : [],

@@ -16,6 +16,7 @@ import {
 import type { HarnessInstance, InstanceSwitch } from "../../../shared/accounts";
 import {
   AGENT_SESSION_LIMIT,
+  type AgentCompleted,
   type AgentFacts,
   type AgentFileMarks,
   type AgentFiles,
@@ -72,6 +73,7 @@ import {
 import { worktreeDirectory } from "../git/worktree-ipc";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
 import type { KitChat, KitChatsMoved } from "../kit-socket";
+import { notificationsOn } from "../notifications";
 import { workerFolderOf } from "../orchestration";
 import { isTeamLeadKept, onTeamLeadsChanged } from "../orchestration/leads";
 import { agentTabsPath, appHomeDir, sessionStorePath } from "../paths";
@@ -793,8 +795,18 @@ function watchProject(project: string, folder: string): void {
           );
           // A project removed or rebound since must not deliver a late
           // notification.
-          if (watching.get(project)?.folder === folder)
-            notifyAgentCompleted(agent, found, id, tab?.id ?? null);
+          if (watching.get(project)?.folder !== folder) return;
+          notifyAgentCompleted(agent, found, id, tab?.id ?? null);
+          // The window's island says it too, unless Sessions is off.
+          if (!(await notificationsOn("sessions"))) return;
+          broadcast(terminalChannels.agentCompleted, {
+            project,
+            slug: found.slug,
+            agent,
+            id,
+            title: row.name ?? row.cliTitle,
+            at: Date.now(),
+          } satisfies AgentCompleted);
         })
         .catch(() => {});
     },

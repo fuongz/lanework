@@ -1037,6 +1037,8 @@ function createTerminal(): DesktopTerminalApi {
       ipcRenderer.invoke(terminalChannels.agentUsage, project),
     onAgentWritten: (listener) =>
       subscribe(terminalChannels.agentWritten, listener),
+    onAgentCompleted: (listener) =>
+      subscribe(terminalChannels.agentCompleted, listener),
     agents: () => ipcRenderer.invoke(terminalChannels.agents),
     kill: (id) => ipcRenderer.invoke(terminalChannels.kill, id),
     reorder: (project, ids) =>
