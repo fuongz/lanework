@@ -1,4 +1,5 @@
 import type { ToolCall, ToolKind, Turn } from "#/../shared/conversation";
+import { laneworkToolName } from "#/../shared/tool-names";
 
 /** `68`, `25.3k`, `2.9m` — a token count as the Usage tooltip says it (D7). */
 export function compact(value: number): string {
@@ -173,8 +174,13 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${pad(minutes % 60)}m`;
 }
 
-/** `mcp__lanework__get_review` → `get_review`. */
+/**
+ * `mcp__github__get_issue` → `get_issue`; Lanework's own read short,
+ * `mcp__lanework__get_review` → `GetReview`.
+ */
 export function mcpName(tool: string): string {
+  const short = laneworkToolName(tool);
+  if (short) return short;
   const parts = tool.split("__");
   return parts.length >= 3 ? parts.slice(2).join("__") : tool;
 }

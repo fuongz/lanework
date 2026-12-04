@@ -169,9 +169,9 @@ export function useAgentRail(
   // (deleted, or its repo file removed). Until the list is read it stays out,
   // so it never flashes here first.
   //
-  // A session a conductor started (FE-128) stays listed here: the user may
-  // open it and read along. Whether they may type in it is the page's call
-  // (`userMayActOn`: read-only until the conductor grants `userAccess`).
+  // A session a conductor or the Assistant started (FE-128) is in that
+  // conductor's details panel, not here: the rail is the user's own. Once
+  // its conductor is gone it comes back, as an orphan does.
   const leads = useTeamLeads(project);
   const sessions = useMemo(() => {
     const known = leads ? new Set(leads.leads.map((lead) => lead.id)) : null;
@@ -183,6 +183,7 @@ export function useAgentRail(
         orphan(session.conductor) &&
         // One its conductor let go lives in that conductor's panel (FE-210).
         orphan(session.formerConductor) &&
+        orphan(session.launchedBy?.conductor) &&
         // A chain's step is its chain's row in the conductor's chat (FE-180).
         !session.chainStep,
     );

@@ -50,15 +50,10 @@ export interface NotifyOptions {
    * moved to another project.
    */
   project?: string | null;
-  /** Whether the Inbox keeps it (FE-200); true when absent. */
-  inbox?: boolean;
-  /** Closes on its timer even with a button: news, not a question. */
-  transient?: boolean;
 }
 
 /** A change to the live toast; a key present, even as undefined, replaces. */
-export interface NotifyPatch
-  extends Omit<NotifyOptions, "id" | "project" | "inbox" | "transient"> {
+export interface NotifyPatch extends Omit<NotifyOptions, "id" | "project"> {
   type?: NotifyType;
   title?: string;
 }
@@ -85,10 +80,6 @@ export interface Toast {
   count: number;
   /** The project its Inbox entry belongs to, fixed when it was shown. */
   projectSlug: string | null;
-  /** False: the Inbox does not keep it. */
-  inbox: boolean;
-  /** Closes on its timer whatever buttons it has. */
-  transient: boolean;
 }
 
 /** The one live toast, for its renders. */
@@ -108,8 +99,8 @@ export function isSticky(toast: Toast): boolean {
     toast.duration <= 0 ||
     toast.type === "error" ||
     toast.type === "loading" ||
-    (!toast.transient &&
-      (toast.action !== undefined || toast.secondary !== undefined))
+    toast.action !== undefined ||
+    toast.secondary !== undefined
   );
 }
 
@@ -222,7 +213,7 @@ function toastKey(id: string): string {
  * every `notify.promise` twice.
  */
 function remember(toast: Toast): void {
-  if (toast.type === "loading" || !toast.inbox) return;
+  if (toast.type === "loading") return;
   recordNotification({
     source: "toast",
     kind: toast.type,
@@ -324,8 +315,6 @@ function show(
     // the user moved on still files under the project it began in.
     projectSlug:
       options.project !== undefined ? options.project : currentProjectSlug(),
-    inbox: options.inbox ?? true,
-    transient: options.transient ?? false,
   };
   const repeat =
     current !== null &&

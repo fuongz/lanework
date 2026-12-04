@@ -694,11 +694,12 @@ export function ConductorsNav({
                     {lead.name}
                   </span>
                   {/* What waits on the user, as Inbox's count of new pull
-                      requests: hidden under the ⋯ while the row is hovered. */}
+                      requests. It stays while the row is hovered: the row
+                      makes room for the ⋯ after it. */}
                   {assistantPart && waiting > 0 && (
                     <Badge
                       aria-hidden="true"
-                      className="h-4 min-w-4 shrink-0 rounded-[4px] bg-accent-brand px-1 text-[10px] leading-none text-accent-brand-foreground tabular-nums group-focus-within/row:invisible group-hover/row:invisible"
+                      className="h-4 min-w-4 shrink-0 rounded-[4px] bg-accent-brand px-1 text-[10px] leading-none text-accent-brand-foreground tabular-nums"
                     >
                       {waiting > 99 ? "99+" : waiting}
                     </Badge>

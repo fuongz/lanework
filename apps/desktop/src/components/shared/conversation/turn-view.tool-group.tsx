@@ -28,6 +28,7 @@ import type {
   ToolKind,
   ToolOutput,
 } from "#/../shared/conversation";
+import { maskToolNames } from "#/../shared/tool-names";
 import { ImageThumb } from "#/components/shared/common/markdown-body";
 import { ImageViewerContext } from "#/components/shared/common/markdown-body.context";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
@@ -51,6 +52,7 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { type JsonTokenKind, jsonTokens, prettyJson } from "#/lib/json-tokens";
 import { cn } from "#/lib/utils";
+import { ToolName } from "./tool-name";
 
 const KIND_ICONS: Record<ToolKind, IconSvgElement> = {
   edit: PencilEdit02Icon,
@@ -373,21 +375,23 @@ function CallLine({ call }: { call: ToolCall }) {
     );
   }
   const name =
-    call.kind === "mcp"
-      ? mcpName(call.tool)
-      : call.kind === "agent"
-        ? "Agent"
-        : call.kind === "search"
-          ? "Searched"
-          : call.kind === "fetch"
-            ? "Fetched"
-            : call.tool;
+    call.kind === "mcp" ? (
+      <ToolName tool={call.tool} fallback={mcpName(call.tool)} />
+    ) : call.kind === "agent" ? (
+      "Agent"
+    ) : call.kind === "search" ? (
+      "Searched"
+    ) : call.kind === "fetch" ? (
+      "Fetched"
+    ) : (
+      call.tool
+    );
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span className="shrink-0">{name}</span>
       {call.summary && (
         <span className="text-muted-foreground min-w-0 truncate font-mono text-[12px]">
-          {call.summary}
+          {maskToolNames(call.summary)}
         </span>
       )}
     </span>

@@ -27,6 +27,7 @@ import type { ChainInfo } from "../../../shared/conductor-chains";
 import type { PermissionAnswer } from "../../../shared/conversation";
 import { parseProposal, WORKERS_MAX } from "../../../shared/orchestration";
 import { deriveProposals } from "../../../shared/orchestration-proposals";
+import { toolDisplayName } from "../../../shared/tool-names";
 import { redact } from "../../hook/redact";
 import { assistantBridge } from "../conversation";
 import {
@@ -186,7 +187,7 @@ export async function attentionOf(
         kind: "permission",
         project: key,
         source,
-        title: `${name} asks to use ${request.tool}`,
+        title: `${name} asks to use ${toolDisplayName(request.tool)}`,
         createdAt: entry.since,
         payload: {
           kind: "permission",

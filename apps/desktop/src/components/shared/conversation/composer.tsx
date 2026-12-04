@@ -89,6 +89,10 @@ import { QuotesTab } from "./composer.quotes";
 const GLASS =
   "text-primary-foreground flex size-8 items-center justify-center rounded-xl border border-[color-mix(in_oklch,var(--primary),black_18%)] bg-[linear-gradient(180deg,color-mix(in_oklch,var(--primary),white_24%),var(--primary)_70%)] shadow-[inset_0_1px_0_rgb(255_255_255/0.38),inset_0_-1px_0_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.14),0_4px_10px_-4px_color-mix(in_oklch,var(--primary),transparent_45%)] transition-[filter] duration-150 hover:brightness-[1.06] active:brightness-95";
 
+/** The same glass in red: Stop ends the turn, in every theme. */
+const GLASS_STOP =
+  "text-destructive-foreground flex size-8 items-center justify-center rounded-xl border border-[color-mix(in_oklch,var(--destructive),black_18%)] bg-[linear-gradient(180deg,color-mix(in_oklch,var(--destructive),white_24%),var(--destructive)_70%)] shadow-[inset_0_1px_0_rgb(255_255_255/0.38),inset_0_-1px_0_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.14),0_4px_10px_-4px_color-mix(in_oklch,var(--destructive),transparent_45%)] transition-[filter] duration-150 hover:brightness-[1.06] active:brightness-95";
+
 export interface ComposerHandle {
   /** Put `text` in the composer and focus it. */
   insert: (text: string) => void;
@@ -1637,7 +1641,7 @@ export const Composer = forwardRef<
                       type="button"
                       aria-label="Stop"
                       onClick={onStop}
-                      className={GLASS}
+                      className={GLASS_STOP}
                     >
                       <StopGlyph className="size-3.5" />
                     </button>

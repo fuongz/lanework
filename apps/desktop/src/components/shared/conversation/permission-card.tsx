@@ -15,11 +15,14 @@ import {
   type PermissionAnswer,
   type PermissionRequest,
 } from "#/../shared/conversation";
+import { maskToolNames } from "#/../shared/tool-names";
 import { PermissionAlwaysAllow } from "#/components/features/conversation/permission-always-allow";
+import { JsonCode } from "#/components/shared/common/json-code";
 import { Button } from "#/components/ui/button";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { canBeRule, seededAskFor, seededReason } from "#/lib/permission-rules";
 import { cn } from "#/lib/utils";
+import { ToolName } from "./tool-name";
 
 /** Both cards' shell: a white card lifted by a soft, wide shadow. */
 export const PERMISSION_CARD =
@@ -147,7 +150,12 @@ function ToolPermissionCard({
       ruleable ? seededAskFor(request.tool, request.input, checkout) : null,
     [ruleable, request.tool, request.input, checkout],
   );
-  return (
+  // A line cut from the JSON (an MCP tool's first argument) says nothing the
+  // Input does not: only a readable summary shows under the title.
+  const summary = /^\s*["{[]/.test(request.summary ?? "")
+    ? null
+    : request.summary;
+  const card = (
     <section
       aria-label={`Permission for ${request.tool}`}
       className={PERMISSION_CARD}
@@ -163,19 +171,21 @@ function ToolPermissionCard({
             aria-hidden="true"
           />
           <span className="min-w-0 flex-1">
-            {agent} wants to use {request.tool}
+            {agent} wants to use <ToolName tool={request.tool} />
           </span>
           <Pending>{pending}</Pending>
         </h3>
-        {(bare || request.summary) && (
+        {(bare || summary) && (
           <p className="text-muted-foreground ps-6 text-[13px] [overflow-wrap:anywhere]">
-            {bare ? "Called with no arguments." : request.summary}
+            {bare ? "Called with no arguments." : summary}
           </p>
         )}
       </div>
       {open && (
         <pre className="bg-foreground/[0.04] max-h-64 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
-          <code>{bare ? "No arguments." : request.input}</code>
+          <code>
+            {bare ? "No arguments." : <JsonCode text={request.input} />}
+          </code>
         </pre>
       )}
       {always && project && (
@@ -207,14 +217,14 @@ function ToolPermissionCard({
           Input
         </button>
         <span className="ml-auto" />
-        {ruleable && (
+        {/* Not to be pressed here: hidden, the tray below says why. */}
+        {ruleable && blocked === null && (
           <Button
             size="sm"
             variant="ghost"
             className={PERMISSION_PILL}
             aria-expanded={always}
-            aria-describedby={blocked ? `${request.id}-always` : undefined}
-            disabled={busy || blocked !== null}
+            disabled={busy}
             onClick={() => setAlways(!always)}
           >
             Always allow…
@@ -255,15 +265,20 @@ function ToolPermissionCard({
           Allow
         </Button>
       </div>
-      {blocked && (
-        <p
-          id={`${request.id}-always`}
-          className="text-muted-foreground text-xs leading-relaxed"
-        >
-          Always allow is unavailable here. {seededReason(blocked)}
-        </p>
-      )}
     </section>
+  );
+  if (!blocked) return card;
+  // Why Always allow is off: on a tray under the card, not inside it.
+  return (
+    <div className="bg-muted/70 flex flex-col rounded-2xl dark:bg-foreground/[0.05]">
+      {card}
+      <p
+        id={`${request.id}-always`}
+        className="text-muted-foreground px-4 pt-2 pb-2.5 text-xs leading-relaxed"
+      >
+        Always allow is unavailable here. {maskToolNames(seededReason(blocked))}
+      </p>
+    </div>
   );
 }
 

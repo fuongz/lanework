@@ -857,22 +857,6 @@ export interface AgentWrite {
 }
 
 /**
- * A conversation Lanework holds finished a turn: the island says so
- * (the OS banner, when the user turned Sessions to Push, is main's).
- */
-export interface AgentCompleted {
-  /** The project's key, and its slug for the route. */
-  project: string;
-  slug: string;
-  agent: TerminalAgent;
-  id: string;
-  /** Its name in Lanework, else the CLI's title. */
-  title: string;
-  /** Epoch ms. */
-  at: number;
-}
-
-/**
  * A card an agent is on, as its latest Lanework MCP call named it (FE-27/D1).
  *
  * NOTE: `card` is what the agent typed, a task id (`FE-27`) or a card's uuid,
@@ -1272,8 +1256,6 @@ export const terminalChannels = {
   agentUsage: "terminal:agent-usage",
   /** Main → renderer: a conversation's transcript settled a write. */
   agentWritten: "terminal:agent-written",
-  /** Main → renderer: a held conversation finished a turn. */
-  agentCompleted: "terminal:agent-completed",
   /** The files one conversation edited (FE-39/D1). */
   agentFiles: "terminal:agent-files",
   /** Which conversations edited each changed file, for Changes (FE-39/D2). */
@@ -1701,9 +1683,6 @@ export interface DesktopTerminalApi {
    */
   agentUsage: (project: string) => Promise<AgentUsage | null>;
   onAgentWritten: (listener: (write: AgentWrite) => void) => () => void;
-  onAgentCompleted: (
-    listener: (completed: AgentCompleted) => void,
-  ) => () => void;
   /**
    * The agent CLIs this machine has, asked of the user's own shell.
    *
