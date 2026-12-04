@@ -1,6 +1,6 @@
-import { BubbleChatIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon, Settings02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { isAssistantLead } from "#/../shared/assistant";
 import {
   DEFAULT_SETTINGS,
@@ -14,8 +14,10 @@ import { type TeamLead, withoutComments } from "#/../shared/orchestration";
 import { contextUse } from "#/components/shared/agents/conversation-facts.utils";
 import { costText, tokenText } from "#/components/shared/agents/facts.utils";
 import {
+  addTotals,
   useCardRead,
   useCloseRailPreview,
+  usePastTotals,
 } from "#/components/shared/agents/session-preview-card";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import { handoffAgent } from "#/components/shared/conversation/composer.limit.utils";
@@ -24,9 +26,14 @@ import {
   PermissionIcon,
 } from "#/components/shared/conversation/composer.menus";
 import { useModels } from "#/components/shared/conversation/composer.models";
-import { BranchChip } from "#/components/shared/git/branch-chip";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
+import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 
 export function ConductorProfile({
@@ -55,6 +62,16 @@ export function ConductorProfile({
       : null,
   );
   const read = useCardRead(project, session);
+  // Its whole life: the chats it let go of (/clear, Reset, Wrap up) too.
+  const all = useAgentSessions((state) => state.byProject[project]);
+  const past = useMemo(
+    () =>
+      (all ?? []).filter(
+        (row) => row.formerConductor === lead.id && row.id !== conversation,
+      ),
+    [all, lead.id, conversation],
+  );
+  const pastTotals = usePastTotals(project, past);
   const model =
     read?.settings?.model ??
     read?.model ??
@@ -73,11 +90,23 @@ export function ConductorProfile({
     .split("\n")
     .map((line) => line.trim())
     .find((line) => line && !line.startsWith("#"));
-  const totals = read?.totals;
+  const totals = addTotals(read?.totals ?? null, pastTotals ?? null);
+  // How many chats the numbers add up, said when more than one.
+  const chats = past.length + (session ? 1 : 0);
+  const across = chats > 1 ? ` across ${chats} chats` : "";
   const tokens = totals?.tokens;
   const context = read?.facts?.context;
   const windowSize = read?.facts ? contextUse(read.facts)?.window : null;
   const agent = read?.newest.agent ?? lead.lead.agent;
+  const effortLabel =
+    effort in EFFORT_LABELS
+      ? EFFORT_LABELS[effortFor(model, effort as Effort)]
+      : effort;
+  const share =
+    context && windowSize ? Math.min(1, context.tokens / windowSize) : null;
+  const working = /work|think|run/i.test(status);
+  const files = lead.contextFiles.length;
+  // What it runs on and with, one line each: the composer's own faces.
   const details: [string, ReactNode][] = [
     [
       "Model",
@@ -85,130 +114,201 @@ export function ConductorProfile({
         key="model"
         kind={handoffAgent(model, agent) ?? agent}
         name={modelName(model) ?? model}
-        effort={null}
+        effort={effortLabel}
       />,
     ],
     [
-      "Effort",
-      effort in EFFORT_LABELS
-        ? EFFORT_LABELS[effortFor(model, effort as Effort)]
-        : effort,
+      "Access",
+      <span key="access" className="flex min-w-0 items-center gap-1.5">
+        <PermissionIcon permission={permission} className="size-3.5" />
+        <span className="truncate">{PERMISSION_COPY[permission].label}</span>
+      </span>,
     ],
     [
-      "Branch",
-      read?.branch && (
-        <BranchChip
-          name={read.branch}
-          className="max-w-full bg-emerald-600/10 text-emerald-700 dark:text-emerald-400"
-        />
-      ),
-    ],
-    [
-      "Context",
-      context &&
-        (windowSize
-          ? `${tokenText(context.tokens)} / ${tokenText(windowSize)}`
-          : tokenText(context.tokens)),
+      "Context files",
+      files > 0 ? `${files} ${files === 1 ? "file" : "files"}` : "None",
     ],
   ];
+  const settingsLabel = isAssistantLead(lead)
+    ? "Assistant settings"
+    : lead.source === "personal"
+      ? "Conductor settings"
+      : "Connectors";
   return (
-    <div className="flex min-w-0 flex-col gap-3.5">
-      <div className="flex items-start justify-between">
-        <div className="grid size-14 place-items-center text-4xl">
-          <ConductorMark lead={lead} className="size-14" />
+    <div className="flex min-w-0 flex-col gap-3">
+      {/* Who: its mark, name and role, what it does now; its menu. */}
+      <div className="flex items-start gap-3">
+        <div className="bg-foreground/[0.04] grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl">
+          <ConductorMark lead={lead} className="size-10" />
         </div>
-        {menu}
-      </div>
-      <div>
-        <div className="flex items-center gap-2">
-          <strong
-            className="min-w-0 truncate text-lg leading-tight"
-            title={lead.name}
-          >
-            {lead.name}
-          </strong>
-          <span className="shrink-0 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-            {isAssistantLead(lead) ? "Assistant" : "Conductor"}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <strong className="min-w-0 truncate text-[15px] leading-tight font-semibold">
+              {lead.name}
+            </strong>
+            <span className="text-muted-foreground bg-foreground/[0.05] shrink-0 rounded px-1.5 py-px text-[10.5px] font-medium">
+              {isAssistantLead(lead) ? "Assistant" : "Conductor"}
+            </span>
+          </div>
+          <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                working ? "bg-tone-blue" : "bg-muted-foreground/40",
+              )}
+            />
+            <span className="truncate">{status}</span>
           </span>
         </div>
-        <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-muted-foreground">
-          {description ?? status}
+        <div className="-me-1 -mt-1 shrink-0">{menu}</div>
+      </div>
+      {description && (
+        <p className="text-muted-foreground line-clamp-2 text-[12.5px] leading-snug">
+          {description}
         </p>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        <span className="rounded-md border px-2 py-1">
-          {lead.contextFiles.length} context{" "}
-          {lead.contextFiles.length === 1 ? "entry" : "entries"}
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1">
-          <PermissionIcon permission={permission} className="size-3.5" />
-          {PERMISSION_COPY[permission].label}
-        </span>
-      </div>
-      {session && !read ? (
-        <Skeleton className="h-4 w-36" />
+      )}
+      {/* What it has used: three numbers side by side, context with its bar. */}
+      {(session && !read) || pastTotals === undefined ? (
+        <Skeleton className="h-14 w-full rounded-lg" />
       ) : (
-        (tokens || totals?.costUSD != null) && (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-            {tokens && (
-              <span
-                title={`${tokenText(tokens.input)} in · ${tokenText(tokens.output)} out`}
-              >
-                <strong className="text-sm text-foreground">
-                  {tokenText(tokens.input + tokens.output)}
-                </strong>{" "}
-                Tokens
-              </span>
-            )}
-            {totals?.costUSD != null && (
-              <span>
-                <strong className="text-sm text-foreground">
-                  {costText(totals.costUSD)}
-                  {totals.stale ? "+" : ""}
-                </strong>{" "}
-                Est. cost
-              </span>
-            )}
+        (tokens || totals?.costUSD != null || context) && (
+          <div className="bg-foreground/[0.03] grid grid-cols-3 gap-px overflow-hidden rounded-lg">
+            <Stat
+              label="Tokens"
+              title={
+                tokens
+                  ? `${tokenText(tokens.input)} in, ${tokenText(tokens.output)} out${across}`
+                  : undefined
+              }
+            >
+              {tokens ? tokenText(tokens.input + tokens.output) : "--"}
+            </Stat>
+            <Stat
+              label="Est. cost"
+              title={
+                totals?.costUSD != null && across
+                  ? `Est. cost${across}`
+                  : undefined
+              }
+            >
+              {totals?.costUSD != null
+                ? `${costText(totals.costUSD)}${totals.stale ? "+" : ""}`
+                : "--"}
+            </Stat>
+            <Stat
+              label="Context"
+              title={
+                context && windowSize
+                  ? `${tokenText(context.tokens)} of ${tokenText(windowSize)}`
+                  : undefined
+              }
+              bar={share}
+            >
+              {context ? tokenText(context.tokens) : "--"}
+            </Stat>
           </div>
         )
       )}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-[13px]">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
         {details
           .filter(([, value]) => value)
           .map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="text-muted-foreground">{label}</dt>
-              <dd className="flex min-w-0 items-center gap-1.5">{value}</dd>
+              <dd className="flex min-w-0 items-center justify-end gap-1.5 text-right">
+                {value}
+              </dd>
             </div>
           ))}
       </dl>
-      <div className="flex gap-2">
+      <div className="flex gap-2 pt-0.5">
         <Button
-          variant="secondary"
           className="flex-1"
-          onClick={() => {
-            close();
-            onProfile();
-          }}
-        >
-          {isAssistantLead(lead)
-            ? "Assistant settings"
-            : lead.source === "personal"
-              ? "Conductor settings"
-              : "Connectors"}
-        </Button>
-        <Button
-          variant="secondary"
-          size="icon"
-          aria-label={`Chat with ${lead.name}`}
           onClick={() => {
             close();
             onChat();
           }}
         >
-          <HugeiconsIcon icon={BubbleChatIcon} className="size-4" />
+          <HugeiconsIcon
+            icon={BubbleChatIcon}
+            data-icon="inline-start"
+            strokeWidth={1.8}
+          />
+          Open chat
         </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="secondary"
+                size="icon"
+                aria-label={settingsLabel}
+                onClick={() => {
+                  close();
+                  onProfile();
+                }}
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={Settings02Icon}
+              className="size-4"
+              strokeWidth={1.8}
+            />
+          </TooltipTrigger>
+          <TooltipContent>{settingsLabel}</TooltipContent>
+        </Tooltip>
       </div>
+    </div>
+  );
+}
+
+/** One number of the usage strip: its value over its label, a bar if any. */
+function Stat({
+  label,
+  title,
+  bar,
+  children,
+}: {
+  label: string;
+  title?: string;
+  /** How full, 0 to 1; a thin bar under the label. */
+  bar?: number | null;
+  children: ReactNode;
+}) {
+  const value = (
+    <span className="truncate text-[13px] font-semibold tabular-nums">
+      {children}
+    </span>
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
+      {title ? (
+        <Tooltip>
+          <TooltipTrigger render={value} />
+          <TooltipContent>{title}</TooltipContent>
+        </Tooltip>
+      ) : (
+        value
+      )}
+      <span className="text-muted-foreground truncate text-[11px]">
+        {label}
+      </span>
+      {bar != null && (
+        <span
+          aria-hidden="true"
+          className="bg-foreground/[0.08] mt-1 h-1 overflow-hidden rounded-full"
+        >
+          <span
+            className={cn(
+              "block h-full rounded-full",
+              bar >= 0.8 ? "bg-tone-amber" : "bg-foreground/40",
+            )}
+            style={{ width: `${Math.round(bar * 100)}%` }}
+          />
+        </span>
+      )}
     </div>
   );
 }

@@ -321,6 +321,65 @@ export function useCardRead(
   };
 }
 
+/**
+ * `a` and `b` added up: tokens over those that recorded them, cost over
+ * those that recorded one.
+ */
+export function addTotals(a: Totals | null, b: Totals | null): Totals | null {
+  if (!a || !b) return a ?? b;
+  const tokens =
+    a.tokens && b.tokens
+      ? {
+          input: a.tokens.input + b.tokens.input,
+          output: a.tokens.output + b.tokens.output,
+        }
+      : (a.tokens ?? b.tokens);
+  const costUSD =
+    a.costUSD === null || b.costUSD === null
+      ? (a.costUSD ?? b.costUSD)
+      : a.costUSD + b.costUSD;
+  return {
+    tokens,
+    costUSD,
+    stale: a.stale || b.stale,
+    sessions: a.sessions + b.sessions,
+    costed: a.costed + b.costed,
+  };
+}
+
+/**
+ * The totals of `sessions` added up, read once per open (cached like a
+ * card's own read): a conductor's chats it let go of. Undefined while read.
+ */
+export function usePastTotals(
+  project: string,
+  sessions: readonly AgentSession[],
+): Totals | null | undefined {
+  const [totals, setTotals] = useState<Totals | null | undefined>(() =>
+    sessions.length === 0 ? null : undefined,
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per open, for the chats it opened on
+  useEffect(() => {
+    if (sessions.length === 0) return;
+    let live = true;
+    void Promise.all(
+      sessions.map((session) => cardRead(project, session).catch(() => null)),
+    ).then((answers) => {
+      if (live)
+        setTotals(
+          answers.reduce<Totals | null>(
+            (sum, answer) => addTotals(sum, answer?.totals ?? null),
+            null,
+          ),
+        );
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return totals;
+}
+
 /** Closes the card: a press or a right click on its row. */
 const CloseCard = createContext<() => void>(() => {});
 
