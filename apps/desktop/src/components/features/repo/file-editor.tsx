@@ -28,6 +28,12 @@ import { cn } from "cn";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDark } from "#/hooks/use-dark";
 import {
+  configuredIndent,
+  INDENT_CONFIG_FILES,
+  type IndentConfigs,
+} from "#/lib/indent-config";
+import { desktopSurface } from "#/server/desktop";
+import {
   ASSISTANT_HANDOFF,
   useComposerHandoff,
 } from "#/stores/composer-handoff";
@@ -197,11 +203,13 @@ function selectionPopover(
 }
 
 /**
- * One indent step, in characters, for the indent guides: the smallest
- * leading run of spaces among the first lines (2 or 4 in practice), and the
- * tab width (`--diffs-tab-size`, 2) for a file indented with tabs.
+ * One indent step, in characters, for the indent guides when the repository
+ * names none: the smallest leading run of spaces among the first lines (2 or
+ * 4 in practice), and the tab width (`--diffs-tab-size`, 2) for a file
+ * indented with tabs. A block comment's ` * ` lines are aligned, not
+ * indented, so they never count.
  */
-function indentStep(text: string): number {
+function indentStep(text: string): { step: number; tabs: boolean } {
   let step = 0;
   let tabs = 0;
   let spaces = 0;
@@ -213,11 +221,48 @@ function indentStep(text: string): number {
     }
     const run = line.length - line.trimStart().length;
     if (run === 0 || run === line.length) continue;
+    if (line.trimStart().startsWith("*")) continue;
     spaces++;
     if (step === 0 || run < step) step = run;
   }
-  if (tabs > spaces || step === 0) return 2;
-  return Math.min(step, 8);
+  if (tabs > spaces) return { step: 2, tabs: true };
+  return { step: step === 0 ? 2 : Math.min(step, 8), tabs: false };
+}
+
+const indentCache = new Map<string, Promise<IndentConfigs>>();
+
+/**
+ * The repository root's formatter configs, read once per project and folder.
+ * A config the person edits is read again on the next file opened after a
+ * minute, not on every open.
+ */
+function indentConfigs(slug: string, folder: number): Promise<IndentConfigs> {
+  const key = `${slug}\u0000${folder}`;
+  const cached = indentCache.get(key);
+  if (cached) return cached;
+  const read = async (names: string[]): Promise<string | null> => {
+    for (const name of names) {
+      try {
+        const view = await desktopSurface("worktree").view(slug, name, folder);
+        if (view.kind === "text") return view.text;
+      } catch {
+        // Unreadable counts as absent: the guess from the text takes over.
+      }
+    }
+    return null;
+  };
+  const configs = Promise.all([
+    read(INDENT_CONFIG_FILES.editorconfig),
+    read(INDENT_CONFIG_FILES.biome),
+    read(INDENT_CONFIG_FILES.prettier),
+  ]).then(([editorconfig, biome, prettier]) => ({
+    editorconfig,
+    biome,
+    prettier,
+  }));
+  indentCache.set(key, configs);
+  setTimeout(() => indentCache.delete(key), 60_000);
+  return configs;
 }
 
 export function FileEditor({
@@ -278,7 +323,35 @@ export function FileEditor({
   const text = pushed.text;
   // Read once per file: a guide that moved while typing would only distract.
   // biome-ignore lint/correctness/useExhaustiveDependencies: by `path`, not `text`
-  const step = useMemo(() => indentStep(text), [path]);
+  const guessed = useMemo(() => indentStep(text), [path]);
+  // The repository's formatter config wins over the guess: 2 spaces in a
+  // Biome repo is one guide per 2 columns, whatever the file's comments do.
+  // A tab-indented file keeps the tab's drawn width: a configured 4 would
+  // put a guide on every other tab.
+  const folder = useFiles((state) => state.folder);
+  const configKey = `${slug}\u0000${folder}\u0000${path}`;
+  const [configured, setConfigured] = useState<{
+    key: string;
+    step: number | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!slug) return;
+    let live = true;
+    void indentConfigs(slug, folder).then((configs) => {
+      if (live)
+        setConfigured({
+          key: configKey,
+          step: configuredIndent(configs, path),
+        });
+    });
+    return () => {
+      live = false;
+    };
+  }, [slug, folder, path, configKey]);
+  const step = guessed.tabs
+    ? guessed.step
+    : ((configured?.key === configKey ? configured.step : null) ??
+      guessed.step);
 
   const options = useMemo(
     () => ({

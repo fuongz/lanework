@@ -393,6 +393,9 @@ function PlacedChip({ file }: { file: Placed }) {
   const preview = file.image ? sent?.preview : undefined;
   const openFile = useContext(FileOpenerContext);
   const viewImage = useContext(ImageViewerContext);
+  // On the messenger's painted bubble the accent and muted greys vanish:
+  // the chip takes the bubble's own text colour there.
+  const onBubble = useContext(MessengerContext) !== null;
   const [showing, setShowing] = useState(false);
   const path = file.path;
   const click = preview
@@ -402,8 +405,10 @@ function PlacedChip({ file }: { file: Placed }) {
       : path && !file.folder && openFile
         ? () => openFile(path)
         : null;
-  const className =
-    "text-primary mx-px inline-flex items-baseline gap-1 align-baseline font-medium";
+  const className = cn(
+    "mx-px inline-flex items-baseline gap-1 align-baseline font-medium",
+    onBubble ? "text-inherit" : "text-primary",
+  );
   const body = (
     <>
       {preview ? (
@@ -429,7 +434,12 @@ function PlacedChip({ file }: { file: Placed }) {
       )}
       {file.name}
       {size !== undefined && (
-        <span className="text-muted-foreground text-[11px] font-normal tabular-nums">
+        <span
+          className={cn(
+            "text-[11px] font-normal tabular-nums",
+            onBubble ? "opacity-70" : "text-muted-foreground",
+          )}
+        >
           {fileSize(size)}
         </span>
       )}
