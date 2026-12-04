@@ -5,6 +5,11 @@
 // `CodeView` with one `file` item rather than `File`: it virtualizes, so a
 // two-megabyte file draws the lines on screen, not forty thousand of them,
 // and it is the same renderer (theme, highlighter, font) the diffs use.
+import {
+  HelpCircleIcon,
+  QuoteDownIcon,
+  SentIcon,
+} from "@hugeicons/core-free-icons";
 import type { CodeViewItem } from "@pierre/diffs";
 import {
   Editor,
@@ -18,10 +23,15 @@ import {
   type CodeViewHandle,
   EditProvider,
 } from "@pierre/diffs/react";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDark } from "#/hooks/use-dark";
-import { useFiles } from "#/stores/files";
+import {
+  ASSISTANT_HANDOFF,
+  useComposerHandoff,
+} from "#/stores/composer-handoff";
+import { findInFiles, useFiles } from "#/stores/files";
 
 /** Every editor of this screen is a plain Pierre editor, keyed by the caller. */
 const createEditor: EditorFactory<undefined, undefined> = (
@@ -30,9 +40,15 @@ const createEditor: EditorFactory<undefined, undefined> = (
   editStateKey,
 ) => new Editor(type, options, editStateKey);
 
+type FileEditorOptions = Omit<
+  EditorOptions<EditorType, undefined, undefined>,
+  "onChange"
+>;
+
 /**
- * Shared by every file: the defaults are what is wanted (find/replace,
- * multi-cursor, bracket matching, auto-surround, move line, comments).
+ * The editor's options: the defaults are what is wanted (find/replace,
+ * multi-cursor, bracket matching, auto-surround, move line, comments), and
+ * a popover over a selection (FE-215).
  *
  * NOTE: No `clipboard` provider. Pierre's own needs `readText`, and this
  * window refuses `clipboard-read` (`electron/main/index.ts`) and has no
@@ -41,13 +57,168 @@ const createEditor: EditorFactory<undefined, undefined> = (
  * which Electron's Edit menu fires and which carries Pierre's
  * multi-selection data too.
  */
-const EDITOR_OPTIONS: Omit<
-  EditorOptions<EditorType, undefined, undefined>,
-  "onChange"
-> = {
-  matchBrackets: true,
-  autoSurround: "default",
-};
+function editorOptions(
+  path: string,
+  actions: { current: SelectionActions },
+): FileEditorOptions {
+  return {
+    matchBrackets: true,
+    autoSurround: "default",
+    enabledSelectionAction: true,
+    renderSelectionAction: selectionPopover(path, actions),
+  };
+}
+
+/** What the selection's popover does (FE-215). */
+interface SelectionActions {
+  /**
+   * Hands the selection, with its place, to the project's Assistant; the
+   * question goes under it when there is one.
+   */
+  ask: (reference: string, code: string, question?: string) => void;
+}
+
+/** The fence's language for a path: its extension, which Markdown reads. */
+function fenceLanguage(path: string): string {
+  const dot = path.lastIndexOf(".");
+  return dot > path.lastIndexOf("/") ? path.slice(dot + 1) : "";
+}
+
+/** `path:12` or `path:12-20`, one-based, as an agent reads a place. */
+function lineReference(path: string, start: number, end: number): string {
+  return start === end ? `${path}:${start}` : `${path}:${start}-${end}`;
+}
+
+/**
+ * The popover over a selection (FE-215): Ask Assistant and Copy reference.
+ * It is drawn in CodeView's shadow root, so it is plain DOM styled by the
+ * `.lw-selection` rules in `unsafeCSS`, not by the app's classes.
+ */
+type Icon = typeof HelpCircleIcon;
+
+/** A Hugeicons icon as plain SVG, for DOM drawn outside React. */
+function iconElement(icon: Icon): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [tag, attributes] of icon) {
+    const part = document.createElementNS(ns, tag);
+    for (const [name, value] of Object.entries(attributes)) {
+      if (name === "key") continue;
+      // `strokeWidth` → `stroke-width`: the icons are written for JSX.
+      const attribute = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+      part.setAttribute(
+        attribute,
+        attribute === "stroke-width" ? "1.8" : String(value),
+      );
+    }
+    svg.append(part);
+  }
+  return svg;
+}
+
+function selectionPopover(
+  path: string,
+  actions: { current: SelectionActions },
+): NonNullable<FileEditorOptions["renderSelectionAction"]> {
+  return (context) => {
+    const root = document.createElement("div");
+    root.className = "lw-selection";
+    /** The selected lines, whole: their place and their text. */
+    const lines = () => {
+      const { start, end } = context.selection;
+      // A selection ending at a line's very start does not take that line.
+      const last =
+        end.character === 0 && end.line > start.line ? end.line - 1 : end.line;
+      const text: string[] = [];
+      for (let line = start.line; line <= last; line++)
+        text.push(context.textDocument.getLineText(line));
+      return {
+        reference: lineReference(path, start.line + 1, last + 1),
+        code: text.join("\n"),
+      };
+    };
+    const ask = (question?: string) => {
+      const { reference, code } = lines();
+      actions.current.ask(reference, code, question);
+      context.close();
+    };
+    const button = (label: string, icon: Icon | null, run: () => void) => {
+      const element = document.createElement("button");
+      element.type = "button";
+      if (icon) element.append(iconElement(icon));
+      element.append(label);
+      // Keep the selection: a press would otherwise move the caret first.
+      element.addEventListener("mousedown", (event) => event.preventDefault());
+      element.addEventListener("click", run);
+      return element;
+    };
+
+    // As the chat's selection bar (`selection-actions.tsx`): a question,
+    // then Explain and Mention. Each opens the Assistant with the lines in
+    // its composer, the question under them, to be sent from there.
+    const field = document.createElement("input");
+    field.placeholder = "Ask about this…";
+    field.setAttribute("aria-label", "Ask about this");
+    const send = button("", SentIcon, () => {
+      if (field.value.trim()) ask(field.value.trim());
+    });
+    send.setAttribute("aria-label", "Ask");
+    send.hidden = true;
+    // The editor's keys stay out of the field: Enter asks, Esc closes.
+    for (const type of ["keydown", "keyup", "keypress", "beforeinput", "input"])
+      field.addEventListener(type, (event) => event.stopPropagation());
+    field.addEventListener("input", () => {
+      send.hidden = !field.value.trim();
+    });
+    field.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Enter" && field.value.trim()) {
+        event.preventDefault();
+        ask(field.value.trim());
+      } else if (event.key === "Escape") context.close();
+    });
+    const rule = document.createElement("span");
+    rule.className = "lw-rule";
+    rule.setAttribute("aria-hidden", "true");
+    root.setAttribute("role", "toolbar");
+    root.setAttribute("aria-label", "Selection actions");
+    root.append(
+      field,
+      send,
+      rule,
+      button("Explain", HelpCircleIcon, () => ask("Explain this.")),
+      button("Mention", QuoteDownIcon, () => ask()),
+    );
+    return root;
+  };
+}
+
+/**
+ * One indent step, in characters, for the indent guides: the smallest
+ * leading run of spaces among the first lines (2 or 4 in practice), and the
+ * tab width (`--diffs-tab-size`, 2) for a file indented with tabs.
+ */
+function indentStep(text: string): number {
+  let step = 0;
+  let tabs = 0;
+  let spaces = 0;
+  const lines = text.split("\n", 2_000);
+  for (const line of lines) {
+    if (line.startsWith("\t")) {
+      tabs++;
+      continue;
+    }
+    const run = line.length - line.trimStart().length;
+    if (run === 0 || run === line.length) continue;
+    spaces++;
+    if (step === 0 || run < step) step = run;
+  }
+  if (tabs > spaces || step === 0) return 2;
+  return Math.min(step, 8);
+}
 
 export function FileEditor({
   editKey,
@@ -63,6 +234,27 @@ export function FileEditor({
   const clearReveal = useFiles((state) => state.clearReveal);
   const edit = useFiles((state) => state.edit);
   const revision = useFiles((state) => state.buffers[path]?.revision ?? 0);
+  const navigate = useNavigate();
+  const { slug } = useParams({ strict: false });
+  const hand = useComposerHandoff((state) => state.hand);
+
+  // FE-215: the selection's popover asks the Assistant about it, in its own
+  // chat: the place and the code go in its composer, to be asked about.
+  const actions = useRef<SelectionActions>({ ask: () => undefined });
+  useEffect(() => {
+    actions.current = {
+      ask: (reference, code, question) => {
+        if (!slug) return;
+        const fence = code.includes("```") ? "````" : "```";
+        hand(
+          ASSISTANT_HANDOFF,
+          `\`${reference}\`\n\n${fence}${fenceLanguage(path)}\n${code.replace(/\n$/, "")}\n${fence}\n${question ? `\n${question}\n` : ""}`,
+        );
+        void navigate({ to: "/w/$slug/assistant", params: { slug } });
+      },
+    };
+  }, [slug, path, hand, navigate]);
+  const editing = useMemo(() => editorOptions(path, actions), [path]);
 
   // The text pushed into the editor: the buffer's at mount and whenever the
   // store replaced it (`revision`), never what was typed (that would loop).
@@ -84,6 +276,9 @@ export function FileEditor({
     setInput(pushed);
   }
   const text = pushed.text;
+  // Read once per file: a guide that moved while typing would only distract.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: by `path`, not `text`
+  const step = useMemo(() => indentStep(text), [path]);
 
   const options = useMemo(
     () => ({
@@ -96,9 +291,76 @@ export function FileEditor({
       //
       // `[data-code]` keeps scrolling sideways, but its own bar is hidden:
       // `SidewaysBar` below draws one at the pane's foot (see there).
-      unsafeCSS: `:host { --diffs-dark-bg: var(--editor); --diffs-light-bg: var(--editor); }
+      // The app's tokens cross into the shadow root as custom properties,
+      // for the selection bar.
+      unsafeCSS: `:host { --diffs-dark-bg: var(--editor); --diffs-light-bg: var(--editor);
+          --lw-popover: var(--popover); --lw-popover-foreground: var(--popover-foreground);
+          --lw-border: color-mix(in oklch, var(--border), transparent 30%); --lw-muted: var(--muted-foreground); }
         [data-code] { scrollbar-width: none; }
-        [data-code]::-webkit-scrollbar { display: none; }`,
+        [data-code]::-webkit-scrollbar { display: none; }
+        /* Pierre frames its popover; the bar below is the frame. Its rules
+           sit outside the layers, so only !important wins. */
+        [data-selection-action-popover] {
+          padding: 0 !important;
+          background: none !important;
+          border: 0 !important;
+          box-shadow: none !important;
+        }
+        .lw-selection {
+          display: flex;
+          align-items: center;
+          gap: 2px;
+          height: 36px;
+          box-sizing: border-box;
+          padding: 0 4px 0 12px;
+          border-radius: 9999px;
+          background: var(--lw-popover);
+          color: var(--lw-popover-foreground);
+          border: 1px solid var(--lw-border);
+          box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 10px 30px -8px rgb(0 0 0 / 0.18);
+          font-family: var(--ui-font, system-ui), system-ui, sans-serif;
+          font-size: 12px;
+        }
+        .lw-selection input {
+          all: unset;
+          width: 128px;
+          font-size: 12px;
+          line-height: 16px;
+        }
+        .lw-selection input::placeholder { color: var(--lw-muted); }
+        .lw-selection button {
+          all: unset;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          height: 28px;
+          padding: 0 10px;
+          border-radius: 9999px;
+          font-size: 12px;
+          cursor: default;
+          transition: background-color 150ms;
+        }
+        .lw-selection button[hidden] { display: none; }
+        .lw-selection button svg { width: 14px; height: 14px; }
+        .lw-selection button:hover,
+        .lw-selection button:focus-visible {
+          background: ${dark ? "rgb(255 255 255 / 0.06)" : "rgb(0 0 0 / 0.06)"};
+        }
+        .lw-selection .lw-rule {
+          width: 1px;
+          height: 16px;
+          margin: 0 4px;
+          background: var(--lw-border);
+        }
+        [data-indent] {
+          display: inline-block;
+          vertical-align: top;
+          background-image: repeating-linear-gradient(to right, ${dark ? "rgb(255 255 255 / 0.1)" : "rgb(0 0 0 / 0.1)"} 0 1px, transparent 1px ${step}ch);
+        }`,
+      // The leading whitespace as its own span (`data-char="0"`), which
+      // `markIndents` tags and the rule above draws a hairline on at every
+      // indent step, as an IDE's indent guides. Pierre has none (1.6.4).
+      useTokenTransformer: true,
       // The header above is this screen's own; the library's would repeat it.
       disableFileHeader: true,
       // NOTE: The JS highlighter. The window's CSP blocks the wasm one (see
@@ -110,7 +372,7 @@ export function FileEditor({
       tokenizeMaxLength: 400_000,
       layout: { paddingTop: 4, paddingBottom: 8, gap: 0 },
     }),
-    [dark],
+    [dark, step],
   );
 
   // NOTE: `cacheKey` moves with `revision`. Pierre compares the file it is
@@ -166,6 +428,83 @@ export function FileEditor({
 
   const pane = useRef<HTMLDivElement>(null);
 
+  // Back on a file, it opens where it was left, down and across: its
+  // scroll is kept by key while the app runs. Not when a search result
+  // asked for a line.
+  useEffect(() => {
+    const root = pane.current;
+    const scroller = root?.firstElementChild;
+    if (!root || !(scroller instanceof HTMLElement)) return;
+    const saved = scrolls.get(editKey);
+    const restoring = saved && useFiles.getState().revealAt?.path !== path;
+    let code: HTMLElement | null = null;
+    const keep = () =>
+      scrolls.set(editKey, {
+        top: scroller.scrollTop,
+        left: code?.scrollLeft ?? 0,
+      });
+    // A few frames: CodeView lays the text out (in its shadow root), then
+    // the heights and widths are there.
+    let frame = 0;
+    let tries = 0;
+    const settle = () => {
+      if (!code) {
+        code = codeIn(root);
+        code?.addEventListener("scroll", keep, { passive: true });
+      }
+      if (restoring && saved) {
+        scroller.scrollTop = saved.top;
+        if (code) code.scrollLeft = saved.left;
+      }
+      const done =
+        code !== null &&
+        (!restoring ||
+          !saved ||
+          (Math.abs(scroller.scrollTop - saved.top) <= 1 &&
+            Math.abs((code?.scrollLeft ?? 0) - saved.left) <= 1));
+      if (!done && ++tries < 20) frame = requestAnimationFrame(settle);
+    };
+    frame = requestAnimationFrame(settle);
+    scroller.addEventListener("scroll", keep, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener("scroll", keep);
+      code?.removeEventListener("scroll", keep);
+    };
+  }, [editKey, path]);
+
+  // The indent guides: tag each line's leading whitespace as Pierre draws
+  // (and redraws, on scroll and on edits) the lines.
+  useEffect(() => {
+    const root = pane.current;
+    if (!root) return;
+    let observer: MutationObserver | null = null;
+    let frame = 0;
+    let tries = 0;
+    const find = () => {
+      const code = codeIn(root);
+      if (!code) {
+        if (++tries < 60) frame = requestAnimationFrame(find);
+        return;
+      }
+      markIndents(code);
+      observer = new MutationObserver(() => markIndents(code));
+      observer.observe(code, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    };
+    frame = requestAnimationFrame(find);
+    // Caught on the way down, before the editor's own press moves the caret.
+    root.addEventListener("pointerdown", findName, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      root.removeEventListener("pointerdown", findName, true);
+    };
+  }, []);
+
   return (
     <EditProvider createEditor={createEditor}>
       <div ref={pane} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -173,7 +512,7 @@ export function FileEditor({
           ref={view}
           items={items}
           options={options}
-          editorOptions={EDITOR_OPTIONS}
+          editorOptions={editing}
           getEditStateKey={getEditStateKey}
           onItemEditChange={onItemEditChange}
           // The buffer already has every change; what the editor ends with on
@@ -186,6 +525,40 @@ export function FileEditor({
       </div>
     </EditProvider>
   );
+}
+
+/** Each open file's scroll, by edit key, while the app runs. */
+const scrolls = new Map<string, { top: number; left: number }>();
+
+// FE-215: ⌘-click a name to find it in the project's files (⌘⇧F). Not
+// Pierre's `onTokenClick`: its edit mode keeps token clicks to itself.
+// The click's own token span holds the name, split from its punctuation
+// by `useTokenTransformer`.
+function findName(event: PointerEvent) {
+  if (!(event.metaKey || event.ctrlKey)) return;
+  const target = event.composedPath()[0];
+  if (!(target instanceof Element)) return;
+  const token = target.closest("[data-char]")?.textContent ?? "";
+  const name = /[\p{L}\p{N}_$]+/u.exec(token)?.[0];
+  if (!name) return;
+  event.preventDefault();
+  event.stopPropagation();
+  findInFiles(name);
+}
+
+/**
+ * Tags each line's first span when it is only whitespace (`data-indent`),
+ * so the guide rule draws on the indent and not on code. Idempotent: a
+ * span whose text changed is re-tagged either way.
+ */
+function markIndents(code: HTMLElement) {
+  for (const span of code.querySelectorAll<HTMLElement>(
+    '[data-line] > [data-char="0"]',
+  )) {
+    const indent = /^[ \t]+$/.test(span.textContent ?? "");
+    if (indent !== span.hasAttribute("data-indent"))
+      span.toggleAttribute("data-indent", indent);
+  }
 }
 
 /** The file's `[data-code]`, inside the shadow root CodeView draws it in. */

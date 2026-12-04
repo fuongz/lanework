@@ -31,6 +31,7 @@ import {
 } from "#/lib/orchestration-prompt";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useBoard } from "#/stores/board";
+import { ASSISTANT_HANDOFF, useHandoffInto } from "#/stores/composer-handoff";
 import { withLiveContext } from "#/stores/conductor-context";
 import { useNewChats } from "#/stores/new-chats";
 import { BoardPicks, ConductorPicks } from "./new-conversation-view.picks";
@@ -72,6 +73,8 @@ export function NewConversationPage({
   const [handTo, setHandTo] = useState<TeamLead | null>(null);
   const before = useRef<ComposerSettings | null>(null);
   const conductor = own ?? handTo;
+  // FE-215: what the Files editor handed this conductor ("Ask Assistant").
+  useHandoffInto(own?.assistant ? ASSISTANT_HANDOFF : own?.id, composer);
   // FE-197: a conductor's conversation starts on the account it keeps,
   // unless picked otherwise here; a plain one on the last picked.
   const [account, setAccount] = useState<{

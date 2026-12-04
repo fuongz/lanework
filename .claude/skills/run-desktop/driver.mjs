@@ -199,6 +199,21 @@ const COMMANDS = {
   async press(key) {
     await page.keyboard.press(key);
   },
+  // Window coordinates, as a screenshot at 1x shows them (half a 2x shot's).
+  async drag(rest) {
+    const [x1, y1, x2, y2] = rest.split(/\s+/).map(Number);
+    await page.mouse.move(x1, y1);
+    await page.mouse.down();
+    await page.mouse.move(x2, y2, { steps: 8 });
+    await page.mouse.up();
+  },
+  async mclick(rest) {
+    const [x, y, mods = ""] = rest.split(/\s+/);
+    const keys = mods ? mods.split("+") : [];
+    for (const key of keys) await page.keyboard.down(key);
+    await page.mouse.click(Number(x), Number(y));
+    for (const key of keys.reverse()) await page.keyboard.up(key);
+  },
   async wait(ms) {
     await page.waitForTimeout(Number(ms) || 1000);
   },

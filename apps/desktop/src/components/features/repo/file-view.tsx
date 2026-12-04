@@ -11,7 +11,6 @@ import { cn } from "cn";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
-import { EditorTabs } from "#/components/shared/editor/editor-tabs";
 import { DocumentSkeleton } from "#/components/shared/loading/skeletons";
 import { RepoMessage } from "#/components/shared/repo/repo-empty";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
@@ -53,42 +52,6 @@ const FileEditor = lazy(() =>
 
 function basename(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
-}
-
-export function FileTabs({ changes }: { changes: WorktreeFile[] }) {
-  const tabs = useFiles((state) => state.tabs);
-  const active = useFiles((state) => state.active);
-  const activate = useFiles((state) => state.activate);
-  const requestClose = useFiles((state) => state.requestClose);
-  const pin = useFiles((state) => state.pin);
-  const buffers = useFiles((state) => state.buffers);
-
-  return (
-    <EditorTabs
-      surface="editor"
-      tabs={tabs.map((tab) => {
-        const status = changes.find((file) => file.path === tab.path)?.status;
-        return {
-          id: tab.path,
-          label: basename(tab.path),
-          path: tab.path,
-          preview: tab.preview,
-          dirty: buffers[tab.path]?.dirty === true,
-          labelClassName: status && STATUS_TONE[status],
-        };
-      })}
-      active={active}
-      onActivate={activate}
-      onClose={(path) => requestClose([path])}
-      onCloseOthers={(path) =>
-        requestClose(
-          tabs.map((tab) => tab.path).filter((other) => other !== path),
-        )
-      }
-      onCloseAll={() => requestClose(tabs.map((tab) => tab.path))}
-      onPin={pin}
-    />
-  );
 }
 
 function FileHeader({

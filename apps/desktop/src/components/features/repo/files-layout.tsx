@@ -15,7 +15,7 @@ import { usePersistedLayout } from "#/hooks/use-persisted-layout";
 import { savedFolder, saveFolder, useFiles } from "#/stores/files";
 import { useWorktree } from "#/stores/worktree";
 import type { PickedFolder } from "../../../../shared/projects";
-import { FileTabs, FileView } from "./file-view";
+import { FileView } from "./file-view";
 import { FilesSearch } from "./files-search";
 import { FilesTree } from "./files-tree";
 import { FolderSwitcher } from "./folder-switcher";
@@ -32,6 +32,9 @@ import { FolderSwitcher } from "./folder-switcher";
  *   it colours the tree's changed rows (FE-66/D7).
  * - Read on entry and on window focus, never on a timer (FE-22/D10).
  */
+/** The last ⌘-click search (FE-215) opened, so a remount does not reopen it. */
+let findsOpened = 0;
+
 export function FilesLayout() {
   const { slug } = useParams({ from: "/_app/w/$slug/files" });
   const openWorktree = useWorktree((state) => state.open);
@@ -58,6 +61,15 @@ export function FilesLayout() {
   // `searchFocus` so a second one takes the box again.
   const [searching, setSearching] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
+  // FE-215: ⌘-click a name in the editor searches it.
+  const findRequest = useFiles((state) => state.findRequest);
+  useEffect(() => {
+    // Taken once: back on Files, a closed search stays closed.
+    if (!findRequest || findRequest.seq <= findsOpened) return;
+    findsOpened = findRequest.seq;
+    setSearching(true);
+    setSearchFocus((was) => was + 1);
+  }, [findRequest]);
 
   const { defaultLayout, onLayoutChanged } = usePersistedLayout(
     "lanework:files",
@@ -266,6 +278,7 @@ export function FilesLayout() {
                   slug={slug}
                   folder={folder}
                   focusRequest={searchFocus}
+                  seed={findRequest}
                   onClose={() => setSearching(false)}
                 />
               ) : (
@@ -284,7 +297,6 @@ export function FilesLayout() {
           <ResizableHandle aria-label="Resize file tree" />
           <ResizablePanel id="file" minSize="40%">
             <div className="flex h-full min-h-0 flex-col">
-              <FileTabs changes={state.files} />
               <FileView slug={slug} changes={state.files} />
             </div>
           </ResizablePanel>

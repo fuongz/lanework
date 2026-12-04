@@ -62,6 +62,9 @@ const PATTERN_EXAMPLE = "useEffect($A, [])";
 /** The last search of each project and folder (`slug#folder`). */
 const searchMemory = new Map<string, SearchInput>();
 
+/** The last editor ask (FE-215) taken, so a remount does not take it again. */
+let seededSeq = 0;
+
 type Outcome =
   | { kind: "idle" }
   | { kind: "loading"; previous: FileMatch[] | null }
@@ -263,12 +266,15 @@ export function FilesSearch({
   slug,
   folder,
   focusRequest,
+  seed,
   onClose,
 }: {
   slug: string;
   folder: number;
   /** Moves on every ⌘⇧F: the box takes focus again, its text selected. */
   focusRequest: number;
+  /** A name the editor asked to find (FE-215), taken once per `seq`. */
+  seed?: { query: string; seq: number } | null;
   /** Back to the tree: Esc, or the close button. */
   onClose: () => void;
 }) {
@@ -289,6 +295,16 @@ export function FilesSearch({
   useEffect(() => {
     searchMemory.set(memory, { query, regex, caseSensitive, structural });
   }, [memory, query, regex, caseSensitive, structural]);
+
+  // FE-215: a ⌘-clicked name, searched as written: plain text, its case.
+  useEffect(() => {
+    if (!seed || seed.seq <= seededSeq) return;
+    seededSeq = seed.seq;
+    setQuery(seed.query);
+    setRegex(false);
+    setStructural(false);
+    setCaseSensitive(true);
+  }, [seed]);
 
   // Focused, its text selected, on every ⌘⇧F: typing replaces the last query.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `focusRequest` is the trigger.

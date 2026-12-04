@@ -21,9 +21,13 @@ import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useSessionTabs } from "#/stores/session-tabs";
+import { FileChips } from "./session-tabs.files";
 
 /** A chat route's conversation: `/w/<slug>/agents/chat/<id>`, not `new`. */
 const CHAT_PATH = /^\/w\/[^/]+\/agents\/chat\/([^/]+)\/?$/;
+
+/** The Files page: its open file's tab is the one on screen (FE-214). */
+const FILES_PATH = /^\/w\/[^/]+\/files\/?$/;
 
 /** The project a path is under: `/w/<slug>/…`. */
 const PROJECT_PATH = /^\/w\/([^/]+)\//;
@@ -335,6 +339,12 @@ export function SessionTabs() {
         </Reorder.Group>
         {/* Not draggable: it is no kept tab until a double click keeps it. */}
         {preview && !shown.includes(preview) && chip(preview, true)}
+        {/* FE-214: the open files, after the chats. */}
+        <FileChips
+          slug={slug}
+          onFiles={FILES_PATH.test(pathname)}
+          activeClass={ACTIVE_CHIP}
+        />
         {fresh && (
           <div
             data-tab="new"

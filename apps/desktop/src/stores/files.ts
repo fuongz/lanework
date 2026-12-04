@@ -313,6 +313,12 @@ interface FilesStore {
   /** The view has scrolled to {@link revealAt}. */
   clearReveal: () => void;
   /**
+   * A search the editor asked for (FE-215: ⌘-click a name): the layout
+   * opens ⌘⇧F with it. `seq` moves on each ask, so the same name again
+   * still opens it.
+   */
+  findRequest: { query: string; seq: number } | null;
+  /**
    * Open a repository path from another screen, such as a chat badge.
    *
    * It opens in a kept tab, switching to its project first. The caller then
@@ -885,6 +891,7 @@ export const useFiles = create<FilesStore>((set, get) => {
 
     revealAt: null,
     clearReveal: () => set({ revealAt: null }),
+    findRequest: null,
 
     openFile: (path, pin = false, line) => {
       const slug = get().slug;
@@ -1087,4 +1094,10 @@ export const useFiles = create<FilesStore>((set, get) => {
 /** Whether a path is Markdown, as far as the rendered view is concerned. */
 export function isMarkdown(path: string): boolean {
   return /\.(md|mdx|markdown)$/i.test(path);
+}
+
+/** Opens ⌘⇧F on `query` (FE-215: ⌘-click a name in the editor). */
+export function findInFiles(query: string) {
+  const seq = (useFiles.getState().findRequest?.seq ?? 0) + 1;
+  useFiles.setState({ findRequest: { query, seq } });
 }
