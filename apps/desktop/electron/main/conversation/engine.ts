@@ -924,11 +924,19 @@ class Engine implements ConversationEngine {
         // too, so a worker's write guard sees it before the tool runs.
         if (line.type === "assistant") this.tellWrites(line);
         if (line.parent_tool_use_id) return;
+        const fromPeer =
+          (line.origin as { kind?: unknown } | undefined)?.kind === "peer";
+        // A peer's message, or the model answering, with no turn of ours
+        // running: a turn the CLI started itself. Both end in a `result`;
+        // a local command's output, which may not, is left alone.
+        if (!this.busy && (fromPeer || line.type === "assistant"))
+          this.adoptTurn();
         // An API error the CLI turned into a message carries its kind.
         if (line.type === "assistant" && typeof line.error === "string")
           this.apiError = line.error;
-        // A message written to the CLI, taken in.
-        if (line.isReplay === true) this.inflight.shift();
+        // A message written to the CLI, taken in. A peer's message comes
+        // back as a replay too, but it was never written here.
+        if (line.isReplay === true && !fromPeer) this.inflight.shift();
         this.starting = false;
         // The CLI wrote the conversation down: a restart resumes it now.
         this.fresh = false;
@@ -1279,6 +1287,32 @@ class Engine implements ConversationEngine {
       this.emit({ type: "permission-done", id });
     this.permissions.clear();
     this.inputs.clear();
+  }
+
+  /**
+   * Follow a turn the CLI started on its own as one of ours.
+   *
+   * A message another Claude session sends (FE-169) arrives on the CLI's
+   * socket, not on stdin: the CLI runs it as a turn of its own while this
+   * engine had nothing posted. Left idle, the page followed that turn as an
+   * idle chat: it read the transcript again on each line, a read could
+   * answer before the file had the line it was asked for, and with no
+   * `state` change at the end no read came after to bring it back, so the
+   * reply stayed gone until the page was reloaded. A send meanwhile also
+   * started a turn of its own, folding the running one's lines anew.
+   *
+   * Running from its first line, idle at its `result`, as any turn.
+   */
+  adoptTurn(): void {
+    if (this.busy || this.stopping || !this.child) return;
+    this.busy = true;
+    // Sends steer it, as they steer a turn of ours.
+    this.posted = true;
+    this.error = null;
+    this.rateLimit = null;
+    this.apiError = null;
+    this.clearRows();
+    this.emitState();
   }
 
   /**
