@@ -1,13 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
-import { desktopSurface, findDesktopSurface } from "#/server/desktop";
+import { findDesktopSurface } from "#/server/desktop";
 import type {
   ActivityEntry,
   AssistantPolicy,
-  AssistantRhythm,
-  AssistantRhythmSlot,
   AttentionItem,
   AttentionResolution,
 } from "../../shared/assistant";
@@ -268,98 +266,4 @@ export function markAssistantVisit(project: string, at = Date.now()): void {
   void findDesktopSurface("assistant")
     ?.markSeen(project)
     .catch(() => undefined);
-}
-
-// ─── Daily brief and evening wrap ───────────────────────────────────────────
-
-/** One scheduled message from the Assistant: when, and whether it is on. */
-export interface AssistantRoutine {
-  enabled: boolean;
-  /** Local time, `HH:MM`. */
-  time: string;
-}
-
-export interface AssistantSchedule {
-  /** The morning brief: what changed, what waits, what is next. */
-  brief: AssistantRoutine;
-  /** The evening wrap: what was done today; it marks the day in the chat. */
-  wrap: AssistantRoutine;
-}
-
-const pad = (value: number) => String(value).padStart(2, "0");
-
-function routineOf(slot: AssistantRhythmSlot): AssistantRoutine {
-  return {
-    enabled: slot.enabled,
-    time: `${pad(slot.hour)}:${pad(slot.minute)}`,
-  };
-}
-
-/** The page's `HH:MM` as main's slot; a malformed time keeps the old one. */
-function slotOf(routine: AssistantRoutine): Partial<AssistantRhythmSlot> {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(routine.time);
-  return match
-    ? {
-        enabled: routine.enabled,
-        hour: Number(match[1]),
-        minute: Number(match[2]),
-      }
-    : { enabled: routine.enabled };
-}
-
-function scheduleOf(rhythm: AssistantRhythm): AssistantSchedule {
-  return { brief: routineOf(rhythm.brief), wrap: routineOf(rhythm.wrap) };
-}
-
-/**
- * The brief and wrap times of a project (by slug), as main stores them: the
- * two built-in routines. Null while reading. Follows edits made elsewhere
- * (the Routines page) through the `rhythm` change event.
- */
-export function useAssistantSchedule(slug: string): {
-  schedule: AssistantSchedule | null;
-  error: string | null;
-  save: (key: keyof AssistantSchedule, routine: AssistantRoutine) => void;
-} {
-  const [schedule, setSchedule] = useState<AssistantSchedule | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    const surface = findDesktopSurface("assistant");
-    const read = async () => {
-      try {
-        const rhythm = await desktopSurface("assistant").getRhythm(slug);
-        if (live) setSchedule(scheduleOf(rhythm));
-      } catch (failure) {
-        if (live)
-          setError(ipcMessage(failure, "Could not read the check-in times."));
-      }
-    };
-    void read();
-    const off = surface?.onChanged((event) => {
-      if (event.what === "rhythm") void read();
-    });
-    return () => {
-      live = false;
-      off?.();
-    };
-  }, [slug]);
-  const save = (key: keyof AssistantSchedule, routine: AssistantRoutine) => {
-    setSchedule((current) =>
-      current ? { ...current, [key]: routine } : current,
-    );
-    setError(null);
-    void (async () => {
-      try {
-        const rhythm = await desktopSurface("assistant").setRhythm(slug, {
-          [key]: slotOf(routine),
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        });
-        setSchedule(scheduleOf(rhythm));
-      } catch (failure) {
-        setError(ipcMessage(failure, "Could not save the check-in time."));
-      }
-    })();
-  };
-  return { schedule, error, save };
 }

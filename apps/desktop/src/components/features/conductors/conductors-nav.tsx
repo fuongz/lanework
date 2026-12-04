@@ -501,6 +501,7 @@ export function ConductorsNav({
       key={dialog.key}
       mode={dialog.mode}
       project={project}
+      slug={slug}
       list={list}
       onClose={() => setDialog(null)}
       onSaved={(input) => {

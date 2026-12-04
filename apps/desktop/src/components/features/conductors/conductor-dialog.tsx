@@ -1,8 +1,10 @@
 import {
   Brain02Icon,
+  DashboardSpeed02Icon,
   McpServerIcon,
   NoteEditIcon,
   Settings01Icon,
+  SmileIcon,
   SquareLock02Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
@@ -30,6 +32,7 @@ import {
 } from "#/components/ui/popover";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
+import { AssistantAutonomy, AssistantPersonality } from "./conductor-assistant";
 import { ConductorConnectors } from "./conductor-connectors";
 import {
   blankDraft,
@@ -53,33 +56,49 @@ export type ConductorDialogMode =
   | { kind: "duplicate"; lead: TeamLead }
   | { kind: "connectors"; lead: TeamLead };
 
-/** The dialog's pages, and the editor sections each one shows. */
+/**
+ * The dialog's pages, and the editor sections each one shows, in sidebar
+ * groups: who it is, what it may reach, how it works.
+ */
 const PAGES = [
   {
     key: "general",
+    group: "Profile",
     label: "General",
     icon: Settings01Icon,
     description: "Who it is, and what it runs on.",
     sections: ["Identity", "Model"],
   },
   {
+    // FE-212: the Assistant's alone, as is Autonomy.
+    key: "personality",
+    group: "Profile",
+    label: "Personality",
+    icon: SmileIcon,
+    description: "How it talks to you.",
+    sections: [],
+  },
+  {
     key: "instructions",
+    group: "Profile",
     label: "Instructions",
     icon: NoteEditIcon,
     description: "What it is told before every request.",
     sections: [],
   },
   {
-    // FE-179: named workers it starts sessions with.
-    key: "roles",
-    label: "Roles",
-    icon: UserGroupIcon,
-    description: "Workers it starts a session with by name.",
+    // FE-206: once Settings › Assistant.
+    key: "autonomy",
+    group: "Access",
+    label: "Autonomy",
+    icon: DashboardSpeed02Icon,
+    description: "What it may do on its own.",
     sections: [],
   },
   {
     // FE-179: what its own process may not use.
     key: "tools",
+    group: "Access",
     label: "Tool policy",
     icon: SquareLock02Icon,
     description: "Tools the conductor itself may not use.",
@@ -88,9 +107,19 @@ const PAGES = [
   {
     // FE-166: what its agent may reach from this project.
     key: "connectors",
+    group: "Access",
     label: "Connectors",
     icon: McpServerIcon,
     description: "The MCP servers it may use.",
+    sections: [],
+  },
+  {
+    // FE-179: named workers it starts sessions with.
+    key: "roles",
+    group: "Work",
+    label: "Roles",
+    icon: UserGroupIcon,
+    description: "Workers it starts a session with by name.",
     sections: [],
   },
   {
@@ -98,6 +127,7 @@ const PAGES = [
     // project has; above them the files it always reads (FE-96), once a
     // Context page of its own.
     key: "memory",
+    group: "Work",
     label: "Memory",
     icon: Brain02Icon,
     description: "What it reads and keeps of this project.",
@@ -105,6 +135,15 @@ const PAGES = [
   },
 ] as const;
 type PageKey = (typeof PAGES)[number]["key"];
+type Page = (typeof PAGES)[number];
+
+/** `pages` by their group, in order, each group once. */
+function groupsOf(pages: readonly Page[]): [string, Page[]][] {
+  const out = new Map<string, Page[]>();
+  for (const page of pages)
+    out.set(page.group, [...(out.get(page.group) ?? []), page]);
+  return [...out];
+}
 
 /** The draft a mode starts from. */
 function startDraft(mode: ConductorDialogMode, taken: Set<string>): Draft {
@@ -128,6 +167,7 @@ function startDraft(mode: ConductorDialogMode, taken: Set<string>): Draft {
 export function ConductorDialog({
   mode,
   project,
+  slug,
   list,
   onClose,
   onSaved,
@@ -135,6 +175,8 @@ export function ConductorDialog({
   mode: ConductorDialogMode;
   /** The project it belongs to (FE-95). */
   project: string;
+  /** The project's slug: the Assistant's policy is kept by it. */
+  slug: string;
   list: LeadsList | null;
   onClose: () => void;
   /** Saved: the conductor as it was saved. */
@@ -192,8 +234,12 @@ export function ConductorDialog({
   // has none yet, and neither has one outside a project. Its page still
   // shows, for the files it always reads.
   const editing = mode.kind === "edit" && project ? mode.lead : null;
+  // Personality and Autonomy are the saved Assistant's own pages.
+  const assistant = mode.kind === "edit" && mode.lead.assistant === true;
   const pages = PAGES.filter((entry) =>
-    connectorsOnly ? entry.key === "connectors" : true,
+    connectorsOnly
+      ? entry.key === "connectors"
+      : assistant || (entry.key !== "personality" && entry.key !== "autonomy"),
   );
   const current = pages.find((entry) => entry.key === page) ?? PAGES[0];
   const name = draft.input.name.trim();
@@ -244,29 +290,45 @@ export function ConductorDialog({
           aria-label="Conductor settings"
           className="bg-sidebar flex w-44 shrink-0 flex-col gap-0.5 border-r p-2.5"
         >
-          {pages.map((entry) => (
-            <button
-              key={entry.key}
-              type="button"
-              aria-current={entry.key === page ? "page" : undefined}
-              onClick={() => setPage(entry.key)}
-              className={cn(
-                "hover:bg-foreground/[0.04] flex h-7 items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
-                entry.key === page && "bg-foreground/[0.06] font-medium",
-              )}
-            >
-              <HugeiconsIcon
-                icon={entry.icon}
-                className="text-muted-foreground size-3.5 shrink-0"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              {entry.label}
-            </button>
+          {groupsOf(pages).map(([group, entries]) => (
+            <div key={group} className="flex flex-col gap-0.5 pb-3 last:pb-0">
+              <h3 className="text-muted-foreground flex h-6 items-center px-2 text-[11px] font-medium tracking-wide uppercase">
+                {group}
+              </h3>
+              {entries.map((entry) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  aria-current={entry.key === page ? "page" : undefined}
+                  onClick={() => setPage(entry.key)}
+                  className={cn(
+                    "hover:bg-foreground/[0.04] flex h-7 items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
+                    entry.key === page && "bg-foreground/[0.06] font-medium",
+                  )}
+                >
+                  <HugeiconsIcon
+                    icon={entry.icon}
+                    className="text-muted-foreground size-3.5 shrink-0"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  {entry.label}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
-          {page === "instructions" ? (
+          {page === "personality" ? (
+            <AssistantPersonality
+              voice={draft.input.voice}
+              onChange={(voice) =>
+                setDraft({ ...draft, input: { ...draft.input, voice } })
+              }
+            />
+          ) : page === "autonomy" ? (
+            <AssistantAutonomy slug={slug} />
+          ) : page === "instructions" ? (
             // A file to write, as Monocode's Soul: the whole pane, markdown,
             // in the code font. ⌘S saves the conductor.
             <div className="flex min-h-0 flex-1 flex-col">
