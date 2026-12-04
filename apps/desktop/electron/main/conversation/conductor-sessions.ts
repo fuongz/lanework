@@ -39,6 +39,13 @@
 //   its sessions, marked with the chain: a step's turn end and permission
 //   requests go to the chain's runner, never one by one to the conductor,
 //   which hears the chain once through the same report line.
+// - A `sessions.start` on a specialist that asks the user before starting
+//   (a paid role, FE-223) starts nothing: it waits, in memory only, on the
+//   user's Allow on a card in the conductor's chat, under every permission
+//   mode. Only the page's IPC answers it (`answerPaidStart`); no control
+//   action does. Allow starts it as `sessions.start` would have; the
+//   conductor hears a deny, a failure, or (unwatched) the start, in one
+//   line through the report line.
 //
 // Nothing here imports Electron: `index.ts` hands in the engines, the
 // transcripts, the marks and Lanework's session store (FE-112).
@@ -60,12 +67,15 @@ import {
 import type { ChainEvent } from "../../../shared/conductor-chains";
 import {
   MEMORY_SUMMARY_MAX,
+  type PaidStartAnswer,
+  type PaidStartInfo,
   READ_CHARS_DEFAULT,
   SESSIONS_ENV,
   SESSIONS_LIST_MAX,
   SESSIONS_RUNNING_MAX,
   SESSIONS_TAG,
   type SessionAction,
+  type SessionAwaitingUser,
   type SessionCall,
   type SessionExchange,
   type SessionInputs,
@@ -456,6 +466,23 @@ interface Report {
   jobsDone?: boolean;
 }
 
+/**
+ * A `sessions.start` waiting on the user's Allow (FE-223): the call as the
+ * conductor made it, and what its card shows.
+ */
+interface PaidStart {
+  id: string;
+  conductor: Conductor;
+  input: SessionInputs["sessions.start"];
+  specialist: string;
+  agent: ConversationAgent;
+  model: string;
+  createdAt: number;
+}
+
+/** The most starts one conductor may have waiting on the user at once. */
+const PAID_STARTS_MAX = 4;
+
 /** The most sessions kept on disk, over every conductor. */
 const LAUNCHES_MAX = 400;
 /** The most live process tokens; the oldest go first. */
@@ -540,17 +567,17 @@ async function roleBlock(
     ]);
     if (!info?.isFile() || !real?.startsWith(root + sep))
       refuse(
-        `role "${role.role}"'s instructions file ${file} is not a file in this checkout. Fix the conductor's role, or start without it.`,
+        `specialist "${role.role}"'s instructions file ${file} is not a file in this checkout. Fix the conductor's specialist, or start without it.`,
       );
     if (info.size > ROLE_FILE_BYTES)
       refuse(
-        `role "${role.role}"'s instructions file ${file} is larger than ${ROLE_FILE_BYTES / 1024} KB.`,
+        `specialist "${role.role}"'s instructions file ${file} is larger than ${ROLE_FILE_BYTES / 1024} KB.`,
       );
     instructions = (await readFile(path, "utf8")).trim();
   }
-  const lines = [`You work as the conductor's "${role.role}" role.`];
+  const lines = [`You work as the conductor's "${role.role}" specialist.`];
   if (instructions)
-    lines.push("", "Your role's instructions:", "", instructions);
+    lines.push("", "Your instructions as this specialist:", "", instructions);
   if (role.contextFiles?.length)
     lines.push(
       "",
@@ -673,6 +700,8 @@ export class ConductorSessions {
   private checkingJobs: Promise<void> | null = null;
   /** Conductors' session chains (FE-180); the page's IPC calls it too. */
   readonly chains: ChainRunner;
+  /** Starts waiting on the user's Allow, by approval id (FE-223). */
+  private paidStarts = new Map<string, PaidStart>();
 
   constructor(private readonly deps: ConductorSessionsDeps) {
     this.chains = new ChainRunner({
@@ -680,8 +709,13 @@ export class ConductorSessions {
         deps.chainsFile ?? join(dirname(deps.file), "conductor-chains.json"),
       ...(deps.runCheck ? { runCheck: deps.runCheck } : {}),
       host: {
-        startStep: async (conductor, chainId, input) =>
-          (await this.start(conductor, input, chainId)).sessionId,
+        startStep: async (conductor, chainId, input) => {
+          const started = await this.start(conductor, input, chainId);
+          // A step never waits here: its chain asked the user already.
+          if (!("sessionId" in started))
+            refuse("the step's specialist waits on the user's approval.");
+          return started.sessionId;
+        },
         role: (conductor, name) => this.roleOf(conductor, name),
         instance: (id) => {
           this.namedInstance(id);
@@ -1133,6 +1167,8 @@ export class ConductorSessions {
     await this.adopt();
     for (const conversation of conversations)
       this.held.add(keyOf(project, conversation));
+    // FE-223: nor does a start waiting on the user.
+    this.dropPaidStarts(project, conductorId);
     // FE-180: no chain starts its next step behind the Stop.
     await this.chains
       .stopAllOf(project, conductorId)
@@ -1195,17 +1231,17 @@ export class ConductorSessions {
     asked: SessionInputs["sessions.start"],
     role: TeamLeadWorker | null = null,
   ): Promise<{ agent: ConversationAgent; model: string }> {
-    // NOTE: A role fixes its agent and model (FE-179): naming others is
-    // refused rather than ignored, so the conductor learns it cannot swap
-    // a role's model.
+    // NOTE: A specialist fixes its agent and model (FE-179): naming others
+    // is refused rather than ignored, so the conductor learns it cannot swap
+    // a specialist's model.
     if (role) {
       if (asked.agent && asked.agent !== role.agent)
         refuse(
-          `role "${role.role}" runs on ${AGENT_LABELS[role.agent]}: leave "agent" out, or start without a role to use ${AGENT_LABELS[asked.agent]}.`,
+          `specialist "${role.role}" runs on ${AGENT_LABELS[role.agent]}: leave "agent" out, or start without a specialist to use ${AGENT_LABELS[asked.agent]}.`,
         );
       if (asked.model && asked.model !== role.model)
         refuse(
-          `role "${role.role}" runs on model "${role.model}" and a role cannot change its model. Leave "model" out, or start without a role.`,
+          `specialist "${role.role}" runs on model "${role.model}" and a specialist cannot change its model. Leave "model" out, or start without a specialist.`,
         );
     }
     const input: { agent?: ConversationAgent; model?: string } = role
@@ -1318,9 +1354,11 @@ export class ConductorSessions {
   }
 
   /**
-   * The conductor's worker with role `name` (FE-179), case-insensitive.
+   * The conductor's specialist `name` (its worker with that role, FE-179),
+   * case-insensitive.
    *
-   * @throws {ControlInputError} Naming the roles it has, when none matches.
+   * @throws {ControlInputError} Naming the specialists it has, when none
+   *   matches.
    */
   private async roleOf(
     conductor: Conductor,
@@ -1337,8 +1375,8 @@ export class ConductorSessions {
     if (found) return found;
     refuse(
       roles.length
-        ? `role "${name}" is not one of yours. Your roles: ${roles.map((worker) => worker.role).join(", ")}.`
-        : `role "${name}" is not one of yours: this conductor has no roles. Leave "role" out.`,
+        ? `specialist "${name}" is not one of yours. Your specialists: ${roles.map((worker) => worker.role).join(", ")}.`
+        : `specialist "${name}" is not one of yours: this conductor has no specialists. Leave "specialist" out.`,
     );
   }
 
@@ -1358,11 +1396,15 @@ export class ConductorSessions {
   /**
    * `sessions.start`, and each step of a chain (`chainId`, FE-180): a
    * step's session is marked with its chain, which hears its end.
+   *
+   * @param approved The user allowed it on its card (FE-223): a specialist
+   *   that asks before starting starts now.
    */
   private async start(
     conductor: Conductor,
     input: SessionInputs["sessions.start"],
     chainId?: string,
+    approved = false,
   ): Promise<SessionResults["sessions.start"]> {
     const { project } = conductor;
     const engines = this.deps.engines();
@@ -1399,6 +1441,12 @@ export class ConductorSessions {
       fast: agent === conductor.agent ? base.fast : false,
     });
     if (!settings) refuse(`model "${model}" cannot run with these settings.`);
+    // NOTE: FE-223: checked above first, so a bad call is refused now
+    // rather than after the user allowed it. Under every permission mode,
+    // bypass too: it spends the user's money, which no mode answers for. A
+    // chain's step has its own card, so it is not asked twice.
+    if (role?.paid && !chainId && !approved)
+      return this.askPaidStart(conductor, input, role.role ?? "", agent, model);
     const folder = await this.deps.folderOf(project);
     const asked = input.taskId
       ? `Work on ${input.taskId}.\n\n${input.prompt}`
@@ -1495,6 +1543,180 @@ export class ConductorSessions {
       notifyOnComplete: input.notifyOnComplete,
       userAccess: input.userAccess,
     };
+  }
+
+  // ── Starts waiting on the user (FE-223) ──
+
+  /**
+   * Keep a `sessions.start` on a specialist that asks before starting until
+   * the user answers its card, and tell the conductor it waits.
+   *
+   * @throws {ControlInputError} When the conductor has
+   *   {@link PAID_STARTS_MAX} waiting already.
+   */
+  private askPaidStart(
+    conductor: Conductor,
+    input: SessionInputs["sessions.start"],
+    specialist: string,
+    agent: ConversationAgent,
+    model: string,
+  ): SessionAwaitingUser {
+    const waiting = [...this.paidStarts.values()].filter(
+      (entry) =>
+        entry.conductor.project === conductor.project &&
+        entry.conductor.id === conductor.id,
+    );
+    if (waiting.length >= PAID_STARTS_MAX)
+      refuse(
+        `${waiting.length} of your starts already wait on the user's approval, the most at once (${waiting.map((entry) => entry.id).join(", ")}). Wait until they answer.`,
+      );
+    const entry: PaidStart = {
+      id: `ps_${randomBytes(8).toString("hex")}`,
+      conductor,
+      input,
+      specialist,
+      agent,
+      model,
+      createdAt: Date.now(),
+    };
+    this.paidStarts.set(entry.id, entry);
+    this.paidStartChanged(entry);
+    return {
+      status: "awaiting-user",
+      approvalId: entry.id,
+      title: input.title,
+      specialist,
+      agent,
+      model,
+      notifyOnComplete: input.notifyOnComplete,
+      userAccess: input.userAccess,
+      message: `Not started: specialist "${specialist}" asks the user before starting, since it spends paid credits. It waits on their approval in Lanework, on a card in this chat, and you cannot approve it. Tell the user it waits on them, then go on with other work: Lanework tells you once they allow or deny it. Do not call sessions_start for it again.`,
+    };
+  }
+
+  /** A conductor conversation's starts waiting on the user, oldest first. */
+  paidStartsOf(project: string, conversation: string): PaidStartInfo[] {
+    return [...this.paidStarts.values()]
+      .filter(
+        (entry) =>
+          entry.conductor.project === project &&
+          entry.conductor.conversation === conversation,
+      )
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((entry) => this.paidStartInfo(entry));
+  }
+
+  /** Every start of a project waiting on the user, for its Assistant. */
+  paidStartsIn(project: string): PaidStartInfo[] {
+    return [...this.paidStarts.values()]
+      .filter((entry) => entry.conductor.project === project)
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((entry) => this.paidStartInfo(entry));
+  }
+
+  /**
+   * The user's answer to a start's card: Allow starts it as `sessions.start`
+   * would have, deny drops it. The page's IPC calls it, never a control
+   * action, so a conductor cannot approve its own.
+   *
+   * @throws When it no longer waits, or (on Allow) it cannot start.
+   */
+  async answerPaidStart(
+    project: string,
+    approvalId: string,
+    allow: boolean,
+  ): Promise<PaidStartAnswer> {
+    const entry = this.paidStarts.get(approvalId);
+    if (!entry || entry.conductor.project !== project)
+      throw new Error(
+        "This start no longer waits on you: it was answered already, or Lanework restarted since.",
+      );
+    // NOTE: Taken out before anything is awaited: a second click finds
+    // nothing, so it never starts twice.
+    this.paidStarts.delete(approvalId);
+    this.paidStartChanged(entry);
+    const named = `"${entry.input.title}" on specialist "${entry.specialist}" (${entry.id})`;
+    if (!allow) {
+      this.tellPaidStart(
+        entry,
+        `The user denied ${named}: it was not started. Do not start it again unless they ask.`,
+      );
+      return { approvalId, allowed: false, sessionId: null };
+    }
+    let started: SessionResults["sessions.start"];
+    try {
+      started = await this.start(entry.conductor, entry.input, undefined, true);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      this.tellPaidStart(
+        entry,
+        `The user allowed ${named}, but it could not start: ${why}`,
+      );
+      throw new Error(`“${entry.input.title}” could not start: ${why}`);
+    }
+    if (!("sessionId" in started))
+      throw new Error(`“${entry.input.title}” could not start.`);
+    // NOTE: A watched start is heard at its turn's end, as any session's:
+    // telling it now too would cost the conductor a turn for nothing.
+    if (!entry.input.notifyOnComplete)
+      this.tellPaidStart(
+        entry,
+        `The user allowed ${named}: it started as session ${started.sessionId}. Lanework does not tell you when its turn ends (notifyOnComplete was false); read it with sessions_read.`,
+      );
+    return { approvalId, allowed: true, sessionId: started.sessionId };
+  }
+
+  /** Drop a conductor's starts waiting on the user: its Stop ends them. */
+  private dropPaidStarts(project: string, conductorId: string): void {
+    for (const entry of [...this.paidStarts.values()]) {
+      if (
+        entry.conductor.project !== project ||
+        entry.conductor.id !== conductorId
+      )
+        continue;
+      this.paidStarts.delete(entry.id);
+      this.paidStartChanged(entry);
+    }
+  }
+
+  private paidStartInfo(entry: PaidStart): PaidStartInfo {
+    return {
+      approvalId: entry.id,
+      project: entry.conductor.project,
+      conductorConversation: entry.conductor.conversation,
+      specialist: entry.specialist,
+      agent: entry.agent,
+      model: entry.model,
+      title: entry.input.title,
+      prompt: entry.input.prompt,
+      createdAt: entry.createdAt,
+    };
+  }
+
+  private paidStartChanged(entry: PaidStart): void {
+    this.deps.emitChain?.({
+      type: "paid-start",
+      project: entry.conductor.project,
+      conductorConversation: entry.conductor.conversation,
+      approvalId: entry.id,
+    });
+  }
+
+  /**
+   * Owe the conductor one line on its start's answer, through the report
+   * line: a busy conductor hears at its next idle.
+   */
+  private tellPaidStart(entry: PaidStart, line: string): void {
+    const { project, conversation, agent } = entry.conductor;
+    // NOTE: The chains' notice line carries it: one queue per conductor
+    // conversation, handed over with its sessions' reports.
+    this.oweChainNotice(project, conversation, {
+      key: `${entry.id}\0answer`,
+      agent,
+      render: () =>
+        `<${SESSIONS_TAG}>\nLanework adds this note: the user did not write it and does not see it. ${line}\n</${SESSIONS_TAG}>`,
+      delivered: () => {},
+    });
   }
 
   private async list(

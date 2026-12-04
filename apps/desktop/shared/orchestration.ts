@@ -981,6 +981,37 @@ export {
   text as controlText,
 };
 
+/**
+ * The specialist a call names (FE-223): `specialist`, or `role`, its older
+ * name, kept as an alias. One line, at most {@link ROLE_NAME_MAX}
+ * characters; undefined when it names none.
+ *
+ * NOTE: Both may be sent when they agree (case-insensitive, as the lookup
+ * is); differing ones are refused rather than one silently winning.
+ *
+ * @param prefix Before each field's name in a message, e.g. `steps[0].`.
+ * @throws {ControlInputError} On a bad value, or two that differ.
+ */
+export function controlSpecialist(
+  specialist: unknown,
+  role: unknown,
+  prefix = "",
+): string | undefined {
+  const one = (value: unknown, field: string): string | undefined => {
+    if (value === undefined) return undefined;
+    const name = text(value, `${prefix}${field}`, ROLE_NAME_MAX);
+    if (/[\r\n]/.test(name)) fail(`${prefix}${field} must be one line`);
+    return name;
+  };
+  const named = one(specialist, "specialist");
+  const alias = one(role, "role");
+  if (named && alias && named.toLowerCase() !== alias.toLowerCase())
+    fail(
+      `${prefix}specialist "${named}" and ${prefix}role "${alias}" differ: "role" is the old name of "specialist", so send only "specialist".`,
+    );
+  return named ?? alias;
+}
+
 /** The fields each action takes, for `--help` and error messages. */
 export function controlFields(action: ControlAction): readonly string[] {
   return SCHEMAS[action].fields;
@@ -1631,7 +1662,11 @@ export interface TeamLeadWorker {
   instructionsFile?: string;
   /** Files and folders the role reads first, as {@link TeamLead.contextFiles}. */
   contextFiles?: string[];
-  /** Whether the role spends paid credits; false when absent. Used by session chains. */
+  /**
+   * Whether the role spends paid credits; false when absent. The conductor
+   * calls it a specialist that asks the user before starting (FE-223): a
+   * session or chain step on it waits on the user's Allow in the chat.
+   */
   paid?: boolean;
 }
 

@@ -7,14 +7,16 @@
 //   conductor manages is its conductor's, so it is left out);
 // - proposals awaiting approval: what the pages last sent
 //   (`notifications/attention.ts`);
-// - chains waiting on a paid step, a check's approval or more rounds;
+// - chains waiting on a paid step, a check's approval or more rounds, and a
+//   conductor's `sessions.start` waiting on the user's Allow (FE-223);
 // - pull requests new to the user or asking their review;
 // - unread Inbox entries of the project (FE-200), but those that only
 //   repeat a card or a pull request listed here already.
 //
 // An answer goes through the very call the page's own control makes:
 // `answerPermission`, `orchestration.approve`, `chain:approve-check`,
-// `chain:stop`, the Inbox's mark-read. See `resolveAttention`.
+// `chain:stop`, the paid start's Allow, the Inbox's mark-read. See
+// `resolveAttention`.
 import {
   ASSISTANT_ACTION_RULES,
   ASSISTANT_ACTIONS,
@@ -24,6 +26,7 @@ import {
   actionOfRule,
 } from "../../../shared/assistant";
 import type { ChainInfo } from "../../../shared/conductor-chains";
+import type { PaidStartInfo } from "../../../shared/conductor-sessions";
 import type { PermissionAnswer } from "../../../shared/conversation";
 import { parseProposal, WORKERS_MAX } from "../../../shared/orchestration";
 import { deriveProposals } from "../../../shared/orchestration-proposals";
@@ -145,6 +148,34 @@ function chainItem(key: string, chain: ChainInfo): AttentionItem | null {
   };
 }
 
+/** A paid start's id prefix, as `ConductorSessions` mints it (FE-223). */
+const PAID_START_PREFIX = "ps_";
+
+/**
+ * A conductor's `sessions.start` waiting on the user's Allow (FE-223).
+ *
+ * NOTE: Listed as a chain wait on a paid step, `chainId` holding its
+ * approval id: the page already shows and answers that kind, and
+ * {@link resolveAttention} tells the two apart by the id's prefix.
+ */
+function paidStartItem(key: string, start: PaidStartInfo): AttentionItem {
+  return {
+    id: `paid-start:${start.approvalId}`,
+    kind: "chain_wait",
+    project: key,
+    source: { conversation: start.conductorConversation, session: null },
+    title: `Specialist "${start.specialist}" waits to start "${start.title}", which spends paid credits`,
+    createdAt: start.createdAt,
+    payload: {
+      kind: "chain_wait",
+      conductorConversation: start.conductorConversation,
+      chainId: start.approvalId,
+      reason: "paid_step",
+      step: start.title,
+    },
+  };
+}
+
 /** Everything in the project that waits on the user, oldest first. */
 export async function attentionOf(
   names: ProjectNames,
@@ -253,6 +284,8 @@ export async function attentionOf(
     const item = chainItem(key, chain);
     if (item) items.push(item);
   }
+  for (const start of bridge.paidStartsWaiting(key))
+    items.push(paidStartItem(key, start));
 
   // Pull requests.
   for (const pull of await pullsNeedingYou(slug).catch(() => [])) {
@@ -397,7 +430,9 @@ export async function resolveAttention(
       else dismissProposal(payload.proposalId);
       break;
     case "chain_wait":
-      if (payload.reason === "check")
+      if (payload.chainId.startsWith(PAID_START_PREFIX))
+        await bridge.answerPaidStart(key, payload.chainId, approve);
+      else if (payload.reason === "check")
         await bridge.approveCheck(key, payload.chainId, approve);
       else if (approve) await bridge.continueChain(key, payload.chainId);
       else await bridge.stopChain(key, payload.chainId);

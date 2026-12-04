@@ -1274,7 +1274,7 @@ export class CodexEngine implements ConversationEngine {
   private tellDenied(command: string, rule: string): void {
     const turnId = this.turnId;
     if (!turnId || !this.conversation) return;
-    const text = `The command \`${command.slice(0, 200)}\` was declined: the conductor's tool policy denies ${rule}. Do not run it yourself; start a session (sessions_start, with a role) to do it instead.`;
+    const text = `The command \`${command.slice(0, 200)}\` was declined: the conductor's tool policy denies ${rule}. Do not run it yourself; start a session (sessions_start, with a specialist) to do it instead.`;
     void this.request("turn/steer", {
       threadId: this.conversation,
       expectedTurnId: turnId,

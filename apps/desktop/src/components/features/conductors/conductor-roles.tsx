@@ -1,7 +1,7 @@
-// The conductor dialog's Roles and Tool policy pages (FE-179). A role is a
-// worker with a name the conductor starts a session by; workers without one
+// The conductor dialog's Specialists and Tool policy pages (FE-179, FE-223). A
+// specialist is a worker with a name the conductor starts a session by; workers without one
 // are left as they are and never shown here. The tool policy lists what the
-// conductor's own process may not use, so it hands that work to a role.
+// conductor's own process may not use, so it hands that work to a specialist.
 
 import {
   Add01Icon,
@@ -48,21 +48,21 @@ import {
 import { cn } from "#/lib/utils";
 import { ConductorPage } from "./conductor-page";
 
-/** The first of `New role`, `New role 2`… no role has yet (case-insensitive). */
-function freeRoleName(workers: readonly TeamLeadWorker[]): string {
+/** The first of `New specialist`, `New specialist 2`… no specialist has yet (case-insensitive). */
+function freeSpecialistName(workers: readonly TeamLeadWorker[]): string {
   const taken = new Set(
     workers.flatMap((worker) =>
       worker.role !== undefined ? [worker.role.trim().toLowerCase()] : [],
     ),
   );
   for (let n = 1; ; n++) {
-    const name = n === 1 ? "New role" : `New role ${n}`;
+    const name = n === 1 ? "New specialist" : `New specialist ${n}`;
     if (!taken.has(name.toLowerCase())) return name;
   }
 }
 
-/** The optional fields a role sets; absent means unset. */
-type RoleField =
+/** The optional fields a specialist sets; absent means unset. */
+type SpecialistField =
   | "effort"
   | "instructions"
   | "instructionsFile"
@@ -70,7 +70,7 @@ type RoleField =
   | "paid";
 
 /** `worker` with `key` set to `value`, or without it when `value` is undefined. */
-function withField<K extends RoleField>(
+function withField<K extends SpecialistField>(
   worker: TeamLeadWorker,
   key: K,
   value: TeamLeadWorker[K] | undefined,
@@ -82,11 +82,11 @@ function withField<K extends RoleField>(
 }
 
 /**
- * The Roles page: one row per worker with a role, its name, model and
+ * The Specialists page: one row per worker with a role, its name, model and
  * effort, and whether it spends paid credits; a row opens to its
  * instructions and the files it reads first.
  */
-export function ConductorRoles({
+export function ConductorSpecialists({
   project,
   workers,
   lead,
@@ -95,13 +95,13 @@ export function ConductorRoles({
   project: string;
   /** Every worker of the draft: those without a role pass through untouched. */
   workers: TeamLeadWorker[];
-  /** The conductor's own model: a new role starts on it. */
+  /** The conductor's own model: a new specialist starts on it. */
   lead: TierModel;
   onChange: (workers: TeamLeadWorker[]) => void;
 }) {
   // By index into `workers`: only one row is open at a time.
   const [open, setOpen] = useState<number | null>(null);
-  const roles = workers.flatMap((worker, index) =>
+  const specialists = workers.flatMap((worker, index) =>
     worker.role !== undefined ? [{ worker, index }] : [],
   );
   const full = workers.length >= LEAD_WORKERS_MAX;
@@ -110,13 +110,13 @@ export function ConductorRoles({
     onChange(workers.map((entry, at) => (at === index ? worker : entry)));
   const add = () => {
     if (full) return;
-    const role: TeamLeadWorker = {
+    const specialist: TeamLeadWorker = {
       agent: lead.agent,
       model: lead.model,
       tier: null,
-      role: freeRoleName(workers),
+      role: freeSpecialistName(workers),
     };
-    onChange([...workers, role]);
+    onChange([...workers, specialist]);
     setOpen(workers.length);
   };
   const remove = (index: number) => {
@@ -127,15 +127,15 @@ export function ConductorRoles({
   const addButton = (
     <Button size="sm" variant="outline" disabled={full} onClick={add}>
       <HugeiconsIcon icon={Add01Icon} strokeWidth={1.5} aria-hidden />
-      Add role
+      Add specialist
     </Button>
   );
 
   return (
     <ConductorPage
-      title="Roles"
+      title="Specialists"
       description="Workers it starts a session with by name."
-      actions={roles.length ? addButton : undefined}
+      actions={specialists.length ? addButton : undefined}
       notice={
         full
           ? `A conductor keeps at most ${LEAD_WORKERS_MAX} workers.`
@@ -143,16 +143,16 @@ export function ConductorRoles({
       }
       sections={[
         {
-          title: "Roles",
+          title: "Specialists",
           hideTitle: true,
-          content: roles.length ? (
+          content: specialists.length ? (
             <SettingsCard>
               <ul
-                aria-label="Roles"
+                aria-label="Specialists"
                 className="divide-border flex flex-col divide-y"
               >
-                {roles.map(({ worker, index }) => (
-                  <RoleRow
+                {specialists.map(({ worker, index }) => (
+                  <SpecialistRow
                     key={index}
                     project={project}
                     worker={worker}
@@ -175,10 +175,10 @@ export function ConductorRoles({
                       aria-hidden
                     />
                   </EmptyMedia>
-                  <EmptyTitle>No roles yet</EmptyTitle>
+                  <EmptyTitle>No specialists yet</EmptyTitle>
                   <EmptyDescription>
-                    A role is a named worker, like a producer or a critic, with
-                    its own model and instructions. The conductor starts a
+                    A specialist is a named worker, like a producer or a critic,
+                    with its own model and instructions. The conductor starts a
                     session with one by its name.
                   </EmptyDescription>
                 </EmptyHeader>
@@ -192,7 +192,7 @@ export function ConductorRoles({
   );
 }
 
-function RoleRow({
+function SpecialistRow({
   project,
   worker,
   open,
@@ -208,7 +208,7 @@ function RoleRow({
   onRemove: () => void;
 }) {
   const name = worker.role ?? "";
-  const label = name.trim() || "this role";
+  const label = name.trim() || "this specialist";
   return (
     <li className="flex flex-col">
       <div className="flex items-center gap-2 px-2.5 py-2">
@@ -236,7 +236,7 @@ function RoleRow({
           </TooltipContent>
         </Tooltip>
         <input
-          aria-label="Role name"
+          aria-label="Specialist name"
           placeholder="Name it"
           value={name}
           maxLength={ROLE_NAME_MAX}
@@ -267,10 +267,18 @@ function RoleRow({
           }}
         />
         <span className="text-muted-foreground flex shrink-0 items-center gap-2 pl-1 text-xs">
-          <span aria-hidden="true">Paid</span>
+          <Tooltip>
+            <TooltipTrigger render={<span aria-hidden="true" />}>
+              Ask before starting
+            </TooltipTrigger>
+            <TooltipContent>
+              This specialist spends paid credits. Lanework asks you before each
+              session it starts.
+            </TooltipContent>
+          </Tooltip>
           <Switch
             size="sm"
-            aria-label={`${label} spends paid credits`}
+            aria-label={`Ask before starting ${label}`}
             checked={worker.paid === true}
             onCheckedChange={(checked) =>
               onChange(withField(worker, "paid", checked ? true : undefined))
@@ -299,14 +307,18 @@ function RoleRow({
         </Tooltip>
       </div>
       {open ? (
-        <RoleDetails project={project} worker={worker} onChange={onChange} />
+        <SpecialistDetails
+          project={project}
+          worker={worker}
+          onChange={onChange}
+        />
       ) : null}
     </li>
   );
 }
 
-/** A role's instructions, written here or read from a file, and its files. */
-function RoleDetails({
+/** A specialist's instructions, written here or read from a file, and its files. */
+function SpecialistDetails({
   project,
   worker,
   onChange,
@@ -319,7 +331,7 @@ function RoleDetails({
     worker.instructionsFile !== undefined ? "file" : "text",
   );
   // What the other mode held, so switching back and forth loses nothing.
-  // Only one is kept on the role: main refuses both.
+  // Only one is kept on the specialist: main refuses both.
   const [stash, setStash] = useState<{ text?: string; file?: string }>({});
 
   const pick = (next: "text" | "file") => {
@@ -361,7 +373,7 @@ function RoleDetails({
         </div>
         {mode === "text" ? (
           <Textarea
-            aria-label="Role instructions"
+            aria-label="Specialist instructions"
             placeholder="What it does, and what a good result looks like."
             value={worker.instructions ?? ""}
             maxLength={ROLE_INSTRUCTIONS_MAX}
@@ -410,8 +422,8 @@ function RoleDetails({
         max={ROLE_CONTEXT_FILES_MAX}
         title="Files it reads first"
         hint="Before its task, at their latest version."
-        empty="None yet. Add what this role should know, like a style guide."
-        owner="A role"
+        empty="None yet. Add what this specialist should know, like a style guide."
+        owner="A specialist"
       />
     </div>
   );
@@ -486,7 +498,7 @@ export function ConductorToolPolicy({
           </p>
           <p>
             Its sessions and workers are not limited. The conductor is told to
-            start a session with a role for this work instead.
+            start a session with a specialist for this work instead.
           </p>
         </div>
       }

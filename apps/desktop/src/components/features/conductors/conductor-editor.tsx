@@ -82,7 +82,7 @@ export const slugify = leadSlug;
 /**
  * The page's working copy of a lead: checks as typed, one per line. Its
  * workers carry their roles (FE-179) and its input the tool policy; the
- * Roles page edits only the workers that have a role.
+ * Specialists page edits only the workers that have a role.
  */
 export interface Draft {
   input: TeamLeadInput;
@@ -112,7 +112,7 @@ export function draftFrom(
             ...(appearance ? { appearance } : {}),
           }
         : {}),
-      // Own copies: the Roles and Tool policy pages edit these (FE-179).
+      // Own copies: the Specialists and Tool policy pages edit these (FE-179).
       workers: lead.workers.map((worker) => ({
         ...worker,
         ...(worker.contextFiles

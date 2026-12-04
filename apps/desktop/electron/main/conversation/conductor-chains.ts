@@ -9,8 +9,10 @@
 //   minutes at most). A step that fails, or ends in an error, fails the
 //   chain.
 // - The conductor hears once per settled state: passed, failed, capped,
-//   stopped, or waiting (a paid step, the check's approval, a permission
-//   request of a step). The notice goes through the sessions' report line,
+//   stopped, or waiting (a permission request of a step). A wait on the
+//   user (the check's approval, a step whose specialist asks before
+//   starting, FE-223) is theirs, on a card in the chat: it does not wake the
+//   conductor. The notice goes through the sessions' report line,
 //   so a busy conductor hears at its next idle. What was told is saved, so
 //   a restart neither repeats nor loses it.
 // - Chains are saved beside the launches (atomic write). After a restart, a
@@ -42,6 +44,7 @@ import {
   type ChainStepStatus,
   type ChainView,
   type ChainWaiting,
+  type PaidSpecialist,
 } from "../../../shared/conductor-chains";
 import {
   SESSIONS_ENV,
@@ -185,8 +188,13 @@ interface Chain {
   checkResult: ChainCheckResult | null;
   /** The user approved this chain's check command (or the conductor bypasses). */
   checkApproved: boolean;
-  /** The paid step run the conductor continued: `<round>:<step>`. */
+  /** The paid step run the user allowed: `<round>:<step>`. */
   paidApproved: string | null;
+  /**
+   * The specialist a `paid-step` wait asks the user about (FE-223). Absent
+   * on a chain saved before.
+   */
+  paidStep?: PaidSpecialist | null;
   /** Why it failed or stopped. */
   reason: string | null;
   /** The last state the conductor was told of ({@link signature}). */
@@ -400,7 +408,10 @@ export class ChainRunner {
     return this.view(chain);
   }
 
-  /** `chain.continue`: a paid step's start, or more rounds for a capped chain. */
+  /**
+   * `chain.continue`: more rounds for a capped chain. A paid step is the
+   * user's to allow (FE-223), so it is refused.
+   */
   async continue(
     conductor: ChainConductor,
     chainId: string,
@@ -413,7 +424,8 @@ export class ChainRunner {
 
   /**
    * As `chain.continue`, given the chain: what the conductor's call and the
-   * user's OK from the Assistant's page (FE-206) both run.
+   * user's OK from the Assistant's page (FE-206) both run. More rounds only:
+   * a paid step goes through {@link approvePaidStep}.
    *
    * @throws {ControlInputError} When there is nothing to continue.
    */
@@ -433,9 +445,6 @@ export class ChainRunner {
           chain.round + 3,
         );
         this.nextRound(chain);
-      } else if (chain.waiting?.reason === "paid-step") {
-        chain.paidApproved = `${chain.round}:${chain.waiting.step ?? chain.cursor}`;
-        this.resume(chain);
       }
       await this.advance(chain);
     });
@@ -453,10 +462,10 @@ export class ChainRunner {
     }
     if (chain.status === "waiting" && chain.waiting) {
       switch (chain.waiting.reason) {
+        // NOTE: FE-223: the user allows a paid step on its card in the chat;
+        // the conductor's word that they agreed no longer starts it.
         case "paid-step":
-          return extraRounds
-            ? `Chain ${chain.id} waits on a paid step, not on rounds: leave "extraRounds" out to start the step.`
-            : null;
+          return `Chain ${chain.id} waits on the user to allow step ${(chain.waiting.step ?? chain.cursor) + 1}, whose specialist asks before starting (it spends paid credits). They allow or deny it in Lanework; chain_continue cannot start it. Tell the user it waits on them.`;
         case "check-approval":
           return `Chain ${chain.id} waits on the user to approve its check command in Lanework. Ask them to; you cannot approve it.`;
         case "permission":
@@ -557,9 +566,47 @@ export class ChainRunner {
   }
 
   /**
+   * The user allows or denies the step a chain waits on, whose specialist
+   * asks before starting (FE-223). Deny stops the chain, and its conductor
+   * hears; Allow starts the step as the chain would have.
+   *
+   * @throws When the chain is unknown or does not wait on a paid step.
+   */
+  async approvePaidStep(
+    project: string,
+    chainId: string,
+    allow: boolean,
+  ): Promise<ChainInfo> {
+    const chain = await this.byId(project, chainId);
+    const out: { error: string | null } = { error: null };
+    await this.serial(chain.id, async () => {
+      if (chain.status !== "waiting" || chain.waiting?.reason !== "paid-step") {
+        out.error = `Chain ${chain.id} does not wait on a step's approval.`;
+        return;
+      }
+      const step = chain.waiting.step ?? chain.cursor;
+      if (!allow) {
+        await this.stopChain(
+          chain,
+          `the user denied step ${step + 1} "${chain.steps[step]?.title ?? ""}", whose specialist spends paid credits`,
+          true,
+        );
+        return;
+      }
+      chain.paidApproved = `${chain.round}:${step}`;
+      chain.paidStep = null;
+      this.resume(chain);
+      await this.advance(chain);
+    });
+    if (out.error) throw new Error(out.error);
+    return this.info(chain);
+  }
+
+  /**
    * The user's OK on a paid step, or on more rounds for a capped chain
-   * (FE-206: from the Assistant's attention list), through the same steps
-   * as the conductor's `chain.continue`. Its conductor hears as it would.
+   * (FE-206: from the Assistant's attention list). A paid step goes as the
+   * chat card's Allow does; rounds through the same steps as the
+   * conductor's `chain.continue`. Its conductor hears as it would.
    *
    * @throws When the chain is unknown, or waits on neither.
    */
@@ -569,11 +616,12 @@ export class ChainRunner {
     extraRounds?: number,
   ): Promise<ChainInfo> {
     const chain = await this.byId(project, chainId);
+    if (chain.status === "waiting" && chain.waiting?.reason === "paid-step")
+      return this.approvePaidStep(project, chainId, true);
     if (chain.status === "waiting" && chain.waiting?.reason === "round-cap")
       extraRounds ??= 1;
     if (chain.status === "capped") extraRounds ??= 1;
     if (
-      !(chain.status === "waiting" && chain.waiting?.reason === "paid-step") &&
       chain.status !== "capped" &&
       !(chain.status === "waiting" && chain.waiting?.reason === "round-cap")
     )
@@ -796,9 +844,24 @@ export class ChainRunner {
         return;
       }
     }
+    // NOTE: FE-223: the user's Allow on the card in the chat, under every
+    // permission mode (bypass too): no mode answers for paid credits.
     if (role?.paid && chain.paidApproved !== `${chain.round}:${index}`) {
       chain.status = "waiting";
       chain.waiting = { reason: "paid-step", step: index };
+      chain.paidStep = {
+        specialist: role.role ?? step.role ?? "",
+        agent: role.agent,
+        model: role.model,
+      };
+      this.host.emit({
+        type: "paid-step-approval",
+        project: chain.project,
+        conductorConversation: chain.conductor,
+        chainId: chain.id,
+        title: chain.title,
+        step: index,
+      });
       await this.settle(chain);
       return;
     }
@@ -1088,9 +1151,11 @@ export class ChainRunner {
   private notifyIfDue(chain: Chain): void {
     // NOTE: The check's approval is the user's, on the card in the chat:
     // waking the conductor for it would cost a turn on its whole context.
+    // So is a paid step's (FE-223).
     if (
       chain.status === "waiting" &&
-      chain.waiting?.reason === "check-approval"
+      (chain.waiting?.reason === "check-approval" ||
+        chain.waiting?.reason === "paid-step")
     )
       return;
     const now = signature(chain);
@@ -1128,7 +1193,7 @@ export class ChainRunner {
     chain.steps.forEach((step, index) => {
       const run = chain.runs[index];
       lines.push(
-        `- ${index + 1}. "${step.title}"${step.role ? ` (${step.role})` : ""}: ${run?.status ?? "pending"}${run?.sessionId ? `, session ${run.sessionId}` : ""}${run?.summary ? `\n  ${head(run.summary, NOTICE_SUMMARY_MAX).replace(/\n+/g, " ")}` : ""}`,
+        `- ${index + 1}. "${step.title}"${step.role ? ` (specialist ${step.role})` : ""}: ${run?.status ?? "pending"}${run?.sessionId ? `, session ${run.sessionId}` : ""}${run?.summary ? `\n  ${head(run.summary, NOTICE_SUMMARY_MAX).replace(/\n+/g, " ")}` : ""}`,
       );
     });
     if (chain.check) {
@@ -1154,7 +1219,7 @@ export class ChainRunner {
         : `step ${step + 1} "${chain.steps[step]?.title ?? ""}"`;
     switch (chain.waiting?.reason) {
       case "paid-step":
-        return `${named} runs on role "${chain.steps[step ?? 0]?.role ?? ""}", which spends paid credits. chain_continue starts it, but needs the user's OK: ask them first, and stop the chain with chain_stop if they say no.`;
+        return `${named} runs on specialist "${chain.steps[step ?? 0]?.role ?? ""}", which asks the user before starting (it spends paid credits). It waits on their Allow in Lanework, on a card in your chat; you cannot start it, and chain_continue refuses to. Tell the user it waits on them. If they deny it, the chain stops and you hear so.`;
       case "round-cap":
         return `The check still fails after ${chain.round} rounds. chain_continue with "extraRounds" (1-3) runs more, but needs the user's OK: tell them what fails and ask first. Otherwise tell the user where it stands.`;
       case "check-approval":
@@ -1254,6 +1319,10 @@ export class ChainRunner {
       checkCommand: chain.check,
       maxRounds: chain.loop?.maxRounds ?? null,
       reason: chain.reason,
+      paidStep:
+        chain.status === "waiting" && chain.waiting?.reason === "paid-step"
+          ? (chain.paidStep ?? null)
+          : null,
       createdAt: chain.createdAt,
       updatedAt: chain.updatedAt,
     };

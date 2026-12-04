@@ -32,6 +32,7 @@ import { type ChainEvent, chainChannels } from "../../shared/conductor-chains";
 import {
   conductorChannels,
   type DesktopConductorsApi,
+  paidStartChannels,
 } from "../../shared/conductor-sessions";
 import {
   connectorsChannels,
@@ -670,9 +671,27 @@ const conductors: DesktopConductorsApi = {
       ipcRenderer.invoke(chainChannels.list, project, conductorConversation),
     approveCheck: (project, chainId, allow) =>
       ipcRenderer.invoke(chainChannels.approveCheck, project, chainId, allow),
+    approvePaidStep: (project, chainId, allow) =>
+      ipcRenderer.invoke(
+        chainChannels.approvePaidStep,
+        project,
+        chainId,
+        allow,
+      ),
     stop: (project, chainId) =>
       ipcRenderer.invoke(chainChannels.stop, project, chainId),
     onEvent: (listener) => subscribe<ChainEvent>(chainChannels.event, listener),
+  },
+  /** FE-223: its `sessions.start` calls waiting on the user's Allow. */
+  paidStarts: {
+    list: (project, conductorConversation) =>
+      ipcRenderer.invoke(
+        paidStartChannels.list,
+        project,
+        conductorConversation,
+      ),
+    answer: (project, approvalId, allow) =>
+      ipcRenderer.invoke(paidStartChannels.answer, project, approvalId, allow),
   },
 };
 

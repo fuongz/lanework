@@ -24,11 +24,14 @@ import {
   type ChainInfo,
   chainChannels,
 } from "../../../shared/conductor-chains";
-import type {
-  SessionAction,
-  SessionCall,
-  SessionInputs,
-  SessionResults,
+import {
+  type PaidStartAnswer,
+  type PaidStartInfo,
+  paidStartChannels,
+  type SessionAction,
+  type SessionCall,
+  type SessionInputs,
+  type SessionResults,
 } from "../../../shared/conductor-sessions";
 import {
   AGENT_LABELS,
@@ -453,6 +456,14 @@ export interface AssistantConversationBridge {
   ): Promise<ChainInfo>;
   /** The user's OK on a paid step or more rounds. */
   continueChain(project: string, chainId: string): Promise<ChainInfo>;
+  /** A project's `sessions.start` calls waiting on the user (FE-223). */
+  paidStartsWaiting(project: string): PaidStartInfo[];
+  /** The chat card's Allow or Deny of one (`paidStartChannels.answer`). */
+  answerPaidStart(
+    project: string,
+    approvalId: string,
+    allow: boolean,
+  ): Promise<PaidStartAnswer>;
   /** The page's Stop of a chain (`chain:stop`). */
   stopChain(project: string, chainId: string): Promise<ChainInfo>;
   /** Every turn of a conversation, as `read` with `full` answers it. */
@@ -2144,6 +2155,9 @@ export function registerConversation(
       conductors.chains.approveCheck(project, chainId, allow),
     continueChain: (project, chainId) =>
       conductors.chains.continueByUser(project, chainId),
+    paidStartsWaiting: (project) => conductors.paidStartsIn(project),
+    answerPaidStart: (project, approvalId, allow) =>
+      conductors.answerPaidStart(project, approvalId, allow),
     stopChain: (project, chainId) =>
       conductors.chains.stopByUser(project, chainId),
     read: (project, conversation) => readWhole(project, conversation),
@@ -2201,6 +2215,50 @@ export function registerConversation(
       return conductors.chains.approveCheck(
         key(args[0], "project"),
         key(args[1], "chain"),
+        args[2],
+      );
+    },
+  );
+  // NOTE: FE-223: the user's Allow on a step whose specialist asks before
+  // starting. Only the page answers it; `chain.continue` refuses it.
+  handle(
+    chainChannels.approvePaidStep,
+    devUrl,
+    async (args): Promise<ChainInfo> => {
+      if (args.length !== 3 || typeof args[2] !== "boolean")
+        throw new Error("A project, a chain and allow or deny are required");
+      return conductors.chains.approvePaidStep(
+        key(args[0], "project"),
+        key(args[1], "chain"),
+        args[2],
+      );
+    },
+  );
+  // ─── A conductor's starts waiting on the user (FE-223) ────────────────────
+
+  handle(
+    paidStartChannels.list,
+    devUrl,
+    async (args): Promise<PaidStartInfo[]> => {
+      if (args.length !== 2)
+        throw new Error("A project and a conductor conversation are required");
+      return conductors.paidStartsOf(
+        key(args[0], "project"),
+        key(args[1], "conversation"),
+      );
+    },
+  );
+  // NOTE: Only the page approves a paid start: no control action reaches
+  // `answerPaidStart`, so a conductor cannot allow its own.
+  handle(
+    paidStartChannels.answer,
+    devUrl,
+    async (args): Promise<PaidStartAnswer> => {
+      if (args.length !== 3 || typeof args[2] !== "boolean")
+        throw new Error("A project, a start and allow or deny are required");
+      return conductors.answerPaidStart(
+        key(args[0], "project"),
+        key(args[1], "start"),
         args[2],
       );
     },

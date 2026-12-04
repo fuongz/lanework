@@ -11,8 +11,9 @@
 // waiting on someone; never one step at a time.
 //
 // The user approves a chain's check command before it first runs (unless
-// the conductor runs on bypass), and a step whose role spends paid credits
-// waits until the conductor continues it (with the user's OK).
+// the conductor runs on bypass), and a step on a specialist that asks before
+// starting (a paid one) waits on the user's Allow, on a card in the chat
+// (FE-223); the conductor cannot start it.
 //
 // NOTE: Shapes, limits and validators only. Imported by the CLI bundle, the
 // preload and the renderer, so no Node or Electron.
@@ -23,10 +24,10 @@ import {
   controlEffort,
   controlInstance,
   controlObject,
+  controlSpecialist,
   controlText,
   MODEL_ID_PATTERN,
   PROMPT_MAX,
-  ROLE_NAME_MAX,
 } from "./orchestration";
 import {
   AGENT_NAME_MAX,
@@ -79,7 +80,10 @@ export type ChainStatus = (typeof CHAIN_STATUSES)[number];
 
 /** Who a waiting chain waits on, and for what. */
 export const CHAIN_WAIT_REASONS = [
-  /** The next step's role spends paid credits: chain.continue starts it. */
+  /**
+   * The next step's specialist asks the user before starting (it spends
+   * paid credits): only the user's Allow in Lanework starts it (FE-223).
+   */
   "paid-step",
   /** The loop used its rounds: chain.continue with extraRounds. */
   "round-cap",
@@ -141,7 +145,10 @@ export interface ChainStepInput {
   title: string;
   /** May name {@link CHAIN_TEMPLATE}'s placeholders. */
   prompt: string;
-  /** One of the conductor's roles; never with `agent` or `model`. */
+  /**
+   * One of the conductor's specialists (`specialist`, or its alias `role`
+   * on input; FE-223); never with `agent` or `model`.
+   */
   role?: string;
   agent?: TerminalAgent;
   model?: string;
@@ -200,23 +207,32 @@ function chainStep(value: unknown, index: number): ChainStepInput {
   const label = `steps[${index}]`;
   const step = controlObject(
     value,
-    ["title", "prompt", "role", "agent", "model", "effort", "instance"],
+    [
+      "title",
+      "prompt",
+      "specialist",
+      "role",
+      "agent",
+      "model",
+      "effort",
+      "instance",
+    ],
     label,
   );
   const out: ChainStepInput = {
     title: line(step.title, `${label}.title`, AGENT_NAME_MAX),
     prompt: controlText(step.prompt, `${label}.prompt`, PROMPT_MAX),
   };
-  if (step.role !== undefined) {
-    const role = controlText(step.role, `${label}.role`, ROLE_NAME_MAX);
-    if (/[\r\n]/.test(role)) fail(`${label}.role must be one line`);
-    // NOTE: A role fixes its agent and model, as on sessions.start; here
-    // naming either is refused outright, so a chain reads the same later.
+  const specialist = controlSpecialist(step.specialist, step.role, `${label}.`);
+  if (specialist !== undefined) {
+    // NOTE: A specialist fixes its agent and model, as on sessions.start;
+    // here naming either is refused outright, so a chain reads the same
+    // later. Kept as `role`, the name the conductor's workers store.
     if (step.agent !== undefined || step.model !== undefined)
       fail(
-        `${label} names a role: leave "agent" and "model" out, the role sets them`,
+        `${label} names a specialist: leave "agent" and "model" out, the specialist sets them`,
       );
-    out.role = role;
+    out.role = specialist;
   }
   if (step.agent !== undefined) {
     if (
@@ -318,7 +334,7 @@ export function parseExtraRounds(value: unknown): { extraRounds?: number } {
 /** `--help`'s lines for the chain actions. */
 export const CHAIN_HELP = {
   "chain.start": `  chain.start {"title":"Fix and verify","steps":[{"title":"Fix","prompt":"...",
-               "role":"producer"},{"title":"Review","prompt":"Review: {{previous}}",
+               "specialist":"producer"},{"title":"Review","prompt":"Review: {{previous}}",
                "agent":"${TERMINAL_AGENTS.join("|")}","model":"<model id>",
                "effort":"${EFFORTS.join("|")}","instance":"<instance id>"}],"loop":{"from":0,"to":1,"maxRounds":${CHAIN_ROUNDS_MAX}},
                "check":"bun test","taskId":"FE-98"}
@@ -326,8 +342,10 @@ export const CHAIN_HELP = {
             after another, and return {chainId} at once. A prompt may name
             {{previous}} (the step before's last reply, cut to
             ${CHAIN_SUMMARY_MAX} characters), {{round}} and {{check}} (the tail of
-            the last check's output). A step with "role" may not name
-            "agent" or "model"; "instance" (any step, as on sessions.start)
+            the last check's output). A step with "specialist" ("role" is
+            its old name) may not name "agent" or "model"; a specialist
+            that asks the user before starting waits on their Allow in
+            Lanework, which you cannot give. "instance" (any step, as on sessions.start)
             picks the account it runs on. "loop" (0-based steps, from <= to) runs
             again until "check" (a shell command in the project's folder,
             at most ${CHAIN_CHECK_MAX} characters, required with loop and only
@@ -341,8 +359,10 @@ export const CHAIN_HELP = {
             failed, capped, stopped), what it waits on, its round, each
             step's session, status and summary, and the last check.`,
   "chain.continue": `  chain.continue {"chainId":"ch_...","extraRounds":1}
-            Only with the user's OK. Start the paid step a chain waits on,
-            or give a capped chain 1-${CHAIN_ROUNDS_MAX} more rounds ("extraRounds").`,
+            Only with the user's OK. Give a capped chain 1-${CHAIN_ROUNDS_MAX} more
+            rounds ("extraRounds"). It never starts a step whose
+            specialist asks the user before starting: only the user's
+            Allow in Lanework does.`,
   "chain.stop": `  chain.stop {"chainId":"ch_..."}
             Stop a chain: its running step's session is stopped and no
             further step starts.`,
@@ -355,11 +375,27 @@ export const chainChannels = {
   list: "conductors:chains-list",
   /** The user approves or denies a chain's check command. */
   approveCheck: "conductors:chains-approve-check",
+  /**
+   * The user allows or denies a step whose specialist asks before starting
+   * (FE-223).
+   */
+  approvePaidStep: "conductors:chains-approve-paid-step",
   /** The user stops a chain. */
   stop: "conductors:chains-stop",
   /** Main → renderer: a {@link ChainEvent}. */
   event: "conductors:chains-event",
 } as const;
+
+/**
+ * A specialist that asks the user before starting (FE-223), as its approval
+ * card names it.
+ */
+export interface PaidSpecialist {
+  /** Its name, as the conductor's worker stores it (`role`). */
+  specialist: string;
+  agent: TerminalAgent;
+  model: string;
+}
 
 /** A chain as the page lists it: {@link ChainView} and what it runs. */
 export interface ChainInfo extends ChainView {
@@ -371,6 +407,8 @@ export interface ChainInfo extends ChainView {
   maxRounds: number | null;
   /** Why it failed or stopped; null otherwise. */
   reason: string | null;
+  /** The specialist a `paid-step` wait asks the user about; null otherwise. */
+  paidStep: PaidSpecialist | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -386,12 +424,37 @@ export type ChainEvent =
       title: string;
       check: string;
     }
+  /**
+   * A chain's step waits on the user's Allow: its specialist asks before
+   * starting (FE-223).
+   */
+  | {
+      type: "paid-step-approval";
+      project: string;
+      conductorConversation: string;
+      chainId: string;
+      title: string;
+      step: number;
+    }
   /** A chain moved on: list its conductor's chains again. */
   | {
       type: "changed";
       project: string;
       conductorConversation: string;
       chainId: string;
+    }
+  /**
+   * A `sessions.start` waiting on the user's Allow came or went (FE-223):
+   * list that conductor conversation's paid starts again.
+   *
+   * NOTE: On the chains' channel, not one of its own: the chat and the
+   * Assistant's feed already follow it.
+   */
+  | {
+      type: "paid-start";
+      project: string;
+      conductorConversation: string;
+      approvalId: string;
     };
 
 /** A conductor's chains in the renderer (`window.desktop.conductors.chains`). */
@@ -402,6 +465,12 @@ export interface DesktopChainsApi {
   ) => Promise<ChainInfo[]>;
   /** Deny stops the chain. */
   approveCheck: (
+    project: string,
+    chainId: string,
+    allow: boolean,
+  ) => Promise<ChainInfo>;
+  /** The step a chain waits on, allowed or denied (FE-223); deny stops it. */
+  approvePaidStep: (
     project: string,
     chainId: string,
     allow: boolean,

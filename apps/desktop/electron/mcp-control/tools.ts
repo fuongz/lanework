@@ -5,6 +5,8 @@
 // - sessions_start, each chain_start step, run_delegate and run_retry take
 //   an optional `instance`: the harness instance (one account of Claude
 //   Code or Codex) the session or worker runs on.
+// - sessions_start and each chain_start step take an optional `specialist`:
+//   one of the conductor's named workers (`role` is its older name) (FE-223).
 // - run_list and models_list say they list those instances with their quota.
 // - thread_read takes an optional `conversation`, and conversations_list and
 //   conversation_message say what the project's Assistant reaches (FE-206).
@@ -32,7 +34,16 @@ const SESSION_INSTANCE: ToolParam = {
   type: "string",
   maxLength: 64,
   description:
-    "A harness instance id from models_list's instances (one account, e.g. Claude Code - Personal); it must be the agent's, and may go with a role. Left out: the agent's default instance",
+    "A harness instance id from models_list's instances (one account, e.g. Claude Code - Personal); it must be the agent's, and may go with a specialist. Left out: the agent's default instance",
+};
+
+// NOTE: 40 is the specialist name's maximum length, written as a literal
+// because this file imports nothing but the contract.
+const SPECIALIST: ToolParam = {
+  type: "string",
+  maxLength: 40,
+  description:
+    "One of your specialists by name: it fixes the agent, model and effort, so leave those out. A specialist that asks the user before starting waits on their Allow in Lanework. role is the older name for the same field.",
 };
 
 const ABOUT_YOU: ToolParam = {
@@ -54,8 +65,12 @@ const OVERLAY: Record<
     describe?: string;
   }
 > = {
-  sessions_start: { properties: { instance: SESSION_INSTANCE } },
-  chain_start: { items: { steps: { instance: SESSION_INSTANCE } } },
+  sessions_start: {
+    properties: { instance: SESSION_INSTANCE, specialist: SPECIALIST },
+  },
+  chain_start: {
+    items: { steps: { instance: SESSION_INSTANCE, specialist: SPECIALIST } },
+  },
   run_delegate: { properties: { instance: INSTANCE } },
   run_retry: {
     properties: { instance: INSTANCE },

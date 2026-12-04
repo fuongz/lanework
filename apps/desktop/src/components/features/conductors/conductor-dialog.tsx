@@ -59,7 +59,7 @@ import {
 } from "./conductor-editor";
 import { ConductorMemory } from "./conductor-memory";
 import { ConductorPage, ConductorPageHead } from "./conductor-page";
-import { ConductorRoles, ConductorToolPolicy } from "./conductor-roles";
+import { ConductorSpecialists, ConductorToolPolicy } from "./conductor-roles";
 
 /** The pages only the project's Assistant has. */
 const ASSISTANT_PAGES = new Set(["autonomy"]);
@@ -137,7 +137,7 @@ const PAGES = [
     // FE-179: named workers it starts sessions with.
     key: "roles",
     group: "Work",
-    label: "Roles",
+    label: "Specialists",
     icon: UserGroupIcon,
     description: "Workers it starts a session with by name.",
     sections: [],
@@ -387,7 +387,7 @@ export function ConductorDialog({
               }}
             />
           ) : page === "roles" ? (
-            <ConductorRoles
+            <ConductorSpecialists
               project={project}
               workers={draft.input.workers}
               lead={draft.input.lead}

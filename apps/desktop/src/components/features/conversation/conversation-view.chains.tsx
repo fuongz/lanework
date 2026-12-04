@@ -12,7 +12,10 @@ import type {
   ChainInfo,
   ChainStatus,
   ChainStepView,
+  PaidSpecialist,
 } from "#/../shared/conductor-chains";
+import type { PaidStartInfo } from "#/../shared/conductor-sessions";
+import { AGENT_LABELS, modelName } from "#/../shared/conversation";
 import {
   PERMISSION_CARD,
   PERMISSION_PILL,
@@ -66,7 +69,8 @@ function active(chain: ChainInfo): boolean {
 /**
  * A conductor's session chains (FE-180), above its composer: the running
  * and waiting ones, then up to {@link RECENT_SHOWN} that finished within the
- * hour. Nothing at all when it has none.
+ * hour. Above them, its sessions waiting on the user's Allow (FE-223).
+ * Nothing at all when it has neither.
  */
 export function ConductorChains({
   slug,
@@ -87,6 +91,7 @@ export function ConductorChains({
   const chains = useConductorChains(
     (state) => state.byChat[chatKey(project, conversation)],
   );
+  const [starts, setStarts] = usePaidStarts(project, conversation);
   // Finished rows age out on their own, without an event.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -102,12 +107,25 @@ export function ConductorChains({
       .slice(0, RECENT_SHOWN);
     return [...live, ...recent];
   }, [chains, now]);
-  if (shown.length === 0) return null;
+  if (shown.length === 0 && starts.length === 0) return null;
   return (
     <section
       aria-label="Chains"
       className="flex max-h-[40vh] flex-col gap-2 overflow-y-auto"
     >
+      {starts.map((start) => (
+        <PaidStartApproval
+          key={start.approvalId}
+          start={start}
+          project={project}
+          conductorName={conductorName}
+          onAnswered={() =>
+            setStarts((list) =>
+              list.filter((entry) => entry.approvalId !== start.approvalId),
+            )
+          }
+        />
+      ))}
       {shown.map((chain) => (
         <ChainRow
           key={chain.chainId}
@@ -156,9 +174,10 @@ function ChainRow({
       .finally(() => setStopping(false));
   };
 
-  // A check waiting on approval says so on its own card.
+  // A check or a paid step waiting on approval says so on its own card.
   const waitingOn =
-    chain.waiting?.reason === "check-approval"
+    chain.waiting?.reason === "check-approval" ||
+    chain.waiting?.reason === "paid-step"
       ? null
       : waitLine(chain, conductorName);
   const ended =
@@ -205,6 +224,9 @@ function ChainRow({
       {chain.waiting?.reason === "check-approval" && chain.checkCommand && (
         <CheckApproval chain={chain} project={project} />
       )}
+      {chain.status === "waiting" && chain.waiting?.reason === "paid-step" && (
+        <PaidStepApproval chain={chain} project={project} />
+      )}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -244,8 +266,8 @@ function waitLine(chain: ChainInfo, conductorName: string): string | null {
   switch (waiting.reason) {
     case "paid-step":
       return step
-        ? `Waiting on ${conductorName}'s OK to start “${step}”, which uses paid credits.`
-        : `Waiting on ${conductorName}'s OK for a step that uses paid credits.`;
+        ? `Waiting on your OK to start “${step}”, which uses paid credits.`
+        : "Waiting on your OK for a step that uses paid credits.";
     case "round-cap":
       return `The check still fails. Waiting on ${conductorName}'s OK for more rounds.`;
     case "permission":
@@ -437,6 +459,205 @@ function CheckApproval({
           className={PERMISSION_PILL}
           disabled={busy}
           onClick={() => answer(true)}
+        >
+          Allow
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A conductor conversation's `sessions.start` calls waiting on the user's
+ * Allow (FE-223): read now, and again on each `paid-start` event about it.
+ * Main keeps them in memory, so after a restart there are none.
+ */
+function usePaidStarts(project: string, conversation: string) {
+  const [starts, setStarts] = useState<PaidStartInfo[]>([]);
+  useEffect(() => {
+    const api = window.desktop?.conductors;
+    if (!api) return;
+    let live = true;
+    // NOTE: Tickets, as the chains' store keeps: an older read answering
+    // last must not win.
+    let ticket = 0;
+    const read = () => {
+      const mine = ++ticket;
+      void api.paidStarts
+        .list(project, conversation)
+        .then((list) => {
+          if (live && mine === ticket) setStarts(list);
+        })
+        .catch(() => {});
+    };
+    read();
+    const off = api.chains.onEvent((event) => {
+      if (
+        event.type === "paid-start" &&
+        event.project === project &&
+        event.conductorConversation === conversation
+      )
+        read();
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [project, conversation]);
+  return [starts, setStarts] as const;
+}
+
+/** A `sessions.start` on a specialist that asks before starting (FE-223). */
+function PaidStartApproval({
+  start,
+  project,
+  conductorName,
+  onAnswered,
+}: {
+  start: PaidStartInfo;
+  project: string;
+  conductorName: string;
+  onAnswered: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const answer = (allow: boolean) => {
+    const api = window.desktop?.conductors.paidStarts;
+    if (!api) return;
+    setBusy(true);
+    void api
+      .answer(project, start.approvalId, allow)
+      .then(onAnswered)
+      .catch((error: unknown) => {
+        notify("error", ipcMessage(error, "Could not answer the start"));
+        // It no longer waits either way: main took it out before starting.
+        onAnswered();
+      })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <SpecialistApproval
+      title={start.title}
+      specialist={start}
+      asker={conductorName}
+      busy={busy}
+      onAnswer={answer}
+    />
+  );
+}
+
+/** A chain's step on a specialist that asks before starting (FE-223). */
+function PaidStepApproval({
+  chain,
+  project,
+}: {
+  chain: ChainInfo;
+  project: string;
+}) {
+  const put = useConductorChains((state) => state.put);
+  const [busy, setBusy] = useState(false);
+  const index = chain.waiting?.step;
+  const step = index !== undefined ? chain.steps[index] : undefined;
+  const answer = (allow: boolean) => {
+    const api = window.desktop?.conductors.chains;
+    if (!api) return;
+    setBusy(true);
+    void api
+      .approvePaidStep(project, chain.chainId, allow)
+      .then(put)
+      .catch((error: unknown) =>
+        notify("error", ipcMessage(error, "Could not answer the step")),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <SpecialistApproval
+      title={step?.title ?? chain.title}
+      specialist={chain.paidStep}
+      asker={null}
+      busy={busy}
+      onAnswer={answer}
+      denyStops
+    />
+  );
+}
+
+/**
+ * The card a specialist that asks before starting waits on (FE-223): the
+ * permission card's shell and answers, naming the specialist, its model,
+ * the session's title and why it asks.
+ */
+function SpecialistApproval({
+  title,
+  specialist,
+  asker,
+  busy,
+  onAnswer,
+  denyStops = false,
+}: {
+  title: string;
+  /** Null for a chain saved before FE-223, which never kept it. */
+  specialist: PaidSpecialist | null;
+  /** Who asks, for a session's card; null for a chain's step. */
+  asker: string | null;
+  busy: boolean;
+  onAnswer: (allow: boolean) => void;
+  /** Deny stops the chain the step belongs to. */
+  denyStops?: boolean;
+}) {
+  const reason = denyStops
+    ? "This step spends paid credits. Deny stops the chain."
+    : `${asker ?? "The conductor"} asks to start it, and it spends paid credits.`;
+  return (
+    <section
+      aria-label="Approve the specialist's start"
+      className={PERMISSION_CARD}
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h3 className="flex min-w-0 items-start gap-2 text-[14px] leading-snug font-medium text-pretty">
+          <HugeiconsIcon
+            icon={SquareUnlock02Icon}
+            className="text-tone-amber mt-[0.2em] size-4 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            Start “{title}”?
+          </span>
+        </h3>
+        <p className="text-muted-foreground ps-6 text-[13px]">{reason}</p>
+      </div>
+      {specialist && (
+        <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-1 ps-6 text-[13px]">
+          <div className="flex min-w-0 gap-1.5">
+            <dt className="text-muted-foreground">Specialist</dt>
+            <dd className="min-w-0 truncate font-medium">
+              {specialist.specialist}
+            </dd>
+          </div>
+          <div className="flex min-w-0 gap-1.5">
+            <dt className="text-muted-foreground">Model</dt>
+            <dd className="min-w-0 truncate">
+              {AGENT_LABELS[specialist.agent]}{" "}
+              {modelName(specialist.model) ?? specialist.model}
+            </dd>
+          </div>
+        </dl>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <Button
+          size="sm"
+          variant="secondary"
+          className={PERMISSION_PILL}
+          disabled={busy}
+          onClick={() => onAnswer(false)}
+        >
+          Deny
+        </Button>
+        <Button
+          size="sm"
+          className={PERMISSION_PILL}
+          disabled={busy}
+          onClick={() => onAnswer(true)}
         >
           Allow
         </Button>

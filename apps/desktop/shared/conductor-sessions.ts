@@ -33,6 +33,7 @@ import {
   type ChainStartInput,
   type ChainView,
   type DesktopChainsApi,
+  type PaidSpecialist,
   parseChainId,
   parseChainStart,
   parseExtraRounds,
@@ -52,6 +53,7 @@ import {
   controlInstance,
   controlObject,
   controlRequestId,
+  controlSpecialist,
   controlText,
   LEAD_AGENTS,
   LEAD_CONTEXT_FILES_MAX,
@@ -198,13 +200,15 @@ export interface SessionInputs {
      * The harness instance (one account of Claude Code or Codex) it runs
      * on, by id (FE-197/D7); it must be the agent's. Absent: the agent's
      * default instance. Named without an agent or model, the agent is the
-     * instance's. Allowed with a role, whose agent it must match.
+     * instance's. Allowed with a specialist, whose agent it must match.
      */
     instance?: string;
     /**
-     * One of the conductor's worker roles, by name (FE-179). It fixes the
+     * One of the conductor's specialists (worker roles, FE-179), by name:
+     * `specialist` on input, or `role`, its old name (FE-223). It fixes the
      * agent and model, its effort wins over `effort`, and its instructions
-     * and context files go before the prompt.
+     * and context files go before the prompt. One that asks the user
+     * before starting is not started: the call waits on their Allow.
      */
     role?: string;
     /** The board card it works on: the prompt names it first. */
@@ -273,8 +277,9 @@ export interface SessionInputs {
   "chain.start": ChainStartInput;
   "chain.get": { chainId: string };
   /**
-   * Start the paid step a chain waits on, or give a capped chain
-   * `extraRounds` more (1-3).
+   * Give a capped chain `extraRounds` more (1-3). Never starts a step on a
+   * specialist that asks the user before starting (FE-223): only the user's
+   * Allow does.
    */
   "chain.continue": { chainId: string; extraRounds?: number };
   /** Stop the running step's session; no further step starts. */
@@ -435,6 +440,11 @@ export interface ModelsListing {
    * Absent when there are none to list.
    */
   instances?: Partial<Record<TerminalAgent, string[]>>;
+  /**
+   * The conductor's specialists (FE-223), by name: what each runs on, and
+   * whether it asks the user before starting. Absent when it has none.
+   */
+  specialists?: Record<string, string>;
 }
 
 /**
@@ -465,16 +475,35 @@ export function emptyConductorMemory(): ConductorMemory {
   return { ledger: [], runs: [], notes: "", updatedAt: 0 };
 }
 
+/** `sessions.start`'s answer when the session started. */
+export interface SessionStarted {
+  sessionId: string;
+  title: string;
+  agent: TerminalAgent;
+  model: string;
+  notifyOnComplete: boolean;
+  userAccess: boolean;
+}
+
+/**
+ * `sessions.start`'s answer on a specialist that asks the user before
+ * starting (FE-223): nothing started; it waits on the user's Allow in
+ * Lanework, which the conductor cannot give.
+ */
+export interface SessionAwaitingUser extends PaidSpecialist {
+  status: "awaiting-user";
+  /** The approval's id, as the card answers it. */
+  approvalId: string;
+  title: string;
+  notifyOnComplete: boolean;
+  userAccess: boolean;
+  /** What to do now, for the conductor. */
+  message: string;
+}
+
 /** What each action answers with, under `result`. */
 export interface SessionResults {
-  "sessions.start": {
-    sessionId: string;
-    title: string;
-    agent: TerminalAgent;
-    model: string;
-    notifyOnComplete: boolean;
-    userAccess: boolean;
-  };
+  "sessions.start": SessionStarted | SessionAwaitingUser;
   "sessions.list": { sessions: SessionSummary[] };
   "sessions.read": {
     sessionId: string;
@@ -763,6 +792,7 @@ const SCHEMAS: {
       "model",
       "effort",
       "instance",
+      "specialist",
       "role",
       "taskId",
       "notifyOnComplete",
@@ -788,11 +818,8 @@ const SCHEMAS: {
         out.effort = controlEffort(input.effort, "effort");
       if (input.instance !== undefined)
         out.instance = controlInstance(input.instance);
-      if (input.role !== undefined) {
-        const role = controlText(input.role, "role", ROLE_NAME_MAX);
-        if (/[\r\n]/.test(role)) fail("role must be one line");
-        out.role = role;
-      }
+      const specialist = controlSpecialist(input.specialist, input.role);
+      if (specialist !== undefined) out.role = specialist;
       if (input.taskId !== undefined) {
         if (typeof input.taskId !== "string" || !TASK_ID.test(input.taskId))
           fail('taskId must be a board task id such as "FE-98"');
@@ -1267,7 +1294,7 @@ export const SESSION_HELP: Record<SessionAction, string> = {
                   "agent":"${TERMINAL_AGENTS.join("|")}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",
                   "instance":"<instance id>",
-                  "role":"producer","taskId":"FE-98","notifyOnComplete":true,
+                  "specialist":"producer","taskId":"FE-98","notifyOnComplete":true,
                   "userAccess":false,"summary":"A few words"}
             Conductors only. Start a separate session in this project's
             checkout and submit the prompt as its first turn. It runs on
@@ -1279,14 +1306,18 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             else that agent's default (OpenCode's model is provider/model).
             "instance" (an id from models.list's instances) runs it on that
             account of its agent; left out, the agent's default account.
-            "role" (at most ${ROLE_NAME_MAX} characters) names one of your
-            workers' roles: it sets the agent and model (naming another
-            agent or model is refused) and its effort, if it has one, wins
-            over "effort"; its instructions and context files go before
-            your prompt. "taskId" names the board card it works on. Unless
-            notifyOnComplete is false, Lanework tells you once its turn
-            ends: review it then and report to the user. Returns as soon as
-            the session started, with its sessionId. At most
+            "specialist" (at most ${ROLE_NAME_MAX} characters; "role" is its
+            old name) names one of your specialists: it sets the agent and
+            model (naming another agent or model is refused) and its
+            effort, if it has one, wins over "effort"; its instructions and
+            context files go before your prompt. A specialist that asks the
+            user before starting is not started: the answer has status
+            "awaiting-user" and an approvalId, the user allows or denies it
+            in Lanework (you cannot), and you hear which. "taskId" names the
+            board card it works on. Unless notifyOnComplete is false,
+            Lanework tells you once its turn ends: review it then and
+            report to the user. Returns as soon as the session started,
+            with its sessionId. At most
             ${SESSIONS_RUNNING_MAX} of your sessions may work at once. "summary"
             (at most ${SUMMARY_MAX} characters, optional) is what the user
             reads first: the chat shows the prompt folded under it.`,
@@ -1338,8 +1369,10 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             The models a proposal's tasks may name, grouped by agent
             (OpenCode's by provider: the id is provider/model). A
             conductor with its own workers gets those only, with their
-            tier, and every conductor how each model fared in its runs.
-            Both fields are optional.`,
+            tier, its specialists under "specialists" (start one with
+            sessions.start {"specialist":...}; one that asks the user before
+            starting waits on their Allow), and every conductor how each
+            model fared in its runs. Both fields are optional.`,
   "thread.read": `  thread.read {"session":"1135a96a","after":-1,"limit":10}
             Any conversation Lanework started. Read the turns of your own
             thread: its earlier sessions (after a switch of agent) and the
@@ -1454,10 +1487,64 @@ export function hasConductorStop(summary: ConductorStopSummary): boolean {
   );
 }
 
+// ─── Starts waiting on the user (FE-223) ────────────────────────────────────
+
+/** The IPC channels of the `sessions.start` calls waiting on the user. */
+export const paidStartChannels = {
+  /** A conductor conversation's paid starts, oldest first. */
+  list: "conductors:paid-starts-list",
+  /** The user allows or denies one. Main → renderer: a chain `paid-start` event. */
+  answer: "conductors:paid-starts-answer",
+} as const;
+
+/**
+ * A `sessions.start` on a specialist that asks the user before starting,
+ * waiting on their Allow. Kept in main's memory only: a restart drops it.
+ */
+export interface PaidStartInfo extends PaidSpecialist {
+  approvalId: string;
+  project: string;
+  /** The conductor conversation that asked, where the card stands. */
+  conductorConversation: string;
+  title: string;
+  prompt: string;
+  createdAt: number;
+}
+
+/** What the user's answer did. */
+export interface PaidStartAnswer {
+  approvalId: string;
+  allowed: boolean;
+  /** The session it started; null on a deny. */
+  sessionId: string | null;
+}
+
+/** Paid starts in the renderer (`window.desktop.conductors.paidStarts`). */
+export interface DesktopPaidStartsApi {
+  list: (
+    project: string,
+    conductorConversation: string,
+  ) => Promise<PaidStartInfo[]>;
+  /**
+   * Allow starts the session as `sessions.start` would have; deny drops it.
+   * The conductor hears either way.
+   */
+  answer: (
+    project: string,
+    approvalId: string,
+    allow: boolean,
+  ) => Promise<PaidStartAnswer>;
+}
+
 /** Stop for a conductor in the renderer. `lead` is a lead ref. */
 export interface DesktopConductorsApi {
   stopPreview: (project: string, lead: string) => Promise<ConductorStopPreview>;
   stopAll: (project: string, lead: string) => Promise<ConductorStopSummary>;
   /** A conductor's session chains (FE-180). */
   chains: DesktopChainsApi;
+  /**
+   * Its `sessions.start` calls waiting on the user (FE-223); their events
+   * come through `chains.onEvent`.
+   */
+  paidStarts: DesktopPaidStartsApi;
 }

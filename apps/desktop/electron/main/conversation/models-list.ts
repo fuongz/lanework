@@ -135,5 +135,12 @@ export function modelsListing(options: {
     ];
   }
   if (Object.keys(instances).length) listing.instances = instances;
+  // FE-223: the conductor calls its roles specialists.
+  const specialists: Record<string, string> = {};
+  for (const worker of lead?.workers ?? [])
+    if (worker.role)
+      specialists[worker.role] =
+        `${worker.agent} ${worker.model}${worker.paid ? ", asks the user before starting" : ""}`;
+  if (Object.keys(specialists).length) listing.specialists = specialists;
   return listing;
 }

@@ -61,7 +61,8 @@ export const CONDUCTOR_ALLOWED_TOOLS = [
   "conversation_message",
   // FE-180: a chain only starts the conductor's own sessions, as
   // sessions_start does; its check waits on the user's approval in the app,
-  // and the conductor is told to continue a paid step only with their OK.
+  // and so does a step (or a sessions_start) on a specialist that asks
+  // before starting (FE-223): chain_continue cannot start it.
   "chain_start",
   "chain_get",
   "chain_continue",

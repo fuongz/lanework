@@ -221,7 +221,7 @@ export function opencodeConnectorConfig(
  */
 export function toolPolicyHint(deny: readonly string[]): string | null {
   if (!deny.length) return null;
-  return `These tools are denied to you by the conductor's policy: ${deny.join(", ")}. When you need one, start a session (sessions_start, with a role) to do it.`;
+  return `These tools are denied to you by the conductor's policy: ${deny.join(", ")}. When you need one, start a session (sessions_start, with a specialist) to do it.`;
 }
 
 /**
