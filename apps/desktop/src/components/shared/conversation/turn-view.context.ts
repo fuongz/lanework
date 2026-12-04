@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
 import type { LeadIcon } from "#/../shared/orchestration";
 
 /**
@@ -8,3 +8,9 @@ import type { LeadIcon } from "#/../shared/orchestration";
 export const ConductorNames = createContext<
   ReadonlyMap<string, { name: string; icon: LeadIcon }>
 >(new Map());
+
+/**
+ * The Assistant's chat drawn as a messenger (FE-213): bubbles either side,
+ * the Assistant's mark beside its own. Null everywhere else: the work view.
+ */
+export const MessengerContext = createContext<{ mark: ReactNode } | null>(null);

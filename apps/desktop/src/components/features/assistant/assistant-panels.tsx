@@ -17,7 +17,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ActivityEntry,
   type AttentionItem,
@@ -186,11 +186,30 @@ export function AssistantUpdates({
 export function AssistantAttention({
   project,
   slug,
+  except,
 }: {
   project: string;
   slug: string;
+  /**
+   * The conversation on screen: its own requests are asked by its own
+   * permission card right below, so they are not asked twice.
+   */
+  except?: string;
 }) {
-  const items = useAttention(project);
+  const all = useAttention(project);
+  const items = useMemo(
+    () =>
+      all?.filter(
+        (item) =>
+          !(
+            except &&
+            (item.payload.kind === "permission" ||
+              item.payload.kind === "session_waiting") &&
+            item.payload.conversation === except
+          ),
+      ),
+    [all, except],
+  );
   const error = useAssistantStore(
     (state) => state.errors[`attention:${project}`],
   );

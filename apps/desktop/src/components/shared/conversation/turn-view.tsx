@@ -9,7 +9,14 @@ import {
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { memo, useContext, useId, useMemo, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useContext,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import type {
   AssistantTurn,
   Attachment,
@@ -33,7 +40,10 @@ import {
   FileOpenerContext,
   ImageViewerContext,
 } from "#/components/shared/common/markdown-body.context";
-import { ConductorNames } from "#/components/shared/conversation/turn-view.context";
+import {
+  ConductorNames,
+  MessengerContext,
+} from "#/components/shared/conversation/turn-view.context";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
   Tooltip,
@@ -60,6 +70,7 @@ import { HandoffDivider } from "./turn-view.handoff";
 import { LaunchedSessionCard } from "./turn-view.launched-session";
 import { launchedSessions } from "./turn-view.launched-session.utils";
 import { chatLink, liveChatLink } from "./turn-view.link-chip";
+import { Aside, Bubble, LeftRow, messageParts } from "./turn-view.messenger";
 import { PeerTurnView } from "./turn-view.peer";
 import { ToolPullCard } from "./turn-view.pull-cards";
 import { pullsInCalls } from "./turn-view.pull-cards.utils";
@@ -543,6 +554,7 @@ export function UserBubble({
   summary?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const messenger = useContext(MessengerContext) !== null;
   const folded = !!summary && !open;
   const { quotes, rest } = splitQuotes(text);
   const body = rest.trim();
@@ -558,7 +570,8 @@ export function UserBubble({
           width, never sets it: `contain` keeps its text from widening it. */}
       <div
         className={cn(
-          "flex max-w-[85%] min-w-0 flex-col",
+          "flex min-w-0 flex-col",
+          messenger ? "max-w-[78%]" : "max-w-[85%]",
           pending && "opacity-70",
         )}
       >
@@ -590,7 +603,14 @@ export function UserBubble({
             ))}
           </div>
         )}
-        <div className="bg-muted flex min-w-0 flex-col gap-2 rounded-2xl px-3.5 py-2.5 dark:bg-foreground/[0.07]">
+        <div
+          className={cn(
+            "flex min-w-0 flex-col gap-2",
+            messenger
+              ? "bg-accent-brand text-accent-brand-foreground rounded-[18px] px-3.5 py-2 [&_a]:text-inherit [&_a]:underline"
+              : "bg-muted rounded-2xl px-3.5 py-2.5 dark:bg-foreground/[0.07]",
+          )}
+        >
           {summary && (
             <button
               type="button"
@@ -709,6 +729,117 @@ function AssistantView({
   );
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sourcesId = useId();
+  const messenger = useContext(MessengerContext);
+  const actions = !turn.open && (
+    <AssistantActions
+      text={text}
+      time={clock(turn.endedAt ?? turn.at)}
+      usage={turn.usage}
+      forking={forking}
+      onSave={() => downloadMarkdown(text, fileNameFor(text, "note"))}
+      onFork={handlers.onFork}
+      onReply={handlers.onReply ? () => handlers.onReply?.(text) : undefined}
+      sources={
+        sources.length > 0 ? (
+          <SourcesButton
+            sources={sources}
+            open={sourcesOpen}
+            onToggle={() => setSourcesOpen(!sourcesOpen)}
+            controls={sourcesId}
+          />
+        ) : null
+      }
+    />
+  );
+  if (messenger) {
+    // FE-213: each paragraph a bubble; the tools and cards between them
+    // small, under the bubbles; the mark beside each cluster's last.
+    type Entry =
+      | { kind: "bubble"; key: string; text: string }
+      | { kind: "aside"; key: string; node: ReactNode };
+    const entries: Entry[] = [];
+    blocks.forEach((block, index) => {
+      if (block.type === "text")
+        messageParts(block.text).forEach((part, at) => {
+          entries.push({
+            kind: "bubble",
+            key: `text-${index}-${at}`,
+            text: part,
+          });
+        });
+      else if (block.type === "tools") {
+        const key = block.calls[0]?.id ?? `tools-${index}`;
+        entries.push({
+          kind: "aside",
+          key,
+          node: (
+            <div className="flex min-w-0 flex-col gap-2">
+              <ToolGroup
+                calls={block.calls}
+                running={
+                  turn.open &&
+                  index === lastIndex &&
+                  block.calls.some((call) => call.output === null)
+                }
+                lead={false}
+                kind={handlers.kind ?? "claude"}
+                slug={slug}
+                conversation={conversation}
+              />
+              {launchedSessions(block.calls).map((session) => (
+                <LaunchedSessionCard
+                  key={session.sessionId}
+                  session={session}
+                  slug={slug}
+                />
+              ))}
+              {pullsInCalls(block.calls).map((pull) => (
+                <ToolPullCard
+                  key={`${pull.owner}/${pull.repo}#${pull.number}`}
+                  slug={slug}
+                  pull={pull}
+                />
+              ))}
+            </div>
+          ),
+        });
+      }
+    });
+    return (
+      <div className="group/turn flex min-w-0 flex-col gap-1">
+        {entries.map((entry, at) => {
+          if (entry.kind === "aside")
+            return <Aside key={entry.key}>{entry.node}</Aside>;
+          const place = {
+            first: entries[at - 1]?.kind !== "bubble",
+            last: entries[at + 1]?.kind !== "bubble",
+          };
+          return (
+            <LeftRow
+              key={entry.key}
+              mark={messenger.mark}
+              showMark={place.last}
+            >
+              <Bubble side="left" place={place}>
+                <MarkdownBody
+                  source={entry.text}
+                  link={turn.open ? liveChatLink : chatLink}
+                  variant="chat"
+                  empty=""
+                />
+              </Bubble>
+            </LeftRow>
+          );
+        })}
+        {actions && <Aside>{actions}</Aside>}
+        {!turn.open && sourcesOpen && sources.length > 0 && (
+          <Aside>
+            <SourcesList id={sourcesId} sources={sources} />
+          </Aside>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="group/turn flex min-w-0 flex-col gap-3">
       {blocks.map((block, index) => {
@@ -773,29 +904,7 @@ function AssistantView({
         return null;
       })}
 
-      {!turn.open && (
-        <AssistantActions
-          text={text}
-          time={clock(turn.endedAt ?? turn.at)}
-          usage={turn.usage}
-          forking={forking}
-          onSave={() => downloadMarkdown(text, fileNameFor(text, "note"))}
-          onFork={handlers.onFork}
-          onReply={
-            handlers.onReply ? () => handlers.onReply?.(text) : undefined
-          }
-          sources={
-            sources.length > 0 ? (
-              <SourcesButton
-                sources={sources}
-                open={sourcesOpen}
-                onToggle={() => setSourcesOpen(!sourcesOpen)}
-                controls={sourcesId}
-              />
-            ) : null
-          }
-        />
-      )}
+      {actions}
       {!turn.open && sourcesOpen && sources.length > 0 && (
         <SourcesList id={sourcesId} sources={sources} />
       )}
