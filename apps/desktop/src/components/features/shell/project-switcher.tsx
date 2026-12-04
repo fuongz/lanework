@@ -20,8 +20,6 @@ import { CreateProjectDialog } from "#/components/shared/projects/create-project
 import { ProjectTile } from "#/components/shared/projects/project-tile";
 import { RenameProjectDialog } from "#/components/shared/projects/rename-project-dialog";
 import { SourceFoldersDialog } from "#/components/shared/projects/source-folders-dialog";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
-import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -120,45 +118,21 @@ function groupByNamespace(projects: Project[]): Entry[] {
 }
 
 /**
- * The agents running in a project on this machine, as overlapping marks.
- *
- * Capped at three with the rest counted: a project with five agents going
- * says five, not three and silence.
+ * One small green dot on a row's tile corner when any agent is running in it
+ * on this machine, and nothing when none is. Place it inside a `relative`
+ * wrapper around the tile. It says "something is going on", not
+ * which harness or how many.
  */
-function RunningAgents({ agents }: { agents: RunningAgent[] }) {
+function RunningDot({ agents }: { agents: RunningAgent[] }) {
   if (agents.length === 0) return null;
-  const shown = agents.slice(0, 3);
-  const rest = agents.length - shown.length;
-  const names = agents
-    .map((agent) => TERMINAL_KIND_LABELS[agent.kind])
-    .join(", ");
   return (
-    <span
-      className="ml-auto flex shrink-0 items-center pr-1 pl-2"
-      title={names}
-    >
-      {shown.map((agent) => (
-        <span
-          key={agent.id}
-          className="bg-muted ring-popover -ml-1.5 grid size-5 place-items-center rounded-full ring-2 first:ml-0"
-        >
-          <TerminalKindIcon kind={agent.kind} className="size-3" />
-        </span>
-      ))}
-      {/* The rest counted as one more mark in the stack, not text beside it.
-          `min-w-5` with padding lets "+12" widen into a pill. */}
-      {rest > 0 && (
-        <span
-          aria-hidden="true"
-          className="bg-muted text-muted-foreground ring-popover -ml-1.5 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[10px] font-medium tabular-nums ring-2"
-        >
-          +{rest}
-        </span>
-      )}
-      <span className="sr-only">
-        {`, ${agents.length} ${agents.length === 1 ? "agent" : "agents"} running: ${names}`}
-      </span>
-    </span>
+    <>
+      <span
+        aria-hidden="true"
+        className="bg-tone-emerald ring-popover absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
+      />
+      <span className="sr-only">, agents running</span>
+    </>
   );
 }
 
@@ -355,10 +329,13 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
           />
         }
       >
-        <ProjectTile
-          project={project}
-          className="size-4.5 rounded-[5px] text-[9.5px]"
-        />
+        <span className="relative shrink-0">
+          <ProjectTile
+            project={project}
+            className="size-4.5 rounded-[5px] text-[9.5px]"
+          />
+          <RunningDot agents={runningIn(project)} />
+        </span>
         <span className="truncate">{label}</span>
         {/* Pinned rows lead the list; the mark says why this one is up. */}
         {pinned.has(project.slug) && (
@@ -370,7 +347,6 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
           />
         )}
         {isLocalProject(project) && <LocalBadge className="h-4.5 px-1.5" />}
-        <RunningAgents agents={runningIn(project)} />
       </ContextMenuTrigger>
       {/* The two everyday edits from Settings → Projects,
           without leaving the switcher, and the way to the rest. Rename is addressed by
@@ -640,26 +616,25 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                         // its row and is lit the way that row would be.
                         className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] focus:outline-none ${!expanded && holdsActive ? "bg-foreground/[0.08]" : ""}`}
                       >
-                        <span className="grid size-4.5 shrink-0 place-items-center">
+                        <span className="relative grid size-4.5 shrink-0 place-items-center">
                           <HugeiconsIcon
                             icon={ArrowRight01Icon}
                             className={`text-muted-foreground size-3.25 transition-transform duration-150 motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
                             strokeWidth={2}
                             aria-hidden="true"
                           />
-                        </span>
-                        <span className="truncate">{entry.namespace}</span>
-                        {/* Folded, its projects' agents still show, and the
-                            count closes the row at its right edge: work going
-                            on is not hidden by a fold. */}
-                        {!expanded && (
-                          <span className="ml-auto flex shrink-0 items-center gap-2">
-                            <RunningAgents
+                          {/* Folded, its projects' agents still show on the
+                              chevron: work going on is not hidden by a fold. */}
+                          {!expanded && (
+                            <RunningDot
                               agents={entry.projects.flatMap(runningIn)}
                             />
-                            <span className="text-foreground/75 bg-foreground/[0.08] dark:bg-foreground/[0.12] grid h-4.5 min-w-4.5 place-items-center rounded-full px-1.5 text-[10.5px] leading-none font-medium tabular-nums">
-                              {entry.projects.length}
-                            </span>
+                          )}
+                        </span>
+                        <span className="truncate">{entry.namespace}</span>
+                        {!expanded && (
+                          <span className="text-foreground/75 bg-foreground/[0.08] dark:bg-foreground/[0.12] ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full px-1.5 text-[10.5px] leading-none font-medium tabular-nums">
+                            {entry.projects.length}
                           </span>
                         )}
                       </button>
