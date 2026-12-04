@@ -55,15 +55,16 @@ type Segment = { text: string } | { chip: ChipSpec };
 /**
  * `text` as plain runs and chips.
  *
- * A token is a `/…` at the very start, an `@…` after a space or the start,
- * running to the next space or the end, or an attachment's mark anywhere.
+ * A token is a `/…` at the very start, an `@…` or a `#…` after a space or
+ * the start, running to the next space or the end, or an attachment's mark
+ * anywhere.
  */
 function segment(
   text: string,
   chipFor: (token: string) => ChipSpec | null,
 ): Segment[] {
   const out: Segment[] = [];
-  const token = /\uFFFC[^\uFFFC\s]+\uFFFC|[/@][^\s\uFFFC]+/g;
+  const token = /\uFFFC[^\uFFFC\s]+\uFFFC|[/@#][^\s\uFFFC]+/g;
   let last = 0;
   for (let match = token.exec(text); match; match = token.exec(text)) {
     const at = match.index;

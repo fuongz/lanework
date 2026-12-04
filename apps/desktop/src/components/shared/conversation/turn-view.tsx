@@ -17,6 +17,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useShallow } from "zustand/react/shallow";
 import type {
   AssistantTurn,
   Attachment,
@@ -31,7 +32,6 @@ import {
   splitHandoffText,
   splitSummary,
 } from "#/../shared/conversation";
-
 import {
   LinkedText,
   MarkdownBody,
@@ -63,7 +63,9 @@ import { leadIcon } from "#/lib/orchestration-prompt";
 import { splitQuotes } from "#/lib/quote";
 import { cn } from "#/lib/utils";
 import { answerSources } from "#/lib/web-sources";
+import { useBoard } from "#/stores/board";
 import { AttachmentPreview } from "./composer.attachments";
+import { IssuePill, issueMentions } from "./composer.issues";
 import { useKnown } from "./composer.known";
 import { AssistantActions, UserActions } from "./turn-view.actions";
 import { CompactionDivider } from "./turn-view.compaction";
@@ -470,6 +472,12 @@ function PromptText({
   text: string;
   placement?: Placement;
 }) {
+  const board = useBoard(
+    useShallow((state) => ({
+      slug: state.active?.slug ?? null,
+      view: state.view,
+    })),
+  );
   const found = [
     ...promptTokens(text).map((match) => ({
       at: match.index ?? 0,
@@ -483,6 +491,23 @@ function PromptText({
       length,
       node: <PlacedChip key={`a${at}`} file={file} />,
     })),
+    // A task id the board has, as a pill to its issue (FE-217/D4).
+    ...(board.slug
+      ? outsideCode(text, /(?<![\w-])#?[A-Z][A-Z0-9]*-\d+\b/g).flatMap(
+          (match) =>
+            issueMentions(match[0], board.view).map(({ card }) => ({
+              at: match.index ?? 0,
+              length: match[0].length,
+              node: (
+                <IssuePill
+                  key={`i${match.index}`}
+                  slug={board.slug as string}
+                  card={card}
+                />
+              ),
+            })),
+        )
+      : []),
   ].sort((a, b) => a.at - b.at);
   const parts: { text?: string; node?: React.ReactNode }[] = [];
   let last = 0;

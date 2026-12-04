@@ -75,6 +75,16 @@ import {
   type ChipSpec,
 } from "./composer.editor";
 import { HarnessOffNote } from "./composer.harness-off";
+import {
+  cardOf,
+  IssueIcon,
+  type IssueItem,
+  issueChip,
+  issueItems,
+  issueTrigger,
+  useIssueBoard,
+  withIssues,
+} from "./composer.issues";
 import { known, looked, remember } from "./composer.known";
 import { LimitTab, useUsageLimit } from "./composer.limit";
 import { handoffAgent } from "./composer.limit.utils";
@@ -112,11 +122,14 @@ export interface Unqueued {
   attachments: { name: string; image: boolean; out: OutgoingAttachment }[];
 }
 
-/** What a suggestion list offers: the CLI's, or the app's team leads. */
-type Kind = SuggestionKind | "lead";
+/**
+ * What a suggestion list offers: the CLI's, the app's team leads, or the
+ * board's issues (FE-217).
+ */
+type Kind = SuggestionKind | "lead" | "issue";
 
-/** One row of the list; a team lead's carries the lead. */
-type Item = Suggestion & { lead?: TeamLead };
+/** One row of the list; a team lead's carries the lead, an issue's the issue. */
+type Item = Suggestion & { lead?: TeamLead; issue?: IssueItem };
 
 /**
  * A `/` at a line's start, or an `@` after a space: what the caret is in.
@@ -144,6 +157,8 @@ function trigger(
       query: command[2] ?? "",
       start: caret - (command[2]?.length ?? 0) - 1,
     };
+  const issue = issueTrigger(before, caret);
+  if (issue) return { kind: "issue", ...issue };
   const file = /(^|\s)@([^\s@]*)$/.exec(before);
   if (file)
     return {
@@ -622,6 +637,12 @@ export const Composer = forwardRef<
   useLayoutEffect(() => {
     leadsRef.current = leads;
   });
+  // The board's issues, offered after `#` (FE-217).
+  const issues = useIssueBoard(project);
+  const issuesRef = useRef(issues);
+  useLayoutEffect(() => {
+    issuesRef.current = issues;
+  });
   const field = useRef<ChipEditorHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -680,6 +701,8 @@ export const Composer = forwardRef<
     }
     const lead = leadFor(token);
     if (lead) return leadChip(lead);
+    const card = cardOf(issues, token);
+    if (card) return issueChip(card);
     const item =
       token === ORCHESTRATE.value
         ? onOrchestrate
@@ -696,6 +719,10 @@ export const Composer = forwardRef<
   useEffect(() => {
     if (leads) learned((n) => n + 1);
   }, [leads]);
+  // The board read or changed: drawn again, so `#FE-215` is a chip.
+  useEffect(() => {
+    if (issues) learned((n) => n + 1);
+  }, [issues]);
   // The `/` list read ahead, so the first `/` opens it at once (FE-92).
   useEffect(() => {
     void window.desktop?.conversation
@@ -872,6 +899,18 @@ export const Composer = forwardRef<
     }
     const mine = ++asked.current;
     const kind = found.kind;
+    if (kind === "issue") {
+      const view = issuesRef.current;
+      const items: Item[] = view
+        ? issueItems(view, found.query).map((issue) => ({
+            value: issue.value,
+            detail: issue.title,
+            issue,
+          }))
+        : [];
+      setSuggest(items.length ? { ...found, items, index: 0 } : null);
+      return;
+    }
     if (kind === "lead") {
       // Still being read: the list draws a skeleton until they are.
       const listed = leadsRef.current;
@@ -967,7 +1006,7 @@ export const Composer = forwardRef<
 
   const choose = (item: Item) => {
     if (!suggest) return;
-    if (suggest.kind !== "lead") remember([item]);
+    if (suggest.kind !== "lead" && suggest.kind !== "issue") remember([item]);
     const end = field.current?.selection()?.start ?? text.length;
     const next = `${text.slice(0, suggest.start)}${item.value} ${text.slice(end)}`;
     caret.current = suggest.start + item.value.length + 1;
@@ -1145,7 +1184,7 @@ export const Composer = forwardRef<
     }
     // What is sent names each attachment where its chip is; the draft kept
     // to restore on a failure keeps the chips.
-    const plain = withoutMarks(text, attachments);
+    const plain = withIssues(withoutMarks(text, attachments), issues);
     // A handoff's message goes as typed: `/orchestrate` plans here, on this
     // chat's CLI, never in the session the handoff starts.
     const handing = handingTo !== null;
@@ -1424,7 +1463,9 @@ export const Composer = forwardRef<
                   ? "Commands"
                   : suggest.kind === "lead"
                     ? "Conductors"
-                    : "Files"
+                    : suggest.kind === "issue"
+                      ? "Issues"
+                      : "Files"
               }
               className="bg-popover text-popover-foreground ring-foreground/10 absolute right-0 bottom-full left-0 z-20 mb-1.5 max-h-56 overflow-y-auto rounded-xl p-1 shadow-lg ring-1"
             >
@@ -1432,7 +1473,38 @@ export const Composer = forwardRef<
                 <ListSkeleton label="Reading the conductors" rows={2} />
               )}
               {suggest.items.map((item, index) =>
-                item.lead ? (
+                item.issue ? (
+                  <button
+                    key={item.value}
+                    type="button"
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={index === suggest.index}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => choose(item)}
+                    onPointerEnter={() => setSuggest({ ...suggest, index })}
+                    className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
+                  >
+                    <IssueIcon className="text-muted-foreground size-3.5 shrink-0" />
+                    <span className="text-muted-foreground shrink-0 font-mono text-[12px]">
+                      <Matched
+                        label={item.issue.taskId}
+                        query={suggest.query}
+                      />
+                    </span>
+                    <span className="min-w-0 truncate text-[13px]">
+                      <Matched label={item.issue.title} query={suggest.query} />
+                    </span>
+                    <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 ps-2 text-[11px]">
+                      {item.issue.priority && (
+                        <span className="capitalize">
+                          {item.issue.priority}
+                        </span>
+                      )}
+                      <span>{item.issue.lane}</span>
+                    </span>
+                  </button>
+                ) : item.lead ? (
                   <button
                     key={item.value}
                     type="button"
