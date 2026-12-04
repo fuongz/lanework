@@ -196,13 +196,17 @@ export function parseMarkdown(
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    if (line.startsWith("```")) {
+    // A fence as CommonMark has it: no backtick after the opening run (so
+    // "```code```" on one line is inline code, not a block that swallows
+    // the rest), closed by a run at least as long and nothing else.
+    const fence = /^(`{3,})([^`]*)$/.exec(line);
+    if (fence) {
       flush();
-      const lang = line.slice(3).trim() || null;
+      const lang = fence[2].trim() || null;
+      const close = new RegExp(`^\`{${fence[1].length},}\\s*$`);
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].startsWith("```"))
-        body.push(lines[i++]);
+      while (i < lines.length && !close.test(lines[i])) body.push(lines[i++]);
       blocks.push({ kind: "code", text: body.join("\n"), lang });
       continue;
     }

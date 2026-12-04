@@ -70,8 +70,10 @@ import {
 } from "#/../shared/conversation";
 import {
   type AssistantVoice,
+  addedOn,
   LEAD_REF_PATTERN,
   type LeadIcon,
+  remembersOn,
   type TeamLead,
   TITLE_MAX,
   WORKERS_MAX,
@@ -211,8 +213,15 @@ function contextBlock(
   lead: TeamLead,
   leadAgent: ConversationAgent,
 ): string | null {
-  if (!lead.contextFiles.length) return null;
+  if (!addedOn(lead) || !lead.contextFiles.length) return null;
   return `<context_files>\nRead these project files and folders (relative to the checkout root) once, at the start of the conversation; re-read one only when Lanework or the user says it changed. They are this project's ground truth for you. A worker does not see them: when a task depends on one, name it in that task's prompt.\n${contextLines(lead.contextFiles, leadAgent)}\n</context_files>`;
+}
+
+/** What the user asked the conductor to remember (FE-219); null for none. */
+function userNotesBlock(lead: TeamLead): string | null {
+  const notes = addedOn(lead) ? (lead.notes ?? []) : [];
+  if (!notes.length) return null;
+  return `<user_memory>\nWhat the user asked you to remember about this project. It stands for every answer; keep to it unless they say otherwise.\n${notes.map((note) => `- ${note}`).join("\n")}\n</user_memory>`;
 }
 
 /**
@@ -446,7 +455,11 @@ export function conductorContext(
         : []),
     ]),
   );
-  const files = fingerprint(JSON.stringify(lead.contextFiles));
+  // FE-222: files the user turned off are none, so a change to them is news
+  // to no one.
+  const files = fingerprint(
+    JSON.stringify(addedOn(lead) ? lead.contextFiles : []),
+  );
   return rules.padStart(CONTEXT_PART, "0") + files.padStart(CONTEXT_PART, "0");
 }
 
@@ -491,9 +504,14 @@ function runLine(entry: ConductorRunEntry): string {
  * The conductor's memory of this project as a block (FE-128), or null when
  * it has none: no notes, no session in its ledger and no run.
  */
-function memoryBlock(memory: ConductorMemory | null): string | null {
+function memoryBlock(
+  memory: ConductorMemory | null,
+  remembers: boolean,
+): string | null {
   if (!memory) return null;
-  const notes = memory.notes.trim();
+  // FE-222: notes the user turned off stay out; the ledger and runs are its
+  // working state, not memory, and stay.
+  const notes = remembers ? memory.notes.trim() : "";
   const runs = memory.runs ?? [];
   if (!notes && !memory.ledger.length && !runs.length) return null;
   const parts = [
@@ -641,15 +659,18 @@ function conductorRules(
         ]),
     `<delegation_rules>\nAnswer questions, explanations, reviews and small, tightly coupled changes yourself, directly. When a request is substantial (long-running, made of independent parts, or better split across specialised workers), do not do the work yourself: investigate only as much as planning needs, write one short sentence on what you propose, then one orchestration proposal inside <lanework_proposal>...</lanework_proposal>, and nothing after it. Lanework draws it as a card the user edits and approves; nothing runs before that, so never ask for approval in prose and never start the work yourself. Once it is approved, Lanework tells you how to coordinate the run. Respect the user's wishes about delegating: when they ask you to do something yourself, do it.\n</delegation_rules>`,
     `<sessions>\nWhen the user asks for a separate session, or hands you one self-contained job (an audit, an investigation, a fix in one area), start it as a session instead of doing it here or proposing a run: call the sessions_start tool. Do every session and memory call with the lanework_control MCP tools (sessions_*, memory_*, models_list); all but sessions_answer run without a permission prompt.${leadAgent === "claude" ? " If they are listed by name only, load them with ToolSearch first (e.g. select:mcp__lanework_control__sessions_start)." : ""} Fall back to \`"$${SESSIONS_ENV.cli}" sessions.start\` from your shell (\`--help\` lists every field) only when those tools are truly unavailable${leadAgent === "claude" ? ", not even through ToolSearch" : ""}. Write a short title and a self-contained prompt: the session sees nothing of this conversation. It runs in this checkout on your permission mode. It is private to you: the user reaches it through you, not through their Agents list. The user sees your sessions read-only unless you pass userAccess: true to sessions_start or later call sessions_access. A session without user access waits on you for its permissions: read them with sessions_read and answer with sessions_answer. For "agent", use the one the user names; otherwise leave it out to run on your own; Codex or OpenCode suit a second opinion or a different model family (OpenCode's model is provider/model). To run a session (or a chain step) on another account of its agent, pass "instance" with an id from models_list's instances, chosen by its quota; left out, it runs on the agent's default account. Then say in one line what you started; do not wait for it. Lanework tells you when its turn ends (with notifyOnComplete), and always when it waits on you for a permission: review the result then and report back briefly. sessions_list, sessions_read and sessions_send reach every session you started in this project, including ones from earlier conversations. For a fixed sequence of steps known up front (build, review, fix until a check passes), start a chain with chain_start instead of starting each session yourself. Lanework tells you once when it ends or waits, and you need the user's OK before chain_continue for a paid step or extra rounds. A proposal stays the way for work split into parallel parts.\n</sessions>`,
-    `<memory_rules>\nYour memory of this project persists across your conversations: Lanework keeps a ledger of the sessions you started, and you keep notes. Use the lanework_control tools: memory_read when you need that history; memory_append to add one decision, convention, open thread or next step; memory_write only to rewrite the notes whole (it replaces them, so send everything worth keeping, and keep them short). Only when those tools are truly unavailable does the CLI do the same: \`"$${SESSIONS_ENV.cli}" memory.read|memory.append|memory.write\`, with the JSON passed through \`--input -\` and a quoted heredoc rather than inline \`--json\`.\n</memory_rules>`,
+    remembersOn(lead)
+      ? `<memory_rules>\nYour memory of this project persists across your conversations: Lanework keeps a ledger of the sessions you started, and you keep notes. Use the lanework_control tools: memory_read when you need that history; memory_append to add one decision, convention, open thread or next step; memory_write only to rewrite the notes whole (it replaces them, so send everything worth keeping, and keep them short). Only when those tools are truly unavailable does the CLI do the same: \`"$${SESSIONS_ENV.cli}" memory.read|memory.append|memory.write\`, with the JSON passed through \`--input -\` and a quoted heredoc rather than inline \`--json\`.\n</memory_rules>`
+      : `<memory_rules>\nThe user turned off your notes on this project: do not keep any, as memory_append and memory_write are refused. Lanework still keeps a ledger of the sessions you started; memory_read shows it.\n</memory_rules>`,
     connectorsBlock(connectors),
     rolesBlock(lead),
     toolPolicyBlock(lead),
     `<conversation_rules>\nDelegate reads that return large output (transcripts, logs, reports, whole folders, images) to a session or sub-agent and keep only its summary. When a stretch of work is done and this conversation has grown long, suggest the user run Wrap up and start a fresh conversation.\n</conversation_rules>`,
     // Its context files stand for every answer, not only for a proposal.
     contextBlock(lead, leadAgent),
+    userNotesBlock(lead),
     `<proposal_rules>\n${proposalRules(leadAgent, cwd, lead, false, others).join("\n\n")}\n</proposal_rules>`,
-    memoryBlock(memory),
+    memoryBlock(memory, remembersOn(lead)),
   ].filter((block): block is string => block !== null);
 }
 
@@ -741,7 +762,11 @@ export function conductorTurn(
   else if (now && then && now.rules === then.rules)
     blocks = [
       reminderBlock(lead),
-      filesChangedBlock(lead.contextFiles, previousFiles, leadAgent),
+      filesChangedBlock(
+        addedOn(lead) ? lead.contextFiles : [],
+        previousFiles,
+        leadAgent,
+      ),
     ];
   else {
     blocks = conductorRules(

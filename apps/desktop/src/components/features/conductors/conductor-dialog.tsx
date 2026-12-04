@@ -3,11 +3,8 @@ import {
   DashboardSpeed02Icon,
   McpServerIcon,
   NoteEditIcon,
-  PaintBoardIcon,
   Settings01Icon,
-  SmileIcon,
   SquareLock02Icon,
-  UserCircleIcon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -20,11 +17,16 @@ import type {
   TeamLead,
   TeamLeadInput,
 } from "#/../shared/orchestration";
-import { ConductorContext } from "#/components/shared/conductors/conductor-context";
+import { RailHover } from "#/components/shared/navigation/rail-hover";
 import { AvatarEditor } from "#/components/shared/projects/avatar-dialog";
 import { AvatarFace } from "#/components/shared/projects/project-avatar";
 import { CodeEditor } from "#/components/shared/settings/agent-config-editor";
-import { SettingsPage } from "#/components/shared/settings/settings-page";
+import {
+  SETTINGS_NAV_ACTIVE,
+  SETTINGS_NAV_GROUP,
+  SETTINGS_NAV_ICON,
+  SETTINGS_NAV_ROW,
+} from "#/components/shared/settings/settings-nav.constants";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import {
@@ -32,13 +34,18 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
-import { AssistantProfilePage } from "./assistant-profile-page";
+import { AboutYou } from "./assistant-profile-page";
 import {
-  AssistantAppearancePage,
   AssistantAutonomy,
-  AssistantPersonality,
+  appearanceSections,
+  personalitySections,
 } from "./conductor-assistant";
 import { ConductorConnectors } from "./conductor-connectors";
 import {
@@ -51,15 +58,11 @@ import {
   slugify,
 } from "./conductor-editor";
 import { ConductorMemory } from "./conductor-memory";
+import { ConductorPage, ConductorPageHead } from "./conductor-page";
 import { ConductorRoles, ConductorToolPolicy } from "./conductor-roles";
 
 /** The pages only the project's Assistant has. */
-const ASSISTANT_PAGES = new Set([
-  "personality",
-  "appearance",
-  "about",
-  "autonomy",
-]);
+const ASSISTANT_PAGES = new Set(["autonomy"]);
 
 /**
  * What the dialog opens on: a new conductor, or one to edit or copy; or, for
@@ -82,34 +85,8 @@ const PAGES = [
     label: "General",
     icon: Settings01Icon,
     description: "Who it is, and what it runs on.",
-    sections: ["Identity", "Model"],
-  },
-  {
-    // FE-212: the Assistant's alone, as is Autonomy.
-    key: "personality",
-    group: "Profile",
-    label: "Personality",
-    icon: SmileIcon,
-    description: "How it talks to you.",
-    sections: [],
-  },
-  {
-    // FE-216: the Assistant's alone, as Personality.
-    key: "appearance",
-    group: "Profile",
-    label: "Appearance",
-    icon: PaintBoardIcon,
-    description: "How its chat looks to you.",
-    sections: [],
-  },
-  {
-    // FE-218: what the Assistant remembers of the user, in every project.
-    key: "about",
-    group: "Profile",
-    label: "About you",
-    icon: UserCircleIcon,
-    description: "What it remembers about you.",
-    sections: [],
+    // Personality and Appearance: the Assistant's only (FE-212, FE-216).
+    sections: ["Identity", "Model", "Personality", "Appearance"],
   },
   {
     key: "instructions",
@@ -117,6 +94,16 @@ const PAGES = [
     label: "Instructions",
     icon: NoteEditIcon,
     description: "What it is told before every request.",
+    sections: [],
+  },
+  {
+    // FE-128, FE-219: what it keeps of this project, and what you added; for
+    // the Assistant, first what it remembers about you (FE-218).
+    key: "memory",
+    group: "Profile",
+    label: "Memory",
+    icon: Brain02Icon,
+    description: "What it remembers between conversations.",
     sections: [],
   },
   {
@@ -153,17 +140,6 @@ const PAGES = [
     label: "Roles",
     icon: UserGroupIcon,
     description: "Workers it starts a session with by name.",
-    sections: [],
-  },
-  {
-    // FE-128: the ledger, runs and notes only a saved conductor in a
-    // project has; above them the files it always reads (FE-96), once a
-    // Context page of its own.
-    key: "memory",
-    group: "Work",
-    label: "Memory",
-    icon: Brain02Icon,
-    description: "What it reads and keeps of this project.",
     sections: [],
   },
 ] as const;
@@ -259,16 +235,26 @@ export function ConductorDialog({
       }
     />
   );
+  // Personality, Appearance and Autonomy are the saved Assistant's own.
+  const assistant = mode.kind === "edit" && mode.lead.assistant === true;
   const sections = [
     { title: "Identity", hideTitle: true, content: identity },
     ...editor.sections,
+    ...(assistant
+      ? [
+          ...personalitySections(draft.input.voice, (voice) =>
+            setDraft({ ...draft, input: { ...draft.input, voice } }),
+          ),
+          ...appearanceSections(draft.input.appearance, (appearance) =>
+            setDraft({ ...draft, input: { ...draft.input, appearance } }),
+          ),
+        ]
+      : []),
   ];
   // Memory is per conductor and project (FE-128): a new or copied conductor
   // has none yet, and neither has one outside a project. Its page still
   // shows, for the files it always reads.
   const editing = mode.kind === "edit" && project ? mode.lead : null;
-  // Personality, Appearance and Autonomy are the saved Assistant's own pages.
-  const assistant = mode.kind === "edit" && mode.lead.assistant === true;
   const pages = PAGES.filter((entry) =>
     connectorsOnly
       ? entry.key === "connectors"
@@ -319,67 +305,47 @@ export function ConductorDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[min(760px,88vh)] gap-0 overflow-hidden p-0 sm:max-w-4xl">
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <nav
-          aria-label="Conductor settings"
-          className="bg-sidebar flex w-44 shrink-0 flex-col gap-0.5 border-r p-2.5"
-        >
-          {groupsOf(pages).map(([group, entries]) => (
-            <div key={group} className="flex flex-col gap-0.5 pb-3 last:pb-0">
-              <h3 className="text-muted-foreground flex h-6 items-center px-2 text-[11px] font-medium tracking-wide uppercase">
-                {group}
-              </h3>
-              {entries.map((entry) => (
-                <button
-                  key={entry.key}
-                  type="button"
-                  aria-current={entry.key === page ? "page" : undefined}
-                  onClick={() => setPage(entry.key)}
-                  className={cn(
-                    "hover:bg-foreground/[0.04] flex h-7 items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
-                    entry.key === page && "bg-foreground/[0.06] font-medium",
-                  )}
-                >
-                  <HugeiconsIcon
-                    icon={entry.icon}
-                    className="text-muted-foreground size-3.5 shrink-0"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
+        <RailHover className="bg-sidebar w-48 shrink-0 border-r px-2.5 pb-2.5">
+          <nav aria-label="Conductor settings" className="flex flex-col">
+            {groupsOf(pages).map(([group, entries]) => (
+              <div key={group} className="flex flex-col gap-0.5">
+                <h3 className={SETTINGS_NAV_GROUP}>{group}</h3>
+                {entries.map((entry) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    aria-current={entry.key === page ? "page" : undefined}
+                    onClick={() => setPage(entry.key)}
+                    className={cn(
+                      SETTINGS_NAV_ROW,
+                      "text-left",
+                      entry.key === page && SETTINGS_NAV_ACTIVE,
+                    )}
+                  >
+                    <HugeiconsIcon
+                      icon={entry.icon}
+                      className={SETTINGS_NAV_ICON}
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+        </RailHover>
         <div className="flex min-w-0 flex-1 flex-col">
-          {page === "personality" ? (
-            <AssistantPersonality
-              voice={draft.input.voice}
-              onChange={(voice) =>
-                setDraft({ ...draft, input: { ...draft.input, voice } })
-              }
-            />
-          ) : page === "appearance" ? (
-            <AssistantAppearancePage
-              appearance={draft.input.appearance}
-              onChange={(appearance) =>
-                setDraft({ ...draft, input: { ...draft.input, appearance } })
-              }
-            />
-          ) : page === "about" ? (
-            <AssistantProfilePage slug={slug} onClose={onClose} />
-          ) : page === "autonomy" ? (
+          {page === "autonomy" ? (
             <AssistantAutonomy slug={slug} />
           ) : page === "instructions" ? (
             // A file to write, as Monocode's Soul: the whole pane, markdown,
             // in the code font. ⌘S saves the conductor.
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-baseline gap-2 border-b py-3 pr-12 pl-5">
-                <h2 className="text-sm font-medium">Instructions</h2>
-                <span className="text-muted-foreground truncate text-xs">
-                  Markdown, told to it before every request.
-                </span>
-              </div>
+              <ConductorPageHead
+                title="Instructions"
+                description="Markdown, told to it before every request."
+              />
               <CodeEditor
                 value={draft.input.instructions}
                 onChange={(instructions) =>
@@ -402,18 +368,23 @@ export function ConductorDialog({
             <ConductorMemory
               project={project}
               conductor={editing?.id ?? null}
-              files={
-                <ConductorContext
-                  project={project}
-                  paths={draft.input.contextFiles}
-                  onChange={(contextFiles) =>
-                    setDraft({
-                      ...draft,
-                      input: { ...draft.input, contextFiles },
-                    })
-                  }
-                />
+              about={assistant ? <AboutYou /> : null}
+              files={draft.input.contextFiles}
+              notes={draft.input.notes ?? []}
+              onFiles={(contextFiles) =>
+                setDraft({ ...draft, input: { ...draft.input, contextFiles } })
               }
+              onNotes={(notes) =>
+                setDraft({ ...draft, input: { ...draft.input, notes } })
+              }
+              use={draft.input.memory}
+              onUse={(memory) => {
+                const { memory: _old, ...rest } = draft.input;
+                setDraft({
+                  ...draft,
+                  input: memory ? { ...rest, memory } : rest,
+                });
+              }}
             />
           ) : page === "roles" ? (
             <ConductorRoles
@@ -443,19 +414,13 @@ export function ConductorDialog({
               onChange={updateConnectors}
             />
           ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
-              <SettingsPage
-                title={current.label}
-                description={current.description}
-                sections={sections.filter((section) =>
-                  (current.sections as readonly string[]).includes(
-                    section.title,
-                  ),
-                )}
-                searchable={false}
-                compact
-              />
-            </div>
+            <ConductorPage
+              title={current.label}
+              description={current.description}
+              sections={sections.filter((section) =>
+                (current.sections as readonly string[]).includes(section.title),
+              )}
+            />
           )}
           <footer className="flex items-center justify-end gap-2 border-t px-5 py-2.5">
             <p
@@ -527,32 +492,38 @@ function Identity({
           setOpen(next);
         }}
       >
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Change avatar"
-              title="Change avatar"
-              className="focus-visible:ring-ring/30 rounded-xl transition-opacity outline-none hover:opacity-90 focus-visible:ring-2"
-            />
-          }
-        >
-          {avatar ? (
-            <AvatarFace
-              avatar={avatar}
-              className="size-14 rounded-xl text-xl"
-            />
-          ) : (
-            <span className="bg-foreground/[0.04] border-border grid size-14 place-items-center rounded-xl border">
-              <HugeiconsIcon
-                icon={ICONS[icon]}
-                className="size-6"
-                strokeWidth={1.5}
-                aria-hidden="true"
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <PopoverTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="Change avatar"
+                    className="focus-visible:ring-ring/30 rounded-xl transition-opacity outline-none hover:opacity-90 focus-visible:ring-2"
+                  />
+                }
               />
-            </span>
-          )}
-        </PopoverTrigger>
+            }
+          >
+            {avatar ? (
+              <AvatarFace
+                avatar={avatar}
+                className="size-14 rounded-xl text-xl"
+              />
+            ) : (
+              <span className="bg-foreground/[0.04] border-border grid size-14 place-items-center rounded-xl border">
+                <HugeiconsIcon
+                  icon={ICONS[icon]}
+                  className="size-6"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </span>
+            )}
+          </TooltipTrigger>
+          <TooltipContent>Change avatar</TooltipContent>
+        </Tooltip>
         <PopoverContent className="flex w-[26rem] flex-col gap-4 p-4">
           <AvatarEditor
             key={opened}

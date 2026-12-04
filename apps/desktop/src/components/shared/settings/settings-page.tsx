@@ -118,35 +118,13 @@ export function SettingsPage({
   return (
     <div className={cn("flex flex-col", compact ? "gap-1" : "gap-2.5")}>
       {scope && <div className="mb-5">{scope}</div>}
-      <div className="flex min-w-0 items-center gap-3">
-        <h1
-          className={cn(
-            "min-w-0 flex-1 font-medium tracking-tight",
-            compact ? "text-base" : "text-2xl",
-          )}
-        >
-          {title}
-        </h1>
-        {actions}
-      </div>
-      <p
-        className={cn(
-          "text-muted-foreground leading-relaxed",
-          compact ? "text-xs" : "text-sm",
-        )}
-      >
-        {description}
-      </p>
-      {notice ? (
-        <p
-          className={cn(
-            "text-muted-foreground leading-relaxed",
-            compact ? "text-xs" : "text-[13px]",
-          )}
-        >
-          {notice}
-        </p>
-      ) : null}
+      <SettingsHeading
+        title={title}
+        description={description}
+        notice={notice}
+        actions={actions}
+        compact={compact}
+      />
 
       {visible.length === 0 ? (
         <Empty className="mt-6">
@@ -240,6 +218,59 @@ export function SettingsPage({
         ))
       )}
     </div>
+  );
+}
+
+/**
+ * A settings page's title, its line of prose, and an optional notice and
+ * actions: {@link SettingsPage}'s head, for a page that is not rows (a
+ * dialog's full-pane editor) to wear the same one.
+ */
+export function SettingsHeading({
+  title,
+  description,
+  notice,
+  actions,
+  compact = false,
+}: {
+  title: string;
+  description: string;
+  notice?: ReactNode;
+  actions?: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-3">
+        <h1
+          className={cn(
+            "min-w-0 flex-1 font-medium tracking-tight",
+            compact ? "text-base" : "text-2xl",
+          )}
+        >
+          {title}
+        </h1>
+        {actions}
+      </div>
+      <p
+        className={cn(
+          "text-muted-foreground leading-relaxed",
+          compact ? "text-xs" : "text-sm",
+        )}
+      >
+        {description}
+      </p>
+      {notice ? (
+        <div
+          className={cn(
+            "text-muted-foreground leading-relaxed",
+            compact ? "text-xs" : "text-[13px]",
+          )}
+        >
+          {notice}
+        </div>
+      ) : null}
+    </>
   );
 }
 

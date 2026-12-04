@@ -27,6 +27,7 @@ import {
 } from "#/../shared/orchestration";
 import { ConductorContext } from "#/components/shared/conductors/conductor-context";
 import { ModelMenu } from "#/components/shared/conversation/composer.menus";
+import { SettingsCard } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
 import {
   Empty,
@@ -39,17 +40,13 @@ import {
 import { Input } from "#/components/ui/input";
 import { Switch } from "#/components/ui/switch";
 import { Textarea } from "#/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
-
-/** A page's header, as the Connectors and Instructions pages draw theirs. */
-function PageHeader({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="flex items-baseline gap-2 border-b py-3 pr-12 pl-5">
-      <h2 className="text-sm font-medium">{title}</h2>
-      <span className="text-muted-foreground truncate text-xs">{hint}</span>
-    </div>
-  );
-}
+import { ConductorPage } from "./conductor-page";
 
 /** The first of `New role`, `New role 2`… no role has yet (case-insensitive). */
 function freeRoleName(workers: readonly TeamLeadWorker[]): string {
@@ -135,58 +132,63 @@ export function ConductorRoles({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader
-        title="Roles"
-        hint="Workers it starts a session with by name."
-      />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pt-5 pb-6">
-        {roles.length ? (
-          <>
-            <ul aria-label="Roles" className="flex flex-col rounded-lg border">
-              {roles.map(({ worker, index }) => (
-                <RoleRow
-                  key={index}
-                  project={project}
-                  worker={worker}
-                  open={open === index}
-                  onToggle={() => setOpen(open === index ? null : index)}
-                  onChange={(next) => set(index, next)}
-                  onRemove={() => remove(index)}
-                />
-              ))}
-            </ul>
-            <div className="flex items-center gap-2">
-              {addButton}
-              {full ? (
-                <span className="text-muted-foreground text-xs">
-                  A conductor keeps at most {LEAD_WORKERS_MAX} workers.
-                </span>
-              ) : null}
-            </div>
-          </>
-        ) : (
-          <Empty className="border">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <HugeiconsIcon
-                  icon={UserGroupIcon}
-                  strokeWidth={1.8}
-                  aria-hidden
-                />
-              </EmptyMedia>
-              <EmptyTitle>No roles yet</EmptyTitle>
-              <EmptyDescription>
-                A role is a named worker, like a producer or a critic, with its
-                own model and instructions. The conductor starts a session with
-                one by its name.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>{addButton}</EmptyContent>
-          </Empty>
-        )}
-      </div>
-    </div>
+    <ConductorPage
+      title="Roles"
+      description="Workers it starts a session with by name."
+      actions={roles.length ? addButton : undefined}
+      notice={
+        full
+          ? `A conductor keeps at most ${LEAD_WORKERS_MAX} workers.`
+          : undefined
+      }
+      sections={[
+        {
+          title: "Roles",
+          hideTitle: true,
+          content: roles.length ? (
+            <SettingsCard>
+              <ul
+                aria-label="Roles"
+                className="divide-border flex flex-col divide-y"
+              >
+                {roles.map(({ worker, index }) => (
+                  <RoleRow
+                    key={index}
+                    project={project}
+                    worker={worker}
+                    open={open === index}
+                    onToggle={() => setOpen(open === index ? null : index)}
+                    onChange={(next) => set(index, next)}
+                    onRemove={() => remove(index)}
+                  />
+                ))}
+              </ul>
+            </SettingsCard>
+          ) : (
+            <SettingsCard>
+              <Empty className="py-10">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon
+                      icon={UserGroupIcon}
+                      strokeWidth={1.8}
+                      aria-hidden
+                    />
+                  </EmptyMedia>
+                  <EmptyTitle>No roles yet</EmptyTitle>
+                  <EmptyDescription>
+                    A role is a named worker, like a producer or a critic, with
+                    its own model and instructions. The conductor starts a
+                    session with one by its name.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>{addButton}</EmptyContent>
+              </Empty>
+            </SettingsCard>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -208,23 +210,31 @@ function RoleRow({
   const name = worker.role ?? "";
   const label = name.trim() || "this role";
   return (
-    <li className="flex flex-col border-b last:border-b-0">
-      <div className="flex items-center gap-2 px-2 py-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={open ? `Close ${label}` : `Open ${label}`}
-          title={open ? "Close" : "Instructions and files"}
-          onClick={onToggle}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
-        >
-          <HugeiconsIcon
-            icon={open ? ArrowDown01Icon : ArrowRight01Icon}
-            className="size-3.5"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </button>
+    <li className="flex flex-col">
+      <div className="flex items-center gap-2 px-2.5 py-2">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-label={open ? `Close ${label}` : `Open ${label}`}
+                onClick={onToggle}
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+              className="size-3.5"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </TooltipTrigger>
+          <TooltipContent>
+            {open ? "Close" : "Instructions and files"}
+          </TooltipContent>
+        </Tooltip>
         <input
           aria-label="Role name"
           placeholder="Name it"
@@ -267,20 +277,26 @@ function RoleRow({
             }
           />
         </span>
-        <button
-          type="button"
-          aria-label={`Delete ${label}`}
-          title="Delete"
-          onClick={onRemove}
-          className="text-muted-foreground hover:text-destructive focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
-        >
-          <HugeiconsIcon
-            icon={Delete02Icon}
-            className="size-3.5"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={`Delete ${label}`}
+                onClick={onRemove}
+                className="text-muted-foreground hover:text-destructive focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={Delete02Icon}
+              className="size-3.5"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </TooltipTrigger>
+          <TooltipContent>Delete</TooltipContent>
+        </Tooltip>
       </div>
       {open ? (
         <RoleDetails project={project} worker={worker} onChange={onChange} />
@@ -456,90 +472,107 @@ export function ConductorToolPolicy({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader
-        title="Tool policy"
-        hint="Tools the conductor itself may not use."
-      />
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-5 pb-6">
-        <div className="flex flex-col gap-1.5 text-xs leading-relaxed">
-          <p className="text-muted-foreground">
+    <ConductorPage
+      title="Tool policy"
+      description="Tools the conductor itself may not use."
+      notice={
+        <div className="flex flex-col gap-1.5">
+          <p>
             Each rule is a Claude Code permission rule. For example,{" "}
             <code className="text-foreground font-mono">Read(**/*.png)</code>{" "}
             keeps it from opening images, and{" "}
             <code className="text-foreground font-mono">Bash(ffmpeg:*)</code>{" "}
             from running ffmpeg.
           </p>
-          <p className="text-muted-foreground">
+          <p>
             Its sessions and workers are not limited. The conductor is told to
             start a session with a role for this work instead.
           </p>
         </div>
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            add();
-          }}
-        >
-          <Input
-            aria-label="New deny rule"
-            placeholder="Bash(ffmpeg:*)"
-            value={rule}
-            maxLength={LEAD_TOOL_RULE_MAX}
-            disabled={full}
-            onChange={(event) => setRule(event.target.value)}
-            className="font-mono"
-          />
-          <Button size="sm" variant="outline" type="submit" disabled={!canAdd}>
-            <HugeiconsIcon icon={Add01Icon} strokeWidth={1.5} aria-hidden />
-            Deny
-          </Button>
-        </form>
-        {deny.length ? (
-          <ul
-            aria-label="Deny rules"
-            className="flex flex-col rounded-lg border p-1"
-          >
-            {deny.map((entry, index) => (
-              <li
-                key={entry}
-                className="hover:bg-foreground/[0.03] group flex h-8 items-center gap-2.5 rounded-md px-2"
-              >
-                <span
-                  title={entry}
-                  className="min-w-0 flex-1 truncate font-mono text-xs"
+      }
+      sections={[
+        {
+          title: "Deny rules",
+          content: (
+            <>
+              <SettingsCard>
+                {deny.length ? (
+                  <ul
+                    aria-label="Deny rules"
+                    className="divide-border flex flex-col divide-y"
+                  >
+                    {deny.map((entry, index) => (
+                      <li
+                        key={entry}
+                        className="group flex items-center gap-2.5 px-3.5 py-2"
+                      >
+                        <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                          {entry}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${entry}`}
+                          onClick={() =>
+                            setDeny(deny.filter((_, at) => at !== index))
+                          }
+                          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md opacity-0 transition-opacity outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
+                        >
+                          <HugeiconsIcon
+                            icon={Cancel01Icon}
+                            className="size-3.5"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <Empty className="px-4 py-6">
+                    <EmptyHeader>
+                      <EmptyTitle>No rules yet</EmptyTitle>
+                      <EmptyDescription>
+                        The conductor may use every tool its permissions allow.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+                {/* The add form is the card's last row, as on Memory. */}
+                <form
+                  className="flex items-center gap-2 px-3.5 py-2.5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    add();
+                  }}
                 >
-                  {entry}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${entry}`}
-                  title="Remove"
-                  onClick={() => setDeny(deny.filter((_, at) => at !== index))}
-                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md opacity-0 transition-opacity outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
-                >
-                  <HugeiconsIcon
-                    icon={Cancel01Icon}
-                    className="size-3.5"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
+                  <Input
+                    aria-label="New deny rule"
+                    placeholder="Bash(ffmpeg:*)"
+                    value={rule}
+                    maxLength={LEAD_TOOL_RULE_MAX}
+                    disabled={full}
+                    onChange={(event) => setRule(event.target.value)}
+                    className="flex-1 font-mono"
                   />
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-muted-foreground rounded-lg border border-dashed px-4 py-3 text-xs leading-relaxed">
-            None yet. The conductor may use every tool its permissions allow.
-          </p>
-        )}
-        {full ? (
-          <p className="text-muted-foreground text-xs">
-            A conductor keeps at most {LEAD_TOOL_DENY_MAX} rules.
-          </p>
-        ) : null}
-      </div>
-    </div>
+                  <Button variant="outline" type="submit" disabled={!canAdd}>
+                    <HugeiconsIcon
+                      icon={Add01Icon}
+                      strokeWidth={1.5}
+                      aria-hidden
+                    />
+                    Deny
+                  </Button>
+                </form>
+              </SettingsCard>
+              {full ? (
+                <p className="text-muted-foreground text-xs">
+                  A conductor keeps at most {LEAD_TOOL_DENY_MAX} rules.
+                </p>
+              ) : null}
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }

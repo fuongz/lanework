@@ -1,7 +1,13 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
+import { RailHover } from "#/components/shared/navigation/rail-hover";
+import {
+  SETTINGS_NAV_ACTIVE,
+  SETTINGS_NAV_GROUP,
+  SETTINGS_NAV_ICON,
+  SETTINGS_NAV_ROW,
+} from "#/components/shared/settings/settings-nav.constants";
 import {
   Empty,
   EmptyDescription,
@@ -51,7 +57,7 @@ export function SettingsNav() {
       <nav aria-label="Settings sections" className="flex flex-col pt-1 pb-4">
         {groups.map((group) => (
           <div key={group.label} className="flex flex-col gap-0.5">
-            <div className="text-muted-foreground flex min-w-0 items-center gap-2 px-2 pt-4 pb-1 text-[11px] font-medium tracking-wide uppercase">
+            <div className={SETTINGS_NAV_GROUP}>
               <span className="shrink-0">{group.label}</span>
             </div>
             {group.items.map((item) => (
@@ -62,11 +68,7 @@ export function SettingsNav() {
               >
                 <HugeiconsIcon
                   icon={item.icon}
-                  // The open section needs a cue beyond a faint background.
-                  // Colour costs nothing. A heavier label would want a 2px
-                  // stroke here, and the icon set takes stroke as a prop, not
-                  // a class.
-                  className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 transition-colors duration-150 ease-out"
+                  className={SETTINGS_NAV_ICON}
                   strokeWidth={1.5}
                 />
                 {item.label}
@@ -79,8 +81,11 @@ export function SettingsNav() {
   );
 }
 
-const ROW = `${RAIL_ROW} group relative flex h-[30px] items-center gap-2.5 rounded-md px-2 text-[13px] transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]`;
-const ACTIVE = { className: "bg-rail-active", "aria-current": "page" as const };
+const ROW = SETTINGS_NAV_ROW;
+const ACTIVE = {
+  className: SETTINGS_NAV_ACTIVE,
+  "aria-current": "page" as const,
+};
 
 /** A nav row; Projects goes to `project`'s own page when there is one. */
 function NavLink({

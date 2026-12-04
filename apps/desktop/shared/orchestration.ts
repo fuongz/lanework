@@ -1512,6 +1512,61 @@ export const LEAD_CHECKS_MAX = 8;
 export const LEAD_CHECK_MAX = 300;
 /** The most context files one conductor may list (FE-96). */
 export const LEAD_CONTEXT_FILES_MAX = 20;
+/** The most texts a user adds to a conductor's memory (FE-219). */
+export const LEAD_NOTES_MAX = 30;
+/** The longest one of them, in characters. */
+export const LEAD_NOTE_MAX = 500;
+
+/** A lead's `notes`: trimmed, non-empty, distinct, within the limits. */
+function leadNotes(value: unknown): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > LEAD_NOTES_MAX)
+    fail(`notes must list at most ${LEAD_NOTES_MAX} texts`);
+  const out: string[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (typeof entry !== "string") fail(`Note ${index + 1} must be a string`);
+    const text = entry.trim();
+    if (text.length > LEAD_NOTE_MAX)
+      fail(`Note ${index + 1} is longer than ${LEAD_NOTE_MAX} characters`);
+    if (text && !out.includes(text)) out.push(text);
+  }
+  return out;
+}
+
+/**
+ * Which parts of its memory a conductor uses (FE-222): its own notes on the
+ * project (`remembers`) and what the user added (`added`, the texts and
+ * context files). Absent or true: on. Only an off part is kept.
+ */
+export interface LeadMemory {
+  remembers?: false;
+  added?: false;
+}
+
+/** A lead's `memory`: the parts turned off, or null for all on. */
+function leadMemory(value: unknown): LeadMemory | null {
+  if (value == null) return null;
+  if (typeof value !== "object" || Array.isArray(value))
+    fail("memory must be an object");
+  const out: LeadMemory = {};
+  for (const [key, on] of Object.entries(value)) {
+    if (key !== "remembers" && key !== "added")
+      fail(`memory has no "${key}"; it takes remembers and added`);
+    if (typeof on !== "boolean") fail(`memory.${key} must be true or false`);
+    if (!on) out[key] = false;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** Whether `lead` uses its own notes on the project (FE-222). */
+export function remembersOn(lead: Pick<TeamLead, "memory">): boolean {
+  return lead.memory?.remembers !== false;
+}
+
+/** Whether `lead` uses what the user added: texts and files (FE-222). */
+export function addedOn(lead: Pick<TeamLead, "memory">): boolean {
+  return lead.memory?.added !== false;
+}
 /** The longest one context file's path may be. */
 export const LEAD_CONTEXT_PATH_MAX = 1024;
 /** The most connector names one conductor may disable (FE-166). */
@@ -1614,6 +1669,13 @@ export interface TeamLead {
    * the paths travel; it reads them itself, so it always sees the latest.
    */
   contextFiles: string[];
+  /**
+   * What the user asked it to remember about this project (FE-219): short
+   * texts, sent with its rules. Absent or empty: none.
+   */
+  notes?: string[];
+  /** The parts of its memory turned off (FE-222); absent: all on. */
+  memory?: LeadMemory;
   /**
    * 0-{@link LEAD_WORKERS_MAX} distinct agent/model pairs. None (FE-95): it
    * picks from every model the app offers, as a run without a lead does, and
@@ -2036,6 +2098,8 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "instance",
       "instructions",
       "contextFiles",
+      "notes",
+      "memory",
       "workers",
       "maxWorkers",
       "checks",
@@ -2122,6 +2186,14 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
     ...(typeof input.instance === "string" ? { instance: input.instance } : {}),
     instructions: input.instructions.trim(),
     contextFiles: leadContextFiles(input.contextFiles),
+    ...(() => {
+      const notes = leadNotes(input.notes);
+      return notes.length ? { notes } : {};
+    })(),
+    ...(() => {
+      const memory = leadMemory(input.memory);
+      return memory ? { memory } : {};
+    })(),
     workers: leadWorkers(input.workers),
     maxWorkers: input.maxWorkers as number,
     checks: [

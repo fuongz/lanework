@@ -26,10 +26,9 @@ import {
   MessengerDay,
 } from "#/components/shared/conversation/turn-view.messenger";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
-import {
-  SettingsPage,
-  type SettingsRowSpec,
-  type SettingsSectionSpec,
+import type {
+  SettingsRowSpec,
+  SettingsSectionSpec,
 } from "#/components/shared/settings/settings-page";
 import {
   Select,
@@ -50,6 +49,7 @@ import {
 } from "#/lib/assistant-appearance";
 import { cn } from "#/lib/utils";
 import { useAssistantPolicy, useAssistantStore } from "#/stores/assistant";
+import { ConductorPage } from "./conductor-page";
 
 const LOCKED_HINT = "Lanework always asks you first. This can't be changed.";
 
@@ -59,60 +59,49 @@ const isLevel = (value: unknown): value is AssistantLevel =>
 const isVoice = (value: unknown): value is AssistantVoice =>
   ASSISTANT_VOICES.includes(value as AssistantVoice);
 
-/** How it talks: one voice, kept on the Assistant when the dialog saves. */
-export function AssistantPersonality({
-  voice,
-  onChange,
-}: {
-  voice: AssistantVoice | undefined;
-  onChange: (voice: AssistantVoice) => void;
-}) {
+/**
+ * How it talks to you (FE-212), as a section of its General page: the voice
+ * it is told to use.
+ */
+export function personalitySections(
+  voice: AssistantVoice | undefined,
+  onChange: (voice: AssistantVoice) => void,
+): SettingsSectionSpec[] {
   const current = voice ?? DEFAULT_ASSISTANT_VOICE;
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
-      <SettingsPage
-        title="Personality"
-        description="How it talks to you."
-        searchable={false}
-        compact
-        sections={[
-          {
-            title: "Voice",
-            hideTitle: true,
-            rows: [
-              {
-                label: "Voice",
-                description: ASSISTANT_VOICE_COPY[current].description,
-                control: (
-                  <Select
-                    value={current}
-                    onValueChange={(next) => {
-                      if (isVoice(next)) onChange(next);
-                    }}
-                  >
-                    <SelectTrigger aria-label="Voice">
-                      <SelectValue>
-                        {(picked: AssistantVoice) =>
-                          ASSISTANT_VOICE_COPY[picked].label
-                        }
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {ASSISTANT_VOICES.map((entry) => (
-                        <SelectItem key={entry} value={entry}>
-                          {ASSISTANT_VOICE_COPY[entry].label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ),
-              },
-            ],
-          },
-        ]}
-      />
-    </div>
-  );
+  return [
+    {
+      title: "Personality",
+      rows: [
+        {
+          label: "Voice",
+          description: ASSISTANT_VOICE_COPY[current].description,
+          control: (
+            <Select
+              value={current}
+              onValueChange={(next) => {
+                if (isVoice(next)) onChange(next);
+              }}
+            >
+              <SelectTrigger aria-label="Voice">
+                <SelectValue>
+                  {(picked: AssistantVoice) =>
+                    ASSISTANT_VOICE_COPY[picked].label
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {ASSISTANT_VOICES.map((entry) => (
+                  <SelectItem key={entry} value={entry}>
+                    {ASSISTANT_VOICE_COPY[entry].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ),
+        },
+      ],
+    },
+  ];
 }
 
 /** One row's level menu; a locked row shows its level, fixed, and why. */
@@ -232,15 +221,11 @@ export function AssistantAutonomy({ slug }: { slug: string }) {
     });
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
-      <SettingsPage
-        title="Autonomy"
-        description="What it may do on its own. Saved as you pick."
-        searchable={false}
-        compact
-        sections={sections}
-      />
-    </div>
+    <ConductorPage
+      title="Autonomy"
+      description="What it may do on its own. Saved as you pick."
+      sections={sections}
+    />
   );
 }
 
@@ -313,65 +298,43 @@ function AppearancePreview({ look }: { look: AssistantAppearanceValue }) {
 }
 
 /**
- * How its chat looks (FE-216), as Signal's chat colour: a preview and the
- * colour of the user's bubbles. Kept on the Assistant when the dialog saves.
+ * How its chat looks (FE-216), as a section of its General page: a preview
+ * and the colour of the user's bubbles, as Signal's chat colour.
  */
-export function AssistantAppearancePage({
-  appearance,
-  onChange,
-}: {
-  appearance: AssistantAppearanceValue | undefined;
-  onChange: (appearance: AssistantAppearanceValue) => void;
-}) {
+export function appearanceSections(
+  appearance: AssistantAppearanceValue | undefined,
+  onChange: (appearance: AssistantAppearanceValue) => void,
+): SettingsSectionSpec[] {
   const look = appearanceOf(appearance);
-  const set = (part: Partial<AssistantAppearanceValue>) =>
-    onChange({ ...look, ...part });
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
-      <SettingsPage
-        title="Appearance"
-        description="How its chat looks to you."
-        searchable={false}
-        compact
-        sections={[
-          {
-            title: "Preview",
-            hideTitle: true,
-            rows: [
-              {
-                label: "Preview",
-                preview: <AppearancePreview look={look} />,
-              },
-            ],
-          },
-          {
-            title: "Chat color",
-            hideTitle: true,
-            rows: [
-              {
-                label: "Chat color",
-                description: "Your messages. Its own stay neutral.",
-                preview: (
-                  <fieldset
-                    aria-label="Chat color"
-                    className="m-0 flex min-w-0 flex-wrap gap-2.5 border-0 p-0 pt-1"
-                  >
-                    {ASSISTANT_BUBBLES.map((bubble) => (
-                      <Swatch
-                        key={bubble}
-                        label={BUBBLE_COLOURS[bubble].label}
-                        background={BUBBLE_COLOURS[bubble].background}
-                        picked={look.bubble === bubble}
-                        onPick={() => set({ bubble })}
-                      />
-                    ))}
-                  </fieldset>
-                ),
-              },
-            ],
-          },
-        ]}
-      />
-    </div>
-  );
+  return [
+    {
+      title: "Appearance",
+      rows: [
+        {
+          label: "Preview",
+          preview: <AppearancePreview look={look} />,
+        },
+        {
+          label: "Chat color",
+          description: "Your messages. Its own stay neutral.",
+          preview: (
+            <fieldset
+              aria-label="Chat color"
+              className="m-0 flex min-w-0 flex-wrap gap-2.5 border-0 p-0 pt-1"
+            >
+              {ASSISTANT_BUBBLES.map((bubble) => (
+                <Swatch
+                  key={bubble}
+                  label={BUBBLE_COLOURS[bubble].label}
+                  background={BUBBLE_COLOURS[bubble].background}
+                  picked={look.bubble === bubble}
+                  onPick={() => onChange({ ...look, bubble })}
+                />
+              ))}
+            </fieldset>
+          ),
+        },
+      ],
+    },
+  ];
 }

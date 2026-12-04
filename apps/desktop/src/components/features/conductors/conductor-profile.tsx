@@ -105,7 +105,6 @@ export function ConductorProfile({
   const share =
     context && windowSize ? Math.min(1, context.tokens / windowSize) : null;
   const working = /work|think|run/i.test(status);
-  const files = lead.contextFiles.length;
   // What it runs on and with, one line each: the composer's own faces.
   const details: [string, ReactNode][] = [
     [
@@ -123,10 +122,6 @@ export function ConductorProfile({
         <PermissionIcon permission={permission} className="size-3.5" />
         <span className="truncate">{PERMISSION_COPY[permission].label}</span>
       </span>,
-    ],
-    [
-      "Context files",
-      files > 0 ? `${files} ${files === 1 ? "file" : "files"}` : "None",
     ],
   ];
   const settingsLabel = isAssistantLead(lead)

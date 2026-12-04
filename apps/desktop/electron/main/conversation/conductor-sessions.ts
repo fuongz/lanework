@@ -101,6 +101,7 @@ import {
   ControlInputError,
   LEAD_REF_PATTERN,
   type RunInstance,
+  remembersOn,
   type TeamLead,
   type TeamLeadInput,
   type TeamLeadWorker,
@@ -863,6 +864,24 @@ export class ConductorSessions {
         notesLength: written.profileLength,
         updatedAt: written.updatedAt,
       };
+    }
+    // FE-222: notes the user turned off are neither kept nor read back; the
+    // ledger and runs stay.
+    if (memory) {
+      const lead = await this.deps
+        .leadOf?.(conductor.project, conductor.id)
+        .catch(() => null);
+      if (lead && !remembersOn(lead)) {
+        if (call.action !== "memory.read")
+          refuse(
+            "The user turned off your notes on this project: nothing was kept. Keep what matters in this conversation.",
+          );
+        const read = await this.deps.memory.read(
+          conductor.project,
+          conductor.id,
+        );
+        return { ...read, notes: "" };
+      }
     }
     switch (call.action) {
       case "sessions.start":

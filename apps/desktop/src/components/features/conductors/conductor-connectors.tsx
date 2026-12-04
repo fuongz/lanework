@@ -48,6 +48,7 @@ import type {
 import { AGENT_LABELS } from "#/../shared/conversation";
 import type { TeamLeadInput } from "#/../shared/orchestration";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
+import { SettingsCard } from "#/components/shared/settings/settings-page";
 import { Alert, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
@@ -57,6 +58,11 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "#/components/ui/input-group";
 import { Switch } from "#/components/ui/switch";
 import {
   type ConnectorRow,
@@ -68,6 +74,7 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
+import { ConductorPage } from "./conductor-page";
 
 /** The page's tabs, each a set of sources, in the order drawn. */
 const TABS = [
@@ -170,7 +177,7 @@ const ConnectorLine = memo(function ConnectorLine({
   return (
     <li
       className={cn(
-        "flex items-center gap-4 py-3.5",
+        "flex items-center gap-4 px-3.5 py-3",
         unavailable && "opacity-60",
       )}
     >
@@ -316,166 +323,178 @@ export function ConductorConnectors({
     inventory !== null && tabs.every((tab) => tab.rows.length === 0);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b py-3 pr-12 pl-5">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="text-sm font-medium">Connectors</h2>
-          <span className="text-muted-foreground truncate text-xs">
-            What {AGENT_LABELS[agent]} can reach from this project. Off means
-            this conductor is told not to use it.
-          </span>
-        </div>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-5 pb-6">
-        {/* Tabs with their counts, and the search. */}
-        <div className="flex shrink-0 items-center gap-3">
-          <div
-            role="tablist"
-            aria-label="Kinds of connector"
-            className="flex gap-1"
-          >
-            {tabs.map((tab) => {
-              const selected = tab.key === active.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  disabled={tab.rows.length === 0}
-                  onClick={() => setPicked(tab.key)}
-                  className={cn(
-                    "flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors disabled:opacity-40",
-                    selected
-                      ? "bg-foreground/[0.06] text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
+    <ConductorPage
+      title="Connectors"
+      description={`What ${AGENT_LABELS[agent]} can reach from this project. Off means this conductor is told not to use it.`}
+      sections={[
+        {
+          title: "Connectors",
+          hideTitle: true,
+          content: (
+            <div className="flex flex-col gap-4">
+              {/* Tabs with their counts, and the search. */}
+              <div className="flex shrink-0 items-center gap-3">
+                <div
+                  role="tablist"
+                  aria-label="Kinds of connector"
+                  className="flex gap-1"
                 >
-                  {tab.label}
-                  <span className="tabular-nums opacity-70">
-                    {tab.rows.length}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <label className="focus-within:border-ring ml-auto flex h-8 w-56 min-w-0 items-center gap-2 rounded-lg border px-2.5">
-            <HugeiconsIcon
-              icon={Search01Icon}
-              className="text-muted-foreground size-4 shrink-0"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search connectors"
-              aria-label="Search connectors"
-              className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
-            />
-          </label>
-        </div>
-        {/* This tab's tally, every one of it at once, and the account scan. */}
-        <div className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs">
-          <span className="min-w-0 flex-1 truncate" aria-live="polite">
-            {inventory && !empty
-              ? `${onCount} of ${active.rows.length} on`
-              : null}
-            {stamp && (
-              <span className={inventory && !empty ? "ml-3" : undefined}>
-                {stamp}
-              </span>
-            )}
-          </span>
-          {changeable.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                toggleMany(
-                  changeable.map((row) => row.connector.name),
-                  !anyOn,
-                )
-              }
-              className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[12px]"
-            >
-              {anyOn ? "Disable all" : "Enable all"}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={refreshing || !inventory}
-            onClick={() => void refresh()}
-            className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[12px]"
-          >
-            <HugeiconsIcon
-              icon={refreshing ? Loading03Icon : Refresh01Icon}
-              strokeWidth={1.8}
-              data-icon="inline-start"
-              aria-hidden="true"
-              className={
-                refreshing
-                  ? "animate-spin motion-reduce:animate-none"
-                  : undefined
-              }
-            />
-            {refreshing ? "Scanning" : "Refresh"}
-          </Button>
-        </div>
-        {error && (
-          <p role="alert" className="text-destructive text-xs">
-            {error}
-          </p>
-        )}
-        {inventory?.error && (
-          <Alert>
-            <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
-            <AlertDescription>{inventory.error}</AlertDescription>
-          </Alert>
-        )}
-        {!inventory && !error && (
-          <ListSkeleton
-            label="Reading the connectors"
-            rows={5}
-            className="px-0"
-          />
-        )}
-        {inventory &&
-          (empty || rows.length === 0 ? (
-            <Empty className="py-10">
-              <EmptyHeader>
-                {!q && (
-                  <EmptyMedia variant="icon">
-                    <HugeiconsIcon icon={McpServerIcon} strokeWidth={1.8} />
-                  </EmptyMedia>
+                  {/* A kind with nothing in it is not offered at all. */}
+                  {tabs
+                    .filter((tab) => tab.rows.length > 0)
+                    .map((tab) => {
+                      const selected = tab.key === active.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => setPicked(tab.key)}
+                          className={cn(
+                            "flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors",
+                            selected
+                              ? "bg-foreground/[0.06] text-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {tab.label}
+                          <span className="tabular-nums opacity-70">
+                            {tab.rows.length}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+                <InputGroup className="ml-auto w-56">
+                  <InputGroupAddon>
+                    <HugeiconsIcon
+                      icon={Search01Icon}
+                      className="size-3.5"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search connectors"
+                    aria-label="Search connectors"
+                    className="text-xs"
+                  />
+                </InputGroup>
+              </div>
+              {/* This tab's tally, every one of it at once, and the account scan. */}
+              <div className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs">
+                <span className="min-w-0 flex-1 truncate" aria-live="polite">
+                  {inventory && !empty
+                    ? `${onCount} of ${active.rows.length} on`
+                    : null}
+                  {stamp && (
+                    <span className={inventory && !empty ? "ml-3" : undefined}>
+                      {stamp}
+                    </span>
+                  )}
+                </span>
+                {changeable.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      toggleMany(
+                        changeable.map((row) => row.connector.name),
+                        !anyOn,
+                      )
+                    }
+                    className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[12px]"
+                  >
+                    {anyOn ? "Disable all" : "Enable all"}
+                  </Button>
                 )}
-                <EmptyTitle>
-                  {q ? "No matches" : "No connectors found"}
-                </EmptyTitle>
-                <EmptyDescription>
-                  {q
-                    ? `No connector matches “${query.trim()}”.`
-                    : `${AGENT_LABELS[agent]} has no MCP servers for this project. Add one in its own config, then Refresh.`}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <ul
-              role="tabpanel"
-              aria-label={active.label}
-              className="divide-border shrink-0 divide-y"
-            >
-              {rows.map((row) => (
-                <ConnectorLine
-                  key={`${row.connector.source}:${row.connector.name}`}
-                  row={row}
-                  onToggle={toggle}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={refreshing || !inventory}
+                  onClick={() => void refresh()}
+                  className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[12px]"
+                >
+                  <HugeiconsIcon
+                    icon={refreshing ? Loading03Icon : Refresh01Icon}
+                    strokeWidth={1.8}
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                    className={
+                      refreshing
+                        ? "animate-spin motion-reduce:animate-none"
+                        : undefined
+                    }
+                  />
+                  {refreshing ? "Scanning" : "Refresh"}
+                </Button>
+              </div>
+              {error && (
+                <p role="alert" className="text-destructive text-xs">
+                  {error}
+                </p>
+              )}
+              {inventory?.error && (
+                <Alert>
+                  <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+                  <AlertDescription>{inventory.error}</AlertDescription>
+                </Alert>
+              )}
+              {!inventory && !error && (
+                <ListSkeleton
+                  label="Reading the connectors"
+                  rows={5}
+                  className="px-0"
                 />
-              ))}
-            </ul>
-          ))}
-      </div>
-    </div>
+              )}
+              {inventory &&
+                (empty || rows.length === 0 ? (
+                  <SettingsCard>
+                    <Empty className="py-10">
+                      <EmptyHeader>
+                        {!q && (
+                          <EmptyMedia variant="icon">
+                            <HugeiconsIcon
+                              icon={McpServerIcon}
+                              strokeWidth={1.8}
+                            />
+                          </EmptyMedia>
+                        )}
+                        <EmptyTitle>
+                          {q ? "No matches" : "No connectors found"}
+                        </EmptyTitle>
+                        <EmptyDescription>
+                          {q
+                            ? `No connector matches “${query.trim()}”.`
+                            : `${AGENT_LABELS[agent]} has no MCP servers for this project. Add one in its own config, then Refresh.`}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  </SettingsCard>
+                ) : (
+                  <SettingsCard>
+                    <ul
+                      role="tabpanel"
+                      aria-label={active.label}
+                      className="divide-border flex flex-col divide-y"
+                    >
+                      {rows.map((row) => (
+                        <ConnectorLine
+                          key={`${row.connector.source}:${row.connector.name}`}
+                          row={row}
+                          onToggle={toggle}
+                        />
+                      ))}
+                    </ul>
+                  </SettingsCard>
+                ))}
+            </div>
+          ),
+        },
+      ]}
+    />
   );
 }

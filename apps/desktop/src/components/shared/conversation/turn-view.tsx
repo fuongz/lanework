@@ -260,7 +260,7 @@ function PromptToken({ token }: { token: string }) {
  * closes) and inline code spans. A `@` or `/` in there is code, not a token.
  */
 const PROMPT_CODE =
-  /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))|`[^`\n]+`/gm;
+  /^ {0,3}(`{3,})[^`\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))|^ {0,3}(~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[ \t]*$|(?![\s\S]))|`[^`\n]+`/gm;
 
 /** `pattern`'s matches in a prompt, without the ones inside its code. */
 function outsideCode(text: string, pattern: RegExp): RegExpExecArray[] {

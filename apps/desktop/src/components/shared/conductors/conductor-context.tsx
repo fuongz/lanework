@@ -18,7 +18,9 @@ import {
 } from "#/../shared/orchestration";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { TextSkeleton } from "#/components/shared/loading/skeletons";
+import { SettingsCard } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader } from "#/components/ui/empty";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
 
@@ -28,7 +30,7 @@ const KIND_ICONS = {
 } as const;
 
 /** What each path is in the checkout now, by path; absent while it is read. */
-function useContextKinds(
+export function useContextKinds(
   project: string,
   paths: readonly string[],
 ): Map<string, ContextEntry["kind"]> {
@@ -127,75 +129,82 @@ export function ConductorContext({
         </Button>
       </div>
       {paths.length ? (
-        <ul aria-label={title} className="flex flex-col rounded-lg border p-1">
-          {paths.map((path) => {
-            const kind = kinds.get(path);
-            return (
-              <li
-                key={path}
-                className="hover:bg-foreground/[0.03] group flex h-8 items-center gap-2.5 rounded-md px-2"
-              >
-                {kind ? (
-                  kind === "file" ? (
-                    <FileTypeIcon path={path} className="size-3.5 shrink-0" />
+        <SettingsCard>
+          <ul
+            aria-label={title}
+            className="divide-border flex flex-col divide-y"
+          >
+            {paths.map((path) => {
+              const kind = kinds.get(path);
+              return (
+                <li
+                  key={path}
+                  className="group flex min-h-9 items-center gap-2.5 px-3 py-1.5"
+                >
+                  {kind ? (
+                    kind === "file" ? (
+                      <FileTypeIcon path={path} className="size-3.5 shrink-0" />
+                    ) : (
+                      <HugeiconsIcon
+                        icon={KIND_ICONS[kind]}
+                        className={cn(
+                          "size-3.5 shrink-0",
+                          kind === "missing"
+                            ? "text-destructive"
+                            : "text-muted-foreground",
+                        )}
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                    )
                   ) : (
+                    <TextSkeleton
+                      label={`Checking ${path}`}
+                      className="size-3.5 shrink-0 rounded"
+                    />
+                  )}
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]",
+                      kind === "missing" && "text-muted-foreground",
+                    )}
+                  >
+                    {path}
+                    {kind === "folder" ? "/" : ""}
+                  </span>
+                  {kind === "missing" ? (
+                    <span className="text-destructive shrink-0 text-xs">
+                      Not found
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${path}`}
+                    onClick={() =>
+                      onChange(paths.filter((entry) => entry !== path))
+                    }
+                    className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md opacity-0 transition-opacity outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
+                  >
                     <HugeiconsIcon
-                      icon={KIND_ICONS[kind]}
-                      className={cn(
-                        "size-3.5 shrink-0",
-                        kind === "missing"
-                          ? "text-destructive"
-                          : "text-muted-foreground",
-                      )}
+                      icon={Cancel01Icon}
+                      className="size-3.5"
                       strokeWidth={1.5}
                       aria-hidden="true"
                     />
-                  )
-                ) : (
-                  <TextSkeleton
-                    label={`Checking ${path}`}
-                    className="size-3.5 shrink-0 rounded"
-                  />
-                )}
-                <span
-                  title={path}
-                  className={cn(
-                    "min-w-0 flex-1 truncate font-mono text-xs",
-                    kind === "missing" && "text-muted-foreground",
-                  )}
-                >
-                  {path}
-                  {kind === "folder" ? "/" : ""}
-                </span>
-                {kind === "missing" ? (
-                  <span className="text-destructive shrink-0 text-xs">
-                    Not found
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  aria-label={`Remove ${path}`}
-                  title="Remove"
-                  onClick={() =>
-                    onChange(paths.filter((entry) => entry !== path))
-                  }
-                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md opacity-0 transition-opacity outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
-                >
-                  <HugeiconsIcon
-                    icon={Cancel01Icon}
-                    className="size-3.5"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </SettingsCard>
       ) : (
-        <p className="text-muted-foreground rounded-lg border border-dashed px-4 py-3 text-xs leading-relaxed">
-          {empty}
-        </p>
+        <SettingsCard>
+          <Empty className="px-4 py-5">
+            <EmptyHeader>
+              <EmptyDescription>{empty}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </SettingsCard>
       )}
       {notice ? (
         <p role="alert" className="text-destructive text-xs">
