@@ -1,6 +1,6 @@
 import {
   Folder02Icon,
-  GitCompareIcon,
+  GitCommitIcon,
   InboxIcon,
   ListViewIcon,
   Search01Icon,
@@ -481,7 +481,7 @@ export function AppSidebar({
                 activeClassName={ACTIVE.className}
               >
                 <HugeiconsIcon
-                  icon={GitCompareIcon}
+                  icon={GitCommitIcon}
                   className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
                   strokeWidth={1.5}
                   aria-hidden="true"

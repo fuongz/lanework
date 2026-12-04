@@ -1,5 +1,5 @@
 import {
-  GitCompareIcon,
+  GitCommitIcon,
   InboxIcon,
   ListViewIcon,
   PencilEdit02Icon,
@@ -202,7 +202,7 @@ export function MiniRail({
             >
               <Slot
                 label="Commits"
-                icon={GitCompareIcon}
+                icon={GitCommitIcon}
                 render={
                   <GitRailLink
                     slug={slug}
