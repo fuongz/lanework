@@ -23,12 +23,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
-// NOTE: The ESM build, by path, as in `opencode.ts`.
-import {
-  applyEdits,
-  type FormattingOptions,
-  modify,
-} from "jsonc-parser/lib/esm/main.js";
+// NOTE: By its name, as in `opencode.ts`.
+import { applyEdits, type FormattingOptions, modify } from "jsonc-parser";
 import { MCP_HOST, MCP_URL, MCP_WORKER_URL } from "../../../shared/agent-notes";
 import type { KitMcpEntry, KitMcpStatus } from "../../../shared/agent-setup";
 import type {

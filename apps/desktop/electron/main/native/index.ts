@@ -12,12 +12,20 @@
 // plugin bundle never import this folder.
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { sep } from "node:path";
+import { join, sep } from "node:path";
 import type * as Watcher from "@parcel/watcher";
 
 export type WatcherModule = typeof Watcher;
 
-const nodeRequire = createRequire(__filename);
+/**
+ * Requires from this file in the bundle (CJS), from the working folder
+ * where a spec loads the source as ESM and `__filename` is not defined.
+ */
+const nodeRequire = createRequire(
+  typeof __filename === "string"
+    ? __filename
+    : join(process.cwd(), "native.cjs"),
+);
 
 /**
  * `name`, required from its unpacked copy when there is one.

@@ -8,11 +8,7 @@
 // `agent-config-editor.tsx`; keep the two in step.
 //
 // Node only, no Electron.
-import {
-  type ParseError,
-  parse,
-  printParseErrorCode,
-} from "jsonc-parser/lib/esm/main.js";
+import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 
 /** `CommaExpected` as a person reads it: `Comma expected`. */
 function readable(code: string): string {

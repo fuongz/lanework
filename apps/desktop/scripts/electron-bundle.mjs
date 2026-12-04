@@ -68,6 +68,11 @@ export const electronBuildOptions = {
   // `stageNativePackages` copies them; listing them here keeps a stray static
   // import from pulling one into a bundle.
   external: ["electron", "@lydell/node-pty", ...NATIVE_PACKAGES],
+  // NOTE: jsonc-parser's `main` is a UMD wrapper that `require`s its own
+  // files through a variable, which esbuild cannot follow: the bundle would
+  // throw "Cannot find module './impl/format'" at launch. Its ESM build
+  // instead; the source imports it by name, which Node (a spec) can load.
+  alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
   outdir: "dist/electron",
   outExtension: { ".js": ".cjs" },
   sourcemap: true,

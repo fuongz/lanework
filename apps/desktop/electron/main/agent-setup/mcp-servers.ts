@@ -8,11 +8,7 @@
 // (its switch is on the Harness page), are refused.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-  applyEdits,
-  type FormattingOptions,
-  modify,
-} from "jsonc-parser/lib/esm/main.js";
+import { applyEdits, type FormattingOptions, modify } from "jsonc-parser";
 import {
   type McpServerAction,
   mcpActionRefusal,

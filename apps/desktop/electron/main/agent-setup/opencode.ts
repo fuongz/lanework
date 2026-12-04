@@ -16,16 +16,16 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-// NOTE: The ESM build, by path. The package's `main` is a UMD wrapper that
-// `require`s its own files through a variable, which esbuild cannot follow:
-// the bundle would throw "Cannot find module './impl/format'" at launch.
+// NOTE: By its name, so Node (a spec) loads its UMD `main`. The bundle
+// aliases it to the ESM build (`electron-bundle.mjs`): esbuild cannot follow
+// the UMD wrapper's own `require`s.
 import {
   applyEdits,
   type FormattingOptions,
   modify,
   type ParseError,
   parse,
-} from "jsonc-parser/lib/esm/main.js";
+} from "jsonc-parser";
 import { MCP_HOST, MCP_URL, MCP_WORKER_URL } from "../../../shared/agent-notes";
 import type { LaneworkMcpEntry, LaneworkMcpMode } from "../../../shared/auth";
 

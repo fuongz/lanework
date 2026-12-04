@@ -6,7 +6,9 @@
 // `testEnv`, so no caller can forget the `!app.isPackaged` half.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app } from "electron";
+// NOTE: The namespace, not `{ app }`: a unit test that imports this file
+// through another runs under bun or Node, where `electron` is only its path.
+import * as electron from "electron";
 
 /**
  * A `LANEWORK_TEST_*` variable, in a dev build only.
@@ -14,7 +16,8 @@ import { app } from "electron";
  * @returns undefined in a packaged build, or when it is unset or empty.
  */
 export function testEnv(name: `LANEWORK_TEST_${string}`): string | undefined {
-  if (app.isPackaged) return undefined;
+  // Outside Electron (a unit test) nothing is packaged.
+  if (process.versions.electron && electron.app.isPackaged) return undefined;
   return process.env[name] || undefined;
 }
 
@@ -50,6 +53,6 @@ export function agentHomeDir(): string {
 export function accountsDataDir(): string {
   return (
     testEnv("LANEWORK_TEST_ACCOUNTS_DIR") ??
-    join(app.getPath("userData"), "accounts")
+    join(electron.app.getPath("userData"), "accounts")
   );
 }

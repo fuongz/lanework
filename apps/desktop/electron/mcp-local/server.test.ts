@@ -241,7 +241,8 @@ describe("offline MCP session", () => {
     assert.equal(d3.note, "yes");
     assert.equal(toggled.body.card.taskId, "FE-01");
     assert.equal(toggled.body.card.done, 1);
-    assert.equal(toggled.body.card.total, 4);
+    // FE-204: the pick-one group (D1/D2) counts as one item.
+    assert.equal(toggled.body.card.total, 3);
     assert.equal(toggled.body.ready, false);
     assert.deepEqual(toggled.body.open, ["pick (D1/D2)"]);
 
