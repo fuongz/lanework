@@ -1,20 +1,20 @@
-import { Add01Icon } from "@hugeicons/core-free-icons";
+import {
+  Add01Icon,
+  CheckListIcon,
+  Folder01Icon,
+  RefreshIcon,
+  Settings01Icon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { LocalBadge } from "#/components/shared/auth/local-mode";
 import { ProjectListSkeleton } from "#/components/shared/board/skeletons";
 import { ErrorState } from "#/components/shared/common/error-state";
+import logo from "#/components/shared/common/lanework-logo.png";
 import { CreateProjectDialog } from "#/components/shared/projects/create-project-dialog";
 import { Button } from "#/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "#/components/ui/empty";
 import { useBoard } from "#/stores/board";
 import { isLocalProject, useSession } from "#/stores/session";
 
@@ -34,6 +34,116 @@ export function ProjectLanding() {
       ? `${session?.apiUrl}:${principal.userId}:${principal.machineId}`
       : (principal?.kind ?? "anonymous");
   return <Landing key={identity} />;
+}
+
+/** What a project gives, in the order a new user meets it. */
+const FIRST_STEPS = [
+  {
+    icon: Folder01Icon,
+    title: "Point it at a folder",
+    text: "Any repository on this Mac. Lanework works in it where it is.",
+  },
+  {
+    icon: UserGroupIcon,
+    title: "Run agents side by side",
+    text: "Claude Code, Codex and OpenCode, each in its own session.",
+  },
+  {
+    icon: CheckListIcon,
+    title: "Review what they did",
+    text: "Approve the plan on a card first, check the proof after.",
+  },
+] as const;
+
+/** The first-run screen's small links under the steps. */
+const QUIET_ACTION =
+  "text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2";
+
+/**
+ * A new install's first screen: the only thing to do is make a project.
+ *
+ * The shell hides its rail, search and switcher here (`AppShell`'s
+ * `firstRun`), so this continues the welcome flow's look: the logo, one
+ * headline, one action. The steps under it say what a project is for, in
+ * place of a description nobody can act on.
+ */
+function FirstProject({
+  onCreate,
+  onRetry,
+}: {
+  onCreate: () => void;
+  /** Asks again: a synced account may get its projects from another machine. */
+  onRetry: () => void;
+}) {
+  return (
+    <div className="animate-in fade-in-0 slide-in-from-bottom-2 flex flex-col items-center gap-8 text-center duration-300 ease-out motion-reduce:animate-none">
+      <img
+        src={logo}
+        alt=""
+        className="size-14 select-none"
+        draggable={false}
+      />
+      <div className="flex flex-col items-center gap-2">
+        <h1 className="text-[22px] leading-tight font-semibold tracking-tight">
+          No projects yet
+        </h1>
+        <p className="text-muted-foreground max-w-xs text-[13px] leading-relaxed text-balance">
+          A project is a folder on this Mac and the board its agents work from.
+        </p>
+      </div>
+      {/* The create control itself, not a pointer at the switcher: on an
+          empty install making a project is the only thing to do. */}
+      <Button size="lg" className="h-9 w-full" onClick={onCreate}>
+        <HugeiconsIcon icon={Add01Icon} strokeWidth={2} aria-hidden="true" />
+        Create your first project
+      </Button>
+      <ol
+        aria-label="What a project gives you"
+        className="border-border/70 flex w-full flex-col gap-4 rounded-xl border p-4 text-left"
+      >
+        {FIRST_STEPS.map((step) => (
+          <li key={step.title} className="flex items-start gap-3">
+            <span className="bg-foreground/[0.05] text-muted-foreground grid size-7 shrink-0 place-items-center rounded-md">
+              <HugeiconsIcon
+                icon={step.icon}
+                className="size-4"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+            </span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[13px] leading-5 font-medium">
+                {step.title}
+              </span>
+              <span className="text-muted-foreground text-xs leading-relaxed">
+                {step.text}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="flex items-center gap-4">
+        <Link to="/settings" className={QUIET_ACTION}>
+          <HugeiconsIcon
+            icon={Settings01Icon}
+            className="size-3.5"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+          Settings
+        </Link>
+        <button type="button" onClick={onRetry} className={QUIET_ACTION}>
+          <HugeiconsIcon
+            icon={RefreshIcon}
+            className="size-3.5"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+          Try again
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function Landing() {
@@ -115,39 +225,10 @@ function Landing() {
             </Button>
           </div>
         ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia
-                variant="icon"
-                className="bg-foreground/[0.06] size-10 rounded-full"
-              >
-                <HugeiconsIcon
-                  icon={Add01Icon}
-                  className="size-5"
-                  strokeWidth={1.8}
-                />
-              </EmptyMedia>
-              <EmptyTitle>No projects yet</EmptyTitle>
-              {/* Not a pointer at the switcher: the control is right below,
-                  and advice that sends somebody past the control that does the
-                  job is worse than no advice. */}
-              <EmptyDescription>
-                Name your first one to get started.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              {/* The create control itself, not a pointer at the switcher. On
-                  an empty account, making a project is the ONLY thing to do, so
-                  sending somebody to another corner of the window is a step
-                  that exists for no reason. */}
-              <Button size="lg" onClick={() => setCreating(true)}>
-                Create your first project
-              </Button>
-              <Button variant="ghost" onClick={() => void hydrate()}>
-                Try again
-              </Button>
-            </EmptyContent>
-          </Empty>
+          <FirstProject
+            onCreate={() => setCreating(true)}
+            onRetry={() => void hydrate()}
+          />
         )}
       </div>
       <CreateProjectDialog

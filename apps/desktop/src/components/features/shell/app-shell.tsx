@@ -1,6 +1,11 @@
 import { SidebarLeftIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import {
+  Outlet,
+  useNavigate,
+  useParams,
+  useRouterState,
+} from "@tanstack/react-router";
 import {
   useCallback,
   useEffect,
@@ -108,6 +113,19 @@ export function AppShell() {
     ["sidebar", "main"],
   );
   const focusMode = useLayout((state) => state.focusMode);
+  // A new install on its front door: no project yet, so nothing in the rail,
+  // the search or the switcher leads anywhere. The landing gets the window
+  // to itself until the first project exists.
+  //
+  // NOTE: Only once the board has loaded. Before that every install looks
+  // empty, and a returning user would see the bare window flash first.
+  const atLanding = useRouterState({
+    select: (state) => state.location.pathname === "/",
+  });
+  const noProjects = useBoard(
+    (state) => state.ready && !state.error && state.projects.length === 0,
+  );
+  const firstRun = atLanding && noProjects;
   const sidebarRef = usePanelRef();
   const railElement = useRef<HTMLDivElement | null>(null);
   // "Hidden" is the rail folded to the mini rail, never gone altogether.
@@ -295,6 +313,8 @@ export function AppShell() {
   // clearance, so "All issues" flashes under the window controls. A
   // ResizeObserver runs after layout and before paint, so the frame that
   // shows the rail gone also shows the title clear of them.
+  // `firstRun` re-runs it: the rail mounts only once the first project exists.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: firstRun remounts the rail element.
   useEffect(() => {
     const rail = railElement.current;
     if (!rail) return;
@@ -305,7 +325,7 @@ export function AppShell() {
     });
     watch.observe(rail);
     return () => watch.disconnect();
-  }, []);
+  }, [firstRun]);
 
   // View › Toggle Sidebar (⌘B), the same as the button (FE-19/D5), and
   // Settings (⌘,).
@@ -335,6 +355,26 @@ export function AppShell() {
       railBeforeFocus.current = null;
     }
   }, [focusMode, sidebarRef, foldRail, openRail]);
+
+  if (firstRun)
+    return (
+      // The window's title bar for dragging and its controls, then the
+      // landing on the whole page: no rail, search, switcher, back and
+      // forward, or status bar. The islands stay, as an update or a sign-in
+      // notice still has to reach a new install.
+      <div className="bg-background relative flex h-screen flex-col overflow-clip">
+        <WindowTitlebarHost className="app-titlebar" />
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+          <Outlet />
+        </main>
+        <ClaudeAuthIsland />
+        <McpAuthIsland />
+        <UpdateIsland />
+        <HarnessIsland />
+        <NotifyIsland />
+        <IslandHost />
+      </div>
+    );
 
   return (
     // The window's ground is the rail's colour, and the page sits on it as an
