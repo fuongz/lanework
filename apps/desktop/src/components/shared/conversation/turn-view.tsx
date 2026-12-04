@@ -598,7 +598,6 @@ export function UserBubble({
         className={cn(
           "flex min-w-0 flex-col",
           messenger ? "max-w-[78%]" : "max-w-[85%]",
-          pending && "opacity-70",
         )}
       >
         {quotes.length > 0 && (
@@ -686,8 +685,24 @@ export function UserBubble({
         </div>
       </div>
       {pending ? (
-        <span className="text-muted-foreground flex h-8 items-center text-xs">
-          {pending}
+        // Signal's "sending" mark: a dashed ring turning slowly, then the word.
+        <span
+          role="status"
+          className="text-muted-foreground flex h-8 items-center gap-1.5 text-[11px] tabular-nums"
+        >
+          <svg
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeDasharray="5 3.2"
+            className="size-3 shrink-0 animate-spin [animation-duration:2.4s] motion-reduce:animate-none"
+            aria-hidden="true"
+          >
+            <circle cx="7" cy="7" r="5.5" />
+          </svg>
+          {pending.replace(/\s*(…|\.{3})$/, "")}
         </span>
       ) : (
         <UserActions
