@@ -20,8 +20,14 @@ import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
+import { useFiles } from "#/stores/files";
 import { useSessionTabs } from "#/stores/session-tabs";
-import { FileChips } from "./session-tabs.files";
+import {
+  FileChips,
+  fileTabKey,
+  useFileTabs,
+  useShowFile,
+} from "./session-tabs.files";
 
 /** A chat route's conversation: `/w/<slug>/agents/chat/<id>`, not `new`. */
 const CHAT_PATH = /^\/w\/[^/]+\/agents\/chat\/([^/]+)\/?$/;
@@ -82,12 +88,41 @@ export function SessionTabs() {
   );
   const live = useAgentSessions((state) => state.live);
   const strip = useRef<HTMLDivElement>(null);
+  const onFiles = FILES_PATH.test(pathname);
+  const files = useFileTabs(slug);
+  const activeFile = useFiles((state) => state.active);
+  const showFile = useShowFile(slug, onFiles);
 
   const match = CHAT_PATH.exec(pathname);
   // A new chat, not yet started: a tab of its own, as a browser's new tab.
   const fresh = match?.[1] === "new";
   const active =
     match && match[1] !== "new" ? decodeURIComponent(match[1]) : null;
+
+  const shown = tabs ?? NONE;
+  /** The preview chat, when it has a chip of its own (not one kept already). */
+  const previewChip = preview && !shown.includes(preview) ? preview : null;
+  /**
+   * Every chip's `data-tab` key, left to right as the strip draws them: the
+   * kept chats, the preview, the files, a new chat. The tab keys count by it.
+   */
+  const order = useMemo(
+    () => [
+      ...shown,
+      ...(previewChip ? [previewChip] : []),
+      ...files.map((tab) => fileTabKey(tab.path)),
+      ...(fresh ? ["new"] : []),
+    ],
+    [shown, previewChip, files, fresh],
+  );
+  /** The key of the chip on screen, if any. */
+  const current =
+    active ??
+    (fresh
+      ? "new"
+      : onFiles && activeFile && files.some((tab) => tab.path === activeFile)
+        ? fileTabKey(activeFile)
+        : null);
 
   // Opening a chat, from anywhere, shows it in the preview tab.
   useEffect(() => {
@@ -121,19 +156,18 @@ export function SessionTabs() {
   /**
    * The tab keys (FE-144), as a browser's: ⌘1…⌘8 a tab by place, ⌘9 the
    * last, ⌃Tab / ⌃⇧Tab and ⇧⌘] / ⇧⌘[ the next and the one before, round the
-   * strip, ⌘T a new chat. A new chat's own tab counts as the last.
+   * strip, ⌘T a new chat. They count the chips as the strip shows them,
+   * files too (`order`); a new chat's own tab counts as the last.
    */
   useEffect(() => {
     if (!slug) return;
-    const strip = [
-      ...(tabs ?? NONE),
-      ...(preview ? [preview] : []),
-      ...(fresh ? ["new"] : []),
-    ];
-    const at = strip.indexOf(active ?? (fresh ? "new" : ""));
+    const strip = order;
+    const at = current ? strip.indexOf(current) : -1;
     const show = (id: string | undefined) => {
       if (!id) return;
-      if (id === "new")
+      const file = files.find((tab) => fileTabKey(tab.path) === id);
+      if (file) showFile(file.path);
+      else if (id === "new")
         void navigate({ to: "/w/$slug/agents/chat/new", params: { slug } });
       else
         void navigate({
@@ -178,7 +212,7 @@ export function SessionTabs() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [slug, tabs, preview, fresh, active, navigate]);
+  }, [slug, order, current, files, showFile, navigate]);
 
   const sessions = useMemo(() => {
     const out = new Map<string, AgentSession>();
@@ -206,7 +240,6 @@ export function SessionTabs() {
   }, [runs]);
 
   if (!slug) return null;
-  const shown = tabs ?? NONE;
   /** One tab's chip: a kept one, draggable, or the preview, in italics. */
   const chip = (id: string, isPreview: boolean) => {
     const session = sessions.get(id);
@@ -338,13 +371,9 @@ export function SessionTabs() {
           {shown.map((id) => chip(id, false))}
         </Reorder.Group>
         {/* Not draggable: it is no kept tab until a double click keeps it. */}
-        {preview && !shown.includes(preview) && chip(preview, true)}
+        {previewChip && chip(previewChip, true)}
         {/* FE-214: the open files, after the chats. */}
-        <FileChips
-          slug={slug}
-          onFiles={FILES_PATH.test(pathname)}
-          activeClass={ACTIVE_CHIP}
-        />
+        <FileChips slug={slug} onFiles={onFiles} activeClass={ACTIVE_CHIP} />
         {fresh && (
           <div
             data-tab="new"

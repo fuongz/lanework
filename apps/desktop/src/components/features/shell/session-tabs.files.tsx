@@ -14,8 +14,36 @@ import {
 import { cn } from "#/lib/utils";
 import { useFiles } from "#/stores/files";
 
+type FileTab = ReturnType<typeof useFiles.getState>["tabs"][number];
+
 function basename(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
+}
+
+const NO_FILES: FileTab[] = [];
+
+/** A file tab's `data-tab` key in the strip, and in its shortcut order. */
+export const fileTabKey = (path: string) => `file:${path}`;
+
+/**
+ * The project's open file tabs, in the strip's order. The store holds one
+ * project's files at a time: another's are not these.
+ */
+export function useFileTabs(slug: string | undefined): FileTab[] {
+  const filesSlug = useFiles((state) => state.slug);
+  const tabs = useFiles((state) => state.tabs);
+  return slug && filesSlug === slug ? tabs : NO_FILES;
+}
+
+/** Opens a file tab as a click on its chip does. */
+export function useShowFile(slug: string | undefined, onFiles: boolean) {
+  const navigate = useNavigate();
+  const activate = useFiles((state) => state.activate);
+  return (path: string) => {
+    activate(path);
+    if (!onFiles && slug)
+      void navigate({ to: "/w/$slug/files", params: { slug } });
+  };
 }
 
 export function FileChips({
@@ -29,21 +57,13 @@ export function FileChips({
   /** The open chip's look, the chats' own. */
   activeClass: string;
 }) {
-  const navigate = useNavigate();
-  const filesSlug = useFiles((state) => state.slug);
-  const tabs = useFiles((state) => state.tabs);
+  const tabs = useFileTabs(slug);
+  const show = useShowFile(slug, onFiles);
   const active = useFiles((state) => state.active);
   const buffers = useFiles((state) => state.buffers);
-  const activate = useFiles((state) => state.activate);
   const pin = useFiles((state) => state.pin);
   const requestClose = useFiles((state) => state.requestClose);
-  // The store holds one project's files at a time: another's are not these.
-  if (filesSlug !== slug || tabs.length === 0) return null;
-
-  const show = (path: string) => {
-    activate(path);
-    if (!onFiles) void navigate({ to: "/w/$slug/files", params: { slug } });
-  };
+  if (tabs.length === 0) return null;
 
   return (
     <>
@@ -54,7 +74,7 @@ export function FileChips({
         return (
           <div
             key={tab.path}
-            data-tab={`file:${tab.path}`}
+            data-tab={fileTabKey(tab.path)}
             onAuxClick={(event) => {
               if (event.button !== 1) return;
               event.preventDefault();
