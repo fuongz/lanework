@@ -594,6 +594,29 @@ export interface TurnUsage {
   tokPerSec: number | null;
 }
 
+/**
+ * A whole session's tokens, for the Sessions panel (FE-226): every answer in
+ * its transcript, each counted once, its sub-agents' included.
+ */
+export interface SessionTokens {
+  /** Input not read from the cache (Claude: `input_tokens`). */
+  input: number;
+  output: number;
+  /** Input read from the prompt cache. */
+  cacheRead: number;
+  /** Input written to the prompt cache; null when the CLI does not say. */
+  cacheWrite: number | null;
+  /** Some of it is its sub-agents'. */
+  subagents: boolean;
+}
+
+/** Everything a {@link SessionTokens} counts, for its one compact total. */
+export function sessionTokenTotal(tokens: SessionTokens): number {
+  return (
+    tokens.input + tokens.output + tokens.cacheRead + (tokens.cacheWrite ?? 0)
+  );
+}
+
 export interface UserTurn {
   role: "user";
   /** The transcript line's uuid: stable, the TOC's anchor (D5). */
@@ -2249,6 +2272,8 @@ export const conversationChannels = {
   lastSettings: "conversation:last-settings",
   /** The settings one conversation last ran with, or null if none known. */
   settings: "conversation:settings",
+  /** One conversation's tokens, its whole thread's (FE-226). */
+  tokens: "conversation:tokens",
   /** Claude's models, as `claude` lists them (FE-135). */
   claudeModels: "conversation:claude-models",
   /** Codex's models, as `codex` lists them in its own cache. */
@@ -2452,6 +2477,14 @@ export interface DesktopConversationApi {
     project: string,
     conversation: string,
   ) => Promise<ComposerSettings | null>;
+  /**
+   * The tokens a conversation's thread has used, read from its transcripts
+   * (FE-226); null when none could be read.
+   */
+  tokens: (
+    project: string,
+    conversation: string,
+  ) => Promise<SessionTokens | null>;
   /**
    * Claude's models as main last had `claude` list them (FE-135), or the
    * fixed list before it has.

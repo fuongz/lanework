@@ -7,6 +7,8 @@ import {
   EFFORT_LABELS,
   effortFor,
   modelName,
+  type SessionTokens,
+  sessionTokenTotal,
 } from "#/../shared/conversation";
 import type { AgentSession, BackgroundTask } from "#/../shared/terminal";
 import {
@@ -19,6 +21,12 @@ import {
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
 import { useModels } from "#/components/shared/conversation/composer.models";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
+import { compact } from "#/lib/conversation-format";
 import { cn } from "#/lib/utils";
 import { subagentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useConductorSessions } from "./conductor-sessions.list";
@@ -35,18 +43,25 @@ interface CapsuleRow {
   onOpen?: () => void;
 }
 
+/** What one session ran with, and what it has used. */
+interface SessionFacts {
+  settings: ComposerSettings | null;
+  tokens: SessionTokens | null;
+}
+
 /**
- * The settings each of `sessions` last ran with, by id: read again whenever
- * one starts or ends a turn, since a follow-up may run on another model.
+ * The settings each of `sessions` last ran with, and its tokens, by id: read
+ * again whenever one starts or ends a turn, since a follow-up may run on
+ * another model and each turn adds tokens. Never on a timer (FE-226).
  */
-function useSessionSettings(
+function useSessionFacts(
   project: string,
   sessions: { session: AgentSession; activity: string }[],
-): Record<string, ComposerSettings | null> {
+): Record<string, SessionFacts> {
   const key = sessions
     .map((entry) => `${entry.session.id}:${entry.activity}`)
     .join("|");
-  const [byId, setById] = useState<Record<string, ComposerSettings | null>>({});
+  const [byId, setById] = useState<Record<string, SessionFacts>>({});
   useEffect(() => {
     const api = window.desktop?.conversation;
     if (!api || !key) return;
@@ -54,8 +69,11 @@ function useSessionSettings(
     const ids = key.split("|").map((part) => part.split(":")[0] ?? "");
     void Promise.all(
       ids.map(async (id) => {
-        const settings = await api.settings(project, id).catch(() => null);
-        return [id, settings] as const;
+        const [settings, tokens] = await Promise.all([
+          api.settings(project, id).catch(() => null),
+          api.tokens(project, id).catch(() => null),
+        ]);
+        return [id, { settings, tokens }] as const;
       }),
     ).then((entries) => {
       if (live) setById(Object.fromEntries(entries));
@@ -65,6 +83,75 @@ function useSessionSettings(
     };
   }, [project, key]);
   return byId;
+}
+
+/** `a` and `b` added up; null when neither is known. */
+function addTokens(
+  a: SessionTokens | null,
+  b: SessionTokens | null,
+): SessionTokens | null {
+  if (!a || !b) return a ?? b;
+  return {
+    input: a.input + b.input,
+    output: a.output + b.output,
+    cacheRead: a.cacheRead + b.cacheRead,
+    cacheWrite:
+      a.cacheWrite === null && b.cacheWrite === null
+        ? null
+        : (a.cacheWrite ?? 0) + (b.cacheWrite ?? 0),
+    subagents: a.subagents || b.subagents,
+  };
+}
+
+/**
+ * One compact token total, its breakdown in a tooltip (FE-226). Nothing when
+ * the tokens could not be read, never a 0; the slot keeps its width either
+ * way, so a row does not shift when the numbers arrive.
+ */
+function TokenTotal({
+  tokens,
+  what,
+}: {
+  tokens: SessionTokens | null;
+  /** Whose tokens, for the tooltip: a session, all of them. */
+  what: string;
+}) {
+  const slot =
+    "text-muted-foreground inline-block min-w-[4ch] shrink-0 text-end text-[11px] tabular-nums";
+  if (!tokens) return <span aria-hidden="true" className={slot} />;
+  const full = (value: number) => value.toLocaleString();
+  const parts: [string, number][] = [
+    ["Input", tokens.input],
+    ["Output", tokens.output],
+    ["Cache read", tokens.cacheRead],
+  ];
+  if (tokens.cacheWrite !== null)
+    parts.push(["Cache write", tokens.cacheWrite]);
+  const total = sessionTokenTotal(tokens);
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className={slot} />}>
+        {compact(total)}
+        <span className="sr-only"> tokens</span>
+      </TooltipTrigger>
+      <TooltipContent>
+        <span className="flex flex-col gap-1">
+          <span className="font-medium">Tokens used by {what}</span>
+          <span className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
+            {parts.map(([label, value]) => (
+              <span key={label} className="contents">
+                <span className="opacity-70">{label}</span>
+                <span className="text-end tabular-nums">{full(value)}</span>
+              </span>
+            ))}
+          </span>
+          {tokens.subagents && (
+            <span className="opacity-70">Sub-agents included</span>
+          )}
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 /** A model and its effort, as the composer's pill names them. */
@@ -130,12 +217,15 @@ function CapsuleMark({ running }: { running: number }) {
 function Capsule({
   title,
   meta,
+  aside,
   rows,
   running: going,
   ended = "Completed",
 }: {
   title: string;
   meta: string;
+  /** Beside the count: what the rows add up to, such as their tokens. */
+  aside?: ReactNode;
   rows: CapsuleRow[];
   /** How many are going, when the rows alone do not say; else theirs. */
   running?: number;
@@ -161,6 +251,7 @@ function Capsule({
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
           {title}
         </span>
+        {aside}
         <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
           {meta}
         </span>
@@ -256,7 +347,7 @@ export function JobCapsules({
       entry.background > 0 ||
       (since !== null && entry.session.updatedAt >= since),
   );
-  const settingsById = useSessionSettings(project, launched);
+  const factsById = useSessionFacts(project, launched);
   // Read for a Claude conversation on screen whatever its listing counted:
   // the listing skips a quiet transcript it never read (FE-111/D2).
   const { tasks } = useBackgroundTasks(
@@ -308,6 +399,10 @@ export function JobCapsules({
   const busy = launched.filter(
     (entry) => entry.activity !== "idle" || entry.background > 0,
   ).length;
+  const launchedTokens = launched.reduce<SessionTokens | null>(
+    (sum, entry) => addTokens(sum, factsById[entry.session.id]?.tokens ?? null),
+    null,
+  );
   return (
     <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
       {launched.length > 0 && (
@@ -318,14 +413,25 @@ export function JobCapsules({
               ? `${busy} of ${launched.length} working`
               : `${launched.length} session${launched.length === 1 ? "" : "s"}`
           }
+          aside={
+            launchedTokens && (
+              <TokenTotal tokens={launchedTokens} what="these sessions" />
+            )
+          }
           rows={launched.map(({ session: started, activity, background }) => {
-            const settings = settingsById[started.id];
+            const facts = factsById[started.id];
             return {
               key: started.id,
               label: started.title,
-              detail: settings ? (
-                <ModelDetail settings={settings} />
-              ) : undefined,
+              detail: (
+                <>
+                  {facts?.settings && <ModelDetail settings={facts.settings} />}
+                  <TokenTotal
+                    tokens={facts?.tokens ?? null}
+                    what="this session"
+                  />
+                </>
+              ),
               value:
                 activity === "awaiting"
                   ? "waiting for you"

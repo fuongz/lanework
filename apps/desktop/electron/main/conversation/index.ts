@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { app, BrowserWindow, dialog, shell, type WebContents } from "electron";
 import { defaultInstanceId, isInstanceId } from "../../../shared/accounts";
 import {
@@ -79,6 +79,7 @@ import {
   type PermissionRequest,
   type PowerSettings,
   type SendRequest,
+  type SessionTokens,
   type Suggestion,
   type SwitchAgentRequest,
   setClaudeModels,
@@ -175,6 +176,7 @@ import {
   settleOpencodeSession,
   threadsChanged,
 } from "../terminal";
+import { readAgentFacts } from "../terminal/agent-facts";
 import { runningBackgroundCount } from "../terminal/background-tasks";
 import { opencodeDataDir } from "../terminal/opencode-sessions";
 import {
@@ -184,6 +186,7 @@ import {
 import { onCodexReset, usageWindowsOf } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
 import { markTurnCut } from "../transcripts/activity";
+import { claudeSessionTokens } from "../transcripts/tokens";
 import { awaitingNotice, createAwaitingLedger } from "./awaiting";
 import { markCardRun } from "./card-runs";
 import { createAgentCli, createClaudeCli } from "./claude-cli";
@@ -1258,6 +1261,67 @@ async function folderOf(project: string): Promise<string> {
   const folder = await terminalFolder(project);
   if (!folder) throw new Error("This project has no folder here.");
   return folder;
+}
+
+/**
+ * The tokens a thread's sessions used (FE-226), from each one's transcript.
+ *
+ * - Claude: every answer in the transcript, counted once by its message id,
+ *   and its sub-agents' transcripts (`claudeSessionTokens`). Read on from
+ *   where the last read ended, never the whole file again.
+ * - Codex and OpenCode: the totals their own records keep, as the agent
+ *   view reads them; neither says what it wrote to the cache. Codex's input
+ *   counts its cached part, which is taken out here.
+ *
+ * A session whose numbers cannot be read adds nothing.
+ *
+ * @returns null when none of them could be read.
+ */
+async function threadTokens(
+  folder: string,
+  sessions: { conversation: string; agent: ConversationAgent }[],
+): Promise<SessionTokens | null> {
+  let total: SessionTokens | null = null;
+  for (const { conversation, agent } of sessions) {
+    let part: SessionTokens | null = null;
+    if (agent === "claude") {
+      const read = await claudeSessionTokens(
+        dirname(transcriptPath(agentHome(), folder, conversation)),
+        conversation,
+      ).catch(() => null);
+      if (read) part = { ...read.usage, subagents: read.subagents };
+    } else {
+      const facts = await readAgentFacts(
+        agentHome(),
+        folder,
+        agent,
+        conversation,
+      ).catch(() => null);
+      const tokens = facts?.tokens ?? null;
+      if (tokens)
+        part = {
+          input: Math.max(0, tokens.input - tokens.cached),
+          output: tokens.output,
+          cacheRead: tokens.cached,
+          cacheWrite: null,
+          subagents: false,
+        };
+    }
+    if (!part) continue;
+    total = total
+      ? {
+          input: total.input + part.input,
+          output: total.output + part.output,
+          cacheRead: total.cacheRead + part.cacheRead,
+          cacheWrite:
+            total.cacheWrite === null && part.cacheWrite === null
+              ? null
+              : (total.cacheWrite ?? 0) + (part.cacheWrite ?? 0),
+          subagents: total.subagents || part.subagents,
+        }
+      : part;
+  }
+  return total;
 }
 
 /**
@@ -4288,6 +4352,29 @@ export function registerConversation(
         throw new Error("A project and a conversation are required");
       const { conversation } = await nativeOf(args);
       return engines.settingsOf(conversation) ?? (await store.of(conversation));
+    },
+  );
+
+  // Asked by the Sessions panel with `settings`, when a session starts or
+  // ends a turn: never on a timer (FE-226). Every session of the thread, a
+  // handoff's earlier ones too.
+  handle(
+    conversationChannels.tokens,
+    devUrl,
+    async (args): Promise<SessionTokens | null> => {
+      await ready;
+      if (args.length !== 2)
+        throw new Error("A project and a conversation are required");
+      const { project, conversation } = conversationOf(args);
+      const folder = await folderOf(project);
+      const { chain } = await threadOf(project, conversation);
+      const sessions =
+        chain.length > 0
+          ? chain.map(({ conversation, agent }) => ({ conversation, agent }))
+          : await agentOf(folder, conversation).then((agent) =>
+              agent ? [{ conversation, agent }] : [],
+            );
+      return threadTokens(folder, sessions);
     },
   );
 
