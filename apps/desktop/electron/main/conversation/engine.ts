@@ -63,6 +63,7 @@ import {
   assistantAsks,
   type ConnectorPlan,
   type ConnectorRule,
+  compactsEarly,
   conductorToolDeny,
   connectorPlan,
   type EngineTarget,
@@ -735,7 +736,9 @@ class Engine implements ConversationEngine {
     // FE-179: the denied tools are the conductor's own process only; never
     // its sessions' or workers'.
     // FE-206: the Assistant's policy, its own process only.
-    const [connectors, denied, asks] = await Promise.all([
+    // PD-12: a conductor's own process compacts at CONDUCTOR_COMPACT_WINDOW;
+    // the Assistant, sessions and workers keep the CLI's window.
+    const [connectors, denied, asks, early] = await Promise.all([
       connectorPlan(target, "claude", {
         conductor: asConductor,
         inherited,
@@ -743,8 +746,12 @@ class Engine implements ConversationEngine {
       }),
       conductorToolDeny(target, "claude", asConductor),
       assistantAsks(target, "claude", asConductor),
+      compactsEarly(target, "claude", asConductor),
     ]);
     this.asks = asks;
+    // A value the user's env sets, even empty, is theirs.
+    if (early && !Object.hasOwn(env, COMPACT_WINDOW_ENV))
+      env[COMPACT_WINDOW_ENV] = CONDUCTOR_COMPACT_WINDOW;
     const child = spawn(
       cli.file,
       engineArgs(
@@ -1689,6 +1696,16 @@ const CONDUCTOR_IDLE_MS = 55 * 60_000;
 
 /** The CLI's switch for whether startup waits for MCP servers to connect. */
 const MCP_WAIT_ENV = "MCP_CONNECTION_NONBLOCKING";
+
+/** The CLI's auto-compact window, in tokens; it compacts 33k below it. */
+const COMPACT_WINDOW_ENV = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+
+/**
+ * A conductor's auto-compact window (PD-12): every call re-reads the whole
+ * history, so a smaller one caps what each costs. Its memory, ledger and the
+ * board carry what a compaction drops.
+ */
+const CONDUCTOR_COMPACT_WINDOW = "200k";
 
 /**
  * How many idle CLIs may stay warm at once, unless Settings → Power saver

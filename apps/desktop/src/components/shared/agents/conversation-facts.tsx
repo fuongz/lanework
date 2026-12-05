@@ -825,8 +825,9 @@ export function ContextButton({
   project?: string | null;
   conversation?: string | null;
   /**
-   * What the context costs each reply (FE-178), for a conductor's chat past
-   * its threshold: the ring is tinted and the note leads its usage.
+   * What the context costs each reply (FE-178), or the nudge to hand work
+   * to a session (PD-12), for a conductor's chat past its threshold: the
+   * ring is tinted and the note leads its usage.
    */
   costNote?: string | null;
 }) {

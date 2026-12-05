@@ -234,6 +234,14 @@ export function contextCostNote(tokens: number, fresh: number): string {
   return `Each reply re-reads about ${tokenText(tokens)} tokens. A fresh conversation starts near ${tokenText(fresh)}${less}. After a long pause, the next reply rewrites the whole cache.`;
 }
 
+/**
+ * The context popover's nudge for a conductor past HANDOFF_NUDGE_THRESHOLD
+ * (PD-12): hand the heavy work to a session, so this context stays lean.
+ */
+export function handoffNote(tokens: number): string {
+  return `This conversation holds ${tokenText(tokens)} tokens. Hand long work to a session (edits across files, build and test loops, large reads) so it stays lean; the session reports back here.`;
+}
+
 /** What it wrote, by Claude's own count; null when the CLI wrote none. */
 export function linesFact(facts: AgentFacts): Fact | null {
   if (!facts.lines) return null;

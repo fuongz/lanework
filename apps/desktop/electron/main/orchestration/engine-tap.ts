@@ -260,6 +260,14 @@ export interface ConnectorSource {
     target: EngineTarget,
     agent: "claude" | "codex",
   ) => AssistantAskPlan | null | Promise<AssistantAskPlan | null>;
+  /**
+   * Whether `target` is the project Assistant's own conversation (PD-12);
+   * false for any other process, a session it started included.
+   */
+  assistant?: (
+    target: EngineTarget,
+    agent: "claude" | "codex",
+  ) => boolean | Promise<boolean>;
 }
 
 let connectorSource: ConnectorSource | undefined;
@@ -409,6 +417,30 @@ export async function assistantAsks(
   } catch (error) {
     console.error("Could not read the Assistant's policy", error);
     return null;
+  }
+}
+
+/**
+ * Whether `target`'s process compacts early (PD-12): a conductor's own
+ * process only, never the Assistant's, a run worker's or a session's. Read
+ * once at process start, as {@link conductorToolDeny} is.
+ *
+ * NOTE: A source that is missing or throws answers false: the process keeps
+ * the CLI's own window, as it always did.
+ */
+export async function compactsEarly(
+  target: EngineTarget,
+  agent: "claude" | "codex",
+  conductor: boolean,
+): Promise<boolean> {
+  if (!conductor) return false;
+  const assistant = connectorSource?.assistant;
+  if (!assistant) return false;
+  try {
+    if (tap.worker?.(target) === true) return false;
+    return !(await assistant(target, agent));
+  } catch {
+    return false;
   }
 }
 

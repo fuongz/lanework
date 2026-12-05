@@ -6,6 +6,11 @@ import { create } from "zustand";
 
 /** From this many context tokens on, a conductor's chat says what it costs. */
 export const CONTEXT_COST_THRESHOLD = 200_000;
+/**
+ * From this many context tokens on, a conductor's context popover nudges it to
+ * hand work off (PD-12): below the 200k window its process compacts at.
+ */
+export const HANDOFF_NUDGE_THRESHOLD = 150_000;
 /** A dismissed notice comes back once the context grew this much more. */
 export const CONTEXT_COST_STEP = 100_000;
 /** Above this many context tokens, switching a conductor's model asks first. */

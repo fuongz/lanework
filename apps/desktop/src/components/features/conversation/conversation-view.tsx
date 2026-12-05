@@ -58,7 +58,10 @@ import {
 } from "#/components/features/conversation/turn-view.messenger";
 import { promptLines } from "#/components/features/conversation/turn-view.utils";
 import { ContextButton } from "#/components/shared/agents/conversation-facts";
-import { contextCostNote } from "#/components/shared/agents/conversation-facts.utils";
+import {
+  contextCostNote,
+  handoffNote,
+} from "#/components/shared/agents/conversation-facts.utils";
 import { useConversationFacts } from "#/components/shared/agents/use-agent-facts";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
@@ -113,6 +116,7 @@ import {
 import {
   CONTEXT_COST_THRESHOLD,
   costNoticeDue,
+  HANDOFF_NUDGE_THRESHOLD,
   MODEL_SWITCH_THRESHOLD,
   useContextCost,
 } from "#/stores/context-cost";
@@ -1077,6 +1081,14 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
           ),
         )
       : null;
+  // PD-12: the popover nudges a conductor to hand work off before its
+  // process compacts; past FE-178's threshold the cost note follows it.
+  const contextNote =
+    conductor &&
+    contextTokens !== null &&
+    contextTokens >= HANDOFF_NUDGE_THRESHOLD
+      ? [handoffNote(contextTokens), costNote].filter(Boolean).join(" ")
+      : costNote;
   const dismissedAt = useContextCost((state) => state.dismissed[id]);
   const dismissCost = useContextCost((state) => state.dismiss);
   /** A model picked in a long conductor conversation, until confirmed. */
@@ -1860,7 +1872,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       corner={
                         <ContextButton
                           facts={facts}
-                          costNote={costNote}
+                          costNote={contextNote}
                           project={project}
                           conversation={id}
                         />
