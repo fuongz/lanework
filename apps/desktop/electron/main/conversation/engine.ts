@@ -210,6 +210,17 @@ interface EngineDeps {
     conversation: string,
     message: { name: string | null; text: string },
   ) => void;
+  /**
+   * The conductor whose own conversation `conversation` is, or null (also
+   * for a session one started): asked when a process starts for a turn that
+   * does not carry it (`Outgoing.conductor`), so a peer's message, a
+   * routine's or a resume starts it as the conductor too (BE-16).
+   */
+  ownConductor?: (
+    project: string,
+    agent: ConversationAgent,
+    conversation: string,
+  ) => Promise<string | null>;
 }
 
 /**
@@ -1549,14 +1560,18 @@ class Engine implements ConversationEngine {
           await this.halt();
         }
       } else if (this.child) await this.halt();
-      if (!this.child)
+      if (!this.child) {
+        // BE-16: the role is the conversation's, whoever sent the turn: the
+        // text alone misses a peer's message, a routine's and a resume.
+        const own = out.conductor ?? (await this.ownConductor());
         await this.start(
           out.settings,
-          isConductorTurn(out.text) || Boolean(out.conductor),
+          Boolean(own) || isConductorTurn(out.text),
           out.connectors,
           out.routine === true,
-          out.conductor,
+          own,
         );
+      }
       // A restart's exit cleared these.
       this.busy = true;
       this.error = null;
@@ -1571,6 +1586,14 @@ class Engine implements ConversationEngine {
       this.busy = false;
       throw error;
     }
+  }
+
+  /** The conductor whose own conversation this is, from its binding (BE-16). */
+  private async ownConductor(): Promise<string | undefined> {
+    const id = await this.deps
+      .ownConductor?.(this.project, "claude", this.conversation)
+      .catch(() => null);
+    return id ?? undefined;
   }
 
   /**
@@ -1806,6 +1829,7 @@ export function createEngines(input: EngineDeps) {
     codexInstructions: deps.codexInstructions,
     processEnded: deps.processEnded,
     outcome: deps.outcome,
+    ownConductor: deps.ownConductor,
   });
   const opencodeDeps = (): OpenCodeEngineDeps => ({
     service:

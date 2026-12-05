@@ -2071,6 +2071,12 @@ export function registerConversation(
           tell({ type: "moved", project, conversation });
       })().catch(() => {}),
     outcome: (outcome) => limits.report(outcome),
+    // BE-16: a conductor's process keeps its role whoever starts it (a
+    // peer's message, a routine, a resume), as `ownConductorOf` reads it.
+    ownConductor: (project, agent, conversation) =>
+      launcherOfConversation(conversation)
+        ? Promise.resolve(null)
+        : conductorOfThread(project, agent, conversation),
   });
   // FE-197/D3: a chat moved to another harness instance. Conductor,
   // session, chain-step and worker turns all run on these engines: the

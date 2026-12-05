@@ -120,6 +120,12 @@ interface CodexEngineDeps {
   ) => void;
   /** See `EngineDeps.outcome`. */
   outcome?: (outcome: TurnOutcome) => void;
+  /** See `EngineDeps.ownConductor` (BE-16). */
+  ownConductor?: (
+    project: string,
+    agent: "codex",
+    conversation: string,
+  ) => Promise<string | null>;
 }
 
 /**
@@ -1424,12 +1430,16 @@ export class CodexEngine implements ConversationEngine {
     this.emitState();
     try {
       if (!this.child) this.ready = null;
-      this.ready ??= this.start(
-        settings,
-        isConductorTurn(out.text) || Boolean(out.conductor),
-        out.connectors,
-        out.routine === true,
-        out.conductor,
+      // BE-16: the role is the conversation's, whoever sent the turn; a new
+      // one is told it on `out`, as it has no binding yet.
+      this.ready ??= this.ownConductor(out).then((own) =>
+        this.start(
+          settings,
+          Boolean(own) || isConductorTurn(out.text),
+          out.connectors,
+          out.routine === true,
+          own,
+        ),
       );
       await this.ready;
       const { input, dir } = await inputOf(out.content);
@@ -1457,6 +1467,19 @@ export class CodexEngine implements ConversationEngine {
       this.refuse(error as Error);
       throw error;
     }
+  }
+
+  /**
+   * The conductor whose own conversation this is: the turn's, else its
+   * binding's (BE-16). A new conversation has no binding to read.
+   */
+  private async ownConductor(out: CodexOutgoing): Promise<string | undefined> {
+    if (out.conductor) return out.conductor;
+    if (!this.conversation) return undefined;
+    const id = await this.deps
+      .ownConductor?.(this.project, "codex", this.conversation)
+      .catch(() => null);
+    return id ?? undefined;
   }
 
   /** End the process and wait for it. */
