@@ -699,6 +699,12 @@ class Engine implements ConversationEngine {
       folder: this.folder,
     };
     const env = agentEnv(cli.env, target);
+    // BE-14/D4: a resumed process's first turn waits for its MCP servers.
+    // Without it the turn starts first, and the CLI writes an "every MCP
+    // tool removed" then "re-added" pair into the history for good, which
+    // rewrites the cache. A value the user's env sets, even empty, is theirs.
+    if (!this.fresh && !Object.hasOwn(env, MCP_WAIT_ENV))
+      env[MCP_WAIT_ENV] = "0";
     // FE-155: the conductor tools only on a conductor's process.
     const asConductor = conductor && Boolean(env[SESSIONS_ENV.token]);
     if (asConductor) env[CONTROL_ROLE_ENV] = "conductor";
@@ -1646,6 +1652,19 @@ const CLOSE_STOP_MS = STOP_SETTLE_MS + 500;
 const IDLE_REAP_MS = 5 * 60_000;
 
 /**
+ * The least idle time before a conductor's (or the Assistant's) process
+ * ends (BE-14/D1): the 1h prompt cache TTL less a margin. A longer limit
+ * from the setting still applies; sessions keep the ordinary limit.
+ *
+ * NOTE: Ending it sooner throws a still-valid cache away: the next message
+ * resumes in a new process, whose first call may rewrite the whole history.
+ */
+const CONDUCTOR_IDLE_MS = 55 * 60_000;
+
+/** The CLI's switch for whether startup waits for MCP servers to connect. */
+const MCP_WAIT_ENV = "MCP_CONNECTION_NONBLOCKING";
+
+/**
  * How many idle CLIs may stay warm at once, unless Settings → Power saver
  * says otherwise; past it the least recently used one's process ends, as an
  * idle reap does (invisible: the next message resumes the session).
@@ -2437,12 +2456,18 @@ export function createEngines(input: EngineDeps) {
     const now = Date.now();
     const limit =
       IDLE_OVERRIDE_MS ?? (deps.idleLimit ? deps.idleLimit() : IDLE_REAP_MS);
+    // BE-14/D1: never shorter than CONDUCTOR_IDLE_MS for a conductor; the
+    // hand-check override still beats it.
+    const conductorLimit =
+      IDLE_OVERRIDE_MS ??
+      (limit === null ? null : Math.max(limit, CONDUCTOR_IDLE_MS));
     // Idle engines that stay warm after the time pass, with when they last
     // said anything.
     const warm: [key: string, engine: ConversationEngine][] = [];
     for (const [key, engine] of engines) {
       if (reaping.has(engine)) continue;
-      if (!reapable(engine) || limit === null || kept.has(key)) {
+      const own = engine.conductor ? conductorLimit : limit;
+      if (!reapable(engine) || own === null || kept.has(key)) {
         lastActive.set(key, now);
         // NOTE: Only an idle engine with no keep can be evicted by the cap:
         // a running one, one waiting on a permission or on queued input, a
@@ -2451,7 +2476,7 @@ export function createEngines(input: EngineDeps) {
           warm.push([key, engine]);
         continue;
       }
-      if (now - (lastActive.get(key) ?? now) < limit) {
+      if (now - (lastActive.get(key) ?? now) < own) {
         if (!lastActive.has(key)) lastActive.set(key, now);
         if (!engine.conductor) warm.push([key, engine]);
         continue;
