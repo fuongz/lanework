@@ -95,6 +95,7 @@ import {
   type ConversationEvent,
   checkSettings,
   DEFAULT_SETTINGS,
+  type Effort,
   type EngineState,
   PERMISSIONS,
   type PermissionAnswer,
@@ -109,6 +110,7 @@ import {
   CONDUCTOR_INSTRUCTIONS,
   CONTROL_ENV,
   ControlInputError,
+  DEFAULT_TIERS,
   LEAD_REF_PATTERN,
   leadConnectorRule,
   type RunInstance,
@@ -116,6 +118,7 @@ import {
   type TeamLead,
   type TeamLeadInput,
   type TeamLeadWorker,
+  type Tier,
 } from "../../../shared/orchestration";
 import type { SessionLauncher } from "../../../shared/terminal";
 import { redact } from "../../hook/redact";
@@ -383,6 +386,11 @@ interface Launch {
   agent: ConversationAgent;
   title: string;
   model: string;
+  /**
+   * The tier that picked its model (BE-15). Absent when the model was
+   * named, a specialist's, or chosen before tiers reached sessions.
+   */
+  tier?: Tier;
   /** The board card `sessions.start` named. */
   taskId?: string;
   /** The worker role `sessions.start` named (FE-179). */
@@ -1224,14 +1232,30 @@ export class ConductorSessions {
   /**
    * The CLI and model a new session runs on: `agent` when given, else the
    * model's CLI, else the conductor's own; the model when given, else the
-   * conductor's own on its CLI, else that CLI's default.
+   * tier's on Claude (BE-15), else the conductor's own on its CLI, else that
+   * CLI's default.
+   *
+   * NOTE: BE-15/D3: a Claude session with no model, specialist or instance
+   * runs the standard tier (Sonnet), or the one `tier` names; only the
+   * sessions a conductor starts, never the conductor or the Assistant.
    */
   private async pickModel(
     conductor: Conductor,
     base: ComposerSettings,
     asked: SessionInputs["sessions.start"],
     role: TeamLeadWorker | null = null,
-  ): Promise<{ agent: ConversationAgent; model: string }> {
+  ): Promise<{
+    agent: ConversationAgent;
+    model: string;
+    /** The tier that picked the model; null when none did. */
+    tier: Tier | null;
+    /** The tier's effort; null when no tier picked the model. */
+    effort: Effort | null;
+  }> {
+    if (role && asked.tier)
+      refuse(
+        `specialist "${role.role}" fixes its model, so it takes no "tier". Leave "tier" out, or start without a specialist.`,
+      );
     // NOTE: A specialist fixes its agent and model (FE-179): naming others
     // is refused rather than ignored, so the conductor learns it cannot swap
     // a specialist's model.
@@ -1263,6 +1287,25 @@ export class ConductorSessions {
       refuse(
         `model "${input.model}" is not a ${AGENT_LABELS[agent]} model. Leave it out for ${AGENT_LABELS[agent]}'s default, or use one of: ${offered()}`,
       );
+    // A named model or a specialist's wins; an instance alone keeps the
+    // old default unless a tier is asked for.
+    const tier: Tier | null =
+      role || input.model
+        ? null
+        : (asked.tier ?? (asked.instance ? null : "standard"));
+    const tiered = tier ? DEFAULT_TIERS[tier] : null;
+    if (tiered && tiered.agent !== agent) {
+      if (asked.tier)
+        refuse(
+          `"tier" picks a ${AGENT_LABELS[tiered.agent]} model, but this session runs on ${AGENT_LABELS[agent]}. Leave "tier" out, or name the model.`,
+        );
+    } else if (tiered)
+      return {
+        agent,
+        model: tiered.model,
+        tier,
+        effort: tiered.effort,
+      };
     const model = input.model ?? settingsFor(agent, base).model;
     if (!model)
       refuse(
@@ -1274,7 +1317,7 @@ export class ConductorSessions {
       refuse(
         `model "${model}" is not a ${AGENT_LABELS[agent]} model Lanework offers. Use one of: ${offered()}`,
       );
-    return { agent, model };
+    return { agent, model, tier: null, effort: null };
   }
 
   /**
@@ -1419,7 +1462,7 @@ export class ConductorSessions {
     // FE-197/D7: an instance named without an agent or model picks its
     // agent; a role's agent stays its own.
     const named = input.instance ? this.namedInstance(input.instance) : null;
-    const { agent, model } = await this.pickModel(
+    const { agent, model, tier, effort } = await this.pickModel(
       conductor,
       base,
       named && !role && !input.agent && !input.model
@@ -1437,9 +1480,11 @@ export class ConductorSessions {
     const settings = checkSettings({
       ...settingsFor(agent, base),
       model,
-      // A role's own effort wins; the caller's fills in where it has none.
-      effort: role?.effort ?? input.effort ?? base.effort,
-      fast: agent === conductor.agent ? base.fast : false,
+      // A role's own effort wins; the caller's fills in where it has none,
+      // then the tier's (BE-15).
+      effort: role?.effort ?? input.effort ?? effort ?? base.effort,
+      // The conductor's fast mode is for its own model, not a tier's.
+      fast: agent === conductor.agent && !tier ? base.fast : false,
     });
     if (!settings) refuse(`model "${model}" cannot run with these settings.`);
     // NOTE: FE-223: checked above first, so a bad call is refused now
@@ -1477,6 +1522,7 @@ export class ConductorSessions {
       agent,
       title: input.title,
       model,
+      ...(tier ? { tier } : {}),
       ...(input.taskId ? { taskId: input.taskId } : {}),
       ...(role?.role ? { role: role.role } : {}),
       ...(chainId ? { chainId } : {}),

@@ -10,6 +10,7 @@ import {
 import { join } from "node:path";
 import { app, safeStorage } from "electron";
 import {
+  DEFAULT_TIERS,
   type JevConfig,
   type JevProvider,
   type JudgeLogEntry,
@@ -45,11 +46,7 @@ export const DEFAULT_CONFIG: JevConfig = {
     permission: { mode: "shadow", threshold: 0.85 },
     report: { mode: "shadow", threshold: 0.85 },
   },
-  tiers: {
-    light: { agent: "claude", model: "claude-haiku-5-5", effort: "low" },
-    standard: { agent: "claude", model: "claude-sonnet-5-5", effort: "medium" },
-    heavy: { agent: "claude", model: "claude-opus-5-5", effort: "high" },
-  },
+  tiers: structuredClone(DEFAULT_TIERS),
 };
 
 function dir(): string {

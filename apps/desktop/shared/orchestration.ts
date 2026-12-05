@@ -131,6 +131,21 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 export const TIERS = ["light", "standard", "heavy"] as const;
 export type Tier = (typeof TIERS)[number];
 
+/** A task's one-line reason for its model or tier (BE-15), at most this. */
+export const MODEL_REASON_MAX = 200;
+
+/**
+ * Whether a task that names `model` or `tier` must say why (BE-15/D3): the
+ * heavy tier and Opus cost twice standard's, so a lead picks them only with
+ * a one-line reason. Pure: the model id says it, the catalog is not read.
+ */
+export function needsModelReason(
+  model: string | null | undefined,
+  tier: Tier | null | undefined,
+): boolean {
+  return tier === "heavy" || /(^|[-/])opus([-.]|$)/i.test(model ?? "");
+}
+
 /** One usage window of an agent's account, as its usage reader saw it. */
 export interface ChoiceUsage {
   /** The window's length: 300 for the 5-hour one, 10080 for the week. */
@@ -432,6 +447,13 @@ export interface ProposedTask {
   model: string | null;
   effort: Effort | null;
   /**
+   * The tier a task with no model runs on (BE-15), see
+   * {@link DelegateInput.tier}. Null or absent: `standard`, or Jev's pick.
+   */
+  tier?: Tier | null;
+  /** Why it names Opus or the heavy tier (BE-15/D3); null or absent: none. */
+  reason?: string | null;
+  /**
    * The harness instance its worker runs on (FE-197/D7), by id. Null or
    * absent: its agent's default instance (see {@link DelegateInput.instance}).
    */
@@ -516,6 +538,14 @@ export interface DelegateInput {
    */
   model?: string;
   effort?: Effort;
+  /**
+   * The tier it runs on when it names no model (BE-15): light for chores,
+   * heavy only with a `reason`. Absent: Jev's `model-tier` answer when
+   * enforced and sure; otherwise `standard`. Ignored when a model is named.
+   */
+  tier?: Tier;
+  /** Why it names Opus or the heavy tier: one line, required for those. */
+  reason?: string;
   /**
    * The harness instance it runs on (FE-197/D7), one of `list`'s
    * `instances`. Absent: its agent's default instance. Named without an
@@ -848,6 +878,8 @@ const SCHEMAS: {
       "agent",
       "model",
       "effort",
+      "tier",
+      "reason",
       "instance",
       "files",
       "dependsOn",
@@ -862,6 +894,11 @@ const SCHEMAS: {
       if (input.model !== undefined)
         out.model = model(input.model, "model", out.agent ?? null);
       if (input.effort !== undefined) out.effort = effort(input.effort);
+      if (input.tier !== undefined) out.tier = oneOf(input.tier, TIERS, "tier");
+      if (input.reason !== undefined)
+        out.reason = text(input.reason, "reason", MODEL_REASON_MAX);
+      const unexplained = missingModelReason(out);
+      if (unexplained) fail(unexplained);
       if (input.instance !== undefined) out.instance = instance(input.instance);
       if (input.dependsOn !== undefined)
         out.dependsOn = idList(input.dependsOn, "dependsOn");
@@ -1089,6 +1126,8 @@ export function parseProposedTasks(value: unknown): ProposedTask[] {
         "agent",
         "model",
         "effort",
+        "tier",
+        "reason",
         "instance",
         "files",
         "dependsOn",
@@ -1106,6 +1145,14 @@ export function parseProposedTasks(value: unknown): ProposedTask[] {
         task.model == null ? null : model(task.model, `${label}'s model`, on),
       effort:
         task.effort == null ? null : effort(task.effort, `${label}'s effort`),
+      ...(task.tier == null
+        ? {}
+        : { tier: oneOf(task.tier, TIERS, `${label}'s tier`) }),
+      ...(task.reason == null
+        ? {}
+        : {
+            reason: text(task.reason, `${label}'s reason`, MODEL_REASON_MAX),
+          }),
       ...(task.instance == null
         ? {}
         : { instance: instance(task.instance, `${label}'s instance`) }),
@@ -1238,6 +1285,32 @@ export interface TierModel {
   agent: ConversationAgent;
   model: string;
   effort: Effort | null;
+}
+
+/**
+ * The tiers' models when Jev has none set, on Claude (BE-15): light for
+ * chores, standard for ordinary work, heavy only with a reason. Jev's
+ * defaults, a run's on a Claude lead, and a conductor's sessions.
+ */
+export const DEFAULT_TIERS: Readonly<Record<Tier, TierModel>> = {
+  light: { agent: "claude", model: "claude-haiku-5-5", effort: "low" },
+  standard: { agent: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+  heavy: { agent: "claude", model: "claude-opus-5-5", effort: "high" },
+};
+
+/**
+ * Why a task or session must say why it named its model (BE-15/D3), or
+ * null when it need not: the heavy tier and Opus cost twice standard's. A
+ * tier beside a named model is ignored, so only the model counts then.
+ */
+export function missingModelReason(input: {
+  model?: string | null;
+  tier?: Tier | null;
+  reason?: string | null;
+}): string | null {
+  const tier = input.model ? null : input.tier;
+  if (input.reason || !needsModelReason(input.model, tier)) return null;
+  return `${input.model ? `Model "${input.model}"` : 'Tier "heavy"'} needs "reason": one line on why it needs it. Leave model out for the standard tier (Sonnet), or set "tier":"light" for a chore.`;
 }
 
 /**

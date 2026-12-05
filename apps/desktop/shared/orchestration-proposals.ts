@@ -16,6 +16,7 @@ import {
   type Turn,
 } from "./conversation";
 import {
+  missingModelReason,
   type ProposedTask,
   parseProposedTasks,
   type TeamLead,
@@ -163,13 +164,19 @@ function record(value: unknown): Record<string, unknown> | null {
  * A model with no agent takes the agent that runs it; an agent with no model
  * runs its tier's default (null model). A pair the app does not offer is
  * refused: main would refuse it at approval anyway, later and less clearly.
+ *
+ * BE-15: a model named beside a tier wins, so the tier is dropped. Whether
+ * an Opus or heavy task says why is {@link unexplainedModel}'s, asked only
+ * of the newest proposal, never of one already written (deriveProposals).
  */
 function checkModels(
   tasks: ProposedTask[],
   lead: TeamLead | null,
 ): ProposedTask[] {
   const models = catalog(lead);
-  return tasks.map((task) => {
+  return tasks.map((named) => {
+    const task: ProposedTask =
+      named.model !== null && named.tier ? { ...named, tier: null } : named;
     if (task.model === null) {
       if (lead && !tiersAllowed(lead))
         throw new Error(
@@ -212,6 +219,20 @@ function checkModels(
       );
     return { ...task, agent: found.agent };
   });
+}
+
+/**
+ * The first task of `tasks` that names Opus or the heavy tier with no
+ * `reason` (BE-15/D3), as the lead's error; null when every one says why.
+ */
+export function unexplainedModel(
+  tasks: readonly ProposedTask[],
+): string | null {
+  for (const task of tasks) {
+    const missing = missingModelReason(task);
+    if (missing) return `Task "${task.id}": ${missing}`;
+  }
+  return null;
 }
 
 /** The JSON the reply holds: the tagged block, else a fenced one, else all. */
@@ -405,7 +426,21 @@ export function deriveProposals(
         : "The lead stopped before it answered.";
     }
   }
-  return [...found.values()];
+  const all = [...found.values()];
+  // BE-15/D3: only the newest proposal can still be accepted (Approve, the
+  // Assistant's approve, the rail's dot), so only it must say why it names
+  // Opus or heavy. Older ones stay as read, and a newest one whose run was
+  // approved before the rule keeps its title, summary and tasks, which is
+  // all its run panel reads.
+  const newest = all.at(-1);
+  if (newest?.status === "ready") {
+    const unexplained = unexplainedModel(newest.tasks);
+    if (unexplained) {
+      newest.status = "invalid";
+      newest.error = unexplained;
+    }
+  }
+  return all;
 }
 
 /** The planning envelope's tags and the summary's limit, for the prompts. */

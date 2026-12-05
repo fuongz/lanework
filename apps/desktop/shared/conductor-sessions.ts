@@ -64,6 +64,8 @@ import {
   type LeadAgent,
   type LeadIcon,
   MODEL_ID_PATTERN,
+  MODEL_REASON_MAX,
+  missingModelReason,
   PROMPT_MAX,
   ROLE_NAME_MAX,
   TIERS,
@@ -194,8 +196,20 @@ export interface SessionInputs {
      * `provider/model`.
      */
     model?: string;
-    /** Absent: the conductor's own effort. */
+    /**
+     * Absent: the tier's effort when a tier picks the model, else the
+     * conductor's own.
+     */
     effort?: Effort;
+    /**
+     * The tier that picks a Claude session's model when none is named
+     * (BE-15): light for a chore, heavy only with `reason`. Absent on a
+     * Claude session with no model, specialist or instance: standard.
+     * Ignored when a model is named; refused with a specialist.
+     */
+    tier?: Tier;
+    /** Why it names Opus or the heavy tier: one line, required for those. */
+    reason?: string;
     /**
      * The harness instance (one account of Claude Code or Codex) it runs
      * on, by id (FE-197/D7); it must be the agent's. Absent: the agent's
@@ -791,6 +805,8 @@ const SCHEMAS: {
       "agent",
       "model",
       "effort",
+      "tier",
+      "reason",
       "instance",
       "specialist",
       "role",
@@ -816,6 +832,11 @@ const SCHEMAS: {
         out.model = sessionModel(input.model, out.agent);
       if (input.effort !== undefined)
         out.effort = controlEffort(input.effort, "effort");
+      if (input.tier !== undefined) out.tier = oneOf(input.tier, TIERS, "tier");
+      if (input.reason !== undefined)
+        out.reason = controlText(input.reason, "reason", MODEL_REASON_MAX);
+      const unexplained = missingModelReason(out);
+      if (unexplained) fail(unexplained);
       if (input.instance !== undefined)
         out.instance = controlInstance(input.instance);
       const specialist = controlSpecialist(input.specialist, input.role);
@@ -1293,6 +1314,7 @@ export const SESSION_HELP: Record<SessionAction, string> = {
   "sessions.start": `  sessions.start {"title":"Short title","prompt":"Self-contained instructions",
                   "agent":"${TERMINAL_AGENTS.join("|")}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",
+                  "tier":"${TIERS.join("|")}","reason":"Why it needs it",
                   "instance":"<instance id>",
                   "specialist":"producer","taskId":"FE-98","notifyOnComplete":true,
                   "userAccess":false,"summary":"A few words"}
@@ -1302,8 +1324,14 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             reaches it through you, not the Agents rail, and sees it
             read-only unless "userAccess" is true (they may then send to
             it, stop it and answer its permissions too). "agent"
-            defaults to yours; "model" and "effort" to yours on your agent,
-            else that agent's default (OpenCode's model is provider/model).
+            defaults to yours. A Claude session with no "model",
+            "specialist" or "instance" runs a tier: "standard" (Sonnet,
+            effort medium) unless "tier" says "light" (Haiku, effort low,
+            for a chore: a lookup, a summary, board bookkeeping, a
+            read-only question) or "heavy" (Opus). An Opus model or
+            "tier":"heavy" needs "reason", one line on why. Otherwise
+            "model" and "effort" default to yours on your agent, else that
+            agent's default (OpenCode's model is provider/model).
             "instance" (an id from models.list's instances) runs it on that
             account of its agent; left out, the agent's default account.
             "specialist" (at most ${ROLE_NAME_MAX} characters; "role" is its

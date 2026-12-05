@@ -69,6 +69,7 @@ import {
   canLead,
   checkLeadGuardEvent,
   checkRunReport,
+  DEFAULT_TIERS,
   type DelegateInput,
   type JevMainHandlers,
   type JudgeMode,
@@ -512,11 +513,7 @@ function defaultTiers(lead: ConversationAgent): Record<Tier, TierModel> {
       heavy: { agent: "codex", model, effort: "high" },
     };
   }
-  return {
-    light: { agent: "claude", model: "claude-haiku-5-5", effort: "low" },
-    standard: { agent: "claude", model: "claude-sonnet-5-5", effort: "medium" },
-    heavy: { agent: "claude", model: "claude-opus-5-5", effort: "high" },
-  };
+  return structuredClone(DEFAULT_TIERS);
 }
 
 /** One message to a CLI: `text` is sent, its visible part is what shows. */
@@ -1465,6 +1462,8 @@ export class Orchestrator {
       agent?: ConversationAgent | null;
       model?: string | null;
       effort?: Effort | null;
+      /** The tier the lead named (BE-15); absent: Jev's, or standard. */
+      tier?: Tier | null;
       instance?: string | null;
     },
   ): Promise<{
@@ -1545,6 +1544,7 @@ export class Orchestrator {
       agent?: ConversationAgent | null;
       model?: string | null;
       effort?: Effort | null;
+      tier?: Tier | null;
     },
   ): Promise<{
     agent: ConversationAgent;
@@ -1579,8 +1579,10 @@ export class Orchestrator {
     const now = Date.now();
     const history = usageNow();
     const usage = (agent: ConversationAgent) => agentUsage(history, agent, now);
-    let tier: Tier = "standard";
-    if (run.jev) {
+    // BE-15: a tier the lead named (light for a chore, heavy with a reason)
+    // is kept; Jev is asked only when it named none.
+    let tier: Tier = input.tier ?? "standard";
+    if (run.jev && !input.tier) {
       const request: JudgeRequest = {
         point: "model-tier",
         question:

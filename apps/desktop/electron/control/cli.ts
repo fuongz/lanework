@@ -61,13 +61,17 @@ const ACTION_HELP: Record<ControlAction, string> = {
   delegate: `  delegate  {"title":"Short title","prompt":"Self-contained instructions",
              "files":["src/feature"],"agent":"claude"|"codex",
              "model":"<id from list>","effort":"low|medium|high|xhigh|max",
+             "tier":"light|standard|heavy","reason":"Why it needs it",
              "dependsOn":["<taskId>"]}
             Queue a worker and return its taskId. "files" is its write scope:
             project-relative paths, where a directory covers what is under it
-            and ["."] claims the whole checkout. "agent", "model", "effort"
-            and "dependsOn" are optional. With no "model", Jev picks a tier
-            (light, standard, heavy) when it is on and sure, otherwise the
-            standard tier runs it. "dependsOn" holds taskIds that must be
+            and ["."] claims the whole checkout. "agent", "model", "effort",
+            "tier", "reason" and "dependsOn" are optional. With no "model",
+            the "tier" runs it: "light" for a chore (a lookup, a summary,
+            board bookkeeping, a read-only question); left out, Jev picks one
+            when it is on and sure, otherwise the standard tier runs it. An
+            Opus model or "tier":"heavy" needs "reason", one line on why.
+            "dependsOn" holds taskIds that must be
             reviewed (accepted) before this one starts. A scope beyond what
             the user approved, or naming agent config (.claude, .codex,
             .mcp.json, .vscode, .husky, .lanework), waits for the user to
