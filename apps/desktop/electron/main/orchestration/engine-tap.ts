@@ -47,6 +47,11 @@ export interface EngineTarget {
    * after its process started.
    */
   named?: () => string | null;
+  /**
+   * The conductor whose own conversation this is, when its process starts
+   * before the store binds it: a new conversation's first (FE-225).
+   */
+  conductor?: string;
 }
 
 /** A tool call that writes files. */

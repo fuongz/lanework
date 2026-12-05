@@ -40,6 +40,14 @@ export interface Outgoing {
    */
   connectors?: LeadConnectors | LegacyLeadConnectors;
   /**
+   * The conductor whose own conversation this NEW one is (FE-95, FE-225).
+   * Main binds it in the store only once the CLI named the conversation,
+   * after its first process started, so that process reads its connector
+   * rule, tool policy and role from here. Read only when a process starts;
+   * never queued, never shown.
+   */
+  conductor?: string;
+  /**
    * Sent by the routines runner (FE-172): the process it starts is an
    * routine run's (`LANEWORK_CONTROL_AS=routine`), so it gets the
    * schedule_* tools. Read only when a process starts; never queued.

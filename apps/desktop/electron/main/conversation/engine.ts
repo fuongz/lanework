@@ -676,6 +676,7 @@ class Engine implements ConversationEngine {
     conductor = false,
     inherited?: ConnectorRule,
     routine = false,
+    own?: string,
   ): Promise<void> {
     const cli = await this.deps.cli();
     const spawn = this.deps.spawn ?? spawnChild;
@@ -697,6 +698,7 @@ class Engine implements ConversationEngine {
       project: this.project,
       conversation: this.conversation,
       folder: this.folder,
+      ...(own ? { conductor: own } : {}),
     };
     const env = agentEnv(cli.env, target);
     // BE-14/D4: a resumed process's first turn waits for its MCP servers.
@@ -1550,9 +1552,10 @@ class Engine implements ConversationEngine {
       if (!this.child)
         await this.start(
           out.settings,
-          isConductorTurn(out.text),
+          isConductorTurn(out.text) || Boolean(out.conductor),
           out.connectors,
           out.routine === true,
+          out.conductor,
         );
       // A restart's exit cleared these.
       this.busy = true;

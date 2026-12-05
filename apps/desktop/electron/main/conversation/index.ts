@@ -143,6 +143,7 @@ import {
   workerFolderOf,
 } from "../orchestration";
 import {
+  type EngineTarget,
   setConnectorSource,
   setSessionsEnv,
 } from "../orchestration/engine-tap";
@@ -2655,6 +2656,21 @@ export function registerConversation(
     return out;
   };
   setSessionsEnv((target) => conductors.envFor(target));
+  /**
+   * The conductor whose own conversation `target` runs, or null (also for a
+   * session one started). A new conversation's first process is told it
+   * (`target.conductor`): `startNew` binds it in the store only after that
+   * process started, so the store has no answer yet (FE-225).
+   */
+  const ownConductorOf = async (
+    target: EngineTarget,
+    agent: ConversationAgent,
+  ): Promise<string | null> => {
+    if (target.conductor) return target.conductor;
+    const conversation = target.conversation ?? target.named?.() ?? null;
+    if (!conversation || launcherOfConversation(conversation)) return null;
+    return conductorOfThread(target.project, agent, conversation);
+  };
   // FE-166, FE-220: the connector rule a process starts under. Read at each
   // start from stored names; nothing scans, polls or watches here.
   setConnectorSource({
@@ -2664,10 +2680,10 @@ export function registerConversation(
     // that cannot be read starts the process as it always did.
     rule: async (target, agent) => {
       const conversation = target.conversation ?? target.named?.() ?? null;
-      if (!conversation) return null;
       const id =
-        launcherOfConversation(conversation)?.conductor ??
-        (await conductorOfThread(target.project, agent, conversation));
+        (conversation
+          ? launcherOfConversation(conversation)?.conductor
+          : undefined) ?? (await ownConductorOf(target, agent));
       if (!id) return null;
       const lead = await teamLeadOf(target.project, id).catch(() => null);
       return lead ? leadConnectorRule(lead) : null;
@@ -2675,9 +2691,7 @@ export function registerConversation(
     // FE-179: only the conductor's own conversation: a session it started
     // (`launchedBy`) is how it does what the policy denies it.
     denied: async (target, agent) => {
-      const conversation = target.conversation ?? target.named?.() ?? null;
-      if (!conversation || launcherOfConversation(conversation)) return [];
-      const id = await conductorOfThread(target.project, agent, conversation);
+      const id = await ownConductorOf(target, agent);
       if (!id) return [];
       const lead = await teamLeadOf(target.project, id).catch(() => null);
       return lead?.toolPolicy?.deny ?? [];
@@ -2685,9 +2699,7 @@ export function registerConversation(
     // FE-206: the project Assistant's own conversation only, as `denied`.
     // A policy that cannot be read is the defaults, never none.
     asks: async (target, agent) => {
-      const conversation = target.conversation ?? target.named?.() ?? null;
-      if (!conversation || launcherOfConversation(conversation)) return null;
-      const id = await conductorOfThread(target.project, agent, conversation);
+      const id = await ownConductorOf(target, agent);
       if (!id) return null;
       const lead = await teamLeadOf(target.project, id).catch(() => null);
       if (!isAssistantLead(lead)) return null;
@@ -3412,12 +3424,16 @@ export function registerConversation(
    * @param named Told the native id as soon as the CLI named it, before
    *   anything else is awaited: a session joining a thread is placed in it
    *   before its next events go out.
+   * @param own The conductor its first process starts as (FE-225): it is
+   *   bound only after that process started. A thread's new session runs
+   *   for the thread's conductor without being bound itself.
    */
   async function startNew(
     request: SendRequest,
     conductor: string | null,
     named?: (conversation: string) => void,
     instance: string | null = null,
+    own: string | null = conductor,
   ): Promise<{ conversation: string; engine: EngineState }> {
     // FE-202: no new session on a disabled harness; its past ones still
     // read and continue.
@@ -3426,6 +3442,7 @@ export function registerConversation(
       folderOf(request.project),
       outgoingOf(request),
     ]);
+    if (own) out.conductor = own;
     // The model picks the CLI: Codex and OpenCode name their conversation
     // themselves.
     const agent = agentOfModel(request.settings.model);
@@ -3560,6 +3577,7 @@ export function registerConversation(
     prior: string,
     folder: string,
     join: (native: string) => void,
+    own: string | null,
   ): Promise<{ conversation: string; engine: EngineState; forked: true }> {
     const agent = agentOfModel(request.settings.model);
     // FE-202: a fork is a new session too.
@@ -3573,12 +3591,14 @@ export function registerConversation(
       // FE-197: a fork runs on the instance its parent runs on.
       assignConversation("claude", fork, conversationInstance("claude", prior));
       const out = await outgoingOf({ ...request, conversation: fork });
+      if (own) out.conductor = own;
       started = {
         conversation: fork,
         engine: await engines.send(request.project, fork, folder, out, agent),
       };
     } else if (agent === "codex") {
       const out = await outgoingOf(request);
+      if (own) out.conductor = own;
       started = await engines.startNamed(
         agent,
         request.project,
@@ -3886,12 +3906,18 @@ export function registerConversation(
             attachments,
             settings,
           });
+        // FE-225: the thread's conductor, for the new session's first
+        // process: its link to the thread is written only after it started.
+        const own = await conductorOfThread(project, source.from, from).catch(
+          () => null,
+        );
         const forkedStart = fork
           ? await startFork(
               requestOf(fork.built.text),
               fork.prior,
               source.folder,
               join,
+              own,
             ).catch(() => null)
           : null;
         // NOTE: A fork that could not start gets the fresh block, never the
@@ -3905,9 +3931,15 @@ export function registerConversation(
             // thread's. Codex and OpenCode name theirs, placed as soon as
             // they do.
             if (target === "claude") join(request.conversation);
-            return startNew(request, null, (native) => {
-              if (!joined.includes(native)) join(native);
-            });
+            return startNew(
+              request,
+              null,
+              (native) => {
+                if (!joined.includes(native)) join(native);
+              },
+              null,
+              own,
+            );
           })());
         const forked = forkedStart && fork ? fork.forked : null;
         await handoffs.record({

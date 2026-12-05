@@ -585,6 +585,7 @@ export class CodexEngine implements ConversationEngine {
     conductor = false,
     inherited?: ConnectorRule,
     routine = false,
+    own?: string,
   ): Promise<void> {
     const cli = await this.deps.cli();
     const spawn = this.deps.spawn ?? spawnChild;
@@ -601,6 +602,7 @@ export class CodexEngine implements ConversationEngine {
       conversation: this.conversation,
       folder: this.folder,
       named: () => this.conversation,
+      ...(own ? { conductor: own } : {}),
     };
     const env = agentEnv(cli.env, target);
     // FE-155: the conductor tools only on a conductor's process.
@@ -1424,9 +1426,10 @@ export class CodexEngine implements ConversationEngine {
       if (!this.child) this.ready = null;
       this.ready ??= this.start(
         settings,
-        isConductorTurn(out.text),
+        isConductorTurn(out.text) || Boolean(out.conductor),
         out.connectors,
         out.routine === true,
+        out.conductor,
       );
       await this.ready;
       const { input, dir } = await inputOf(out.content);
