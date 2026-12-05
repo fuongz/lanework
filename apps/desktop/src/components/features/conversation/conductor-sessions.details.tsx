@@ -29,6 +29,7 @@ import type {
   ConversationContacts,
   ConversationPeer,
   ConversationSubagent,
+  SessionTokens,
   ThreadPart,
 } from "#/../shared/conversation";
 import type { PullRef } from "#/../shared/git";
@@ -53,12 +54,19 @@ import {
   useStopBackgroundTask,
 } from "#/components/shared/agents/background-tasks";
 import { backgroundCue } from "#/components/shared/agents/background-tasks.utils";
+import { contextFigure } from "#/components/shared/agents/conversation-facts.utils";
+import { ContextRing } from "#/components/shared/agents/facts";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
 import { FileOpenerContext } from "#/components/shared/common/markdown-body.context";
 import {
   PanelPages,
   usePanelPage,
 } from "#/components/shared/common/panel-pages";
+import {
+  TOKENS_ICON,
+  TokenTooltip,
+  tokenTotalText,
+} from "#/components/shared/conversation/token-total";
 import { toneOf } from "#/components/shared/conversation/turn-view.peer.utils";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { splitPath } from "#/components/shared/diff/patch-view-file-header.utils";
@@ -67,10 +75,19 @@ import { stateIcon, stateLabel } from "#/components/shared/pulls/pull-state";
 import { MARK } from "#/components/shared/repo/file-tree";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Badge } from "#/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
+import { useContextUsage } from "#/hooks/use-context-usage";
+import { compact } from "#/lib/conversation-format";
 import { ipcMessage } from "#/lib/ipc-error";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { mergeWebSearches, type WebSearch } from "#/lib/web-sources";
+import { useAgentFacts } from "#/stores/agent-facts";
+import { agentKey } from "#/stores/agent-sessions";
 import { useProjectPull, useSessionPulls } from "#/stores/project-pulls";
 import { useWorktree } from "#/stores/worktree";
 import { SourceRows } from "./conductor-sessions.sources";
@@ -324,6 +341,9 @@ export function SessionDetails({
   const reads = useReads(project, slug, sources);
   const tasks = session.agent === "claude" && session.background.running > 0;
   const read = reads?.[0];
+  const usage = (
+    <UsageFacts project={project} session={session} working={working} />
+  );
 
   if (!read)
     return (
@@ -333,23 +353,98 @@ export function SessionDetails({
     );
   if (read.error && !tasks)
     return (
-      <Section>
-        <p role="alert" className="text-destructive px-3 py-1 text-xs">
-          {read.error}
-        </p>
-      </Section>
+      <>
+        <Section>
+          <p role="alert" className="text-destructive px-3 py-1 text-xs">
+            {read.error}
+          </p>
+        </Section>
+        {usage}
+      </>
     );
   return (
     <Facts
       slug={slug}
       now={now}
       merged={merge([read])}
+      usage={usage}
       tasks={
         tasks ? (
           <TasksGroup slug={slug} project={project} session={session} />
         ) : null
       }
     />
+  );
+}
+
+/**
+ * A session's whole token total and the context its newest turn filled, as
+ * Worktree and Branch are drawn: read as the details open, and again when a
+ * turn of it ends. A row it cannot tell is left out, never a 0; the Context
+ * row only from the count main kept (FE-224), never a guessed window.
+ */
+function UsageFacts({
+  project,
+  session,
+  working,
+}: {
+  project: string;
+  session: AgentSession;
+  working: boolean;
+}) {
+  const [tokens, setTokens] = useState<SessionTokens | null>(null);
+  const readFacts = useAgentFacts((state) => state.read);
+  const facts = useAgentFacts(
+    (state) => state.byKey[agentKey(session)]?.facts ?? null,
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `working` is the cue: a turn that ended added tokens.
+  useEffect(() => {
+    let live = true;
+    void window.desktop?.conversation
+      .tokens(project, session.id)
+      .catch(() => null)
+      .then((value) => {
+        if (live) setTokens(value ?? null);
+      });
+    readFacts(project, { agent: session.agent, id: session.id });
+    return () => {
+      live = false;
+    };
+  }, [project, session.agent, session.id, working, readFacts]);
+  const { snapshot } = useContextUsage(project, session.id, facts);
+  const figure = facts && snapshot ? contextFigure(facts, snapshot) : null;
+  if (!tokens && !figure) return null;
+  return (
+    <Section label="Usage">
+      {tokens && (
+        <Fact icon={TOKENS_ICON} label="Tokens">
+          <TokenTooltip tokens={tokens}>
+            <span className="tabular-nums">
+              {tokenTotalText(tokens)}
+              <span className="sr-only"> in total</span>
+            </span>
+          </TokenTooltip>
+        </Fact>
+      )}
+      {figure && (
+        <Fact
+          mark={<ContextRing share={figure.share} className="size-4" />}
+          label="Context"
+        >
+          <Tooltip>
+            <TooltipTrigger render={<span className="tabular-nums" />}>
+              {compact(figure.used)}
+              {figure.window !== null && ` / ${compact(figure.window)}`}
+            </TooltipTrigger>
+            <TooltipContent>
+              {figure.window !== null
+                ? `${figure.used.toLocaleString()} of ${figure.window.toLocaleString()} tokens${figure.share !== null ? ` (${Math.round(figure.share * 100)}%)` : ""}`
+                : `${figure.used.toLocaleString()} tokens`}
+            </TooltipContent>
+          </Tooltip>
+        </Fact>
+      )}
+    </Section>
   );
 }
 
@@ -454,11 +549,17 @@ function Facts({
   now,
   merged,
   tasks,
+  usage = null,
 }: {
   slug: string;
   now: number;
   merged: ReturnType<typeof merge>;
   tasks: ReactNode;
+  /**
+   * A session's tokens and context, last: its numbers land after the rest,
+   * and nothing below them moves when they do.
+   */
+  usage?: ReactNode;
 }) {
   const { workspaces, files, commits, web, peers, subagents, thread, pulls } =
     merged;
@@ -547,11 +648,11 @@ function Facts({
         {tasks}
       </Section>
     ) : null;
-  if (!where && !work) return null;
   return (
     <>
       {where}
       {work}
+      {usage}
     </>
   );
 }
@@ -930,23 +1031,34 @@ const QUIET = "text-muted-foreground/80";
  */
 function Fact({
   icon,
+  mark,
   label,
   aside,
   children,
 }: {
-  icon: IconSvgElement;
   label: string;
   aside?: ReactNode;
   children: ReactNode;
-}) {
+} & (
+  | { icon: IconSvgElement; mark?: undefined }
+  | {
+      icon?: undefined;
+      /** In place of the icon: a drawn mark, such as the context's ring. */
+      mark: ReactNode;
+    }
+)) {
   return (
     <div className={ROW}>
-      <HugeiconsIcon
-        icon={icon}
-        className={cn(QUIET, "size-4 shrink-0")}
-        strokeWidth={1.6}
-        aria-hidden="true"
-      />
+      {icon ? (
+        <HugeiconsIcon
+          icon={icon}
+          className={cn(QUIET, "size-4 shrink-0")}
+          strokeWidth={1.6}
+          aria-hidden="true"
+        />
+      ) : (
+        <span className={cn(QUIET, "flex shrink-0")}>{mark}</span>
+      )}
       <span className="shrink-0 font-medium">{label}</span>
       <span
         className={cn(

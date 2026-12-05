@@ -8,9 +8,12 @@ import {
   effortFor,
   modelName,
   type SessionTokens,
-  sessionTokenTotal,
 } from "#/../shared/conversation";
-import type { AgentSession, BackgroundTask } from "#/../shared/terminal";
+import type {
+  AgentSession,
+  BackgroundTask,
+  TerminalAgent,
+} from "#/../shared/terminal";
 import {
   backgroundCue,
   TASK_KIND_ICONS,
@@ -18,15 +21,19 @@ import {
   taskStatusText,
   workflowCounts,
 } from "#/components/shared/agents/background-tasks.utils";
+import {
+  StatusPing,
+  type StatusTone,
+} from "#/components/shared/agents/status-ping";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
 import { useModels } from "#/components/shared/conversation/composer.models";
+import { TokenTotal } from "#/components/shared/conversation/token-total";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
-import { compact } from "#/lib/conversation-format";
 import { cn } from "#/lib/utils";
 import { subagentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useConductorSessions } from "./conductor-sessions.list";
@@ -36,6 +43,8 @@ interface CapsuleRow {
   label: string;
   /** The right-hand value: a kind, a status. */
   value: string;
+  /** In place of `value`'s text: a status mark that says it in a tooltip. */
+  status?: ReactNode;
   /** Before the value: what it runs on, such as a model and its effort. */
   detail?: ReactNode;
   running: boolean;
@@ -104,64 +113,71 @@ function addTokens(
 }
 
 /**
- * One compact token total, its breakdown in a tooltip (FE-226). Nothing when
- * the tokens could not be read, never a 0; the slot keeps its width either
- * way, so a row does not shift when the numbers arrive.
+ * The agent's mark, then the model and its effort as the composer's pill
+ * names them: `[Claude] Sonnet 5.5 Medium`. The mark alone until the
+ * settings are read.
  */
-function TokenTotal({
-  tokens,
-  what,
+function ModelDetail({
+  agent,
+  settings,
 }: {
-  tokens: SessionTokens | null;
-  /** Whose tokens, for the tooltip: a session, all of them. */
-  what: string;
+  agent: TerminalAgent;
+  settings: ComposerSettings | null;
 }) {
-  const slot =
-    "text-muted-foreground inline-block min-w-[4ch] shrink-0 text-end text-[11px] tabular-nums";
-  if (!tokens) return <span aria-hidden="true" className={slot} />;
-  const full = (value: number) => value.toLocaleString();
-  const parts: [string, number][] = [
-    ["Input", tokens.input],
-    ["Output", tokens.output],
-    ["Cache read", tokens.cacheRead],
-  ];
-  if (tokens.cacheWrite !== null)
-    parts.push(["Cache write", tokens.cacheWrite]);
-  const total = sessionTokenTotal(tokens);
+  const effort = settings ? effortFor(settings.model, settings.effort) : null;
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className={slot} />}>
-        {compact(total)}
-        <span className="sr-only"> tokens</span>
-      </TooltipTrigger>
-      <TooltipContent>
-        <span className="flex flex-col gap-1">
-          <span className="font-medium">Tokens used by {what}</span>
-          <span className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
-            {parts.map(([label, value]) => (
-              <span key={label} className="contents">
-                <span className="opacity-70">{label}</span>
-                <span className="text-end tabular-nums">{full(value)}</span>
-              </span>
-            ))}
-          </span>
-          {tokens.subagents && (
-            <span className="opacity-70">Sub-agents included</span>
-          )}
+    <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[11px]">
+      <TerminalKindIcon kind={agent} className="size-3 shrink-0 opacity-60" />
+      {settings && <span>{modelName(settings.model) ?? settings.model}</span>}
+      {effort && (
+        <span className="text-muted-foreground/70">
+          {EFFORT_LABELS[effort]}
         </span>
-      </TooltipContent>
-    </Tooltip>
+      )}
+    </span>
   );
 }
 
-/** A model and its effort, as the composer's pill names them. */
-function ModelDetail({ settings }: { settings: ComposerSettings }) {
-  const effort = effortFor(settings.model, settings.effort);
+/** Where a session the conductor started stands, as its row's mark says. */
+function sessionStatus(
+  activity: string,
+  background: number,
+): { tone: StatusTone; text: string } {
+  if (activity === "awaiting")
+    return { tone: "awaiting", text: "Waiting for you" };
+  if (activity === "working") return { tone: "working", text: "Working" };
+  // Its turn ended, but a job it left is still going.
+  if (background > 0)
+    return {
+      tone: "running",
+      text: `Turn ended, ${background} background ${background === 1 ? "job" : "jobs"} running`,
+    };
+  return { tone: "done", text: "Done" };
+}
+
+/**
+ * A session's status as the rail's dot draws it (blue working, red waiting,
+ * still green for a background job or done), its word in a tooltip. The slot
+ * has one width, so the rows' ends stay in line.
+ */
+function SessionStatusMark({
+  activity,
+  background,
+}: {
+  activity: string;
+  background: number;
+}) {
+  const { tone, text } = sessionStatus(activity, background);
   return (
-    <span className="text-muted-foreground flex shrink-0 items-baseline gap-1 text-[11px]">
-      <span>{modelName(settings.model) ?? settings.model}</span>
-      <span className="text-muted-foreground/70">{EFFORT_LABELS[effort]}</span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={<span className="grid size-4 shrink-0 place-items-center" />}
+      >
+        <StatusPing inline tone={tone} className="ring-0" />
+        <span className="sr-only">{text}</span>
+      </TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -297,9 +313,11 @@ function Capsule({
                   {row.label}
                 </span>
                 {row.detail}
-                <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
-                  {row.value}
-                </span>
+                {row.status ?? (
+                  <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+                    {row.value}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -415,7 +433,11 @@ export function JobCapsules({
           }
           aside={
             launchedTokens && (
-              <TokenTotal tokens={launchedTokens} what="these sessions" />
+              <TokenTotal
+                tokens={launchedTokens}
+                note="Across these sessions"
+                className="text-xs"
+              />
             )
           }
           rows={launched.map(({ session: started, activity, background }) => {
@@ -425,29 +447,21 @@ export function JobCapsules({
               label: started.title,
               detail: (
                 <>
-                  {facts?.settings && <ModelDetail settings={facts.settings} />}
-                  <TokenTotal
-                    tokens={facts?.tokens ?? null}
-                    what="this session"
+                  <ModelDetail
+                    agent={started.agent}
+                    settings={facts?.settings ?? null}
                   />
+                  <TokenTotal tokens={facts?.tokens ?? null} />
                 </>
               ),
-              value:
-                activity === "awaiting"
-                  ? "waiting for you"
-                  : activity === "working"
-                    ? "working"
-                    : // Its turn ended, but a job it left is still going.
-                      background > 0
-                      ? `${background} background ${background === 1 ? "job" : "jobs"}`
-                      : "done",
-              running: activity !== "idle" || background > 0,
-              icon: (
-                <TerminalKindIcon
-                  kind={started.agent}
-                  className="size-3 shrink-0 opacity-60"
+              value: sessionStatus(activity, background).text,
+              status: (
+                <SessionStatusMark
+                  activity={activity}
+                  background={background}
                 />
               ),
+              running: activity !== "idle" || background > 0,
               onOpen: () =>
                 void navigate({
                   to: "/w/$slug/agents/chat/$conversation",

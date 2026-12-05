@@ -1,3 +1,5 @@
+import { cn } from "#/lib/utils";
+
 /** The state a rail row's dot says; at rest a row has none. */
 export type StatusTone = "working" | "awaiting" | "running" | "done";
 
@@ -21,10 +23,13 @@ const COLOR: Record<StatusTone, string> = {
 export function StatusPing({
   tone,
   inline = false,
+  className,
 }: {
   tone: StatusTone;
   /** In the row's flow, centred on its line, not pinned under an icon. */
   inline?: boolean;
+  /** Off the rail (a card, a panel): `ring-0` drops the sidebar-coloured ring. */
+  className?: string;
 }) {
   const color = COLOR[tone];
   return (
@@ -32,7 +37,11 @@ export function StatusPing({
       aria-hidden="true"
       data-testid={tone === "awaiting" ? "awaiting-dot" : undefined}
       data-working={tone === "working" ? "" : undefined}
-      className={`ring-sidebar grid size-1.5 shrink-0 place-items-center rounded-full ring-[1.5px] ${inline ? "relative" : "absolute -right-0.5 -bottom-0.5"}`}
+      className={cn(
+        "ring-sidebar grid size-1.5 shrink-0 place-items-center rounded-full ring-[1.5px]",
+        inline ? "relative" : "absolute -right-0.5 -bottom-0.5",
+        className,
+      )}
     >
       {(tone === "working" || tone === "awaiting") && (
         <span
