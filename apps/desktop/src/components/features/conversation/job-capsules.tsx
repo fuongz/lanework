@@ -1,4 +1,8 @@
-import { ArrowDown01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import {
+  ArrowDown01Icon,
+  CheckmarkCircle02Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -157,8 +161,11 @@ function sessionStatus(
 
 /**
  * A session's status as the rail's dot draws it (blue working, red waiting,
- * still green for a background job or done), its word in a tooltip. The slot
- * has one width, so the rows' ends stay in line.
+ * still green while a background job runs), its word in a tooltip. Done is
+ * the check finished items carry elsewhere (a completed shell task), in the
+ * rail's done green: the shape, a check against a steady dot, keeps it apart
+ * from jobs still going. The slot has one width, so the rows' ends stay in
+ * line.
  */
 function SessionStatusMark({
   activity,
@@ -173,7 +180,16 @@ function SessionStatusMark({
       <TooltipTrigger
         render={<span className="grid size-4 shrink-0 place-items-center" />}
       >
-        <StatusPing inline tone={tone} className="ring-0" />
+        {tone === "done" ? (
+          <HugeiconsIcon
+            icon={CheckmarkCircle02Icon}
+            className="text-tone-emerald size-3"
+            strokeWidth={2.2}
+            aria-hidden="true"
+          />
+        ) : (
+          <StatusPing inline tone={tone} className="ring-0" />
+        )}
         <span className="sr-only">{text}</span>
       </TooltipTrigger>
       <TooltipContent>{text}</TooltipContent>
