@@ -84,6 +84,11 @@ export interface ConversationEngine {
    * @throws When the request was already answered.
    */
   answer(id: string, answer: PermissionAnswer): void;
+  /**
+   * The CLI's raw `get_context_usage` answer (FE-224); null when no process
+   * runs. Claude's alone: the others have no such request.
+   */
+  contextUsage?(): Promise<Record<string, unknown> | null>;
   /** Interrupt the running turn (the Stop button). */
   stop(): Promise<void>;
   /** End the engine's hold on the CLI and wait for it. */

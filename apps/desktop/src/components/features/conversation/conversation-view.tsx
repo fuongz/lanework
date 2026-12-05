@@ -1858,7 +1858,12 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       slug={slug}
                       draftKey={id}
                       corner={
-                        <ContextButton facts={facts} costNote={costNote} />
+                        <ContextButton
+                          facts={facts}
+                          costNote={costNote}
+                          project={project}
+                          conversation={id}
+                        />
                       }
                       project={project}
                       agent={switchedTo ?? agent}

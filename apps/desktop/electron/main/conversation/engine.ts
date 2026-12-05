@@ -177,6 +177,15 @@ interface EngineDeps {
   /** How long a control request is waited on. */
   controlTimeoutMs?: number;
   /**
+   * What the CLI counted as a turn ended (FE-224): main keeps it for the
+   * context popover once the process is gone.
+   */
+  noteUsage?: (
+    project: string,
+    conversation: string,
+    reply: Record<string, unknown>,
+  ) => void;
+  /**
    * A Claude or Codex process of `conversation` ended, however it ended: main
    * records a turn it left open in its transcript as cut off.
    */
@@ -622,6 +631,32 @@ class Engine implements ConversationEngine {
     });
   }
 
+  /**
+   * What fills the window, as the running CLI counts it (FE-224); null when
+   * no process runs. Never starts one.
+   *
+   * @throws When the CLI refuses or does not answer in time.
+   */
+  contextUsage(): Promise<Record<string, unknown> | null> {
+    if (!this.alive()) return Promise.resolve(null);
+    return this.control({ subtype: "get_context_usage", detail: "full" });
+  }
+
+  /**
+   * Count the window as a turn ends, while the CLI still runs (FE-224), and
+   * hand it to main: the popover may open after the process is gone. Asks
+   * this process only; never starts one, never holds the turn up.
+   */
+  countUsage(): void {
+    const note = this.deps.noteUsage;
+    if (!note || this.stopping) return;
+    this.contextUsage()
+      .then((reply) => {
+        if (reply) note(this.project, this.conversation, reply);
+      })
+      .catch(() => {});
+  }
+
   /** Start the CLI with `settings`, and wire its output and exit. */
   async start(
     settings: ComposerSettings,
@@ -963,6 +998,7 @@ class Engine implements ConversationEngine {
         // Before `onResult`: it forgets the turn's lines this reads.
         this.tellOutcome(line.is_error === true ? text : null);
         this.onResult();
+        this.countUsage();
         return;
       }
     }
@@ -2089,6 +2125,21 @@ export function createEngines(input: EngineDeps) {
 
     resumeQueue(project: string, conversation: string): void {
       engines.get(keyOf(project, conversation))?.resume();
+    },
+
+    /**
+     * The running CLI's own count of what fills the window (FE-224); null
+     * when no engine runs it or its CLI has no such request (Codex,
+     * OpenCode).
+     *
+     * @throws When the CLI refuses or does not answer in time.
+     */
+    async contextUsage(
+      project: string,
+      conversation: string,
+    ): Promise<Record<string, unknown> | null> {
+      const engine = engines.get(keyOf(project, conversation));
+      return (await engine?.contextUsage?.()) ?? null;
     },
 
     /**

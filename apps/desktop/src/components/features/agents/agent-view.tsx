@@ -233,7 +233,11 @@ export function AgentView() {
           </span>
         )}
         {/* Its model, the ring how full its context is; its usage inside. */}
-        <ModelButton facts={facts} />
+        <ModelButton
+          facts={facts}
+          project={project}
+          conversation={session?.resume ?? null}
+        />
         {/* What it left running in the background (FE-42/D1): only when it
             started anything there. */}
         {conversation && project && (

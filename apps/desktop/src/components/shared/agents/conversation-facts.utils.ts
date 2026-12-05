@@ -1,5 +1,11 @@
 import { GitCompareIcon } from "@hugeicons/core-free-icons";
+import type {
+  ContextUsage,
+  ContextUsageCategory,
+  ContextUsagePart,
+} from "#/../shared/context-usage";
 import type { AgentFacts } from "#/../shared/terminal";
+import type { UsageSnapshot } from "#/stores/context-usage";
 import type { Fact } from "./facts";
 import { claudeWindow, tokenText } from "./facts.utils";
 
@@ -73,6 +79,147 @@ export function contextParts(facts: AgentFacts): {
     cached: split ? cached : null,
     fresh: split ? fresh : null,
     parts,
+  };
+}
+
+/** The tone a category of the CLI's breakdown is drawn in (FE-224). */
+export type UsageTone =
+  | "prompt"
+  | "tools"
+  | "mcp"
+  | "memory"
+  | "skills"
+  | "agents"
+  | "messages"
+  | "other"
+  | "buffer"
+  | "free";
+
+/** One row of the breakdown: a category, and its parts when it has some. */
+export interface UsageRow {
+  key: string;
+  label: string;
+  tokens: number;
+  tone: UsageTone;
+  parts: ContextUsagePart[];
+}
+
+function toneOf(category: ContextUsageCategory): UsageTone {
+  if (category.kind === "free") return "free";
+  if (category.kind === "buffer") return "buffer";
+  const id = category.id;
+  if (id === "system_prompt") return "prompt";
+  if (id.startsWith("system_tools")) return "tools";
+  if (id.startsWith("mcp_")) return "mcp";
+  if (id === "memory_files") return "memory";
+  if (id === "skills") return "skills";
+  if (id === "custom_agents" || id === "agents") return "agents";
+  if (id === "messages") return "messages";
+  return "other";
+}
+
+const rowOf = (category: ContextUsageCategory): UsageRow => ({
+  key: category.id,
+  label: category.name,
+  tokens: category.tokens,
+  tone: toneOf(category),
+  parts: category.parts,
+});
+
+/**
+ * The CLI's breakdown as the context card draws it (FE-224/D2a).
+ *
+ * `rows` are the bar's parts in the CLI's order: what the window holds
+ * (they add up to `used`), then the autocompact buffer, then Free. `deferred`
+ * are the tools loaded on demand, outside the window and the bar. A category
+ * of 0 tokens is left out.
+ */
+export function usageRows(usage: ContextUsage): {
+  used: number;
+  window: number | null;
+  share: number | null;
+  free: number | null;
+  rows: UsageRow[];
+  deferred: UsageRow[];
+} {
+  const of = (kind: ContextUsageCategory["kind"]) =>
+    usage.categories.filter(
+      (category) => category.kind === kind && category.tokens > 0,
+    );
+  const buffer = of("buffer");
+  const given = of("free");
+  const held = buffer.reduce((total, category) => total + category.tokens, 0);
+  const free =
+    given.length > 0
+      ? given.reduce((total, category) => total + category.tokens, 0)
+      : usage.window !== null
+        ? Math.max(usage.window - usage.used - held, 0)
+        : null;
+  const rows = [...of("used"), ...buffer].map(rowOf);
+  if (free !== null)
+    rows.push({
+      key: "free",
+      label: "Free",
+      tokens: free,
+      tone: "free",
+      parts: [],
+    });
+  return {
+    used: usage.used,
+    window: usage.window,
+    share: usage.window ? usage.used / usage.window : null,
+    free,
+    rows,
+    deferred: of("deferred").map(rowOf),
+  };
+}
+
+/**
+ * The context's share, as the composer's ring, its popover and the agent
+ * view header's ring all show it (FE-224): one figure, so they never
+ * disagree.
+ *
+ * - `cli`: the CLI's own answer, still the newest count.
+ * - `cli-window`: a turn has run since the answer, or the answer is the
+ *   count main kept from an earlier turn's end. Used is the newest turn's
+ *   tokens (the same measure: what the turn sent, cache included), the
+ *   window still the CLI's, which holds for the model it was asked on.
+ * - `model`: no answer for this model, the window guessed as before.
+ */
+export function contextFigure(
+  facts: AgentFacts,
+  snapshot: UsageSnapshot | null,
+): {
+  used: number;
+  window: number | null;
+  share: number | null;
+  guessed: boolean;
+  source: "cli" | "cli-window" | "model";
+} | null {
+  const use = contextUse(facts);
+  if (snapshot && snapshot.model === facts.model) {
+    const window = snapshot.usage.window ?? use?.window ?? null;
+    const now = facts.context?.tokens ?? null;
+    // A kept count (`live: false`) may be from any earlier turn: Used is
+    // always the newest turn's then, never the kept one's.
+    const newer =
+      now !== null && (now !== snapshot.tokens || !snapshot.usage.live);
+    const used = newer ? now : snapshot.usage.used;
+    return {
+      used,
+      window,
+      share: window ? used / window : null,
+      guessed: snapshot.usage.window === null && (use?.guessed ?? false),
+      source: newer ? "cli-window" : "cli",
+    };
+  }
+  if (!facts.context || !use) return null;
+  return {
+    used: facts.context.tokens,
+    window: use.window,
+    share: use.share,
+    guessed: use.guessed,
+    source: "model",
   };
 }
 

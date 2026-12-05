@@ -8,6 +8,7 @@
 // stands for. Settings are names picked from the lists below, checked again
 // in main before they become a flag.
 
+import type { ContextUsage } from "./context-usage";
 import { type PullRef, parsePullUrl } from "./git";
 import type { TeamLead } from "./orchestration";
 import type { AgentCard, SessionLauncher } from "./terminal";
@@ -2238,6 +2239,8 @@ export const conversationChannels = {
   powerGet: "conversation:power-get",
   powerSet: "conversation:power-set",
   engineState: "conversation:engine-state",
+  /** What fills a Claude conversation's window, by its CLI (FE-224). */
+  contextUsage: "conversation:context-usage",
   /** What the engine is waiting on the person for: a tool, or questions. */
   permissions: "conversation:permissions",
   /** Every conversation, in every project, waiting on the person (FE-97). */
@@ -2410,6 +2413,19 @@ export interface DesktopConversationApi {
   power: () => Promise<PowerSettings>;
   setPower: (settings: PowerSettings) => Promise<PowerSettings>;
   engineState: (project: string, conversation: string) => Promise<EngineState>;
+  /**
+   * What fills the window, as Claude's CLI counts it (FE-224): the running
+   * CLI's count when `live` and it answers, else the one main kept as a turn
+   * last ended (`live: false` on the answer). Never starts a process.
+   *
+   * Null when neither is known: never counted, Codex and OpenCode.
+   */
+  contextUsage: (
+    project: string,
+    conversation: string,
+    /** Ask the running CLI (true, the default); false reads the kept count only. */
+    live?: boolean,
+  ) => Promise<ContextUsage | null>;
   /**
    * The requests the engine is still waiting on.
    *

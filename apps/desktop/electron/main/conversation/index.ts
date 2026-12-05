@@ -34,6 +34,10 @@ import {
   type SessionResults,
 } from "../../../shared/conductor-sessions";
 import {
+  type ContextUsage,
+  readContextUsage,
+} from "../../../shared/context-usage";
+import {
   AGENT_LABELS,
   type AgentModel,
   ANSWER_MAX,
@@ -195,6 +199,7 @@ import {
 import { ConductorMemoryStore } from "./conductor-memory";
 import { ConductorSessions } from "./conductor-sessions";
 import type { ConductorStopDeps } from "./conductor-stop";
+import { createContextUsageStore } from "./context-usage-store";
 import { createEngines } from "./engine";
 import { forkConversation } from "./fork";
 import {
@@ -1931,8 +1936,17 @@ export function registerConversation(
   });
   // A banked reset spent: Codex runs again now, not at the old reset time.
   onCodexReset(() => limits.lifted("codex"));
+  // FE-224: each Claude conversation's last count of its window, kept past
+  // its process.
+  const usageStore = createContextUsageStore(
+    join(app.getPath("userData"), "conversation-context-usage.json"),
+  );
   const engines = createEngines({
     cli: claudeCli,
+    noteUsage: (_project, conversation, reply) => {
+      const usage = readContextUsage(reply);
+      if (usage) void usageStore.remember(conversation, usage);
+    },
     codexCli: createAgentCli("codex", () =>
       testing ? process.env.LANEWORK_CODEX_BIN : undefined,
     ),
@@ -4185,6 +4199,33 @@ export function registerConversation(
         throw new Error("A project and a conversation are required");
       const { project, conversation } = await nativeOf(args);
       return noted(project, conversation, engines.state(project, conversation));
+    },
+  );
+
+  // FE-224: `live` (the context popover opening) asks the running CLI, and
+  // answers its count when it does; else, or without `live` (a ring as its
+  // conversation opens), the one kept as a turn last ended (`live: false`);
+  // else null, and the popover keeps its own view. Never starts a process.
+  handle(
+    conversationChannels.contextUsage,
+    devUrl,
+    async (args): Promise<ContextUsage | null> => {
+      if (args.length !== 2 && args.length !== 3)
+        throw new Error("A project and a conversation are required");
+      const ask = args[2] === undefined || args[2] === true;
+      if (args[2] !== undefined && typeof args[2] !== "boolean")
+        throw new Error("Whether to ask the CLI must be true or false");
+      const { project, conversation } = await nativeOf(args.slice(0, 2));
+      if (!ask) return usageStore.of(conversation);
+      const reply = await engines
+        .contextUsage(project, conversation)
+        .catch(() => null);
+      const live = readContextUsage(reply);
+      if (live) {
+        void usageStore.remember(conversation, live);
+        return live;
+      }
+      return usageStore.of(conversation);
     },
   );
 

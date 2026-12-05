@@ -436,6 +436,8 @@ const conversation: DesktopConversationApi = {
     ipcRenderer.invoke(conversationChannels.powerSet, settings),
   engineState: (project, id) =>
     ipcRenderer.invoke(conversationChannels.engineState, project, id),
+  contextUsage: (project, id, live = true) =>
+    ipcRenderer.invoke(conversationChannels.contextUsage, project, id, live),
   permissions: (project, id) =>
     ipcRenderer.invoke(conversationChannels.permissions, project, id),
   awaiting: () => ipcRenderer.invoke(conversationChannels.awaiting),

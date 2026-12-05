@@ -69,6 +69,7 @@ import {
   registerTabInstanceReader,
   resolveInstance,
 } from "../accounts/instances";
+import { sharedContextUsageStore } from "../conversation/context-usage-store";
 import { worktreeDirectory } from "../git/worktree-ipc";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
 import type { KitChat, KitChatsMoved } from "../kit-socket";
@@ -2065,6 +2066,11 @@ export function registerTerminal(devUrl?: string): void {
         runOpencode,
         sessionStore(),
       );
+      // FE-224: its last context count goes with it.
+      if (agent === "claude")
+        await sharedContextUsageStore()
+          ?.forget(id)
+          .catch(() => undefined);
       return agentSessionsOf(project);
     },
   );

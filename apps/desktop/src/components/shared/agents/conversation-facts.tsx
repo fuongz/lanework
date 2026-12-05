@@ -12,21 +12,33 @@ import {
   Timer02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { AgentFacts } from "#/../shared/terminal";
 import {
   type ContextPart,
+  contextFigure,
   contextParts,
-  contextUse,
   exact,
   STALE_NOTE,
+  type UsageRow,
+  type UsageTone,
+  usageRows,
 } from "#/components/shared/agents/conversation-facts.utils";
+import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { Button } from "#/components/ui/button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import { ScrollArea } from "#/components/ui/scroll-area";
+import { Skeleton } from "#/components/ui/skeleton";
 import {
   Tooltip,
   TooltipContent,
@@ -34,6 +46,11 @@ import {
 } from "#/components/ui/tooltip";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
+import {
+  contextUsageKey,
+  type UsageSnapshot,
+  useContextUsageStore,
+} from "#/stores/context-usage";
 import { ContextRing, type Fact, FactList, Facts } from "./facts";
 import { costText, durationText, modelLabel, tokenText } from "./facts.utils";
 
@@ -47,10 +64,8 @@ export const COST_NOTE =
   "An estimate at API prices — not what a subscription is billed. It includes this conversation's sub-agents.";
 
 /** The context, short: `142k`, and its share of the window when known. */
-function contextText(facts: AgentFacts): string {
-  if (!facts.context) return "";
-  const share = contextUse(facts)?.share;
-  return `${tokenText(facts.context.tokens)}${share != null ? ` (${Math.round(share * 100)}%)` : ""}`;
+function contextText(figure: { used: number; share: number | null }): string {
+  return `${tokenText(figure.used)}${figure.share != null ? ` (${Math.round(figure.share * 100)}%)` : ""}`;
 }
 
 /** Why a Claude window is a guess: the CLI writes none down (FE-38/D2). */
@@ -120,6 +135,48 @@ function ContextRow({
 }
 
 /**
+ * The context popover's one frame (FE-224), for every view of it: the
+ * header (share, count and bar) stays put above a hairline, and the rest
+ * scrolls in the space the popover has. The bar floats over the rows, so
+ * nothing moves sideways as the body starts to scroll.
+ */
+function ContextFrame({
+  head,
+  busy = false,
+  children,
+}: {
+  head: ReactNode;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label="Context"
+      aria-busy={busy || undefined}
+      data-testid="context-card"
+      className="flex min-h-0 flex-1 flex-col text-[13px]"
+    >
+      <div className="border-border flex shrink-0 flex-col gap-3 border-b p-1.5 pb-3">
+        {head}
+      </div>
+      {/* Only a max-height above it: a flex column hands the viewport the
+          area's real size, as the What's new dialog does. */}
+      <ScrollArea
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="min-h-0 flex-1"
+      >
+        <div
+          data-testid="context-card-body"
+          className="flex flex-col gap-3 p-1.5 pt-2"
+        >
+          {children}
+        </div>
+      </ScrollArea>
+    </section>
+  );
+}
+
+/**
  * The composer's context, as a small chart card.
  *
  * Its share of the window and the count, one segmented bar with its legend,
@@ -128,7 +185,7 @@ function ContextRow({
  * Free. With no window known there is no share and no Free, and a muted line
  * says why.
  */
-function ContextCard({ facts }: { facts: AgentFacts }) {
+function TurnCard({ facts }: { facts: AgentFacts }) {
   const context = contextParts(facts);
   if (!context)
     return (
@@ -140,60 +197,49 @@ function ContextCard({ facts }: { facts: AgentFacts }) {
   // A bar of parts with nothing to compare them to says nothing.
   const bar = parts.length > 1 ? parts.filter((part) => part.tokens > 0) : [];
   return (
-    <section
-      aria-label="Context"
-      data-testid="context-card"
-      className="flex flex-col gap-3 p-1.5 text-[13px]"
+    <ContextFrame
+      head={
+        <>
+          <ContextHeader used={used} window={window} share={share} />
+          {bar.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <div className="flex h-2 gap-0.5" aria-hidden="true">
+                {bar.map((part) => (
+                  <span
+                    key={part.key}
+                    className={cn(
+                      "h-full min-w-1 rounded-full",
+                      PART_TONE[part.key],
+                    )}
+                    style={{ flexGrow: part.tokens, flexBasis: 0 }}
+                  />
+                ))}
+              </div>
+              <ul className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                {parts.map((part) => (
+                  <li key={part.key} className="flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        PART_TONE[part.key],
+                      )}
+                      aria-hidden="true"
+                    />
+                    {part.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      }
     >
-      <header className="flex flex-col gap-0.5">
-        <h3 className="text-muted-foreground text-xs font-medium">Context</h3>
-        <p className="flex items-baseline gap-2">
-          <span className="text-2xl leading-tight font-semibold tabular-nums">
-            {share !== null ? `${Math.round(share * 100)}%` : tokenText(used)}
-          </span>
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {window !== null
-              ? `${tokenText(used)} of ${tokenText(window)}`
-              : "tokens"}
-          </span>
-        </p>
-      </header>
-      {bar.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <div className="flex h-2 gap-0.5" aria-hidden="true">
-            {bar.map((part) => (
-              <span
-                key={part.key}
-                className={cn(
-                  "h-full min-w-1 rounded-full",
-                  PART_TONE[part.key],
-                )}
-                style={{ flexGrow: part.tokens, flexBasis: 0 }}
-              />
-            ))}
-          </div>
-          <ul className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-xs">
-            {parts.map((part) => (
-              <li key={part.key} className="flex items-center gap-1.5">
-                <span
-                  className={cn(
-                    "size-2 shrink-0 rounded-full",
-                    PART_TONE[part.key],
-                  )}
-                  aria-hidden="true"
-                />
-                {part.label}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       {window === null && (
         <p className="text-muted-foreground text-xs text-pretty">
           {NO_WINDOW_NOTE}
         </p>
       )}
-      <dl className="border-border flex flex-col border-t pt-1.5">
+      <dl className="flex flex-col">
         <ContextRow icon={Database01Icon} label="Used" value={exact(used)} />
         {free !== null && (
           <ContextRow
@@ -226,8 +272,402 @@ function ContextCard({ facts }: { facts: AgentFacts }) {
           {STALE_NOTE}
         </p>
       )}
-    </section>
+    </ContextFrame>
   );
+}
+
+/**
+ * Each category of the CLI's breakdown, by its tone (FE-224). The buffer is
+ * a muted stripe and Free the muted track, as in {@link PART_TONE}.
+ */
+const USAGE_TONE: Record<UsageTone, string> = {
+  prompt: "bg-tone-violet",
+  tools: "bg-tone-sky",
+  mcp: "bg-tone-teal",
+  memory: "bg-tone-amber",
+  skills: "bg-tone-emerald",
+  agents: "bg-tone-rose",
+  messages: "bg-tone-blue",
+  other: "bg-tone-neutral",
+  buffer: "bg-foreground/25",
+  free: "bg-foreground/10",
+};
+
+/** Why the deferred tools are listed apart: they are not in the window. */
+const DEFERRED_NOTE =
+  "Tools Claude loads only when it needs them. They are not in the window until then.";
+
+/**
+ * Why the parts may not add up to Used: a turn ran after Claude counted
+ * them (FE-224). The window holds; Used is the newest turn's.
+ */
+const EARLIER_NOTE =
+  "Claude counted these before the newest turn. Used and Free are the newest turn's; open this again for a fresh count.";
+
+/**
+ * Why the parts are an earlier count: Claude is not running the
+ * conversation now, so main shows what it counted as a turn last ended.
+ */
+const KEPT_NOTE =
+  "Claude is not running now: these parts are as it counted them when a turn ended,";
+
+/** The share and the count, the context card's first line. */
+function ContextHeader({
+  used,
+  window,
+  share,
+}: {
+  used: number;
+  window: number | null;
+  share: number | null;
+}) {
+  return (
+    <header className="flex flex-col gap-0.5">
+      <h3 className="text-muted-foreground text-xs font-medium">Context</h3>
+      <p className="flex items-baseline gap-2">
+        <span className="text-2xl leading-tight font-semibold tabular-nums">
+          {share !== null ? `${Math.round(share * 100)}%` : tokenText(used)}
+        </span>
+        <span className="text-muted-foreground text-xs tabular-nums">
+          {window !== null
+            ? `${tokenText(used)} of ${tokenText(window)}`
+            : "tokens"}
+        </span>
+      </p>
+    </header>
+  );
+}
+
+/**
+ * One category of the breakdown: its swatch, name and tokens. One with
+ * parts (an MCP server, a memory file, a skill source) opens to list them.
+ */
+function UsageRowItem({ row }: { row: UsageRow }) {
+  const [open, setOpen] = useState(false);
+  const has = row.parts.length > 0;
+  const label = (
+    <>
+      <HugeiconsIcon
+        icon={ArrowRight01Icon}
+        className={cn(
+          "text-muted-foreground size-3 shrink-0 transition-transform motion-reduce:transition-none",
+          open && "rotate-90",
+          !has && "invisible",
+        )}
+        strokeWidth={2}
+        aria-hidden="true"
+      />
+      <span
+        className={cn("size-2 shrink-0 rounded-full", USAGE_TONE[row.tone])}
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1 truncate text-start">{row.label}</span>
+      <span className="text-muted-foreground shrink-0 tabular-nums">
+        {tokenText(row.tokens)}
+      </span>
+    </>
+  );
+  return (
+    <li className="flex flex-col">
+      {has ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${row.label}, ${exact(row.tokens)} tokens. ${open ? "Hide" : "Show"} its parts`}
+          onClick={() => setOpen((value) => !value)}
+          className="hover:bg-foreground/[0.04] focus-visible:ring-ring/30 -mx-1 flex h-7 min-w-0 items-center gap-2 rounded-md px-1 outline-none focus-visible:ring-2"
+        >
+          {label}
+        </button>
+      ) : (
+        <div className="flex h-7 min-w-0 items-center gap-2">{label}</div>
+      )}
+      {has && open && (
+        <ul
+          aria-label={`${row.label} by part`}
+          className="text-muted-foreground mb-1 flex flex-col ps-9 text-xs"
+        >
+          {row.parts.map((part) => (
+            <li
+              key={part.detail ?? part.name}
+              className="flex h-6 min-w-0 items-center gap-2"
+            >
+              {part.detail ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={<span className="min-w-0 flex-1 truncate" />}
+                  >
+                    {part.name}
+                  </TooltipTrigger>
+                  <TooltipContent>{part.detail}</TooltipContent>
+                </Tooltip>
+              ) : (
+                <span className="min-w-0 flex-1 truncate">{part.name}</span>
+              )}
+              <span className="shrink-0 tabular-nums">
+                {tokenText(part.tokens)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The context as Claude's CLI counts it (FE-224/D2a): one bar of what the
+ * window holds by category, then the buffer and Free; each category a row
+ * that opens to its parts. The tools loaded on demand are listed apart,
+ * outside the bar. The newest turn's Cached and New stay in the table.
+ */
+function BreakdownCard({
+  facts,
+  snapshot,
+}: {
+  facts: AgentFacts;
+  snapshot: UsageSnapshot;
+}) {
+  const { rows, deferred, ...counted } = usageRows(snapshot.usage);
+  const turn = contextParts(facts);
+  // The ring's own figure, so the two always show the same share.
+  const figure = contextFigure(facts, snapshot);
+  const later = figure?.source === "cli-window";
+  const used = figure?.used ?? counted.used;
+  const window = figure?.window ?? counted.window;
+  const share = figure?.share ?? counted.share;
+  // Free shrinks by what the turns since the answer added.
+  const free =
+    later && counted.free !== null
+      ? Math.max(counted.free - (used - counted.used), 0)
+      : counted.free;
+  return (
+    <ContextFrame
+      head={
+        <>
+          <ContextHeader used={used} window={window} share={share} />
+          <div className="flex h-2 gap-0.5" aria-hidden="true">
+            {rows.map((row) => (
+              <span
+                key={row.key}
+                className={cn(
+                  "h-full min-w-1 rounded-full",
+                  USAGE_TONE[row.tone],
+                )}
+                style={{ flexGrow: row.tokens, flexBasis: 0 }}
+              />
+            ))}
+          </div>
+        </>
+      }
+    >
+      <ul
+        aria-label="What fills the window"
+        data-testid="context-breakdown"
+        className="flex flex-col"
+      >
+        {rows.map((row) => (
+          <UsageRowItem key={row.key} row={row} />
+        ))}
+      </ul>
+      {later && (
+        <p
+          data-testid="context-breakdown-earlier"
+          className="text-muted-foreground text-xs text-pretty"
+        >
+          {snapshot.usage.live ? (
+            EARLIER_NOTE
+          ) : (
+            <>
+              {KEPT_NOTE}{" "}
+              <time
+                dateTime={new Date(snapshot.usage.at).toISOString()}
+                className="tabular-nums"
+              >
+                {relativeTime(
+                  new Date(snapshot.usage.at).toISOString(),
+                  Date.now(),
+                )}
+              </time>
+              .
+            </>
+          )}
+        </p>
+      )}
+      {deferred.length > 0 && (
+        <div className="border-border flex flex-col border-t pt-1.5">
+          <p className="text-muted-foreground flex h-7 items-center gap-1 text-xs">
+            On demand, not in the window
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={DEFERRED_NOTE}
+                    className="hover:text-foreground focus-visible:ring-ring/30 grid size-4 place-items-center rounded-sm outline-none focus-visible:ring-2"
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={InformationCircleIcon}
+                  className="size-3"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+              </TooltipTrigger>
+              <TooltipContent>{DEFERRED_NOTE}</TooltipContent>
+            </Tooltip>
+          </p>
+          <ul aria-label="Loaded on demand" className="flex flex-col">
+            {deferred.map((row) => (
+              <UsageRowItem key={row.key} row={row} />
+            ))}
+          </ul>
+        </div>
+      )}
+      <dl className="border-border flex flex-col border-t pt-1.5">
+        <ContextRow icon={Database01Icon} label="Used" value={exact(used)} />
+        {free !== null && (
+          <ContextRow
+            icon={DashedLineCircleIcon}
+            label="Free"
+            value={exact(free)}
+          />
+        )}
+        {window !== null && (
+          <ContextRow
+            icon={DashboardSpeed02Icon}
+            label="Window"
+            value={exact(window)}
+          />
+        )}
+        {turn?.cached != null && (
+          <ContextRow
+            icon={FlashIcon}
+            label="Cached"
+            value={exact(turn.cached)}
+          />
+        )}
+        {turn?.fresh != null && (
+          <ContextRow
+            icon={PlusSignIcon}
+            label="New this turn"
+            value={exact(turn.fresh)}
+          />
+        )}
+      </dl>
+    </ContextFrame>
+  );
+}
+
+/**
+ * The context card while Claude counts it for the first time: the share
+ * already known, then placeholders where the breakdown goes.
+ */
+function LoadingCard({ facts }: { facts: AgentFacts }) {
+  const context = contextParts(facts);
+  return (
+    <ContextFrame
+      busy
+      head={
+        <>
+          {context ? (
+            <ContextHeader
+              used={context.used}
+              window={context.window}
+              share={context.share}
+            />
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-3 w-14" />
+              <Skeleton className="h-6 w-28" />
+            </div>
+          )}
+          <Skeleton className="h-2 w-full rounded-full" />
+        </>
+      }
+    >
+      <ListSkeleton
+        label="Counting what fills the context"
+        rows={8}
+        icon={false}
+        className="p-0 [&>div]:px-0"
+      />
+    </ContextFrame>
+  );
+}
+
+/**
+ * A Claude conversation's count of what fills its window (FE-224), from the
+ * one store the composer's ring, its popover and the header's ring share.
+ *
+ * As the conversation opens, and each time a turn's tokens arrive, the count
+ * main kept as a turn last ended is read: a file read, never a process.
+ * `ask` asks the running CLI itself: only when the popover opens (D1a).
+ * A count for another model is not held: its window is that model's.
+ */
+function useContextUsage(
+  project: string | null | undefined,
+  conversation: string | null | undefined,
+  facts: AgentFacts | null | undefined,
+): { snapshot: UsageSnapshot | null; loading: boolean; ask: () => void } {
+  const ready =
+    facts?.agent === "claude" && project && conversation
+      ? { project, conversation }
+      : null;
+  const key = ready ? contextUsageKey(ready.project, ready.conversation) : null;
+  const entry = useContextUsageStore((state) =>
+    key ? state.byKey[key] : undefined,
+  );
+  const load = useContextUsageStore((state) => state.load);
+  // What the transcript says now, read when an answer lands.
+  const now = useRef({
+    model: null as string | null,
+    tokens: null as number | null,
+  });
+  now.current = {
+    model: facts?.model ?? null,
+    tokens: facts?.context?.tokens ?? null,
+  };
+  const read = useCallback(() => now.current, []);
+  const tokens = facts?.context?.tokens ?? null;
+  const openProject = ready?.project ?? null;
+  const openConversation = ready?.conversation ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tokens` is the cue: a turn ended, so main may keep a newer count.
+  useEffect(() => {
+    if (openProject && openConversation)
+      load(openProject, openConversation, false, read);
+  }, [load, read, openProject, openConversation, tokens]);
+  const ask = useCallback(() => {
+    if (openProject && openConversation)
+      load(openProject, openConversation, true, read);
+  }, [load, read, openProject, openConversation]);
+  const snapshot = entry?.snapshot ?? null;
+  return {
+    snapshot:
+      snapshot && snapshot.model === (facts?.model ?? null) ? snapshot : null,
+    loading: entry?.loading ?? false,
+    ask,
+  };
+}
+
+/**
+ * The composer's context card: Claude's own breakdown once its CLI has
+ * answered (FE-224), placeholders while it counts for the first time, and
+ * the newest turn's view otherwise (Codex, OpenCode, a failed request).
+ */
+function ContextCard({
+  facts,
+  snapshot,
+  loading,
+}: {
+  facts: AgentFacts;
+  snapshot: UsageSnapshot | null;
+  loading: boolean;
+}) {
+  if (snapshot) return <BreakdownCard facts={facts} snapshot={snapshot} />;
+  if (loading) return <LoadingCard facts={facts} />;
+  return <TurnCard facts={facts} />;
 }
 
 /**
@@ -236,7 +676,7 @@ function ContextCard({ facts }: { facts: AgentFacts }) {
  * Each only when the CLI wrote it, so a number never reads 0 for "not
  * known". Cost is Claude's alone.
  */
-function modelFacts(facts: AgentFacts): Fact[] {
+function modelFacts(facts: AgentFacts, snapshot: UsageSnapshot | null): Fact[] {
   const out: Fact[] = [];
   const stale = facts.stale ? `\n${STALE_NOTE}` : "";
   if (facts.model)
@@ -263,16 +703,17 @@ function modelFacts(facts: AgentFacts): Fact[] {
       text: `${tokenText(facts.tokens.input)} in, ${tokenText(facts.tokens.output)} out`,
       title: `Tokens: ${exact(facts.tokens.input)} in (${exact(facts.tokens.cached)} from cache), ${exact(facts.tokens.output)} out`,
     });
-  const use = contextUse(facts);
-  if (facts.context && use)
+  // FE-224: the same figure as both rings and the context popover.
+  const figure = contextFigure(facts, snapshot);
+  if (figure)
     out.push({
       key: "context",
       label: "Context",
-      mark: <ContextRing share={use.share} />,
-      text: contextText(facts),
-      title: use.window
-        ? `Context: ${exact(facts.context.tokens)} of ${exact(use.window)} tokens${use.guessed ? `\n${WINDOW_NOTE}` : ""}`
-        : `Context: ${exact(facts.context.tokens)} tokens. Codex did not record its window, so no share is shown.`,
+      mark: <ContextRing share={figure.share} />,
+      text: contextText(figure),
+      title: figure.window
+        ? `Context: ${exact(figure.used)} of ${exact(figure.window)} tokens${figure.guessed ? `\n${WINDOW_NOTE}` : ""}`
+        : `Context: ${exact(figure.used)} tokens. Codex did not record its window, so no share is shown.`,
     });
   return out;
 }
@@ -381,13 +822,22 @@ export function ConversationFacts({
  */
 export function ModelButton({
   facts,
+  project = null,
+  conversation = null,
 }: {
   facts: AgentFacts | null | undefined;
+  /**
+   * The conversation whose kept count the ring reads (FE-224), the same one
+   * the composer's ring and its popover show; without both, the model's
+   * guess. This button never asks the CLI itself.
+   */
+  project?: string | null;
+  conversation?: string | null;
 }) {
+  const { snapshot } = useContextUsage(project, conversation, facts);
   if (!facts?.model) return null;
-  const use = contextUse(facts);
-  const list = modelFacts(facts);
-  const share = use?.share ?? null;
+  const list = modelFacts(facts, snapshot);
+  const share = contextFigure(facts, snapshot)?.share ?? null;
   return (
     <Popover>
       <PopoverTrigger
@@ -427,19 +877,37 @@ export function ModelButton({
 export function ContextButton({
   facts,
   costNote = null,
+  project = null,
+  conversation = null,
 }: {
   facts: AgentFacts | null | undefined;
+  /**
+   * The conversation whose running Claude CLI is asked what fills the
+   * window when the popover opens (FE-224); without both, the turn's view.
+   */
+  project?: string | null;
+  conversation?: string | null;
   /**
    * What the context costs each reply (FE-178), for a conductor's chat past
    * its threshold: the ring is tinted and the note leads its usage.
    */
   costNote?: string | null;
 }) {
+  const { snapshot, loading, ask } = useContextUsage(
+    project,
+    conversation,
+    facts,
+  );
   if (!facts?.model) return null;
-  const share = contextUse(facts)?.share ?? null;
+  // The same figure the popover's card heads with (FE-224).
+  const share = contextFigure(facts, snapshot)?.share ?? null;
   const warm = costNote !== null || (share !== null && share >= 0.8);
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (open) ask();
+      }}
+    >
       <PopoverTrigger
         render={
           <button
@@ -459,10 +927,15 @@ export function ContextButton({
           )}
         />
       </PopoverTrigger>
-      <PopoverContent align="end" side="top" className="w-80 gap-1 p-1.5">
+      {/* FE-224: never taller than the room it has: the body scrolls. */}
+      <PopoverContent
+        align="end"
+        side="top"
+        className="flex max-h-[min(70vh,var(--available-height))] w-80 flex-col gap-1 p-1.5"
+      >
         {costNote && (
           // The same tinted alert as the chat's notice, its icon first.
-          <div className="bg-tone-amber/10 text-foreground/80 mb-1 flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs leading-relaxed">
+          <div className="bg-tone-amber/10 text-foreground/80 mb-1 flex shrink-0 items-start gap-2 rounded-lg px-2.5 py-2 text-xs leading-relaxed">
             <HugeiconsIcon
               icon={InformationCircleIcon}
               className="text-tone-amber mt-px size-3.5 shrink-0"
@@ -472,7 +945,7 @@ export function ContextButton({
             <p className="min-w-0 text-pretty">{costNote}</p>
           </div>
         )}
-        <ContextCard facts={facts} />
+        <ContextCard facts={facts} snapshot={snapshot} loading={loading} />
       </PopoverContent>
     </Popover>
   );
