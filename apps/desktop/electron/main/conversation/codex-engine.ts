@@ -83,7 +83,6 @@ import {
   controlMcpFor,
   isConductorTurn,
   joinHints,
-  KIT_HINT,
   kitMcpFor,
 } from "./mcp-args";
 import type { ContentBlock } from "./outgoing";
@@ -683,7 +682,6 @@ export class CodexEngine implements ConversationEngine {
     const hint = joinHints(
       asConductor ? CREATE_CONDUCTOR_HINT : null,
       board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
-      kit ? KIT_HINT : null,
       toolPolicyHint(this.denied),
     );
     if (

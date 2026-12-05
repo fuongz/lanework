@@ -196,25 +196,6 @@ export function kitMcpFor(
   return existsSync(command) ? { command, home } : null;
 }
 
-/**
- * What a process told to use the kit is told (FE-158), given with the other
- * hints when {@link kitMcpFor} attaches this build's lwk. Agents reach for
- * the shell by habit (`grep -r … | head`, `cat`, `sed -n`), and Claude Code
- * loads MCP tools on demand, so without this the kit goes unused.
- *
- * NOTE: Input names are the kit contract's (`lanework-kit` contract/kit.json).
- */
-export const KIT_HINT = [
-  "Lanework: the `lanework-kit` MCP server is this project's search. It respects .gitignore, skips binaries, stays inside the project and caps its answers. Search with it, not with the shell:",
-  "- A file by (part of) its name, typos allowed: `find_files` (`query`), not find, fd, ls -R or `git ls-files | grep`.",
-  "- Text in files: `search_text` (`query` is literal; `regex: true` for a pattern; `case_sensitive`; `globs` such as `*.ts` or `!*.test.ts`; `path` for one folder or one file), not grep -r, rg or git grep.",
-  "- Code by its shape (definitions, calls, imports, JSX): `search_structural` with an ast-grep `pattern` and `lang`, e.g. `useEffect($A, [])` (tsx), `def $F($$$ARGS): $$$BODY` (python), `fn $F($$$ARGS) -> $R { $$$BODY }` (rust), not a regex grep.",
-  "- The files under a folder: `list_files` (`path`), not ls -R or `find . -type f`.",
-  "- What an earlier agent conversation in this project said or did: `search_chats` (`query`); `list_chats` lists them by agent, date or title, and `read_chat` (`id`) sums one up. Not grep over ~/.claude or ~/.codex.",
-  "An empty answer is complete: nothing in the project's searchable files matches, so do not search again with grep or find to double-check. Use the shell only for what the kit leaves out on purpose (files .gitignore excludes, such as node_modules, dist or .env, and git history), and only when the question is about those.",
-  "Answers are already capped (`limit`, `max_lines`), so never pipe them through head. Once a search has given you the file and line, read just that part with your file-reading tool (an offset and a limit), not cat, head or sed -n. Keep the shell for running things: git, builds, package scripts. If your tools load on demand, load lanework-kit's before your first search.",
-].join("\n");
-
 /** The header a worker process sends the cloud board (BE-18). */
 export const WORKER_ROLE_HEADER = "X-Lanework-Role";
 

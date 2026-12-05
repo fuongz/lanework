@@ -93,7 +93,6 @@ import {
   controlMcpFor,
   isConductorTurn,
   joinHints,
-  KIT_HINT,
   type KitMcp,
   kitMcpFor,
 } from "./mcp-args";
@@ -803,7 +802,6 @@ class Engine implements ConversationEngine {
           // FE-227/D11: a conductor's (or the Assistant's) process only.
           asConductor ? CREATE_CONDUCTOR_HINT : null,
           board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
-          kit ? KIT_HINT : null,
           toolPolicyHint(denied),
         ),
         guarded,
