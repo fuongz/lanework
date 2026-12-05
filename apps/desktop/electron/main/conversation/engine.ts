@@ -52,6 +52,7 @@ import {
   newConversationInstance,
 } from "../accounts/instances";
 import {
+  claudeDeniedMcpServers,
   claudeDisallowedTools,
   toolPolicyHint,
   withDisallowedTools,
@@ -231,6 +232,9 @@ interface EngineDeps {
  *
  * `connectors` (FE-166) are the MCP servers this process starts without, as
  * `connectorPlan` says: fixed for the process's life, never changed mid-session.
+ * They are left unstarted through `deniedMcpServers`, or all claude.ai ones at
+ * once through `disableClaudeAiConnectors` (FE-225), and their tools denied
+ * as well. A session a conductor started gets the same, from its conductor.
  *
  * `denied` (FE-179) is a conductor's own tool policy, `conductorToolDeny`'s
  * answer: [] for any other process, its sessions and workers included.
@@ -282,9 +286,18 @@ export function engineArgs(
   // `fastMode` is the CLI's own settings key (its init line reports
   // `fast_mode_state`); an account or model without fast mode ignores it.
   // FE-206: the Assistant's ask rules ride in the same flag, never a second.
+  // FE-225: so do the switched-off connectors, which then never start.
   const flagSettings: Record<string, unknown> = {};
   if (settings.fast) flagSettings.fastMode = true;
   if (ask.length) flagSettings.permissions = { ask: [...ask] };
+  // A process that may use no claude.ai connector unloads the whole set.
+  const claudeAiOff = connectors?.claudeAiOff === true;
+  if (claudeAiOff) flagSettings.disableClaudeAiConnectors = true;
+  const deniedServers = claudeDeniedMcpServers(
+    connectors?.deny ?? [],
+    claudeAiOff,
+  );
+  if (deniedServers.length) flagSettings.deniedMcpServers = deniedServers;
   if (Object.keys(flagSettings).length)
     args.push("--settings", JSON.stringify(flagSettings));
   if (!trusted) args.push("--setting-sources", "user");
@@ -303,8 +316,8 @@ export function engineArgs(
   // FE-166: a run worker holds only the servers `--mcp-config` names.
   if (connectors?.strict) args.push("--strict-mcp-config");
   // NOTE: Merged into the guard's `--disallowedTools` when there is one,
-  // never a second flag of its own: the connectors' rules, then the
-  // conductor's tool policy (FE-179).
+  // never a second flag of its own: the connectors' rules (the backstop
+  // behind `deniedMcpServers`), then the conductor's tool policy (FE-179).
   return withDisallowedTools(args, [
     ...claudeDisallowedTools(connectors?.deny ?? []),
     ...denied,

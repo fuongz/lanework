@@ -2643,6 +2643,22 @@ export function registerConversation(
         .filter((entry) => !entry.lanework)
         .map((entry) => entry.name);
     },
+    // FE-225: a claude.ai Lanework connector keeps the claude.ai set loaded.
+    // An unknown folder answers true, so nothing is unloaded blind.
+    laneworkClaudeAi: async (project) => {
+      const folder = await terminalFolder(project).catch(() => null);
+      if (!folder) return true;
+      const { where, account } = activeClaude();
+      const inventory = await connectorInventory(
+        folder,
+        "claude",
+        where,
+        account,
+      );
+      return inventory.connectors.some(
+        (entry) => entry.lanework && entry.source === "claude-ai",
+      );
+    },
   });
   // FE-122: a move to the cloud waits for the project's running turns
   // before its cutover, and afterwards lets the idle processes go, so the

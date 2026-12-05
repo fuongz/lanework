@@ -332,7 +332,7 @@ export function ConductorConnectors({
   return (
     <ConductorPage
       title="Connectors"
-      description={`What ${AGENT_LABELS[agent]} can reach from this project. Off means this conductor is told not to use it.`}
+      description={`What ${AGENT_LABELS[agent]} can reach from this project. Off means this conductor starts without it.`}
       sections={[
         {
           title: "Connectors",

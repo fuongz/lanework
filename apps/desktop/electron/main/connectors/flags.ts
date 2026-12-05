@@ -8,15 +8,31 @@
 // - Claude Code 2.1.330. `--disallowedTools, --disallowed-tools <tools...>`
 //   takes "comma or space-separated" names. A rule `mcp__<server>__*` denies
 //   every tool of that server; the server itself still starts, its tools are
-//   just refused. The CLI has no per-process "skip this one server" flag:
-//   `--strict-mcp-config` drops every configured server at once, so it does not
-//   fit a denylist. The flag is variadic (Commander), so a second
+//   just refused. `--strict-mcp-config` drops every configured server at once,
+//   so it does not fit a denylist. (FE-225: `deniedMcpServers` does skip one
+//   server, see below.) The flag is variadic (Commander), so a second
 //   `--disallowedTools` would also work, but a variadic flag swallows the
 //   words after it. One merged flag is safer: {@link withDisallowedTools}.
 //   Server names are normalised as the 2.1.330 bundle does (`xn()`):
 //   `[^a-zA-Z0-9_-]` → `_`, and for a `claude.ai ` name runs of `_` collapse
 //   and the edges are trimmed, so `claude.ai Gmail` → `claude_ai_Gmail`. A
 //   plugin's server is `plugin:<plugin>:<server>` (→ `plugin_<plugin>_<server>`).
+// - Claude Code 2.1.337 (FE-225, probed 2026-12-05 in throwaway processes,
+//   no user config written). `deniedMcpServers` merges from every settings
+//   source, `--settings` included, so one process can skip a server:
+//   `--settings '{"deniedMcpServers":[{"serverName":"claude.ai Figma"}]}'`.
+//   The denied server never connects, so its instructions and deferred tools
+//   leave `get_context_usage` (a deny rule alone keeps the instructions).
+//   It matches the display name verbatim: `claude.ai Figma` works,
+//   `claude_ai_Figma` matches nothing; a plugin's server matches as
+//   `plugin:<plugin>:<server>` (probed with `plugin:serena:serena`). One
+//   invalid entry drops the whole list, so the deny rules stay as the
+//   backstop. Each denied claude.ai server also prints "claude.ai MCP servers
+//   blocked by enterprise policy: …" on stderr.
+//   `disableClaudeAiConnectors: true` (same flag) unloads every claude.ai
+//   connector, one connected after the inventory was cached included, with
+//   no such warning, and keeps every other server. Same tokens saved as
+//   naming all of them; `ENABLE_CLAUDEAI_MCP_SERVERS=false` does the same.
 // - Codex CLI 0.170.0. `-c, --config <key=value>` overrides config.toml for
 //   one process, with a dotted path and a TOML value. `mcp_servers.<name>.enabled`
 //   is a field of its MCP server config. Verified with
@@ -79,6 +95,30 @@ function disablable(disabled: readonly string[]): string[] {
         .filter((name) => name && !isLaneworkConnector(name)),
     ),
   ];
+}
+
+/** Whether `name` is a claude.ai account connector (`claude.ai Gmail`). */
+export function isClaudeAiConnector(name: string): boolean {
+  return name.startsWith("claude.ai ") && !isLaneworkConnector(name);
+}
+
+/**
+ * Claude Code's `deniedMcpServers` entries for the disabled servers, for its
+ * `--settings` flag (FE-225): a denied server is never started, so it costs
+ * no context. Names go as the inventory holds them (`claude.ai Gmail`,
+ * `plugin:<plugin>:<server>`), never normalised; Lanework's own are never
+ * among them.
+ *
+ * @param claudeAiOff The process unloads every claude.ai connector through
+ *   `disableClaudeAiConnectors`, so those are left out here.
+ */
+export function claudeDeniedMcpServers(
+  disabled: readonly string[],
+  claudeAiOff = false,
+): { serverName: string }[] {
+  return disablable(disabled)
+    .filter((name) => !(claudeAiOff && isClaudeAiConnector(name)))
+    .map((serverName) => ({ serverName }));
 }
 
 const DISALLOWED_FLAGS = new Set(["--disallowedTools", "--disallowed-tools"]);

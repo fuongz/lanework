@@ -33,6 +33,7 @@ import {
   type LeadConnectors,
   type LegacyLeadConnectors,
 } from "../../../shared/orchestration";
+import { isClaudeAiConnector } from "../connectors/flags";
 
 /** Which process an engine is about to start. */
 export interface EngineTarget {
@@ -199,6 +200,12 @@ export interface ConnectorPlan {
    * (`--strict-mcp-config`), the way a run worker does.
    */
   strict: boolean;
+  /**
+   * Claude only (FE-225): the process may use no claude.ai connector, so it
+   * starts with the whole claude.ai set unloaded, even one the inventory
+   * has not seen yet. Never set while a claude.ai Lanework connector exists.
+   */
+  claudeAiOff?: boolean;
 }
 
 /**
@@ -224,6 +231,12 @@ export interface ConnectorSource {
    * worker's process; never starts a scan of its own account.
    */
   all: (project: string, agent: "claude" | "codex") => Promise<string[]>;
+  /**
+   * Whether the project's cached inventory holds a claude.ai Lanework
+   * connector (FE-225): unloading every claude.ai connector would take it
+   * too, so the plan then denies by name only.
+   */
+  laneworkClaudeAi?: (project: string) => Promise<boolean>;
   /**
    * The tool policy's deny rules of the conductor whose own conversation
    * `target` is (FE-179); [] for any other process, a session it started
@@ -268,7 +281,10 @@ export function setConnectorSource(next: ConnectorSource | undefined): void {
  *
  * NOTE: Built from stored names and the cached inventory only. No scan, no
  * timer, no watcher. An inventory that cannot be read denies nothing: a
- * name the app does not know cannot be switched off.
+ * name the app does not know cannot be switched off. The one exception is
+ * `claudeAiOff` (FE-225): a Claude process whose allowlist names no
+ * claude.ai connector (a worker's included) starts without the whole set,
+ * unless the inventory holds a claude.ai Lanework connector or cannot say.
  */
 export async function connectorPlan(
   target: EngineTarget,
@@ -290,7 +306,9 @@ export async function connectorPlan(
       if (agent === "claude" && options.strictOk)
         return { deny: [], strict: true };
       const names = (await connectorSource?.all(target.project, agent)) ?? [];
-      return names.length ? { deny: names, strict: false } : null;
+      const claudeAiOff =
+        agent === "claude" && (await claudeAiUnloadable(target.project));
+      return planOf(names, claudeAiOff);
     }
     const rule =
       options.inherited ??
@@ -309,10 +327,38 @@ export async function connectorPlan(
       const have = new Set(known);
       names = names.filter((name) => have.has(name));
     }
-    return names.length ? { deny: names, strict: false } : null;
+    const claudeAiOff =
+      agent === "claude" &&
+      !legacy &&
+      !rule.enabled.some(isClaudeAiConnector) &&
+      (await claudeAiUnloadable(target.project));
+    return planOf(names, claudeAiOff);
   } catch {
     // A list that cannot be read starts the process as it always did.
     return null;
+  }
+}
+
+/** A plan denying `names`, or null when it changes nothing. */
+function planOf(names: string[], claudeAiOff: boolean): ConnectorPlan | null {
+  if (!names.length && !claudeAiOff) return null;
+  return claudeAiOff
+    ? { deny: names, strict: false, claudeAiOff }
+    : { deny: names, strict: false };
+}
+
+/**
+ * Whether every claude.ai connector of `project` may be unloaded at once
+ * (FE-225): only when the inventory answers that it holds no claude.ai
+ * Lanework connector. No answer, or one that throws, keeps the set loaded.
+ */
+async function claudeAiUnloadable(project: string): Promise<boolean> {
+  const ask = connectorSource?.laneworkClaudeAi;
+  if (!ask) return false;
+  try {
+    return !(await ask(project));
+  } catch {
+    return false;
   }
 }
 
