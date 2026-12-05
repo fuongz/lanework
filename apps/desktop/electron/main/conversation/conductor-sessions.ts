@@ -110,11 +110,13 @@ import {
   CONDUCTOR_INSTRUCTIONS,
   CONTROL_ENV,
   ControlInputError,
+  connectorsNotAllowed,
   DEFAULT_TIERS,
   LEAD_REF_PATTERN,
   leadConnectorRule,
   type RunInstance,
   remembersOn,
+  sessionConnectorRule,
   type TeamLead,
   type TeamLeadInput,
   type TeamLeadWorker,
@@ -397,6 +399,12 @@ interface Launch {
   role?: string;
   /** The chain this session runs a step of (FE-180). */
   chainId?: string;
+  /**
+   * The conductor's connectors it may use (FE-227/D1): what `sessions.start`
+   * named, [] for none. Absent on a launch saved before: it keeps its
+   * conductor's whole rule, as it started with.
+   */
+  connectors?: string[];
   createdAt: number;
   /**
    * Its turn the conductor waits to hear about (FE-133), kept so a restart
@@ -1502,17 +1510,27 @@ export class ConductorSessions {
       role ? `${await roleBlock(role, folder)}\n\n${asked}` : asked,
     );
     const out = outgoing(text, settings);
-    // FE-166, FE-220: a session inherits its conductor's connector rule,
-    // fixed when its process starts. A Claude session is found by the engine
-    // through `launching` below (its id is known now). A new Codex
-    // conversation is named by its CLI after the process started, so its
-    // rule travels with the first turn. OpenCode runs on the shared service:
-    // nothing to apply. A lead that cannot be read leaves the engine to ask.
-    if (agent === "codex") {
+    // FE-227/D1: a session gets only the connectors its call names, of the
+    // ones its conductor may use; none when it names none. Fixed when its
+    // process starts: the first one's rule travels with the first turn (a
+    // new Codex conversation is named by its CLI only after its process
+    // started), a later one's is read from the launch by the engine.
+    // OpenCode runs on the shared service: nothing to apply. A lead that
+    // cannot be read leaves the engine to ask.
+    const connectors = input.connectors ?? [];
+    if (agent !== "opencode") {
       const lead = await this.deps
         .leadOf?.(project, conductor.id)
         .catch(() => null);
-      if (lead) out.connectors = leadConnectorRule(lead);
+      if (lead) {
+        const rule = leadConnectorRule(lead);
+        const refused = connectorsNotAllowed(rule, connectors);
+        if (refused.length)
+          refuse(
+            `connectors ${refused.map((name) => `"${name}"`).join(", ")} are not yours to use. Name only connectors you may use, or leave "connectors" out.`,
+          );
+        out.connectors = sessionConnectorRule(rule, connectors);
+      }
     }
     const fields: Omit<Launch, "session"> = {
       project,
@@ -1526,6 +1544,7 @@ export class ConductorSessions {
       ...(input.taskId ? { taskId: input.taskId } : {}),
       ...(role?.role ? { role: role.role } : {}),
       ...(chainId ? { chainId } : {}),
+      connectors,
       createdAt: Date.now(),
     };
     const launcher: SessionLauncher = {
@@ -2364,6 +2383,18 @@ export class ConductorSessions {
     return Boolean(this.known(project, session)?.chainId);
   }
 
+  /**
+   * The connectors session `session` may use, as its start named them
+   * (FE-227/D1); undefined for one no conductor started, or saved before.
+   */
+  async connectorsOf(
+    project: string,
+    session: string,
+  ): Promise<string[] | undefined> {
+    await this.all();
+    return this.known(project, session)?.connectors;
+  }
+
   private known(project: string, session: string): Launch | undefined {
     return this.launches?.find(
       (launch) => launch.project === project && launch.session === session,
@@ -2704,6 +2735,14 @@ Review the result (sessions_read, or ${cli} sessions.read, for more), then tell 
                 if (!isNotify(entry.notify)) delete entry.notify;
                 if (!isOwed(entry.owed)) delete entry.owed;
                 if (!isJobs(entry.jobs)) delete entry.jobs;
+                if (
+                  entry.connectors !== undefined &&
+                  !(
+                    Array.isArray(entry.connectors) &&
+                    entry.connectors.every((name) => typeof name === "string")
+                  )
+                )
+                  delete entry.connectors;
                 return entry.project === undefined &&
                   typeof workspace === "string"
                   ? { ...entry, project: workspace }

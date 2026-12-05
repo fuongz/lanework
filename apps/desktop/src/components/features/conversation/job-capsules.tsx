@@ -5,7 +5,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   type ComposerSettings,
   EFFORT_LABELS,
@@ -32,12 +32,14 @@ import {
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
 import { useModels } from "#/components/shared/conversation/composer.models";
 import { TokenTotal } from "#/components/shared/conversation/token-total";
+import { useSessionFacts } from "#/components/shared/conversation/use-session-facts";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { addTokens } from "#/lib/session-cost";
 import { cn } from "#/lib/utils";
 import { subagentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useConductorSessions } from "./conductor-sessions.list";
@@ -54,66 +56,6 @@ interface CapsuleRow {
   running: boolean;
   icon?: ReactNode;
   onOpen?: () => void;
-}
-
-/** What one session ran with, and what it has used. */
-interface SessionFacts {
-  settings: ComposerSettings | null;
-  tokens: SessionTokens | null;
-}
-
-/**
- * The settings each of `sessions` last ran with, and its tokens, by id: read
- * again whenever one starts or ends a turn, since a follow-up may run on
- * another model and each turn adds tokens. Never on a timer (FE-226).
- */
-function useSessionFacts(
-  project: string,
-  sessions: { session: AgentSession; activity: string }[],
-): Record<string, SessionFacts> {
-  const key = sessions
-    .map((entry) => `${entry.session.id}:${entry.activity}`)
-    .join("|");
-  const [byId, setById] = useState<Record<string, SessionFacts>>({});
-  useEffect(() => {
-    const api = window.desktop?.conversation;
-    if (!api || !key) return;
-    let live = true;
-    const ids = key.split("|").map((part) => part.split(":")[0] ?? "");
-    void Promise.all(
-      ids.map(async (id) => {
-        const [settings, tokens] = await Promise.all([
-          api.settings(project, id).catch(() => null),
-          api.tokens(project, id).catch(() => null),
-        ]);
-        return [id, { settings, tokens }] as const;
-      }),
-    ).then((entries) => {
-      if (live) setById(Object.fromEntries(entries));
-    });
-    return () => {
-      live = false;
-    };
-  }, [project, key]);
-  return byId;
-}
-
-/** `a` and `b` added up; null when neither is known. */
-function addTokens(
-  a: SessionTokens | null,
-  b: SessionTokens | null,
-): SessionTokens | null {
-  if (!a || !b) return a ?? b;
-  return {
-    input: a.input + b.input,
-    output: a.output + b.output,
-    cacheRead: a.cacheRead + b.cacheRead,
-    cacheWrite:
-      a.cacheWrite === null && b.cacheWrite === null
-        ? null
-        : (a.cacheWrite ?? 0) + (b.cacheWrite ?? 0),
-    subagents: a.subagents || b.subagents,
-  };
 }
 
 /**

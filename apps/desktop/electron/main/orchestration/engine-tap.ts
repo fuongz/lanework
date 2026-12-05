@@ -268,6 +268,11 @@ export interface ConnectorSource {
     target: EngineTarget,
     agent: "claude" | "codex",
   ) => boolean | Promise<boolean>;
+  /**
+   * Whether `target` is a session a conductor (or the Assistant) started
+   * with `sessions.start` (FE-227/D3). An in-memory lookup.
+   */
+  launched?: (target: EngineTarget) => boolean;
 }
 
 let connectorSource: ConnectorSource | undefined;
@@ -441,6 +446,28 @@ export async function compactsEarly(
     return !(await assistant(target, agent));
   } catch {
     return false;
+  }
+}
+
+/**
+ * The prompt-cache TTL `target`'s process starts with (FE-227/D3): `5m` for
+ * a session a conductor or the Assistant started, which is reaped after 5
+ * idle minutes anyway; null for every other process, a conductor's and the
+ * Assistant's own included, which keep the CLI's (1h on a subscription).
+ *
+ * NOTE: A source that is missing or throws answers null: the process keeps
+ * the CLI's TTL, as it always did.
+ */
+export function sessionCacheTtl(
+  target: EngineTarget,
+  conductor: boolean,
+): "5m" | null {
+  if (conductor) return null;
+  try {
+    if (tap.worker?.(target) === true) return null;
+    return connectorSource?.launched?.(target) === true ? "5m" : null;
+  } catch {
+    return null;
   }
 }
 

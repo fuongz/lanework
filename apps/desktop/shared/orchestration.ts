@@ -2009,6 +2009,57 @@ export function connectorDenyList(
   return [...new Set(inventory)].filter((name) => !on.has(name));
 }
 
+/** The names of `named` that `rule`, a conductor's, does not let it use. */
+export function connectorsNotAllowed(
+  rule: LeadConnectors | LegacyLeadConnectors,
+  named: readonly string[],
+): string[] {
+  if (isLegacyConnectors(rule)) {
+    const off = new Set(rule.disabled);
+    return named.filter((name) => off.has(name));
+  }
+  const on = new Set(rule.enabled);
+  return named.filter((name) => !on.has(name));
+}
+
+/**
+ * The rule a session a conductor started runs under (FE-227/D1): only the
+ * connectors `named` for its task, of those its conductor's `rule` allows;
+ * none when it names none.
+ */
+export function sessionConnectorRule(
+  rule: LeadConnectors | LegacyLeadConnectors,
+  named: readonly string[],
+): LeadConnectors {
+  const refused = new Set(connectorsNotAllowed(rule, named));
+  return {
+    enabled: [...new Set(named)].filter((name) => !refused.has(name)).sort(),
+  };
+}
+
+/**
+ * A `sessions.start` or chain step's `connectors` (FE-227/D1): the names of
+ * the conductor's connectors the session may use; absent, none.
+ *
+ * @throws {ControlInputError} On a bad list.
+ */
+export function controlConnectors(
+  value: unknown,
+  label = "connectors",
+): string[] {
+  if (!Array.isArray(value))
+    fail(`${label} must be a list of connector names, such as ["slack"]`);
+  if (value.length > LEAD_CONNECTORS_MAX)
+    fail(`${label} must list at most ${LEAD_CONNECTORS_MAX} connector names`);
+  return [
+    ...new Set(
+      value.map((entry, index) =>
+        oneLine(entry, `${label}[${index}]`, LEAD_CONNECTOR_NAME_MAX),
+      ),
+    ),
+  ];
+}
+
 /** Every team lead a project sees, and the repo files that were refused. */
 export interface LeadsList {
   leads: TeamLead[];

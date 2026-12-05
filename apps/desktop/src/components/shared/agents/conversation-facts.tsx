@@ -13,12 +13,15 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { type ReactNode, useState } from "react";
+import { type ContextSource, sourceTotals } from "#/../shared/context-usage";
 import type { AgentFacts } from "#/../shared/terminal";
 import {
   type ContextPart,
   contextFigure,
   contextParts,
   exact,
+  SOURCE_HINT,
+  SOURCE_LABEL,
   STALE_NOTE,
   type UsageRow,
   type UsageTone,
@@ -330,6 +333,52 @@ function ContextHeader({
 }
 
 /**
+ * Whose a row is (FE-227/D12): Lanework, yours or the CLI's, a quiet tag
+ * whose tooltip says what that source covers.
+ */
+function SourceTag({ source }: { source: ContextSource | null }) {
+  if (!source) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span className="text-muted-foreground border-border shrink-0 rounded-sm border px-1 text-[10px] leading-4" />
+        }
+      >
+        {SOURCE_LABEL[source]}
+      </TooltipTrigger>
+      <TooltipContent>{SOURCE_HINT[source]}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * What Lanework, you and the CLI each hold in the window (FE-227/D12), one
+ * line under the breakdown.
+ */
+function SourceTotals({ usage }: { usage: UsageSnapshot["usage"] }) {
+  const totals = sourceTotals(usage.categories);
+  const shown = (Object.keys(SOURCE_LABEL) as ContextSource[]).filter(
+    (source) => totals[source] > 0,
+  );
+  if (shown.length === 0) return null;
+  return (
+    <ul
+      aria-label="In the window by source"
+      data-testid="context-sources"
+      className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+    >
+      {shown.map((source) => (
+        <li key={source} className="flex items-center gap-1.5">
+          <SourceTag source={source} />
+          <span className="tabular-nums">{tokenText(totals[source])}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
  * One category of the breakdown: its swatch, name and tokens. One with
  * parts (an MCP server, a memory file, a skill source) opens to list them.
  */
@@ -353,6 +402,7 @@ function UsageRowItem({ row }: { row: UsageRow }) {
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1 truncate text-start">{row.label}</span>
+      <SourceTag source={row.source} />
       <span className="text-muted-foreground shrink-0 tabular-nums">
         {tokenText(row.tokens)}
       </span>
@@ -395,6 +445,7 @@ function UsageRowItem({ row }: { row: UsageRow }) {
               ) : (
                 <span className="min-w-0 flex-1 truncate">{part.name}</span>
               )}
+              {row.source === null && <SourceTag source={part.source} />}
               <span className="shrink-0 tabular-nums">
                 {tokenText(part.tokens)}
               </span>
@@ -461,6 +512,7 @@ function BreakdownCard({
           <UsageRowItem key={row.key} row={row} />
         ))}
       </ul>
+      <SourceTotals usage={snapshot.usage} />
       {later && (
         <p
           data-testid="context-breakdown-earlier"
@@ -816,6 +868,7 @@ export function ContextButton({
   costNote = null,
   project = null,
   conversation = null,
+  footer = null,
 }: {
   facts: AgentFacts | null | undefined;
   /**
@@ -830,6 +883,11 @@ export function ContextButton({
    * ring is tinted and the note leads its usage.
    */
   costNote?: string | null;
+  /**
+   * Under the card: a conductor's sessions rolled up (FE-227/D12), drawn
+   * by the caller, which knows whose chat it is.
+   */
+  footer?: ReactNode;
 }) {
   const { snapshot, loading, ask } = useContextUsage(
     project,
@@ -884,6 +942,7 @@ export function ContextButton({
           </div>
         )}
         <ContextCard facts={facts} snapshot={snapshot} loading={loading} />
+        {footer}
       </PopoverContent>
     </Popover>
   );

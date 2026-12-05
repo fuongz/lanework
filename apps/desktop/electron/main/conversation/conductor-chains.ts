@@ -892,6 +892,7 @@ export class ChainRunner {
       ...(step.model ? { model: step.model } : {}),
       ...(step.effort ? { effort: step.effort } : {}),
       ...(step.instance ? { instance: step.instance } : {}),
+      ...(step.connectors ? { connectors: step.connectors } : {}),
       ...(chain.taskId ? { taskId: chain.taskId } : {}),
       // NOTE: Never per step: the conductor hears the chain once.
       notifyOnComplete: false,

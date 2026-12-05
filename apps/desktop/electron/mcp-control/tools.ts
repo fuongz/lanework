@@ -6,7 +6,9 @@
 //   an optional `instance`: the harness instance (one account of Claude
 //   Code or Codex) the session or worker runs on.
 // - sessions_start and each chain_start step take an optional `specialist`:
-//   one of the conductor's named workers (`role` is its older name) (FE-223).
+//   one of the conductor's named workers (`role` is its older name) (FE-223),
+//   and optional `connectors`: the conductor's connectors the session may
+//   use, none when left out (FE-227).
 // - run_list and models_list say they list those instances with their quota.
 // - thread_read takes an optional `conversation`, and conversations_list and
 //   conversation_message say what the project's Assistant reaches (FE-206).
@@ -46,6 +48,13 @@ const SPECIALIST: ToolParam = {
     "One of your specialists by name: it fixes the agent, model and effort, so leave those out. A specialist that asks the user before starting waits on their Allow in Lanework. role is the older name for the same field.",
 };
 
+// FE-227/D1: a session starts without its conductor's connectors.
+const CONNECTORS: ToolParam = {
+  type: "string[]",
+  description:
+    "The connectors (MCP servers) of yours this session may use, by name. Left out, it gets none: name only those its task needs",
+};
+
 const ABOUT_YOU: ToolParam = {
   type: "string",
   enum: ["you"],
@@ -66,10 +75,20 @@ const OVERLAY: Record<
   }
 > = {
   sessions_start: {
-    properties: { instance: SESSION_INSTANCE, specialist: SPECIALIST },
+    properties: {
+      instance: SESSION_INSTANCE,
+      specialist: SPECIALIST,
+      connectors: CONNECTORS,
+    },
   },
   chain_start: {
-    items: { steps: { instance: SESSION_INSTANCE, specialist: SPECIALIST } },
+    items: {
+      steps: {
+        instance: SESSION_INSTANCE,
+        specialist: SPECIALIST,
+        connectors: CONNECTORS,
+      },
+    },
   },
   run_delegate: { properties: { instance: INSTANCE } },
   run_retry: {

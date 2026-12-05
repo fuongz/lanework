@@ -215,6 +215,99 @@ export function readContextUsage(
   };
 }
 
+/**
+ * Who put a category or part in the window (FE-227/D12): Lanework (its MCP
+ * servers), the user (their skills, memory files, agents and other MCP
+ * servers) or the CLI itself (its system prompt and tools, built-in skills).
+ */
+export type ContextSource = "lanework" | "yours" | "cli";
+
+/** Lanework's own MCP servers, by the names the app starts them under. */
+const LANEWORK_SERVERS = new Set([
+  "lanework",
+  "lanework_local",
+  "lanework-kit",
+  "lanework_control",
+]);
+
+/** The skill source the popover names "Built in": the CLI's own. */
+const BUILT_IN_SKILLS = SKILL_SOURCES["built-in"];
+
+/**
+ * Whose part `part` of category `id` is; null when it cannot be told.
+ */
+export function partSource(
+  id: string,
+  part: Pick<ContextUsagePart, "name">,
+): ContextSource | null {
+  if (id.startsWith("mcp_tools") || id === "mcp_instructions")
+    return LANEWORK_SERVERS.has(part.name) ? "lanework" : "yours";
+  if (id === "skills") return part.name === BUILT_IN_SKILLS ? "cli" : "yours";
+  if (id === "memory_files" || id === "custom_agents" || id === "agents")
+    return "yours";
+  if (id.startsWith("system_tools")) return "cli";
+  return null;
+}
+
+/**
+ * Whose category `category` is: its parts' one source when they share it,
+ * else what its id says. Null for the conversation itself (Messages), the
+ * buffer, Free, a category whose parts are of more than one source, and one
+ * the CLI may add later.
+ *
+ * NOTE: The system prompt is the CLI's, though Lanework's start hints are
+ * appended to it: the CLI does not count them apart.
+ */
+export function categorySource(
+  category: Pick<ContextUsageCategory, "id" | "kind" | "parts">,
+): ContextSource | null {
+  if (category.kind === "free" || category.kind === "buffer") return null;
+  const { id } = category;
+  if (category.parts.length > 0) {
+    const sources = new Set(category.parts.map((part) => partSource(id, part)));
+    if (sources.size === 1) return [...sources][0] ?? null;
+    return null;
+  }
+  if (id === "system_prompt" || id.startsWith("system_tools")) return "cli";
+  if (
+    id === "memory_files" ||
+    id === "skills" ||
+    id === "custom_agents" ||
+    id === "agents"
+  )
+    return "yours";
+  return null;
+}
+
+/**
+ * What each source holds in the window (FE-227/D12): a category whose
+ * source is known counts whole, one of mixed sources by its parts. What no
+ * source can be told for (Messages, a mixed category's unnamed rest) is
+ * left out, so the three need not add up to Used.
+ */
+export function sourceTotals(
+  categories: readonly ContextUsageCategory[],
+): Record<ContextSource, number> {
+  const totals: Record<ContextSource, number> = {
+    lanework: 0,
+    yours: 0,
+    cli: 0,
+  };
+  for (const category of categories) {
+    if (category.kind !== "used") continue;
+    const whole = categorySource(category);
+    if (whole) {
+      totals[whole] += category.tokens;
+      continue;
+    }
+    for (const part of category.parts) {
+      const source = partSource(category.id, part);
+      if (source) totals[source] += part.tokens;
+    }
+  }
+  return totals;
+}
+
 const KINDS: readonly ContextUsageCategory["kind"][] = [
   "used",
   "deferred",

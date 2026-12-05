@@ -1,8 +1,11 @@
 import { GitCompareIcon } from "@hugeicons/core-free-icons";
-import type {
-  ContextUsage,
-  ContextUsageCategory,
-  ContextUsagePart,
+import {
+  type ContextSource,
+  type ContextUsage,
+  type ContextUsageCategory,
+  type ContextUsagePart,
+  categorySource,
+  partSource,
 } from "#/../shared/context-usage";
 import type { AgentFacts } from "#/../shared/terminal";
 import type { UsageSnapshot } from "#/stores/context-usage";
@@ -101,8 +104,24 @@ export interface UsageRow {
   label: string;
   tokens: number;
   tone: UsageTone;
-  parts: ContextUsagePart[];
+  /** Who put it in the window (FE-227/D12); null when it cannot be told. */
+  source: ContextSource | null;
+  parts: (ContextUsagePart & { source: ContextSource | null })[];
 }
+
+/** A source's name, as the context card labels a row with it (FE-227). */
+export const SOURCE_LABEL: Record<ContextSource, string> = {
+  lanework: "Lanework",
+  yours: "Yours",
+  cli: "CLI",
+};
+
+/** What each source label means, for its tooltip. */
+export const SOURCE_HINT: Record<ContextSource, string> = {
+  lanework: "Added by Lanework: its board, search and control servers.",
+  yours: "Yours: your skills, memory files, agents and your own MCP servers.",
+  cli: "Claude Code's own: its system prompt, tools and built-in skills. Lanework's start hints are counted in the system prompt.",
+};
 
 function toneOf(category: ContextUsageCategory): UsageTone {
   if (category.kind === "free") return "free";
@@ -123,7 +142,11 @@ const rowOf = (category: ContextUsageCategory): UsageRow => ({
   label: category.name,
   tokens: category.tokens,
   tone: toneOf(category),
-  parts: category.parts,
+  source: categorySource(category),
+  parts: category.parts.map((part) => ({
+    ...part,
+    source: partSource(category.id, part),
+  })),
 });
 
 /**
@@ -162,6 +185,7 @@ export function usageRows(usage: ContextUsage): {
       label: "Free",
       tokens: free,
       tone: "free",
+      source: null,
       parts: [],
     });
   return {

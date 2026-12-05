@@ -21,6 +21,7 @@
 import { EFFORTS, type Effort, OPENCODE_MODEL_ID } from "./conversation";
 import {
   ControlInputError,
+  controlConnectors,
   controlEffort,
   controlInstance,
   controlObject,
@@ -158,6 +159,11 @@ export interface ChainStepInput {
    * `sessions.start`; allowed with a role. Absent: the agent's default.
    */
   instance?: string;
+  /**
+   * The conductor's connectors its session may use (FE-227/D1), as on
+   * `sessions.start`. Absent: none.
+   */
+  connectors?: string[];
 }
 
 /** The steps `from`..`to` (0-based, inclusive) run again until the check passes. */
@@ -216,6 +222,7 @@ function chainStep(value: unknown, index: number): ChainStepInput {
       "model",
       "effort",
       "instance",
+      "connectors",
     ],
     label,
   );
@@ -259,6 +266,8 @@ function chainStep(value: unknown, index: number): ChainStepInput {
     out.effort = controlEffort(step.effort, `${label}.effort`);
   if (step.instance !== undefined)
     out.instance = controlInstance(step.instance, `${label}.instance`);
+  if (step.connectors !== undefined)
+    out.connectors = controlConnectors(step.connectors, `${label}.connectors`);
   return out;
 }
 

@@ -49,6 +49,7 @@ import {
 import {
   ControlInputError,
   contextPath,
+  controlConnectors,
   controlEffort,
   controlInstance,
   controlObject,
@@ -227,6 +228,12 @@ export interface SessionInputs {
     role?: string;
     /** The board card it works on: the prompt names it first. */
     taskId?: string;
+    /**
+     * The conductor's connectors (MCP servers) it may use, by name
+     * (FE-227/D1); absent, none: a session starts without the
+     * conductor's connectors unless its task names them.
+     */
+    connectors?: string[];
     /** Default true: tell the conductor when its turn ends. */
     notifyOnComplete: boolean;
     /**
@@ -811,6 +818,7 @@ const SCHEMAS: {
       "specialist",
       "role",
       "taskId",
+      "connectors",
       "notifyOnComplete",
       "userAccess",
       "summary",
@@ -846,6 +854,8 @@ const SCHEMAS: {
           fail('taskId must be a board task id such as "FE-98"');
         out.taskId = input.taskId;
       }
+      if (input.connectors !== undefined)
+        out.connectors = controlConnectors(input.connectors);
       return out;
     },
   },
@@ -1316,8 +1326,9 @@ export const SESSION_HELP: Record<SessionAction, string> = {
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",
                   "tier":"${TIERS.join("|")}","reason":"Why it needs it",
                   "instance":"<instance id>",
-                  "specialist":"producer","taskId":"FE-98","notifyOnComplete":true,
-                  "userAccess":false,"summary":"A few words"}
+                  "specialist":"producer","taskId":"FE-98","connectors":["slack"],
+                  "notifyOnComplete":true,"userAccess":false,
+                  "summary":"A few words"}
             Conductors only. Start a separate session in this project's
             checkout and submit the prompt as its first turn. It runs on
             your permission mode, under the title, and is yours: the user
@@ -1342,7 +1353,9 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             user before starting is not started: the answer has status
             "awaiting-user" and an approvalId, the user allows or denies it
             in Lanework (you cannot), and you hear which. "taskId" names the
-            board card it works on. Unless notifyOnComplete is false,
+            board card it works on. "connectors" names the connectors (MCP
+            servers) of yours it may use; left out, it gets none, so name
+            only those its task needs. Unless notifyOnComplete is false,
             Lanework tells you once its turn ends: review it then and
             report to the user. Returns as soon as the session started,
             with its sessionId. At most

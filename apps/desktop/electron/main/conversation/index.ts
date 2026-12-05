@@ -100,6 +100,7 @@ import {
   LEAD_REF_PATTERN,
   leadConnectorRule,
   parseTeamLead,
+  sessionConnectorRule,
   type TeamLead,
 } from "../../../shared/orchestration";
 import {
@@ -2684,15 +2685,28 @@ export function registerConversation(
     // `launchedBy`): both are in-memory lookups, so a conversation no
     // conductor owns costs nothing. The lead is read only for those. A lead
     // that cannot be read starts the process as it always did.
+    // FE-227/D1: a session gets only what its start named, of its
+    // conductor's; one started before keeps its conductor's whole rule.
     rule: async (target, agent) => {
       const conversation = target.conversation ?? target.named?.() ?? null;
-      const id =
-        (conversation
-          ? launcherOfConversation(conversation)?.conductor
-          : undefined) ?? (await ownConductorOf(target, agent));
+      const launcher = conversation
+        ? launcherOfConversation(conversation)
+        : null;
+      const id = launcher?.conductor ?? (await ownConductorOf(target, agent));
       if (!id) return null;
       const lead = await teamLeadOf(target.project, id).catch(() => null);
-      return lead ? leadConnectorRule(lead) : null;
+      if (!lead) return null;
+      const rule = leadConnectorRule(lead);
+      if (!launcher || !conversation || !sessions) return rule;
+      const named = await sessions
+        .connectorsOf(target.project, conversation)
+        .catch(() => undefined);
+      return named ? sessionConnectorRule(rule, named) : rule;
+    },
+    // FE-227/D3: a session a conductor started, by `launchedBy`.
+    launched: (target) => {
+      const conversation = target.conversation ?? target.named?.() ?? null;
+      return Boolean(conversation && launcherOfConversation(conversation));
     },
     // FE-179: only the conductor's own conversation: a session it started
     // (`launchedBy`) is how it does what the policy denies it.

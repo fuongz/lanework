@@ -71,6 +71,7 @@ import {
   engineTap,
   leadGuarded,
   safely,
+  sessionCacheTtl,
   WRITE_TOOLS,
   writtenPaths,
 } from "../orchestration/engine-tap";
@@ -752,6 +753,10 @@ class Engine implements ConversationEngine {
     // A value the user's env sets, even empty, is theirs.
     if (early && !Object.hasOwn(env, COMPACT_WINDOW_ENV))
       env[COMPACT_WINDOW_ENV] = CONDUCTOR_COMPACT_WINDOW;
+    // FE-227/D3: a session a conductor started writes 5-minute cache; the
+    // user's own value, even empty, still wins.
+    const ttl = sessionCacheTtl(target, asConductor);
+    if (ttl && !Object.hasOwn(env, CACHE_TTL_ENV)) env[CACHE_TTL_ENV] = ttl;
     const child = spawn(
       cli.file,
       engineArgs(
@@ -761,7 +766,8 @@ class Engine implements ConversationEngine {
         trusted,
         localMcp,
         joinHints(
-          env[SESSIONS_ENV.token] ? CREATE_CONDUCTOR_HINT : null,
+          // FE-227/D11: a conductor's (or the Assistant's) process only.
+          asConductor ? CREATE_CONDUCTOR_HINT : null,
           board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
           kit ? KIT_HINT : null,
           toolPolicyHint(denied),
@@ -1696,6 +1702,12 @@ const CONDUCTOR_IDLE_MS = 55 * 60_000;
 
 /** The CLI's switch for whether startup waits for MCP servers to connect. */
 const MCP_WAIT_ENV = "MCP_CONNECTION_NONBLOCKING";
+
+/**
+ * The CLI's prompt-cache TTL, `5m` or `1h` (claude 2.1.337); unset, 1h on a
+ * subscription and 5m on an API key.
+ */
+const CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 
 /** The CLI's auto-compact window, in tokens; it compacts 33k below it. */
 const COMPACT_WINDOW_ENV = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";

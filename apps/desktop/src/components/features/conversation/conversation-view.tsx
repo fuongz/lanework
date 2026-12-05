@@ -114,8 +114,8 @@ import {
   withLiveContext,
 } from "#/stores/conductor-context";
 import {
-  CONTEXT_COST_THRESHOLD,
   costNoticeDue,
+  costNoticeThreshold,
   HANDOFF_NUDGE_THRESHOLD,
   MODEL_SWITCH_THRESHOLD,
   useContextCost,
@@ -167,6 +167,7 @@ import { FileOpenerProvider } from "./file-opener";
 import { JobCapsules } from "./job-capsules";
 import { MessageQueue } from "./message-queue";
 import { SelectionActions } from "./selection-actions";
+import { SessionsRollup } from "./sessions-rollup";
 import { TocRail } from "./toc-rail";
 import { useConversation } from "./use-conversation";
 
@@ -1068,10 +1069,11 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     onError: setActionError,
   });
   const contextTokens = facts?.context?.tokens ?? null;
+  // FE-227: a conductor's notice from 150k, with PD-12's nudge; the
+  // Assistant's from 200k.
+  const costFrom = conductor ? costNoticeThreshold(conductor) : null;
   const costNote =
-    conductor &&
-    contextTokens !== null &&
-    contextTokens >= CONTEXT_COST_THRESHOLD
+    costFrom !== null && contextTokens !== null && contextTokens >= costFrom
       ? contextCostNote(
           contextTokens,
           freshContextEstimate(
@@ -1645,7 +1647,11 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                             !working &&
                             !stream &&
                             waiting.length === 0 &&
-                            costNoticeDue(contextTokens, dismissedAt) && (
+                            costNoticeDue(
+                              contextTokens,
+                              dismissedAt,
+                              costFrom ?? undefined,
+                            ) && (
                               <ContextCostNotice
                                 note={costNote}
                                 busy={wrap.busy}
@@ -1875,6 +1881,14 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                           costNote={contextNote}
                           project={project}
                           conversation={id}
+                          footer={
+                            conductorId ? (
+                              <SessionsRollup
+                                project={project}
+                                conductor={conductorId}
+                              />
+                            ) : null
+                          }
                         />
                       }
                       project={project}

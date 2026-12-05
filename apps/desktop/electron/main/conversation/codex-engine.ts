@@ -658,8 +658,10 @@ export class CodexEngine implements ConversationEngine {
     // (an override would replace them).
     const board =
       (await this.deps.board?.(this.project).catch(() => null)) ?? null;
+    // FE-227/D11: how to save a conductor, on a conductor's (or the
+    // Assistant's) own process only.
     const hint = joinHints(
-      env[SESSIONS_ENV.token] ? CREATE_CONDUCTOR_HINT : null,
+      asConductor ? CREATE_CONDUCTOR_HINT : null,
       board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
       kit ? KIT_HINT : null,
       toolPolicyHint(this.denied),
