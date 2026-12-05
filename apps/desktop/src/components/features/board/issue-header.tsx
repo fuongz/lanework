@@ -78,6 +78,12 @@ function useOpener(card: BoardCard): string | null {
  * - A textarea, not an input, so a long title wraps the way the pull
  *   request's does instead of running off the pane's edge. Enter still
  *   saves: a title is one line of meaning, however many it wraps to.
+ *
+ * NOTE: Two rows, no wrapper: they must be direct children of the page's
+ * full-height article. A sticky box sticks only within its parent, and a
+ * `<header>` around the title is only as tall as the title and meta line,
+ * so the title would scroll away with it (FE-208). The caller spaces the
+ * rows around them.
  */
 export function IssueHeader({
   card,
@@ -106,7 +112,7 @@ export function IssueHeader({
       : null;
 
   return (
-    <header className="flex flex-col gap-3">
+    <>
       <div className="bg-background/70 sticky top-0 z-10 -mx-2 px-2 py-1 backdrop-blur-xl backdrop-saturate-150">
         <textarea
           aria-label="Card title"
@@ -130,7 +136,7 @@ export function IssueHeader({
       </div>
       {/* One pill, then plain words: the lane is the one thing filled. A
           second chip in another shape and fill beside it read as clutter. */}
-      <div className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[13px]">
+      <div className="text-muted-foreground mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[13px]">
         <LanePill column={column} />
         {(card.taskId || category) && (
           <span className="inline-flex max-w-full min-w-0 items-center gap-2.5 whitespace-nowrap">
@@ -173,6 +179,6 @@ export function IssueHeader({
           </span>
         )}
       </div>
-    </header>
+    </>
   );
 }

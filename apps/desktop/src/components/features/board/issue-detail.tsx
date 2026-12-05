@@ -484,50 +484,52 @@ function Article({ card, slug }: { card: BoardCard; slug: string }) {
   return (
     // One column at a reading width, centred once the pane is wider: the
     // shape of a pull request's Overview, so the two read as one app.
-    <article className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 px-5 pt-5 pb-10 @lg:px-8">
-      <div className="flex flex-col gap-2">
-        {parent && (
-          <Link
-            to="/w/$slug/issues/$taskId"
-            params={{ slug, taskId: parent.taskId ?? parent.id }}
-            className="text-muted-foreground hover:text-foreground flex min-w-0 items-center gap-1.5 self-start text-xs transition-colors"
-          >
-            <StatusIcon
-              column={columnOf(view?.columns ?? [], parent.columnKey)}
-            />
-            {parent.taskId && (
-              <span className="font-mono">{parent.taskId}</span>
-            )}
-            <span className="truncate">{parent.title}</span>
-          </Link>
-        )}
-        <IssueHeader
-          card={card}
-          title={title}
-          stale={stale}
-          onTitle={setTitle}
-          onSave={(draft) => {
-            const next = draft.trim();
-            if (next && next !== card.title) save({ title: next });
-            else setTitle(card.title);
-          }}
-        />
-      </div>
-      <IssueChangesRequested card={card} />
-      <IssueSection title="Description">
-        <div className="flex flex-col gap-3">
-          {/* `MarkdownBody` draws its own empty state for a blank body. */}
-          <div className="rounded-xl border px-4 py-3 text-[13px] [&>div>:first-child]:mt-0">
-            <MarkdownBody source={card.body} />
+    //
+    // The title row sticks, so it and the rows around it are the article's
+    // own children: a wrapper would end its sticking where the wrapper ends
+    // (FE-208). Spacing is margins here for the same reason.
+    <article className="mx-auto flex w-full max-w-3xl min-w-0 flex-col px-5 pt-5 pb-10 @lg:px-8">
+      {parent && (
+        <Link
+          to="/w/$slug/issues/$taskId"
+          params={{ slug, taskId: parent.taskId ?? parent.id }}
+          className="text-muted-foreground hover:text-foreground mb-2 flex min-w-0 items-center gap-1.5 self-start text-xs transition-colors"
+        >
+          <StatusIcon
+            column={columnOf(view?.columns ?? [], parent.columnKey)}
+          />
+          {parent.taskId && <span className="font-mono">{parent.taskId}</span>}
+          <span className="truncate">{parent.title}</span>
+        </Link>
+      )}
+      <IssueHeader
+        card={card}
+        title={title}
+        stale={stale}
+        onTitle={setTitle}
+        onSave={(draft) => {
+          const next = draft.trim();
+          if (next && next !== card.title) save({ title: next });
+          else setTitle(card.title);
+        }}
+      />
+      <div className="mt-8 flex flex-col gap-8">
+        <IssueChangesRequested card={card} />
+        <IssueSection title="Description">
+          <div className="flex flex-col gap-3">
+            {/* `MarkdownBody` draws its own empty state for a blank body. */}
+            <div className="rounded-xl border px-4 py-3 text-[13px] [&>div>:first-child]:mt-0">
+              <MarkdownBody source={card.body} />
+            </div>
+            {attachments && <Attachments card={card} />}
           </div>
-          {attachments && <Attachments card={card} />}
-        </div>
-      </IssueSection>
-      <Checklist card={card} />
-      <WorkBreakdown card={card} />
-      <SubIssues card={card} slug={slug} />
-      <IssueCheckpoint card={card} />
-      <IssueActivity card={card} />
+        </IssueSection>
+        <Checklist card={card} />
+        <WorkBreakdown card={card} />
+        <SubIssues card={card} slug={slug} />
+        <IssueCheckpoint card={card} />
+        <IssueActivity card={card} />
+      </div>
     </article>
   );
 }
