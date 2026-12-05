@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { ipcMessage } from "#/lib/ipc-error";
+import { projectKeyOf } from "#/lib/project-key";
 import { readStored, writeStored } from "#/lib/stored";
 import { desktopSurface } from "#/server/desktop";
+import { useBoard } from "#/stores/board";
 import { type NotifyMessage, notify } from "#/stores/notify";
 import type { AgentFileMarks } from "../../shared/terminal";
 import {
@@ -106,6 +108,8 @@ const ticket = { status: 0, patch: 0, history: 0, commit: 0, branches: 0 };
  * A slow scan must not land on a later one.
  */
 let marksTicket = 0;
+/** The slug and key the marks were last asked by, until it moves (FE-209). */
+let marksAsked: { slug: string; key: string } | null = null;
 
 /** What a project's screens held when another project was opened. */
 type Snapshot = Pick<
@@ -452,9 +456,13 @@ export const useWorktree = create<WorktreeStore>((set, get) => {
       const surface = window.desktop?.terminal;
       if (!slug || state?.kind !== "ready" || !surface) return;
       const mine = ++marksTicket;
+      // The session store files a project's conversations under its key, the
+      // cloud id or the slug when it has none, as `useProjectKey` names it
+      // (FE-209): asked by the slug, a synced project lists none of them.
+      const key = projectKeyOf(useBoard.getState().projects, slug) ?? slug;
+      marksAsked = { slug, key };
       try {
-        // Main accepts the slug as a project key, as it does the cloud id.
-        const agentMarks = await surface.agentFilesForWorktree(slug);
+        const agentMarks = await surface.agentFilesForWorktree(key);
         if (mine !== marksTicket) return;
         set({ agentMarks });
       } catch {
@@ -826,6 +834,17 @@ export const useWorktree = create<WorktreeStore>((set, get) => {
       }
     },
   };
+});
+
+// NOTE: Asked before the project list arrived, the marks went by the slug: a
+// synced project's key moves to its cloud id once the list lands, so they are
+// read once more then (FE-209). Only when the key moved, so no loop.
+useBoard.subscribe((board, before) => {
+  if (board.projects === before.projects || !marksAsked) return;
+  const { slug } = marksAsked;
+  if (useWorktree.getState().slug !== slug) return;
+  if ((projectKeyOf(board.projects, slug) ?? slug) === marksAsked.key) return;
+  void useWorktree.getState().loadAgentMarks();
 });
 
 /**

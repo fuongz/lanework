@@ -1,3 +1,4 @@
+import { projectKeyOf } from "#/lib/project-key";
 import { useBoard } from "#/stores/board";
 
 /**
@@ -5,10 +6,5 @@ import { useBoard } from "#/stores/board";
  * has none. The pty host files every terminal and agent under it.
  */
 export function useProjectKey(slug: string | undefined): string | null {
-  return useBoard((state) => {
-    const found = slug
-      ? state.projects.find((entry) => entry.slug === slug)
-      : undefined;
-    return found ? (found.id ?? found.slug) : null;
-  });
+  return useBoard((state) => projectKeyOf(state.projects, slug));
 }
