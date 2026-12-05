@@ -6,6 +6,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { SESSIONS_ENV } from "../../../shared/conductor-sessions";
+import { MCP_ROLE_ENV, MCP_ROLE_WORKER } from "../../../shared/mcp-role";
 import { CONTROL_ENV } from "../../../shared/orchestration";
 import { lwkBinaryPath } from "../agent-setup/lwk-install";
 import { appHomeDir } from "../paths";
@@ -214,10 +215,50 @@ export const KIT_HINT = [
   "Answers are already capped (`limit`, `max_lines`), so never pipe them through head. Once a search has given you the file and line, read just that part with your file-reading tool (an offset and a limit), not cat, head or sed -n. Keep the shell for running things: git, builds, package scripts. If your tools load on demand, load lanework-kit's before your first search.",
 ].join("\n");
 
+/** The header a worker process sends the cloud board (BE-18). */
+export const WORKER_ROLE_HEADER = "X-Lanework-Role";
+
 /**
- * Claude Code's single `--mcp-config`: `lanework` (the local board shim) and/or
- * `lanework_control` (the control shim). Claude takes one flag, so both go in
- * one object; no shim at all gives no flag.
+ * The command Claude Code runs (through its shell: `sh` on macOS and Linux,
+ * `cmd.exe` on Windows) for a worker's board header. Its output is the
+ * header object as JSON.
+ */
+export function workerHeadersHelper(
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const json = JSON.stringify({ [WORKER_ROLE_HEADER]: "worker" });
+  // cmd.exe's `echo` prints the rest of the line as is, quotes included.
+  return platform === "win32" ? `echo ${json}` : `printf '%s' '${json}'`;
+}
+
+/**
+ * The user's cloud `lanework` entry for a worker process (BE-18): the same
+ * entry with a `headersHelper` that asks for the worker role, or null to
+ * leave the process on the user's entry (not HTTP, or a helper of its own).
+ *
+ * NOTE: A helper, never `headers`: Claude Code keys a server's stored OAuth
+ * token on its name, type, url and `headers`, so a header written into the
+ * entry would leave the worker without the user's sign-in. The helper's
+ * output is merged into each request instead, and the key stays the user's.
+ */
+export function claudeWorkerEntry(
+  entry: Record<string, unknown> | null,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, unknown> | null {
+  if (!entry || typeof entry.url !== "string" || entry.headersHelper)
+    return null;
+  if (entry.type !== "http" && entry.type !== "streamable-http") return null;
+  return { ...entry, headersHelper: workerHeadersHelper(platform) };
+}
+
+/**
+ * Claude Code's single `--mcp-config`: `lanework` (the local board shim, or
+ * a worker's cloud entry, `claudeWorkerEntry`) and/or `lanework_control`
+ * (the control shim). Claude takes one flag, so both go in one object; no
+ * server at all gives no flag.
+ *
+ * A `worker`'s local shim (BE-18) is started with the worker role in its
+ * env, as its cloud entry asks for it by header.
  *
  * The control entry's env uses Claude's `${VAR:-}` expansion, which keeps the
  * tokens out of the argument list.
@@ -226,11 +267,21 @@ export function claudeMcpArgs(
   shim: string | null,
   control: string | null = null,
   kit: KitMcp | null = null,
+  cloud: Record<string, unknown> | null = null,
+  worker = false,
 ): string[] {
-  if (!shim && !control && !kit) return [];
+  if (!shim && !control && !kit && !cloud) return [];
   const mcpServers: Record<string, unknown> = {};
-  if (shim) mcpServers.lanework = { type: "stdio", command: shim, args: [] };
-  // A server named as the user's entry replaces it for this process.
+  // A server named as the user's entry replaces it for this process: the
+  // board's (`lanework`, local or a worker's cloud entry) and the kit's.
+  if (shim)
+    mcpServers.lanework = {
+      type: "stdio",
+      command: shim,
+      args: [],
+      ...(worker ? { env: { [MCP_ROLE_ENV]: MCP_ROLE_WORKER } } : {}),
+    };
+  else if (cloud) mcpServers.lanework = cloud;
   if (kit)
     mcpServers[KIT_SERVER] = {
       type: "stdio",
@@ -300,12 +351,33 @@ export function codexKitArgs(kit: KitMcp): string[] {
  * switched off for this process and the local one runs beside it as
  * `lanework_local`. Switching off an entry that is not there is refused
  * too, so that override is sent only when the config has one.
+ *
+ * A `worker`'s (BE-18) runs with the worker role in its env.
  */
-export function codexMcpArgs(shim: string, configured: boolean): string[] {
+export function codexMcpArgs(
+  shim: string,
+  configured: boolean,
+  worker = false,
+): string[] {
+  const env = worker
+    ? `,env={${MCP_ROLE_ENV}=${JSON.stringify(MCP_ROLE_WORKER)}}`
+    : "";
   return [
     ...(configured ? ["-c", "mcp_servers.lanework.enabled=false"] : []),
     "-c",
-    `mcp_servers.lanework_local={command=${JSON.stringify(shim)},args=[]}`,
+    `mcp_servers.lanework_local={command=${JSON.stringify(shim)},args=[]${env}}`,
+  ];
+}
+
+/**
+ * Codex's `-c` override that asks the cloud board for the worker role
+ * (BE-18). Codex merges it into the configured `lanework` table, so the url
+ * and the stored OAuth token (keyed on the name and url only) are kept.
+ */
+export function codexWorkerArgs(): string[] {
+  return [
+    "-c",
+    `mcp_servers.lanework.http_headers={${JSON.stringify(WORKER_ROLE_HEADER)}="worker"}`,
   ];
 }
 

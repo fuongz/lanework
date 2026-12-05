@@ -14,6 +14,7 @@ import { readText } from "../agent-home";
 import { ensureMcpShim } from "../agent-setup/mcp-entry";
 import { codexConfigPath } from "../handoff/codex";
 import { inLocalMode, knownProject, LOCAL_RECORD } from "../projects/session";
+import { CLAUDE_JSON_MAX } from "./claude-trust";
 
 /**
  * The local server's stdio shim, when `project`'s conversation must use it
@@ -42,6 +43,57 @@ export async function localMcpFor(project: string): Promise<string | null> {
 export async function codexHasLaneworkTable(): Promise<boolean> {
   const text = await readText(codexConfigPath()).catch(() => null);
   return !!text && /^\s*\[mcp_servers\.lanework\]\s*$/m.test(text);
+}
+
+/**
+ * Whether Codex's `lanework` table may take the worker header (BE-18): it
+ * reaches the cloud by `url` and sets no `http_headers` of its own, which a
+ * `-c` override would replace.
+ */
+export async function codexLaneworkTakesHeaders(): Promise<boolean> {
+  const text = await readText(codexConfigPath()).catch(() => null);
+  if (!text) return false;
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((line) =>
+    /^\s*\[mcp_servers\.lanework\]\s*$/.test(line),
+  );
+  if (start < 0) return false;
+  // `[mcp_servers.lanework.http_headers]` is a table of its own.
+  if (
+    lines.some((line) =>
+      /^\s*\[mcp_servers\.lanework\.http_headers\]/.test(line),
+    )
+  )
+    return false;
+  const end = lines.findIndex((line, i) => i > start && /^\s*\[/.test(line));
+  const table = lines.slice(start + 1, end < 0 ? undefined : end);
+  return (
+    table.some((line) => /^\s*url\s*=/.test(line)) &&
+    !table.some((line) => /^\s*http_headers\s*=/.test(line))
+  );
+}
+
+/**
+ * Claude Code's own `lanework` entry in the user config at `claudeJson`
+ * (BE-18), or null when it has none or the file cannot be read.
+ */
+export async function claudeLaneworkEntry(
+  claudeJson: string,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const text = await readText(claudeJson, CLAUDE_JSON_MAX);
+    if (!text) return null;
+    const servers = (JSON.parse(text) as { mcpServers?: unknown }).mcpServers;
+    const entry =
+      servers && typeof servers === "object"
+        ? (servers as Record<string, unknown>).lanework
+        : null;
+    return entry && typeof entry === "object" && !Array.isArray(entry)
+      ? (entry as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether Codex's config sets `developer_instructions` itself (BE-01). */

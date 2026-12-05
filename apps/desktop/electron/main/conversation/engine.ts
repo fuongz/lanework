@@ -61,6 +61,7 @@ import { belowMinimumNow } from "../harness/minimums";
 import {
   agentEnv,
   assistantAsks,
+  boardWorker,
   type ConnectorPlan,
   type ConnectorRule,
   compactsEarly,
@@ -88,6 +89,7 @@ import {
   CONTROL_ROLE_ENV,
   claudeControlAllowArgs,
   claudeMcpArgs,
+  claudeWorkerEntry,
   controlMcpFor,
   isConductorTurn,
   joinHints,
@@ -175,6 +177,19 @@ interface EngineDeps {
   board?: (project: string) => Promise<{ id: string; name: string } | null>;
   /** Whether Codex's config has its own `lanework` table (FE-121/D9). */
   codexLanework?: () => Promise<boolean>;
+  /**
+   * Whether Codex's `lanework` table reaches the cloud by url, with no
+   * headers of its own (BE-18): a worker's process may then add its role.
+   */
+  codexWorkerHeaders?: () => Promise<boolean>;
+  /**
+   * Claude Code's own `lanework` entry, from the user config `env` (the
+   * CLI's) points at; null when none. Asked at a worker's process start
+   * only (BE-18).
+   */
+  claudeLanework?: (
+    env: Record<string, string>,
+  ) => Promise<Record<string, unknown> | null>;
   /** Whether Codex's config has `developer_instructions` of its own (BE-01). */
   codexInstructions?: () => Promise<boolean>;
   /** How long a control request is waited on. */
@@ -256,6 +271,10 @@ interface EngineDeps {
  * autonomy policy: the CLI asks before them even in a mode that would not.
  * [] for any other process.
  *
+ * `cloudWorker` (BE-18) is a worker's cloud `lanework` entry with its role
+ * header (`claudeWorkerEntry`); null keeps the user's entry. `worker` starts
+ * the local shim with the worker role.
+ *
  * @throws When the settings are off the lists or `id` is not a session id.
  */
 export function engineArgs(
@@ -273,6 +292,8 @@ export function engineArgs(
   routine = false,
   denied: readonly string[] = [],
   ask: readonly string[] = [],
+  cloudWorker: Record<string, unknown> | null = null,
+  worker = false,
 ): string[] {
   const settings = checkSettings(value);
   if (!settings || !isAgentSessionId(id)) throw new Error("Unknown settings");
@@ -317,7 +338,10 @@ export function engineArgs(
   // FE-121/D9: this conversation's board is on this machine.
   // FE-155: plus the control tools, for a process holding a control token.
   // FE-158: this build's lwk for the kit, unless its backend is ts.
-  args.push(...claudeMcpArgs(localMcp, controlMcp, kitMcp));
+  // BE-18: a worker's cloud board, with its role header.
+  args.push(
+    ...claudeMcpArgs(localMcp, controlMcp, kitMcp, cloudWorker, worker),
+  );
   // BE-01: what this process may ask of the app, fixed for its life.
   if (hint) args.push("--append-system-prompt", hint);
   if (guarded) args.push("--disallowedTools", [...WRITE_TOOLS].join(","));
@@ -757,6 +781,16 @@ class Engine implements ConversationEngine {
     // user's own value, even empty, still wins.
     const ttl = sessionCacheTtl(target, asConductor);
     if (ttl && !Object.hasOwn(env, CACHE_TTL_ENV)) env[CACHE_TTL_ENV] = ttl;
+    // BE-18: a worker's process asks the board for its lean role: the local
+    // shim by its env, the cloud by a header on the user's own entry.
+    const worker = boardWorker(target, asConductor);
+    const cloudWorker =
+      !localMcp && worker
+        ? claudeWorkerEntry(
+            (await this.deps.claudeLanework?.(cli.env).catch(() => null)) ??
+              null,
+          )
+        : null;
     const child = spawn(
       cli.file,
       engineArgs(
@@ -780,6 +814,8 @@ class Engine implements ConversationEngine {
         asRoutine,
         denied,
         asks?.ask ?? [],
+        cloudWorker,
+        worker,
       ),
       { cwd: this.folder, env, stdio: ["pipe", "pipe", "pipe"] },
     );
@@ -1855,6 +1891,7 @@ export function createEngines(input: EngineDeps) {
     localMcp: deps.localMcp,
     board: deps.board,
     codexLanework: deps.codexLanework,
+    codexWorkerHeaders: deps.codexWorkerHeaders,
     codexInstructions: deps.codexInstructions,
     processEnded: deps.processEnded,
     outcome: deps.outcome,

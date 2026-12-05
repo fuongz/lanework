@@ -14,7 +14,13 @@
 // NOTE: stdout is the protocol channel. Nothing else may be written to it;
 // logs go to stderr.
 import { hostname } from "node:os";
-import { BOARD_INSTRUCTIONS, toolInputSchema } from "@lanework/contracts";
+import {
+  BOARD_INSTRUCTIONS,
+  ROLE_WORKER_INSTRUCTIONS,
+  ROLE_WORKER_TOOLS,
+  toolInputSchema,
+} from "@lanework/contracts";
+import { MCP_ROLE_ENV, MCP_ROLE_WORKER } from "../../shared/mcp-role";
 import {
   type LocalStore,
   LocalStoreError,
@@ -41,6 +47,24 @@ const KNOWN_PROTOCOL_VERSIONS = [
  * holds this server to it.
  */
 const INSTRUCTIONS = BOARD_INSTRUCTIONS;
+
+/**
+ * Which toolset a session serves: `worker` (a session a conductor or the
+ * Assistant started, a run worker) gets the contract's worker tools and
+ * text, as the cloud's worker role does; anything else, unset included, the
+ * full board.
+ */
+export type McpRole = "full" | "worker";
+
+/** The role `value` (the {@link MCP_ROLE_ENV} value) names. */
+export function mcpRoleOf(value: string | undefined): McpRole {
+  return value === MCP_ROLE_WORKER ? "worker" : "full";
+}
+
+/** The worker role's tools, in the contract's order. */
+const WORKER_TOOLS = ROLE_WORKER_TOOLS.flatMap((name) =>
+  TOOLS.filter((tool) => tool.name === name),
+);
 
 type JsonRpcId = string | number | null;
 
@@ -72,8 +96,13 @@ function agentSlug(clientName: unknown): string {
   return slug.slice(0, 40) || "agent";
 }
 
-function toolList() {
-  return TOOLS.map((tool) => ({
+/** The tools `role` serves. */
+function toolsFor(role: McpRole) {
+  return role === "worker" ? WORKER_TOOLS : TOOLS;
+}
+
+function toolList(role: McpRole) {
+  return toolsFor(role).map((tool) => ({
     name: tool.name,
     description: tool.description,
     inputSchema: toolInputSchema(tool),
@@ -98,11 +127,13 @@ function text(value: unknown, isError = false) {
  */
 export class LocalMcpSession {
   readonly store: LocalStore;
+  readonly role: McpRole;
   #agent = "agent";
   readonly #host = hostname();
 
-  constructor(store: LocalStore) {
+  constructor(store: LocalStore, role: McpRole = "full") {
     this.store = store;
+    this.role = role;
   }
 
   /**
@@ -157,13 +188,14 @@ export class LocalMcpSession {
             : LATEST_PROTOCOL_VERSION,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-          instructions: INSTRUCTIONS,
+          instructions:
+            this.role === "worker" ? ROLE_WORKER_INSTRUCTIONS : INSTRUCTIONS,
         };
       }
       case "ping":
         return {};
       case "tools/list":
-        return { tools: toolList() };
+        return { tools: toolList(this.role) };
       case "tools/call":
         return this.#call(args);
       case "resources/list":
@@ -176,7 +208,10 @@ export class LocalMcpSession {
   }
 
   #call(params: Record<string, unknown>) {
-    const tool = TOOLS.find((entry) => entry.name === params.name);
+    // A tool outside the role is unknown, as on the cloud's worker role.
+    const tool = toolsFor(this.role).find(
+      (entry) => entry.name === params.name,
+    );
     if (!tool)
       throw new RpcError(INVALID_PARAMS, `unknown tool ${String(params.name)}`);
     const ctx: ToolContext = {
@@ -256,11 +291,14 @@ export function handleLine(
 interface RunOptions extends OpenOptions {
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
+  /** The toolset served; default {@link MCP_ROLE_ENV}'s (BE-18). */
+  role?: McpRole;
 }
 
 /**
  * Serve MCP on stdio until stdin closes. Opens the local board at `path`
- * (default `~/.lanew/data.sqlite`, following `LANEWORK_HOME`).
+ * (default `~/.lanew/data.sqlite`, following `LANEWORK_HOME`), with the
+ * toolset `role` names.
  */
 export function runLocalMcpServer(options: RunOptions = {}): Promise<void> {
   const input: NodeJS.ReadableStream = options.input ?? process.stdin;
@@ -271,7 +309,10 @@ export function runLocalMcpServer(options: RunOptions = {}): Promise<void> {
       path: options.path,
       busyTimeoutMs: options.busyTimeoutMs,
     });
-    const session = new LocalMcpSession(store);
+    const session = new LocalMcpSession(
+      store,
+      options.role ?? mcpRoleOf(process.env[MCP_ROLE_ENV]),
+    );
     let buffer = "";
     const flush = (final: boolean) => {
       let index = buffer.indexOf("\n");

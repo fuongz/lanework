@@ -53,6 +53,7 @@ import { belowMinimumNow } from "../harness/minimums";
 import {
   agentEnv,
   assistantAsks,
+  boardWorker,
   type ConnectorRule,
   conductorToolDeny,
   connectorPlan,
@@ -78,6 +79,7 @@ import {
   codexHintArgs,
   codexKitArgs,
   codexMcpArgs,
+  codexWorkerArgs,
   controlMcpFor,
   isConductorTurn,
   joinHints,
@@ -107,6 +109,8 @@ interface CodexEngineDeps {
   board?: (project: string) => Promise<{ id: string; name: string } | null>;
   /** Whether Codex's config has its own `lanework` table to switch off. */
   codexLanework?: () => Promise<boolean>;
+  /** See `EngineDeps.codexWorkerHeaders` (BE-18). */
+  codexWorkerHeaders?: () => Promise<boolean>;
   /** Whether Codex's config has `developer_instructions` of its own (BE-01). */
   codexInstructions?: () => Promise<boolean>;
   /** How long a request to the app-server is waited on. */
@@ -598,9 +602,7 @@ export class CodexEngine implements ConversationEngine {
     this.conductor = conductor;
     // FE-121/D9: a local project's board, while Codex's config is the cloud.
     const localMcp = (await this.deps.localMcp?.(this.project)) ?? null;
-    const overrides = localMcp
-      ? codexMcpArgs(localMcp, (await this.deps.codexLanework?.()) ?? false)
-      : [];
+    const overrides: string[] = [];
     // FE-87: a lead's control endpoint, a worker's scratch; never the
     // control variables for anyone else.
     const target: EngineTarget = {
@@ -618,6 +620,16 @@ export class CodexEngine implements ConversationEngine {
     const asRoutine =
       !asConductor && routine && Boolean(env[SESSIONS_ENV.token]);
     if (asRoutine) env[CONTROL_ROLE_ENV] = "routine";
+    // BE-18: a worker's process asks the board for its lean role.
+    const worker = boardWorker(target, asConductor);
+    if (localMcp)
+      overrides.push(
+        ...codexMcpArgs(
+          localMcp,
+          (await this.deps.codexLanework?.()) ?? false,
+          worker,
+        ),
+      );
     // FE-155: the control tools, for a process holding a control token; a
     // conductor's runs its safe ones without asking.
     const control = controlMcpFor(env);
@@ -650,6 +662,14 @@ export class CodexEngine implements ConversationEngine {
       inherited,
     });
     if (connectors) overrides.push(...codexConnectorArgs(connectors.deny));
+    // BE-18: on the cloud, by header, when the config's `lanework` table is
+    // a url with no headers of its own.
+    if (
+      !localMcp &&
+      worker &&
+      ((await this.deps.codexWorkerHeaders?.().catch(() => false)) ?? false)
+    )
+      overrides.push(...codexWorkerArgs());
     // FE-179: Codex has no tool flags; `onServerRequest` declines what the
     // policy denies when Codex asks before a command.
     this.denied = await conductorToolDeny(target, "codex", asConductor);

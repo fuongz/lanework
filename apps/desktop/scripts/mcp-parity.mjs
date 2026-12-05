@@ -12,6 +12,11 @@
  *   run-time shapes (`boardToolOutputProblems`, `BOARD_TOOL_OUTPUT_SHAPES`):
  *   the cloud's parity gate checks its server with the same ones.
  *
+ * It starts the same server again with `LANEWORK_MCP_ROLE=worker` (BE-18):
+ * its initialize text is `ROLE_WORKER_INSTRUCTIONS` byte for byte, its
+ * `tools/list` is exactly the `ROLE_WORKER_TOOLS`, and any other board tool
+ * is refused as unknown. An unknown role serves the full board.
+ *
  * It then starts the built lanework-control server
  * (`dist/electron/mcp-control/server.cjs`, FE-155) with a fake sessions token,
  * a fake control token, both and neither, and checks that `tools/list` equals
@@ -36,6 +41,8 @@ import {
   BOARD_INSTRUCTIONS,
   BOARD_TOOLS,
   boardToolOutputProblems,
+  ROLE_WORKER_INSTRUCTIONS,
+  ROLE_WORKER_TOOLS,
   toolInputSchema,
 } from "@lanework/contracts";
 // The contract's control tools with the desktop's additions (FE-197/D7).
@@ -49,6 +56,8 @@ const SESSIONS_TOKEN = "LANEWORK_SESSIONS_TOKEN";
 const CONTROL_AS = "LANEWORK_CONTROL_AS";
 const CONTROL_TOKEN = "LANEWORK_CONTROL_TOKEN";
 const CONTROL_ENDPOINT = "LANEWORK_CONTROL_ENDPOINT";
+/** The variable the board server reads its role from (`shared/mcp-role.ts`). */
+const MCP_ROLE = "LANEWORK_MCP_ROLE";
 const REMOTE = "https://example.com/acme/parity.git";
 const TIMEOUT_MS = 15_000;
 
@@ -67,6 +76,7 @@ function startServer(home, script = bundle, extraEnv = {}) {
     CONTROL_TOKEN,
     CONTROL_ENDPOINT,
     CONTROL_AS,
+    MCP_ROLE,
   ])
     delete env[name];
   const child = spawn(electron, [script], {
@@ -287,6 +297,63 @@ async function scenario(server) {
   }
 }
 
+/**
+ * The board server's roles (BE-18): `worker` serves the contract's worker
+ * text and tools and nothing else; an unknown role, the full board.
+ */
+async function roleParity(home) {
+  const cases = [
+    {
+      role: "worker",
+      instructions: ROLE_WORKER_INSTRUCTIONS,
+      tools: ROLE_WORKER_TOOLS.map((name) =>
+        BOARD_TOOLS.find((tool) => tool.name === name),
+      ),
+    },
+    {
+      role: "no-such-role",
+      instructions: BOARD_INSTRUCTIONS,
+      tools: BOARD_TOOLS,
+    },
+  ];
+  for (const { role, instructions, tools } of cases) {
+    const server = startServer(home, bundle, { [MCP_ROLE]: role });
+    const tag = `board (${MCP_ROLE}=${role}): `;
+    try {
+      const init = await server.rpc("initialize", {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "mcp-parity", version: "1" },
+      });
+      if (!init.result) throw new Error(`initialize: ${init.error?.message}`);
+      if (init.result.instructions !== instructions)
+        problem(`${tag}initialize instructions differ from the contract's`);
+      server.notify("notifications/initialized");
+      const list = await server.rpc("tools/list");
+      checkToolList(list.result.tools, tools, tag);
+      // Outside the role, a board tool is as unknown as a made-up one.
+      for (const tool of BOARD_TOOLS) {
+        if (tools.includes(tool)) continue;
+        const refused = await server.rpc("tools/call", {
+          name: tool.name,
+          arguments: {},
+        });
+        if (refused.error?.message !== `unknown tool ${tool.name}`)
+          problem(
+            `${tag}${tool.name} was not refused as unknown: ${JSON.stringify(refused.error ?? refused.result)}`,
+          );
+      }
+    } catch (error) {
+      problem(
+        `${tag}${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      const { code, stderr } = await server.stop();
+      if (code !== 0) problem(`${tag}server exited ${code}:\n${stderr}`);
+    }
+  }
+}
+
 /** lanework-control's tools/list for each set of tokens (FE-155). */
 async function controlParity(home) {
   const cases = [
@@ -388,6 +455,7 @@ async function main() {
   }
   let controlCases = 0;
   try {
+    await roleParity(home);
     controlCases = await controlParity(home);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -399,7 +467,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    `mcp-parity: ${BOARD_TOOLS.length} board tools match the contract; lanework-control matches desktopControlToolsFor in ${controlCases} token cases`,
+    `mcp-parity: ${BOARD_TOOLS.length} board tools match the contract; the worker role serves ROLE_WORKER_INSTRUCTIONS and its ${ROLE_WORKER_TOOLS.length} tools; lanework-control matches desktopControlToolsFor in ${controlCases} token cases`,
   );
 }
 

@@ -16,7 +16,7 @@ import { claudeJsonPath } from "../agent-home";
 import { updateConfigFile } from "../config-file";
 
 /** `~/.claude.json` keeps every project's history: it can be large. */
-const CLAUDE_JSON_MAX = 32 * 1024 * 1024;
+export const CLAUDE_JSON_MAX = 32 * 1024 * 1024;
 
 /**
  * The `.claude.json` the engine's `claude` reads.

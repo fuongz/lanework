@@ -471,6 +471,26 @@ export function sessionCacheTtl(
   }
 }
 
+/**
+ * Whether `target`'s process asks the board for its worker role (BE-18/D1):
+ * an orchestration run worker, or a session a conductor or the Assistant
+ * started (`sessions.start`, a chain's step). False for every other
+ * process: a conductor's or the Assistant's own (`conductor`), a routine
+ * run, a plain chat.
+ *
+ * NOTE: A source that is missing or throws answers false: the process keeps
+ * the full board toolset, as it always did.
+ */
+export function boardWorker(target: EngineTarget, conductor: boolean): boolean {
+  if (conductor) return false;
+  try {
+    if (tap.worker?.(target) === true) return true;
+    return connectorSource?.launched?.(target) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Tools that write the file their input names. */
 export const WRITE_TOOLS = new Set([
   "Edit",

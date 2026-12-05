@@ -219,8 +219,10 @@ import { createLinkPreviews } from "./link-preview";
 import { claudePidsOn } from "./live-claude";
 import {
   boardFor,
+  claudeLaneworkEntry,
   codexHasDeveloperInstructions,
   codexHasLaneworkTable,
+  codexLaneworkTakesHeaders,
   localMcpFor,
 } from "./mcp-binding";
 import {
@@ -2036,6 +2038,11 @@ export function registerConversation(
     board: boardFor,
     codexLanework: codexHasLaneworkTable,
     codexInstructions: codexHasDeveloperInstructions,
+    // BE-18: what a worker's process needs to ask for the board's worker
+    // role, read at its start only.
+    codexWorkerHeaders: codexLaneworkTakesHeaders,
+    claudeLanework: (env) =>
+      claudeLaneworkEntry(claudeJsonFor(env, agentHome())),
     // A turn the CLI died in (a crash, a kill after an unanswered Stop) left
     // its transcript open: recorded as cut off, so every "working" read lets
     // it go; the watchers hear it, and the chat reads again at once.
