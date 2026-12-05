@@ -53,6 +53,14 @@ export interface WatchOptions {
   /** Called once when the watch fails. It is closed by then. */
   onError?: (error: Error) => void;
   /**
+   * Called once when the watch is listening: every write after it is
+   * reported. Never after a close or a failure.
+   *
+   * NOTE: @parcel/watcher subscribes asynchronously, so `watchPath`
+   * returning is not that moment.
+   */
+  onReady?: () => void;
+  /**
    * False: the node:fs fallback does not keep the process alive, as
    * `FSWatcher.unref()` did. @parcel/watcher's thread never does.
    */
@@ -167,7 +175,29 @@ function fsWatch(
     close();
     options.onError?.(error);
   });
+  // node:fs listens from the call; told on a later tick, as parcel is.
+  queueMicrotask(() => {
+    if (!closed) options.onReady?.();
+  });
   return { close };
+}
+
+/**
+ * The tail of every @parcel/watcher subscribe and unsubscribe, run one at a
+ * time (BE-12).
+ *
+ * NOTE: Its backend is shared, and dropped whenever it has no subscription
+ * left. An unsubscribe that runs while another path's subscribe is still in
+ * flight drops it between the two: the new subscription resolves, then never
+ * reports a thing. In order, the unsubscribe drops it and the subscribe
+ * starts a fresh one.
+ */
+let parcelQueue: Promise<unknown> = Promise.resolve();
+
+function inOrder<T>(op: () => Promise<T>): Promise<T> {
+  const run = parcelQueue.then(op, op);
+  parcelQueue = run.catch(() => undefined);
+  return run;
 }
 
 /**
@@ -175,7 +205,8 @@ function fsWatch(
  * folder's own entries, and the folder itself.
  *
  * NOTE: `subscribe` is async. A close before it settles unsubscribes once it
- * does; a subscribe that fails falls back to node:fs.
+ * does; a subscribe that fails falls back to node:fs. Both go through
+ * `inOrder`.
  */
 function parcelWatch(
   parcel: WatcherModule,
@@ -202,10 +233,10 @@ function parcelWatch(
     if (closed) return;
     closed = true;
     fallback?.close();
-    void unsubscribe?.().catch(() => undefined);
+    if (unsubscribe) void inOrder(unsubscribe).catch(() => undefined);
   };
-  parcel
-    .subscribe(
+  inOrder(() =>
+    parcel.subscribe(
       path,
       (error, events) => {
         if (closed) return;
@@ -230,27 +261,28 @@ function parcelWatch(
         if (out.length > 0) deliver(out);
       },
       options.ignore?.length ? { ignore: options.ignore } : undefined,
-    )
-    .then(
-      (subscription) => {
-        unsubscribe = () => subscription.unsubscribe();
-        if (closed) void unsubscribe().catch(() => undefined);
-      },
-      (error: unknown) => {
-        if (closed) return;
-        try {
-          fallback = fsWatch(
-            path,
-            false,
-            { ...options, onError: fail },
-            (events) => {
-              if (!closed) deliver(events);
-            },
-          );
-        } catch {
-          fail(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
+    ),
+  ).then(
+    (subscription) => {
+      unsubscribe = () => subscription.unsubscribe();
+      if (closed) void inOrder(unsubscribe).catch(() => undefined);
+      else options.onReady?.();
+    },
+    (error: unknown) => {
+      if (closed) return;
+      try {
+        fallback = fsWatch(
+          path,
+          false,
+          { ...options, onError: fail },
+          (events) => {
+            if (!closed) deliver(events);
+          },
+        );
+      } catch {
+        fail(error instanceof Error ? error : new Error(String(error)));
+      }
+    },
+  );
   return { close };
 }

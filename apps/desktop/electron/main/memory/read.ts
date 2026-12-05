@@ -282,12 +282,17 @@ export async function readMemory(
  * moment it appears. With no parent either, nothing is watched, and the next
  * listing starts again.
  *
+ * NOTE: The hand-over has no gap (BE-12). The parent's watch stays up until
+ * the folder's is listening, and one change is reported then, so a write
+ * Claude made in between is read by the next listing.
+ *
  * @returns A function that stops the watch.
  */
 export function watchMemory(dir: string, onChange: () => void): () => void {
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
-  let watcher: Watch | null = null;
+  let folder: Watch | null = null;
+  let parent: Watch | null = null;
   const changed = () => {
     if (stopped || timer) return;
     timer = setTimeout(() => {
@@ -295,35 +300,41 @@ export function watchMemory(dir: string, onChange: () => void): () => void {
       if (!stopped) onChange();
     }, SETTLE_MS);
   };
-  const close = () => {
-    watcher?.close();
-    watcher = null;
+  const closeParent = () => {
+    parent?.close();
+    parent = null;
   };
-  const follow = (): boolean => {
-    watcher = watchPath(
+  const follow = (onReady?: () => void): boolean => {
+    folder = watchPath(
       dir,
       {
+        onReady,
         // The folder was removed under the watch: report a change, and the
         // next listing starts again.
         onError: () => {
-          watcher = null;
+          folder = null;
           changed();
         },
       },
       changed,
     );
-    return watcher !== null;
+    return folder !== null;
   };
   // Null: no conversations in this folder either.
   if (!follow())
-    watcher = watchPath(dirname(dir), { onError: close }, (events) => {
-      if (!events.some((event) => event.name === basename(dir))) return;
-      close();
-      if (follow()) changed();
+    parent = watchPath(dirname(dir), { onError: closeParent }, (events) => {
+      if (folder || !events.some((event) => event.name === basename(dir)))
+        return;
+      follow(() => {
+        closeParent();
+        changed();
+      });
     });
   return () => {
     stopped = true;
     if (timer) clearTimeout(timer);
-    close();
+    folder?.close();
+    folder = null;
+    closeParent();
   };
 }
