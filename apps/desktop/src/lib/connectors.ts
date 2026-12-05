@@ -10,7 +10,12 @@ import {
   type ConnectorSource,
 } from "#/../shared/connectors";
 import { AGENT_LABELS } from "#/../shared/conversation";
-import type { TeamLead } from "#/../shared/orchestration";
+import {
+  isLegacyConnectors,
+  type LeadConnectors,
+  migrateLeadConnectors,
+  type TeamLead,
+} from "#/../shared/orchestration";
 
 export const CONNECTOR_SOURCE_LABELS: Record<ConnectorSource, string> = {
   user: "Your config",
@@ -58,7 +63,7 @@ export function unavailableReason(
 export function connectorGroups(
   inventory: ConnectorInventory,
   agent: ConnectorAgent,
-  disabled: ReadonlySet<string>,
+  enabled: ReadonlySet<string>,
 ): ConnectorGroup[] {
   return CONNECTOR_SOURCES.flatMap((source) => {
     const rows = inventory.connectors
@@ -68,9 +73,9 @@ export function connectorGroups(
         const reason = unavailableReason(connector, agent);
         const state: ConnectorState = reason
           ? { kind: "unavailable", reason }
-          : disabled.has(connector.name)
-            ? { kind: "off" }
-            : { kind: "on" };
+          : enabled.has(connector.name)
+            ? { kind: "on" }
+            : { kind: "off" };
         return { connector, state };
       });
     return rows.length
@@ -80,9 +85,27 @@ export function connectorGroups(
 }
 
 /**
+ * The names `lead` allows (FE-220). A lead still holding the pre-FE-220
+ * denylist (main could not migrate it yet) reads as `inventory` minus that
+ * list, the way the migration will move it, so its switches show what it
+ * has on today.
+ */
+export function allowedConnectors(
+  lead: Pick<TeamLead, "connectors">,
+  inventory: ConnectorInventory | null,
+): string[] {
+  const connectors = lead.connectors;
+  if (!isLegacyConnectors(connectors)) return connectors?.enabled ?? [];
+  const names = (inventory?.connectors ?? [])
+    .filter((connector) => !connector.lanework)
+    .map((connector) => connector.name);
+  return migrateLeadConnectors(connectors, names).enabled;
+}
+
+/**
  * The names a conductor on `agent` may be told it can use: every connector
- * of that agent that is not Lanework's own, not switched off for it and not
- * waiting on a sign-in. Sorted and without repeats, so the line never changes
+ * of that agent that is not Lanework's own, allowed for it and not waiting
+ * on a sign-in. Sorted and without repeats, so the line never changes
  * between two reads of the same inventory.
  */
 export function enabledConnectorNames(
@@ -91,44 +114,38 @@ export function enabledConnectorNames(
   lead: Pick<TeamLead, "connectors">,
 ): string[] {
   if (!inventory) return [];
-  const disabled = new Set(lead.connectors?.disabled ?? []);
+  const enabled = new Set(allowedConnectors(lead, inventory));
   const names = new Set<string>();
   for (const connector of inventory.connectors) {
     if (connector.lanework || connector.agent !== agent) continue;
-    if (connector.auth === "needs-auth" || disabled.has(connector.name))
+    if (connector.auth === "needs-auth" || !enabled.has(connector.name))
       continue;
     names.add(connector.name);
   }
   return [...names].sort().slice(0, CONNECTORS_PROMPT_MAX);
 }
 
-/** `disabled` with `name` switched on or off; empty means none disabled. */
+/** `enabled` with `name` switched on or off. */
 export function withConnector(
-  disabled: readonly string[],
+  enabled: readonly string[],
   name: string,
-  enabled: boolean,
-): { disabled: string[] } | undefined {
-  const next = enabled
-    ? disabled.filter((entry) => entry !== name)
-    : disabled.includes(name)
-      ? [...disabled]
-      : [...disabled, name];
-  return next.length ? { disabled: next } : undefined;
+  on: boolean,
+): LeadConnectors {
+  return withConnectors(enabled, [name], on);
 }
 
 /**
- * `disabled` with every one of `names` switched on or off at once: a group's
+ * `enabled` with every one of `names` switched on or off at once: a group's
  * switch, or Disable all / Enable all.
  */
 export function withConnectors(
-  disabled: readonly string[],
+  enabled: readonly string[],
   names: readonly string[],
-  enabled: boolean,
-): { disabled: string[] } | undefined {
+  on: boolean,
+): LeadConnectors {
   const touched = new Set(names);
-  const rest = disabled.filter((entry) => !touched.has(entry));
-  const next = enabled ? rest : [...rest, ...touched];
-  return next.length ? { disabled: next } : undefined;
+  const rest = enabled.filter((entry) => !touched.has(entry));
+  return { enabled: on ? [...rest, ...touched] : rest };
 }
 
 /** The rows a switch can change: those the agent can use. */

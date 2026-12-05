@@ -292,9 +292,18 @@ export function ConductorDialog({
     // Duplicate always make a plain conductor.
     const { assistant: _assistant, ...plain } = parsedInput;
     const input = mode.kind === "edit" ? parsedInput : plain;
+    // A project's conductor saves only its connectors, as the user's overlay:
+    // main refuses any other field on it (`parseRepoOverlay`).
+    const sent =
+      mode.kind === "connectors" && mode.lead.source === "repo"
+        ? ({
+            id: input.id,
+            ...(input.connectors ? { connectors: input.connectors } : {}),
+          } as TeamLeadInput)
+        : input;
     setBusy(true);
     try {
-      await surface.savePersonal(project, input);
+      await surface.savePersonal(project, sent);
       setError(null);
       onSaved(input);
     } catch (failure) {
@@ -413,7 +422,7 @@ export function ConductorDialog({
             <ConductorConnectors
               project={project}
               agent={draft.input.lead.agent}
-              disabled={draft.input.connectors?.disabled ?? []}
+              connectors={draft.input.connectors}
               onChange={updateConnectors}
             />
           ) : (

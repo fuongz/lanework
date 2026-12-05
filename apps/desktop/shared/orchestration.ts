@@ -1732,11 +1732,20 @@ export interface TeamLead {
    */
   permission: Permission | null;
   /**
-   * Connectors (MCP servers) this conductor does not get (FE-166). A denylist:
-   * by default a conductor inherits every connector. Absent means none are
-   * disabled. Allowed on a `repo` conductor too.
+   * Connectors (MCP servers) this conductor may use (FE-220): an allowlist,
+   * so every connector of its agent not named here is denied to its process,
+   * one added later included. Absent allows none once the project's
+   * conductors are marked as moved over (main's lead store); before that a
+   * lead with no field still had every connector, and main lists it as an
+   * empty denylist until it moves. Lanework's own servers are never listed
+   * and always stay on. Allowed on a `repo` conductor too.
+   *
+   * A lead saved before FE-220 may still hold the old denylist
+   * ({@link LegacyLeadConnectors}, `disabled: []` meaning every connector)
+   * until main migrates it; read it only through {@link leadConnectorRule}
+   * and {@link connectorDenyList}.
    */
-  connectors?: { disabled: string[] };
+  connectors?: LeadConnectors | LegacyLeadConnectors;
   /** Tools denied to the conductor's own process (FE-179). Absent denies none. */
   toolPolicy?: LeadToolPolicy;
   /**
@@ -1859,6 +1868,73 @@ export function withoutComments(text: string): string {
 
 /** A team lead as the page saves it: the source is main's to set. */
 export type TeamLeadInput = Omit<TeamLead, "source">;
+
+/** The connectors a conductor may use (FE-220): see {@link TeamLead}. */
+export interface LeadConnectors {
+  enabled: string[];
+}
+
+/**
+ * The denylist a lead was saved with before FE-220 (FE-166): every
+ * connector on except these. Only the migration reads it.
+ */
+export interface LegacyLeadConnectors {
+  disabled: string[];
+}
+
+/** Whether `value` is a pre-FE-220 denylist still waiting for its migration. */
+export function isLegacyConnectors(
+  value: LeadConnectors | LegacyLeadConnectors | undefined,
+): value is LegacyLeadConnectors {
+  return !!value && "disabled" in value && Array.isArray(value.disabled);
+}
+
+/**
+ * The rule a conductor's process starts under: its allowlist (none when
+ * absent), or its old denylist while the migration waits for an inventory.
+ */
+export function leadConnectorRule(
+  lead: Pick<TeamLead, "connectors">,
+): LeadConnectors | LegacyLeadConnectors {
+  return lead.connectors ?? { enabled: [] };
+}
+
+/**
+ * The FE-220 migration of one lead: every connector `inventory` knows minus
+ * what the old denylist turned off, so what was on stays on. A name the
+ * inventory does not know is not added: it was either off, or is unknown.
+ * Pure, so running it twice on the same inventory gives the same list.
+ *
+ * @param inventory The non-Lanework connector names known for the project.
+ */
+export function migrateLeadConnectors(
+  legacy: LegacyLeadConnectors,
+  inventory: readonly string[],
+): LeadConnectors {
+  const off = new Set(legacy.disabled);
+  return {
+    enabled: [...new Set(inventory)]
+      .filter((name) => !off.has(name))
+      .sort()
+      .slice(0, LEAD_CONNECTORS_MAX),
+  };
+}
+
+/**
+ * The connectors a process is denied under `rule`, of the ones `inventory`
+ * holds for its agent. An allowlist denies every inventory name it does not
+ * name; a legacy denylist (migration still waiting) denies just its names,
+ * as it always did, so a missing inventory never turns everything off.
+ * Lanework's own servers must already be left out of `inventory`.
+ */
+export function connectorDenyList(
+  rule: LeadConnectors | LegacyLeadConnectors,
+  inventory: readonly string[],
+): string[] {
+  if (isLegacyConnectors(rule)) return [...new Set(rule.disabled)];
+  const on = new Set(rule.enabled);
+  return [...new Set(inventory)].filter((name) => !on.has(name));
+}
 
 /** Every team lead a project sees, and the repo files that were refused. */
 export interface LeadsList {
@@ -2085,20 +2161,36 @@ function leadToolPolicy(value: unknown): LeadToolPolicy | undefined {
   return deny.length ? { deny } : undefined;
 }
 
-function leadConnectors(value: unknown): { disabled: string[] } | undefined {
-  if (value == null) return undefined;
-  const input = strictObject(value, ["disabled"], "connectors");
-  const list = input.disabled ?? [];
+/** A list of connector names, checked and without repeats. */
+function connectorNames(value: unknown, field: string): string[] {
+  const list = value ?? [];
   if (!Array.isArray(list) || list.length > LEAD_CONNECTORS_MAX)
-    fail(`connectors.disabled must list at most ${LEAD_CONNECTORS_MAX} names`);
-  const disabled = [
+    fail(`connectors.${field} must list at most ${LEAD_CONNECTORS_MAX} names`);
+  return [
     ...new Set(
       list.map((entry, index) =>
         oneLine(entry, `Connector name ${index + 1}`, LEAD_CONNECTOR_NAME_MAX),
       ),
     ),
   ];
-  return disabled.length ? { disabled } : undefined;
+}
+
+/**
+ * A lead's `connectors`: the allowlist, or a pre-FE-220 denylist kept as it
+ * was saved so main can migrate it. An empty denylist is kept: it is a
+ * lead that had every connector on and is still waiting to move over.
+ */
+function leadConnectors(
+  value: unknown,
+): LeadConnectors | LegacyLeadConnectors | undefined {
+  if (value == null) return undefined;
+  const input = strictObject(value, ["enabled", "disabled"], "connectors");
+  if (input.enabled != null && input.disabled != null)
+    fail("connectors takes enabled or disabled, not both");
+  if (input.disabled != null) {
+    return { disabled: connectorNames(input.disabled, "disabled") };
+  }
+  return { enabled: connectorNames(input.enabled, "enabled") };
 }
 
 function leadJev(

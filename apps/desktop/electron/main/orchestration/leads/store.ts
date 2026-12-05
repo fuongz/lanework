@@ -16,6 +16,24 @@
 // user may edit it but never create, duplicate or delete one: every write
 // here refuses that, whatever the page sent.
 //
+// FE-220: `connectors` is an allowlist. A lead (or a repo conductor's
+// overlay, or a repo file with no overlay) still holding the pre-FE-220
+// denylist is migrated once, the first time the project's conductors are
+// listed with a readable inventory: inventory minus the denylist, written
+// back inside the serial write queue. With no inventory it is left as it was
+// and keeps working as a denylist, so a missing inventory never turns every
+// connector off and never turns a disabled one on.
+//
+// A lead with no `connectors` at all had every connector on before FE-220.
+// Until a project's set carries `connectorsAllowlist` (the one-time marker),
+// such a lead (the Assistant among them) and a repo file with no list and no
+// overlay are listed as an empty denylist: every connector on, nothing
+// denied. The same migration then moves each to the whole inventory, and the
+// marker is set in that write, only once none is left. A lead made here gets
+// an explicit `connectors: { enabled: [] }`, so one made before the marker is
+// never taken for an old one; a Duplicate keeps its source's list instead,
+// a not-yet-moved denylist included, and moves along with it.
+//
 // A repo lead is `repo:<id>` (FE-89/D3), so a file a project checks in never stands in for
 // a lead the user trusts, and it may not carry `jev` (D1). A repo file that
 // fails to read or parse is left out and reported with its repo-relative
@@ -51,15 +69,19 @@ import {
   ControlInputError,
   contextPath,
   freeLeadId,
+  isLegacyConnectors,
   LEAD_CONNECTOR_NAME_MAX,
   LEAD_CONNECTORS_MAX,
   LEAD_CONTEXT_FILES_MAX,
+  type LeadConnectors,
   type LeadsEvent,
   type LeadsList,
   type LeadsMainHandlers,
+  type LegacyLeadConnectors,
   leadId,
   leadRef,
   leadSlug,
+  migrateLeadConnectors,
   parseTeamLead,
   REPO_LEAD_PREFIX,
   type TeamLead,
@@ -83,6 +105,16 @@ export interface LeadStoreDeps {
   /** The folder main wrote down for a project; null when it has none here. */
   folderOf: (project: string) => Promise<string | null>;
   broadcast: (event: LeadsEvent) => void;
+  /**
+   * Every non-Lanework connector name the project's agents know, for the
+   * FE-220 migration; null when it cannot be read yet (the migration then
+   * waits). `instance` is the conductor's Claude account, null for the
+   * default. Must never start a process. Absent: nothing migrates.
+   */
+  connectorNames?: (
+    project: string,
+    instance: string | null,
+  ) => Promise<string[] | null>;
 }
 
 /** Every handler but the chooser, which needs Electron (`index.ts`). */
@@ -124,21 +156,39 @@ interface Bucket {
   leads: TeamLead[];
   defaultId: string | null;
   /**
-   * The connectors a user switched off on a repo conductor (FE-166), by its
-   * `repo:<id>`. The repo file is never written: this is the user's own
-   * overlay on it, merged when the leads are listed.
+   * The connectors a user allows on a repo conductor (FE-166, FE-220), by
+   * its `repo:<id>`. The repo file is never written: this is the user's own
+   * overlay on it, merged when the leads are listed. A pre-FE-220 overlay
+   * may still be a denylist until it is migrated.
    */
-  overlays: Record<string, { disabled: string[] }>;
+  overlays: Record<string, LeadConnectors | LegacyLeadConnectors>;
+  /**
+   * FE-220's one-time marker: every lead here that had no `connectors` has
+   * moved over, so from now on a lead or repo file with none allows none.
+   * Until it is set, one with none keeps every connector on.
+   */
+  connectorsAllowlist: boolean;
+}
+
+/**
+ * One FE-220 migration: a personal lead's own list, a repo conductor's
+ * overlay, or a repo file's list moved into a new overlay.
+ */
+interface MigrationStep {
+  kind: "lead" | "overlay" | "file";
+  id: string;
+  from: LegacyLeadConnectors;
+  to: LeadConnectors;
 }
 
 /** The most repo conductors one project may overlay. */
 const OVERLAYS_MAX = REPO_LEADS_MAX;
 
-/** Connector names as `connectors.disabled` keeps them: checked, unique. */
-function disabledNames(value: unknown): string[] {
+/** Connector names as `connectors.<field>` keeps them: checked, unique. */
+function connectorNameList(value: unknown, field: string): string[] {
   if (!Array.isArray(value) || value.length > LEAD_CONNECTORS_MAX)
     throw new ControlInputError(
-      `connectors.disabled must list at most ${LEAD_CONNECTORS_MAX} names`,
+      `connectors.${field} must list at most ${LEAD_CONNECTORS_MAX} names`,
     );
   return [
     ...new Set(
@@ -159,15 +209,42 @@ function disabledNames(value: unknown): string[] {
 }
 
 /**
+ * One overlay's connectors: the allowlist, or a pre-FE-220 denylist kept for
+ * the migration (an empty one allowed everything, so it is no overlay).
+ *
+ * @throws {ControlInputError} On another field, or a bad value.
+ */
+function overlayConnectors(
+  value: unknown,
+): LeadConnectors | LegacyLeadConnectors | null {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new ControlInputError("connectors must be an object");
+  const input = value as Record<string, unknown>;
+  for (const key of Object.keys(input))
+    if (key !== "enabled" && key !== "disabled")
+      throw new ControlInputError(`connectors.${key} is not a field`);
+  if (input.enabled != null && input.disabled != null)
+    throw new ControlInputError(
+      "connectors takes enabled or disabled, not both",
+    );
+  if (input.disabled != null) {
+    const disabled = connectorNameList(input.disabled, "disabled");
+    return disabled.length ? { disabled } : null;
+  }
+  return { enabled: connectorNameList(input.enabled ?? [], "enabled") };
+}
+
+/**
  * A repo conductor's save from the page (FE-166): only its id and its
  * `connectors`. Any other field is refused, so a save can never carry
  * instructions, permission or Jev points into the user's overlay.
+ * `connectors` null: the overlay goes, and the repo file's own list counts.
  *
  * @throws {ControlInputError} On another field, or a bad value.
  */
 export function parseRepoOverlay(value: unknown): {
   id: string;
-  disabled: string[];
+  connectors: LeadConnectors | LegacyLeadConnectors | null;
 } {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new ControlInputError("The conductor must be an object");
@@ -180,17 +257,9 @@ export function parseRepoOverlay(value: unknown): {
   const id = leadRef(input.id);
   if (!id.startsWith(REPO_LEAD_PREFIX))
     throw new ControlInputError("Not a project's conductor");
-  let disabled: string[] = [];
-  if (input.connectors != null) {
-    const connectors = input.connectors as Record<string, unknown>;
-    if (typeof connectors !== "object" || Array.isArray(connectors))
-      throw new ControlInputError("connectors must be an object");
-    for (const key of Object.keys(connectors))
-      if (key !== "disabled")
-        throw new ControlInputError(`connectors.${key} is not a field`);
-    disabled = disabledNames(connectors.disabled ?? []);
-  }
-  return { id, disabled };
+  const connectors =
+    input.connectors == null ? null : overlayConnectors(input.connectors);
+  return { id, connectors };
 }
 
 /** Whether a save from the page names a project's conductor. */
@@ -214,7 +283,35 @@ const emptyBucket = (): Bucket => ({
   leads: [],
   defaultId: null,
   overlays: {},
+  connectorsAllowlist: false,
 });
+
+/** Every connector on: an old lead with no list, before it moves over. */
+const ALL_ON = (): LegacyLeadConnectors => ({ disabled: [] });
+
+/**
+ * `lead` as a new one is kept (FE-220): off by default, so a lead with no
+ * list, or with an old denylist, allows none. For a conductor made from
+ * nothing (the control CLI); a save from the page goes through
+ * {@link asSavedLead}.
+ */
+function asNewLead(lead: TeamLead): TeamLead {
+  if (lead.connectors && !isLegacyConnectors(lead.connectors)) return lead;
+  return { ...lead, connectors: { enabled: [] } };
+}
+
+/**
+ * A lead the page saves under a new id (FE-220). With no list it is a new
+ * conductor, off by default. With one it is a Duplicate, and it keeps the
+ * list its source was listed with, as it is: an allowlist copied exactly,
+ * or the source's not-yet-moved denylist (`{ disabled: [] }` for every
+ * connector, `{ disabled: [X] }` for an old one). That denylist is an
+ * explicit list, so the migration moves the copy with its source and the
+ * marker never takes it for an old lead with no list, nor waits on it.
+ */
+function asSavedLead(lead: TeamLead): TeamLead {
+  return lead.connectors ? lead : { ...lead, connectors: { enabled: [] } };
+}
 
 /** The stored overlays, each key and name checked; a bad entry is dropped. */
 function parseOverlays(value: unknown): Bucket["overlays"] {
@@ -223,11 +320,9 @@ function parseOverlays(value: unknown): Bucket["overlays"] {
   for (const [id, entry] of Object.entries(value)) {
     try {
       if (!leadRef(id).startsWith(REPO_LEAD_PREFIX)) continue;
-      const disabled = disabledNames(
-        (entry as { disabled?: unknown } | null)?.disabled,
-      );
-      if (disabled.length && Object.keys(out).length < OVERLAYS_MAX)
-        out[id] = { disabled };
+      const connectors = overlayConnectors(entry);
+      if (connectors && Object.keys(out).length < OVERLAYS_MAX)
+        out[id] = connectors;
     } catch {
       // One unreadable overlay does not cost the others.
     }
@@ -253,6 +348,8 @@ export function assistantLead(taken: ReadonlySet<string>): TeamLead {
       checks: [],
       jev: null,
       permission: null,
+      // FE-220: a new Assistant starts with every connector off.
+      connectors: { enabled: [] },
       assistant: true,
     },
     "personal",
@@ -269,6 +366,7 @@ function parseBucket(value: unknown): Bucket {
     leads?: unknown;
     defaultId?: unknown;
     overlays?: unknown;
+    connectorsAllowlist?: unknown;
   };
   const leads: TeamLead[] = [];
   for (const entry of Array.isArray(raw.leads) ? raw.leads : []) {
@@ -289,7 +387,12 @@ function parseBucket(value: unknown): Bucket {
   } catch {
     defaultId = null;
   }
-  return { leads, defaultId, overlays: parseOverlays(raw.overlays) };
+  return {
+    leads,
+    defaultId,
+    overlays: parseOverlays(raw.overlays),
+    connectorsAllowlist: raw.connectorsAllowlist === true,
+  };
 }
 
 /** `project`'s own set, or none. */
@@ -502,6 +605,7 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
   async function list(
     project: string | null,
     provisioned = false,
+    migrated = false,
   ): Promise<LeadsList> {
     const [file, repo] = await Promise.all([readPersonal(), readRepo(project)]);
     // Version 1's set goes to the first project listed, and to no other.
@@ -509,7 +613,7 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
       if (!Object.keys(file.projects).length)
         await serial(() => adoptLegacy(project));
       else await serial(dropLegacy);
-      return list(project, provisioned);
+      return list(project, provisioned, migrated);
     }
     const personal = bucketOf(file, project);
     // FE-206: the project's Assistant, made once. Checked again inside the
@@ -517,21 +621,39 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
     // nothing. `provisioned` stops a failed write from looping.
     if (project && !provisioned && !assistantOf(personal)) {
       await serial(() => provisionAssistant(project));
-      return list(project, true);
+      return list(project, true, migrated);
+    }
+    // FE-220: a pre-FE-220 denylist becomes an allowlist once, when the
+    // inventory can be read. `migrated` stops a failed write from looping;
+    // what could not be migrated keeps working as a denylist meanwhile.
+    // FE-220: before the marker, a lead with no list keeps every connector.
+    const view = connectorView(personal, repo.leads);
+    if (project && !migrated) {
+      const { steps, mark } = await migrationSteps(
+        project,
+        personal,
+        view.personal,
+        view.repo,
+      );
+      if (steps.length || mark) {
+        await serial(() => migrateConnectors(project, steps, mark)).catch(
+          (error: unknown) =>
+            console.error(
+              "Could not migrate the conductors' connectors",
+              error,
+            ),
+        );
+        return list(project, provisioned, true);
+      }
     }
     // A Map keeps the first place an id took, and the last value set there.
     const merged = new Map<string, TeamLead>();
-    for (const lead of personal.leads) merged.set(lead.id, lead);
-    for (const lead of repo.leads) {
+    for (const lead of view.personal) merged.set(lead.id, lead);
+    for (const lead of view.repo) {
       // FE-166: the user's own overlay on a project's conductor: only its
       // connectors, and it wins over what the file says.
       const overlay = personal.overlays[lead.id];
-      merged.set(
-        lead.id,
-        overlay
-          ? { ...lead, connectors: { disabled: overlay.disabled } }
-          : lead,
-      );
+      merged.set(lead.id, overlay ? { ...lead, connectors: overlay } : lead);
     }
     const defaultId =
       personal.defaultId && merged.has(personal.defaultId)
@@ -545,6 +667,166 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
   }
 
   const changed = (project: string) => deps.broadcast({ project });
+
+  /**
+   * The leads as their connectors read now (FE-220): before the marker, a
+   * personal lead with no list, and a repo file with no list and no overlay,
+   * read as {@link ALL_ON}. After it, as they are.
+   */
+  function connectorView(
+    personal: Bucket,
+    repoLeads: readonly TeamLead[],
+  ): { personal: TeamLead[]; repo: TeamLead[] } {
+    if (personal.connectorsAllowlist)
+      return { personal: personal.leads, repo: [...repoLeads] };
+    return {
+      personal: personal.leads.map((lead) =>
+        lead.connectors ? lead : { ...lead, connectors: ALL_ON() },
+      ),
+      repo: repoLeads.map((lead) =>
+        lead.connectors || personal.overlays[lead.id]
+          ? lead
+          : { ...lead, connectors: ALL_ON() },
+      ),
+    };
+  }
+
+  /**
+   * The FE-220 migrations `project` is waiting for: each personal lead, repo
+   * overlay, and repo file without an overlay that still holds a denylist,
+   * with the allowlist it becomes (before the marker, one with no list reads
+   * as the empty denylist and so moves to the whole inventory). One whose
+   * inventory cannot be read yet is left out, and so stays a denylist until
+   * a later list. `mark`: the write may set the one-time marker, as the
+   * inventory is readable and non-empty and nothing was left out.
+   */
+  async function migrationSteps(
+    project: string,
+    bucket: Bucket,
+    personalLeads: readonly TeamLead[],
+    repoLeads: readonly TeamLead[],
+  ): Promise<{ steps: MigrationStep[]; mark: boolean }> {
+    const pending: {
+      kind: MigrationStep["kind"];
+      id: string;
+      from: LegacyLeadConnectors;
+      instance: string | null;
+    }[] = [];
+    for (const lead of personalLeads)
+      if (isLegacyConnectors(lead.connectors))
+        pending.push({
+          kind: "lead",
+          id: lead.id,
+          from: lead.connectors,
+          instance: lead.instance ?? null,
+        });
+    for (const lead of repoLeads) {
+      const overlay = bucket.overlays[lead.id];
+      const from = overlay ?? lead.connectors;
+      if (isLegacyConnectors(from))
+        pending.push({
+          kind: overlay ? "overlay" : "file",
+          id: lead.id,
+          from,
+          instance: null,
+        });
+    }
+    const unmarked = !bucket.connectorsAllowlist;
+    if ((!pending.length && !unmarked) || !deps.connectorNames)
+      return { steps: [], mark: false };
+    const names = new Map<string | null, Promise<string[] | null>>();
+    const namesFor = (instance: string | null) => {
+      let found = names.get(instance);
+      if (!found) {
+        found = (
+          deps.connectorNames?.(project, instance) ?? Promise.resolve(null)
+        ).catch(() => null);
+        names.set(instance, found);
+      }
+      return found;
+    };
+    const steps: MigrationStep[] = [];
+    let skipped = false;
+    for (const entry of pending) {
+      const inventory = await namesFor(entry.instance);
+      // NOTE: An empty inventory is read as unknown, not as "nothing to
+      // keep": a lead that turned some off had connectors, and moving it
+      // over now would switch every one it had on off.
+      if (!inventory?.length) {
+        skipped = true;
+        continue;
+      }
+      steps.push({
+        kind: entry.kind,
+        id: entry.id,
+        from: entry.from,
+        to: migrateLeadConnectors(entry.from, inventory),
+      });
+    }
+    // The marker waits for a readable, non-empty inventory and for every
+    // lead it would have moved: none may be left reading as all-off.
+    const mark =
+      unmarked && !skipped && Boolean((await namesFor(null))?.length);
+    return { steps, mark };
+  }
+
+  /**
+   * Write `steps` back, each only if what it was planned from is still
+   * there: a save in between wins, and a second run finds nothing to do.
+   */
+  async function migrateConnectors(
+    project: string,
+    steps: readonly MigrationStep[],
+    mark: boolean,
+  ): Promise<void> {
+    const file = await readPersonal();
+    const bucket = file.projects[project];
+    if (!bucket) return;
+    // Before the marker, no list at all is the empty denylist it reads as.
+    const same = (
+      value: LeadConnectors | LegacyLeadConnectors | undefined,
+      from: LegacyLeadConnectors,
+    ) =>
+      value === undefined
+        ? !bucket.connectorsAllowlist && !from.disabled.length
+        : isLegacyConnectors(value) &&
+          value.disabled.join("\u0000") === from.disabled.join("\u0000");
+    let changes = 0;
+    let left = false;
+    for (const step of steps) {
+      if (step.kind === "lead") {
+        const lead = bucket.leads.find((entry) => entry.id === step.id);
+        if (!lead || !same(lead.connectors, step.from)) continue;
+        lead.connectors = step.to;
+      } else if (step.kind === "overlay") {
+        if (!same(bucket.overlays[step.id], step.from)) continue;
+        bucket.overlays[step.id] = step.to;
+      } else {
+        // The repo file is never written: its list moves into an overlay.
+        if (bucket.overlays[step.id]) continue;
+        if (Object.keys(bucket.overlays).length >= OVERLAYS_MAX) {
+          left = true;
+          continue;
+        }
+        bucket.overlays[step.id] = step.to;
+      }
+      changes += 1;
+    }
+    // FE-220: set only in the write that leaves no lead without a list, so
+    // it never lands before the leads it protects have moved.
+    if (
+      mark &&
+      !bucket.connectorsAllowlist &&
+      !left &&
+      bucket.leads.every((lead) => lead.connectors)
+    ) {
+      bucket.connectorsAllowlist = true;
+      changes += 1;
+    }
+    if (!changes) return;
+    await writePersonal(file);
+    changed(project);
+  }
 
   /** Give `project` its Assistant, unless its set already holds one. */
   async function provisionAssistant(project: string): Promise<void> {
@@ -636,16 +918,16 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
           // FE-166: a project's conductor takes only its connectors, as the
           // user's overlay; the repo file is never written.
           if (isRepoOverlayInput(input)) {
-            const { id, disabled } = parseRepoOverlay(input);
+            const { id, connectors } = parseRepoOverlay(input);
             if (
-              disabled.length &&
+              connectors &&
               !bucket.overlays[id] &&
               Object.keys(bucket.overlays).length >= OVERLAYS_MAX
             )
               throw new Error(
                 `A project keeps connector settings for at most ${OVERLAYS_MAX} of its conductors.`,
               );
-            if (disabled.length) bucket.overlays[id] = { disabled };
+            if (connectors) bucket.overlays[id] = connectors;
             else delete bucket.overlays[id];
             return;
           }
@@ -663,7 +945,10 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
             throw new Error(
               `A project keeps at most ${PERSONAL_LEADS_MAX} conductors of your own. Remove one first.`,
             );
-          if (at === -1) bucket.leads.push(lead);
+          // FE-220: a new lead is off by default and a Duplicate keeps its
+          // source's list; neither is ever one the marker would take for an
+          // old lead with no list.
+          if (at === -1) bucket.leads.push(asSavedLead(lead));
           else bucket.leads[at] = lead;
         }),
       ).then(() => list(project)),
@@ -682,7 +967,7 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
             );
           const taken = new Set(bucket.leads.map((entry) => entry.id));
           const id = freeLeadId(leadSlug(input.name), taken);
-          const lead = parseTeamLead({ ...input, id }, "personal");
+          const lead = asNewLead(parseTeamLead({ ...input, id }, "personal"));
           bucket.leads.push(lead);
           created = lead;
         }),
@@ -725,7 +1010,18 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
         const file = await readPersonal();
         const source = file.projects[from];
         if (!source) return 0;
+        const fresh = !file.projects[to];
         const target = file.projects[to] ?? emptyBucket();
+        // FE-220: a new set takes `from`'s marker. A marked set taking an
+        // unmarked one's leads keeps its marker; a lead with no list still
+        // had every connector, so it moves as the empty denylist.
+        if (fresh) target.connectorsAllowlist = source.connectorsAllowlist;
+        const stamp = (lead: TeamLead): TeamLead =>
+          target.connectorsAllowlist &&
+          !source.connectorsAllowlist &&
+          !lead.connectors
+            ? { ...lead, connectors: ALL_ON() }
+            : lead;
         const taken = new Set(target.leads.map((entry) => entry.id));
         const kept: TeamLead[] = [];
         let moved = 0;
@@ -741,7 +1037,7 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
             kept.push(lead);
             continue;
           }
-          target.leads.push(lead);
+          target.leads.push(stamp(lead));
           taken.add(lead.id);
           moved += 1;
         }
@@ -750,7 +1046,12 @@ export function createLeadStore(deps: LeadStoreDeps): LeadStore {
         target.overlays = { ...source.overlays, ...target.overlays };
         file.projects[to] = target;
         if (kept.length)
-          file.projects[from] = { leads: kept, defaultId: null, overlays: {} };
+          file.projects[from] = {
+            leads: kept,
+            defaultId: null,
+            overlays: {},
+            connectorsAllowlist: source.connectorsAllowlist,
+          };
         else delete file.projects[from];
         await writePersonal(file);
         changed(from);

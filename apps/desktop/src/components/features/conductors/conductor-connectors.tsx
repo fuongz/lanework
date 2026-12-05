@@ -1,7 +1,8 @@
 // The Connectors page of the conductor dialog (FE-166): the MCP servers its
-// agent can reach from this project, one switch each. The list is a
-// DENYLIST on the conductor (`connectors.disabled`): by default it gets every
-// connector, and a switch turned off adds its name.
+// agent can reach from this project, one switch each. The list is an
+// ALLOWLIST on the conductor (`connectors.enabled`, FE-220): by default it
+// gets none, one added later is off too, and a switch turned on adds its
+// name. Enable all / Disable all write the same list.
 //
 // Laid out as a plugin directory: a tab per kind (Claude.ai, Plugins, MCPs)
 // with its count, a search, and one row per connector with its mark, name,
@@ -66,6 +67,7 @@ import {
 } from "#/components/ui/input-group";
 import { Switch } from "#/components/ui/switch";
 import {
+  allowedConnectors,
   type ConnectorRow,
   connectorGroups,
   switchable,
@@ -209,18 +211,18 @@ const ConnectorLine = memo(function ConnectorLine({
  * The Connectors page: the inventory of `agent` in `project`, a tab per kind,
  * with a switch per connector.
  *
- * `disabled` is the draft's `connectors.disabled`; `onChange` hands back the
- * whole `connectors` value (undefined when none is disabled).
+ * `connectors` is the draft's `connectors`; `onChange` hands back the whole
+ * allowlist.
  */
 export function ConductorConnectors({
   project,
   agent,
-  disabled,
+  connectors,
   onChange,
 }: {
   project: string;
   agent: ConnectorAgent;
-  disabled: readonly string[];
+  connectors: TeamLeadInput["connectors"];
   onChange: (connectors: TeamLeadInput["connectors"]) => void;
 }) {
   const [inventory, setInventory] = useState<ConnectorInventory | null>(null);
@@ -267,24 +269,29 @@ export function ConductorConnectors({
 
   // The latest value behind a stable handler, so a switch redraws its own
   // row and not the whole list. Written once the render commits.
-  const latest = useRef({ disabled, onChange });
+  // A lead main has not migrated yet reads as it will be moved (FE-220).
+  const enabled = useMemo(
+    () => allowedConnectors({ connectors }, inventory),
+    [connectors, inventory],
+  );
+  const latest = useRef({ enabled, onChange });
   useLayoutEffect(() => {
-    latest.current = { disabled, onChange };
+    latest.current = { enabled, onChange };
   });
-  const toggle = useCallback((name: string, enabled: boolean) => {
-    const { disabled: current, onChange: change } = latest.current;
-    change(withConnector(current, name, enabled));
+  const toggle = useCallback((name: string, on: boolean) => {
+    const { enabled: current, onChange: change } = latest.current;
+    change(withConnector(current, name, on));
   }, []);
-  const toggleMany = useCallback((names: string[], enabled: boolean) => {
-    const { disabled: current, onChange: change } = latest.current;
-    change(withConnectors(current, names, enabled));
+  const toggleMany = useCallback((names: string[], on: boolean) => {
+    const { enabled: current, onChange: change } = latest.current;
+    change(withConnectors(current, names, on));
   }, []);
 
-  const disabledSet = useMemo(() => new Set(disabled), [disabled]);
+  const enabledSet = useMemo(() => new Set(enabled), [enabled]);
   /** Every listed row of each tab, in source order then by name. */
   const tabs = useMemo(() => {
     const groups = inventory
-      ? connectorGroups(inventory, agent, disabledSet)
+      ? connectorGroups(inventory, agent, enabledSet)
       : [];
     return TABS.map((tab) => ({
       ...tab,
@@ -294,7 +301,7 @@ export function ConductorConnectors({
         )
         .flatMap((group) => group.rows),
     }));
-  }, [inventory, agent, disabledSet]);
+  }, [inventory, agent, enabledSet]);
   const active =
     tabs.find((tab) => tab.key === picked && tab.rows.length > 0) ??
     tabs.find((tab) => tab.rows.length > 0) ??

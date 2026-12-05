@@ -15,6 +15,10 @@ import type {
   OutgoingAttachment,
   QueuedMessage,
 } from "../../../shared/conversation";
+import type {
+  LeadConnectors,
+  LegacyLeadConnectors,
+} from "../../../shared/orchestration";
 import type { ContentBlock } from "./outgoing";
 
 /** One message on its way to a CLI, as the composer sent it. */
@@ -29,12 +33,12 @@ export interface Outgoing {
   /** Why it did not go, while it waits. */
   error?: string | null;
   /**
-   * The connectors the conductor that started this session turned off
-   * (FE-166), when the process it starts must hold them before the session
-   * is known to main (a new Codex conversation). Read only when a process
+   * The connector rule of the conductor that started this session (FE-166,
+   * FE-220), when the process it starts must hold it before the session is
+   * known to main (a new Codex conversation). Read only when a process
    * starts; never queued, never shown.
    */
-  connectors?: readonly string[];
+  connectors?: LeadConnectors | LegacyLeadConnectors;
   /**
    * Sent by the routines runner (FE-172): the process it starts is an
    * routine run's (`LANEWORK_CONTROL_AS=routine`), so it gets the

@@ -53,6 +53,7 @@ import { belowMinimumNow } from "../harness/minimums";
 import {
   agentEnv,
   assistantAsks,
+  type ConnectorRule,
   conductorToolDeny,
   connectorPlan,
   type EngineTarget,
@@ -582,7 +583,7 @@ export class CodexEngine implements ConversationEngine {
   async start(
     settings: ComposerSettings,
     conductor = false,
-    inherited?: readonly string[],
+    inherited?: ConnectorRule,
     routine = false,
   ): Promise<void> {
     const cli = await this.deps.cli();
@@ -640,7 +641,7 @@ export class CodexEngine implements ConversationEngine {
       conductor: asConductor,
       inherited,
     });
-    if (connectors) overrides.push(...codexConnectorArgs(connectors.disabled));
+    if (connectors) overrides.push(...codexConnectorArgs(connectors.deny));
     // FE-179: Codex has no tool flags; `onServerRequest` declines what the
     // policy denies when Codex asks before a command.
     this.denied = await conductorToolDeny(target, "codex", asConductor);

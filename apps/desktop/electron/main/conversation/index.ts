@@ -93,6 +93,7 @@ import {
 } from "../../../shared/conversation";
 import {
   LEAD_REF_PATTERN,
+  leadConnectorRule,
   parseTeamLead,
   type TeamLead,
 } from "../../../shared/orchestration";
@@ -2576,21 +2577,22 @@ export function registerConversation(
     return out;
   };
   setSessionsEnv((target) => conductors.envFor(target));
-  // FE-166: the connectors a process starts without. Read at each start from
-  // stored names; nothing scans, polls or watches here.
+  // FE-166, FE-220: the connector rule a process starts under. Read at each
+  // start from stored names; nothing scans, polls or watches here.
   setConnectorSource({
     // A conductor's own conversation, or a session one started (found by
     // `launchedBy`): both are in-memory lookups, so a conversation no
-    // conductor owns costs nothing. The lead is read only for those.
-    disabled: async (target, agent) => {
+    // conductor owns costs nothing. The lead is read only for those. A lead
+    // that cannot be read starts the process as it always did.
+    rule: async (target, agent) => {
       const conversation = target.conversation ?? target.named?.() ?? null;
-      if (!conversation) return [];
+      if (!conversation) return null;
       const id =
         launcherOfConversation(conversation)?.conductor ??
         (await conductorOfThread(target.project, agent, conversation));
-      if (!id) return [];
+      if (!id) return null;
       const lead = await teamLeadOf(target.project, id).catch(() => null);
-      return lead?.connectors?.disabled ?? [];
+      return lead ? leadConnectorRule(lead) : null;
     },
     // FE-179: only the conductor's own conversation: a session it started
     // (`launchedBy`) is how it does what the policy denies it.

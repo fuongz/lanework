@@ -26,7 +26,13 @@
 import type { AssistantAskPlan } from "../../../shared/assistant";
 import { SESSIONS_ENV } from "../../../shared/conductor-sessions";
 import type { ConversationEvent } from "../../../shared/conversation";
-import { CONTROL_ENV } from "../../../shared/orchestration";
+import {
+  CONTROL_ENV,
+  connectorDenyList,
+  isLegacyConnectors,
+  type LeadConnectors,
+  type LegacyLeadConnectors,
+} from "../../../shared/orchestration";
 
 /** Which process an engine is about to start. */
 export interface EngineTarget {
@@ -186,8 +192,8 @@ export function runWorker(target: EngineTarget): boolean {
  * it starts.
  */
 export interface ConnectorPlan {
-  /** Server names to turn off for this process. */
-  disabled: string[];
+  /** Server names denied to this process. */
+  deny: string[];
   /**
    * Claude only: start with only the servers in `--mcp-config`
    * (`--strict-mcp-config`), the way a run worker does.
@@ -195,18 +201,24 @@ export interface ConnectorPlan {
   strict: boolean;
 }
 
-/** Where a process's disabled connectors come from; main installs it. */
+/**
+ * The connector rule of the conductor behind a process (FE-220): its
+ * allowlist, or a pre-FE-220 denylist its migration has not reached yet.
+ */
+export type ConnectorRule = LeadConnectors | LegacyLeadConnectors;
+
+/** Where a process's connector rule comes from; main installs it. */
 export interface ConnectorSource {
   /**
-   * The names the conductor behind `target` turned off; [] for a process
-   * that is no conductor's. Called at each process start, so it must do no
-   * work for a conversation no conductor owns.
+   * The rule of the conductor behind `target`; null for a process that is
+   * no conductor's, which keeps every connector. Called at each process
+   * start, so it must do no work for a conversation no conductor owns.
    */
-  disabled: (
+  rule: (
     target: EngineTarget,
     agent: "claude" | "codex",
     conductor: boolean,
-  ) => string[] | Promise<string[]>;
+  ) => ConnectorRule | null | Promise<ConnectorRule | null>;
   /**
    * The user's non-Lanework servers of `project` as last cached, for a
    * worker's process; never starts a scan of its own account.
@@ -247,19 +259,23 @@ export function setConnectorSource(next: ConnectorSource | undefined): void {
  *   board and the kit themselves), else every cached non-Lanework server
  *   switched off; Codex the same switch-off. (OpenCode has no per-process
  *   switch, see `connectors/flags.ts`.)
- * - Any other process gets what its conductor disabled: `inherited` when
- *   the caller already knows it (a session a conductor starts), else the
- *   source's answer.
+ * - A conductor's process, or a session one started, gets its conductor's
+ *   rule (FE-220): `inherited` when the caller already knows it (a session
+ *   a conductor starts), else the source's answer. An allowlist denies every
+ *   cached non-Lanework server of `agent` it does not name; a legacy
+ *   denylist denies just its names.
+ * - Any other process keeps every connector.
  *
- * NOTE: Built from stored names only. No scan, no timer, no watcher; a
- * process nothing is disabled for costs a few lookups.
+ * NOTE: Built from stored names and the cached inventory only. No scan, no
+ * timer, no watcher. An inventory that cannot be read denies nothing: a
+ * name the app does not know cannot be switched off.
  */
 export async function connectorPlan(
   target: EngineTarget,
   agent: "claude" | "codex",
   options: {
     conductor: boolean;
-    inherited?: readonly string[];
+    inherited?: ConnectorRule;
     strictOk?: boolean;
   },
 ): Promise<ConnectorPlan | null> {
@@ -272,22 +288,28 @@ export async function connectorPlan(
   try {
     if (worker) {
       if (agent === "claude" && options.strictOk)
-        return { disabled: [], strict: true };
+        return { deny: [], strict: true };
       const names = (await connectorSource?.all(target.project, agent)) ?? [];
-      return names.length ? { disabled: names, strict: false } : null;
+      return names.length ? { deny: names, strict: false } : null;
     }
-    let names = options.inherited?.length
-      ? [...options.inherited]
-      : ((await connectorSource?.disabled(target, agent, options.conductor)) ??
-        []);
+    const rule =
+      options.inherited ??
+      (await connectorSource?.rule(target, agent, options.conductor)) ??
+      null;
+    if (!rule || !connectorSource) return null;
     // Codex refuses to start when told to switch off a server its config no
-    // longer has (see `codexMcpArgs`), so a stale stored name is dropped.
-    // Only reached when something is disabled; `all` is memoized per folder.
-    if (agent === "codex" && names.length && connectorSource) {
-      const known = new Set(await connectorSource.all(target.project, agent));
-      names = names.filter((name) => known.has(name));
+    // longer has (see `codexMcpArgs`), so a stale legacy name is dropped; an
+    // allowlist only ever denies names the inventory holds. `all` is
+    // memoized per folder.
+    const legacy = isLegacyConnectors(rule);
+    if (legacy && !rule.disabled.length) return null;
+    const known = await connectorSource.all(target.project, agent);
+    let names = connectorDenyList(rule, known);
+    if (agent === "codex" && legacy) {
+      const have = new Set(known);
+      names = names.filter((name) => have.has(name));
     }
-    return names.length ? { disabled: names, strict: false } : null;
+    return names.length ? { deny: names, strict: false } : null;
   } catch {
     // A list that cannot be read starts the process as it always did.
     return null;

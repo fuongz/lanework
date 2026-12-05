@@ -24,7 +24,7 @@
 // Ported from Monocode's `provider/opencode.rs` and `opencode/events.rs`.
 // Nothing here imports Electron.
 //
-// NOTE: Connectors (FE-166). A conductor's disabled connectors do not reach
+// NOTE: Connectors (FE-166, FE-220). A conductor's connector rule does not reach
 // OpenCode: its only per-process switch is `OPENCODE_CONFIG_CONTENT`
 // (`opencodeConnectorConfig`), which an OpenCode started with it reads and the
 // shared service never sees. Starting a `--standalone` OpenCode per chat just

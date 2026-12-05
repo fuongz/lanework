@@ -61,6 +61,7 @@ import {
   agentEnv,
   assistantAsks,
   type ConnectorPlan,
+  type ConnectorRule,
   conductorToolDeny,
   connectorPlan,
   type EngineTarget,
@@ -296,7 +297,7 @@ export function engineArgs(
   // never a second flag of its own: the connectors' rules, then the
   // conductor's tool policy (FE-179).
   return withDisallowedTools(args, [
-    ...claudeDisallowedTools(connectors?.disabled ?? []),
+    ...claudeDisallowedTools(connectors?.deny ?? []),
     ...denied,
   ]);
 }
@@ -625,7 +626,7 @@ class Engine implements ConversationEngine {
   async start(
     settings: ComposerSettings,
     conductor = false,
-    inherited?: readonly string[],
+    inherited?: ConnectorRule,
     routine = false,
   ): Promise<void> {
     const cli = await this.deps.cli();

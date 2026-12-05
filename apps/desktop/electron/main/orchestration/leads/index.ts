@@ -8,6 +8,7 @@
 
 import { join } from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
+import { CONNECTOR_AGENTS } from "../../../../shared/connectors";
 import {
   type ContextPick,
   type LeadsMainHandlers,
@@ -16,6 +17,8 @@ import {
   type TeamLead,
   type TeamLeadInput,
 } from "../../../../shared/orchestration";
+import { activeClaude } from "../../connectors/active-claude";
+import { connectorInventory } from "../../connectors/inventory";
 import { broadcast } from "../../ipc";
 import { terminalFolder } from "../../projects";
 import { testEnv } from "../../test-seams";
@@ -41,10 +44,40 @@ export function onTeamLeadsChanged(
   return () => changeListeners.delete(listener);
 }
 
+/**
+ * Every non-Lanework connector name `project`'s agents know, for the FE-220
+ * migration: the cached inventory only, never a scan or a process. Null when
+ * the project has no folder here or any agent's inventory failed to read.
+ */
+async function connectorNames(
+  project: string,
+  instance: string | null,
+): Promise<string[] | null> {
+  const folder = await terminalFolder(project).catch(() => null);
+  if (!folder) return null;
+  const { where, account } = activeClaude(instance ?? undefined);
+  const lists = await Promise.all(
+    CONNECTOR_AGENTS.map((agent) =>
+      connectorInventory(folder, agent, where, account),
+    ),
+  );
+  if (lists.some((inventory) => inventory.error)) return null;
+  return [
+    ...new Set(
+      lists.flatMap((inventory) =>
+        inventory.connectors
+          .filter((entry) => !entry.lanework)
+          .map((entry) => entry.name),
+      ),
+    ),
+  ];
+}
+
 function store(): LeadStore {
   instance ??= createLeadStore({
     dir: join(app.getPath("userData"), "leads"),
     folderOf: terminalFolder,
+    connectorNames,
     broadcast: (event) => {
       broadcast(leadsChannels.changed, event);
       for (const listener of changeListeners) {

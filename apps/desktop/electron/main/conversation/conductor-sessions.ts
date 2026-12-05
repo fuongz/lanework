@@ -110,6 +110,7 @@ import {
   CONTROL_ENV,
   ControlInputError,
   LEAD_REF_PATTERN,
+  leadConnectorRule,
   type RunInstance,
   remembersOn,
   type TeamLead,
@@ -1456,16 +1457,17 @@ export class ConductorSessions {
       role ? `${await roleBlock(role, folder)}\n\n${asked}` : asked,
     );
     const out = outgoing(text, settings);
-    // FE-166: a session inherits what its conductor turned off, fixed when
-    // its process starts. A Claude session is found by the engine through
-    // `launching` below (its id is known now). A new Codex conversation is
-    // named by its CLI after the process started, so its list travels with
-    // the first turn. OpenCode runs on the shared service: nothing to apply.
+    // FE-166, FE-220: a session inherits its conductor's connector rule,
+    // fixed when its process starts. A Claude session is found by the engine
+    // through `launching` below (its id is known now). A new Codex
+    // conversation is named by its CLI after the process started, so its
+    // rule travels with the first turn. OpenCode runs on the shared service:
+    // nothing to apply. A lead that cannot be read leaves the engine to ask.
     if (agent === "codex") {
-      const disabled = (
-        await this.deps.leadOf?.(project, conductor.id).catch(() => null)
-      )?.connectors?.disabled;
-      if (disabled?.length) out.connectors = disabled;
+      const lead = await this.deps
+        .leadOf?.(project, conductor.id)
+        .catch(() => null);
+      if (lead) out.connectors = leadConnectorRule(lead);
     }
     const fields: Omit<Launch, "session"> = {
       project,

@@ -535,7 +535,7 @@ function memoryBlock(
  *
  * NOTE: Part of the rules block, so it is sent with the rules and never
  * changes a conversation's prompt on its own: the fingerprint carries the
- * conductor, whose `connectors.disabled` is what a user edits.
+ * conductor, whose `connectors.enabled` allowlist is what a user edits.
  */
 function connectorsBlock(connectors: readonly string[]): string | null {
   if (!connectors.length) return null;
