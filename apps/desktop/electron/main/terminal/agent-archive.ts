@@ -276,6 +276,56 @@ export async function isFolderChat(
   }
 }
 
+/**
+ * What the kit's confirm dialog (BE-20) shows for one chat: its title and when
+ * it was last written, read from the transcript.
+ *
+ * Claude: the live or archived transcript. Codex: its archive only, a live
+ * rollout is not searched here. `null` when it cannot be read, and the dialog
+ * shows the id instead.
+ *
+ * @throws Never.
+ */
+export async function describeChat(
+  home: string,
+  folder: string,
+  agent: TerminalAgent,
+  id: string,
+): Promise<{ title: string; updatedAt: string } | null> {
+  if (!isAgentSessionId(id)) return null;
+  try {
+    if (agent === "claude") {
+      for (const dir of [
+        claudeLive(home, folder),
+        claudeArchive(home, folder),
+      ]) {
+        const found = await claudeSession(
+          join(dir, `${id}.jsonl`),
+          id,
+          folder,
+        ).catch(() => null);
+        if (found) return { title: found.title, updatedAt: found.updatedAt };
+      }
+      return null;
+    }
+    if (agent !== "codex") return null;
+    const entry = (await codexArchived(home, folder)).find(
+      (one) => one.id === id && one.parent === null,
+    );
+    if (!entry) return null;
+    const named = (await codexNames(home)).get(id);
+    const title = named
+      ? tidy(named)
+      : entry.head.map(codexPrompt).find(Boolean);
+    const info = await stat(entry.file).catch(() => null);
+    return title && info
+      ? { title, updatedAt: info.mtime.toISOString() }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** `folder`'s archived conversations, Claude's and Codex's, newest first. */
 export async function listArchivedAgentSessions(
   home: string,

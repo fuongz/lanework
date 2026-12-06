@@ -32,7 +32,8 @@
 //   every folder of that project; `roots`, when given, must each lie inside
 //   that scope and replace it.
 // - `error.code`: a {@link KitErrorCode} (`invalid`, `scope`, `not_found`,
-//   `unavailable`, `timeout`, `aborted`, `busy`, `disabled`, `internal`).
+//   `unavailable`, `timeout`, `aborted`, `cancelled`, `busy`, `disabled`,
+//   `internal`).
 // - `note`: from lwk, when it changed the ask.
 //
 // lwk answers every call (FE-161): once the scope is resolved, the call goes
@@ -52,6 +53,11 @@
 // scope, and the app checks it really is that folder's chat before it moves
 // anything. The answer is `{"done": [{agent, id}], "failed": [{agent, id,
 // message}]}`, every chat in one of the two.
+//
+// BE-20: a call that passes those checks still moves nothing until the user
+// confirms it in a native dialog (`./kit-chats-confirm.ts`), every time: no
+// "always allow". Cancel answers `cancelled`; so does no answer within
+// {@link CONFIRM_MS} (lwk gives up at 60 s) and a dialog that cannot be shown.
 //
 // NOTE: The TS kit and the `ts`, `shadow` and `lwk-shadow` backends are gone
 // (FE-161), and so is the backend switch: an old `<app home>/kit.json` or
@@ -138,6 +144,20 @@ export interface KitChatsMoved {
   failed: { agent: string; id: string; message: string }[];
 }
 
+/**
+ * How long the confirm dialog stays open. lwk stops waiting at 60 s
+ * (`src/socket.rs`), so the dialog closes first and nothing moves after.
+ */
+export const CONFIRM_MS = 55_000;
+
+/** What the user answered in the confirm dialog (BE-20). */
+export type ChatsAsk = (
+  action: "archive" | "restore",
+  chats: KitChat[],
+  /** Aborted when time runs out: the dialog must close. */
+  signal: AbortSignal,
+) => Promise<"allow" | "cancel">;
+
 /** The words for a call made while Chat management is off. */
 const CHATS_DISABLED =
   "Chat management is off in Lanework. Turn it on in Settings → Harness → Lanework → Chat management.";
@@ -151,6 +171,8 @@ const CHATS_DISABLED =
  * - `unavailable`: lwk is missing or cannot answer.
  * - `timeout`: the search ran out of time before any match.
  * - `aborted`: the caller went away.
+ * - `cancelled`: the user said no in Lanework's dialog, or never answered
+ *   (the chats_* methods only).
  * - `busy`: too many calls at once (the socket only).
  * - `disabled`: Chat management is off (the chats_* methods only).
  * - `internal`: anything else.
@@ -162,6 +184,7 @@ export type KitErrorCode =
   | "unavailable"
   | "timeout"
   | "aborted"
+  | "cancelled"
   | "busy"
   | "disabled"
   | "internal";
@@ -173,6 +196,7 @@ const KIT_ERROR_CODES: readonly string[] = [
   "unavailable",
   "timeout",
   "aborted",
+  "cancelled",
   "busy",
   "disabled",
   "internal",
@@ -299,6 +323,11 @@ export interface KitSocketOptions {
       action: "archive" | "restore",
       chats: KitChat[],
     ) => Promise<KitChatsMoved>;
+    /**
+     * Ask the user before `move` runs (BE-20); the native dialog when unset.
+     * A rejection counts as a dialog that could not be shown.
+     */
+    ask?: ChatsAsk;
   };
 }
 
@@ -463,6 +492,53 @@ function chatsOf(params: Record<string, unknown>): KitChat[] {
   });
 }
 
+/** The native dialog, loaded on first use: this file never imports Electron. */
+const nativeAsk: ChatsAsk = async (action, chats, signal) =>
+  (await import("./kit-chats-confirm")).askToMoveChats(action, chats, signal);
+
+/**
+ * Ask the user to confirm moving `chats`, every time (BE-20).
+ *
+ * Nothing is remembered. The dialog is closed after {@link CONFIRM_MS}, and
+ * an answer that comes after that is ignored.
+ *
+ * @throws {KitError} `cancelled` unless the user chose the action in time.
+ */
+export async function confirmMove(
+  action: "archive" | "restore",
+  chats: KitChat[],
+  ask: ChatsAsk,
+  timeoutMs = CONFIRM_MS,
+): Promise<void> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outcome = await Promise.race([
+    (async () => {
+      try {
+        return await ask(action, chats, controller.signal);
+      } catch {
+        return "failed" as const;
+      }
+    })(),
+    new Promise<"timeout">((done) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        done("timeout");
+      }, timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (outcome === "allow") return;
+  throw new KitError(
+    "cancelled",
+    outcome === "timeout"
+      ? "Nobody answered the dialog in Lanework in time; nothing was moved."
+      : outcome === "failed"
+        ? "Lanework could not show its confirmation; nothing was moved."
+        : "The user cancelled in Lanework; nothing was moved.",
+  );
+}
+
 /**
  * Answer one of the app's chat methods (FE-153).
  *
@@ -471,7 +547,7 @@ function chatsOf(params: Record<string, unknown>): KitChat[] {
  *   folders.
  * - `chats_archive` / `chats_restore`: refused `disabled` while the switch
  *   is off; a chat whose `cwd` lies outside the call's scope is failed, the
- *   rest go to `options.chats.move`.
+ *   rest go to `options.chats.move` once the user confirmed (BE-20).
  *
  * @throws {KitError} For a refused call.
  */
@@ -509,11 +585,10 @@ async function answerChats(
         message: `${chat.cwd} is outside this project's folders.`,
       });
   }
+  const action = method === "chats_archive" ? "archive" : "restore";
+  if (inside.length) await confirmMove(action, inside, chats.ask ?? nativeAsk);
   const moved = inside.length
-    ? await chats.move(
-        method === "chats_archive" ? "archive" : "restore",
-        inside,
-      )
+    ? await chats.move(action, inside)
     : { done: [], failed: [] };
   return { done: moved.done, failed: [...failed, ...moved.failed] };
 }
