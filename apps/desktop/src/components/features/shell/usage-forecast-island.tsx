@@ -44,6 +44,7 @@ import {
   FORECAST_AGENTS,
   FORECAST_WINDOWS,
   type ForecastAgent,
+  type ForecastRateKind,
   type ForecastWindow,
   forecastOf,
   type HeldForecast,
@@ -93,30 +94,49 @@ function whose(agent: ForecastAgent, account: HarnessInstance | null): string {
     : NAMES[agent];
 }
 
-/** A clock time in the user's locale, with the day when it is not today. */
+/**
+ * A clock time in the user's locale: the time alone today, with the day and
+ * the date on any other day ("Thu, Dec 10, 12:35 PM" in en-US).
+ */
 function formatTime(at: number, now: number): string {
   const date = new Date(at);
   const today = new Date(now).toDateString() === date.toDateString();
   return new Intl.DateTimeFormat(undefined, {
-    ...(today ? {} : { weekday: "short" }),
+    ...(today ? {} : { weekday: "short", month: "short", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
   }).format(date);
 }
 
-/** A rough length: "about 3 h", "about 40 min", "about 2 days". */
-function formatSpan(ms: number): string {
-  if (ms >= 2 * DAY) return `about ${Math.round(ms / DAY)} days`;
-  if (ms >= HOUR) return `about ${Math.round(ms / HOUR)} h`;
-  return `about ${Math.max(1, Math.round(ms / MINUTE))} min`;
+/** `count` and its unit, singular for one: "1 hour", "35 hours". */
+function plural(count: number, unit: string): string {
+  return `${count} ${count === 1 ? unit : `${unit}s`}`;
 }
 
-function formatRate(percentPerHour: number): string {
+/** A rough length: "about 3 hours", "about 40 minutes", "about 2 days". */
+function formatSpan(ms: number): string {
+  if (ms >= 2 * DAY) return `about ${plural(Math.round(ms / DAY), "day")}`;
+  if (ms >= HOUR) return `about ${plural(Math.round(ms / HOUR), "hour")}`;
+  return `about ${plural(Math.max(1, Math.round(ms / MINUTE)), "minute")}`;
+}
+
+/** Which pace the forecast went by, as the Pace row names it. */
+function rateLabel(kind: ForecastRateKind, window: ForecastWindow): string {
+  if (kind === "recent") return "recent";
+  return window === "weekly" ? "week average" : "window average";
+}
+
+/** The Pace row: "0.7% an hour, week average", "22% an hour, recent". */
+function formatRate(
+  percentPerHour: number,
+  kind: ForecastRateKind,
+  window: ForecastWindow,
+): string {
   const rounded =
     percentPerHour >= 10
       ? Math.round(percentPerHour)
       : Math.round(percentPerHour * 10) / 10;
-  return `${rounded}% an hour`;
+  return `${rounded}% an hour, ${rateLabel(kind, window)}`;
 }
 
 /** The pill's one line, and the sentence the island says. */
@@ -497,7 +517,7 @@ function Panel({
         <dd className="tabular-nums">{Math.round(forecast.usedPercent)}%</dd>
         <dt className="text-white/60">Pace</dt>
         <dd className="tabular-nums">
-          {formatRate(forecast.ratePercentPerHour)}
+          {formatRate(forecast.ratePercentPerHour, forecast.rateKind, window)}
         </dd>
         <dt className="text-white/60">Resets</dt>
         <dd className="tabular-nums">{formatTime(forecast.resetsAt, now)}</dd>

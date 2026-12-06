@@ -77,6 +77,7 @@ describe("forecastOf", () => {
     assert.equal(forecast.usedPercent, 50);
     assert.equal(forecast.resetsAt, resetsAt);
     near(forecast.ratePercentPerHour, 50, 0.01);
+    assert.equal(forecast.rateKind, "recent");
     near(forecast.exhaustAt, NOW + HOUR, MINUTE);
     near(forecast.shortByMs, 3 * HOUR, MINUTE);
   });
@@ -130,7 +131,7 @@ describe("forecastOf", () => {
   test("warns only when the run-out lands before the margin", () => {
     // Four hours in at 86%, one hour to go. The recent pace (30%/h) runs out
     // in 28 minutes, the average (21.5%/h) in 39: the later one counts, 21
-    // minutes before the reset.
+    // minutes before the reset, and its pace is the one reported.
     const resetsAt = resetOf(4 * HOUR);
     const samples = rising(56, 86, 60, resetsAt);
     assert.equal(forecastOf(samples, "five-hour", NOW, settings), null);
@@ -139,7 +140,8 @@ describe("forecastOf", () => {
       marginMinutes: 15,
     });
     assert.ok(forecast);
-    near(forecast.ratePercentPerHour, 30, 0.01);
+    near(forecast.ratePercentPerHour, 21.5, 0.01);
+    assert.equal(forecast.rateKind, "average");
     near(forecast.exhaustAt, NOW + (14 / 21.5) * HOUR, 1000);
     near(forecast.shortByMs, resetsAt - forecast.exhaustAt, 0);
   });
@@ -155,6 +157,8 @@ describe("forecastOf", () => {
     assert.ok(forecast);
     assert.equal(forecast.exhaustAt, NOW);
     assert.equal(forecast.shortByMs, 3 * HOUR);
+    near(forecast.ratePercentPerHour, 30, 0.01);
+    assert.equal(forecast.rateKind, "recent");
   });
 
   test("returns null without a usable reset or when switched off", () => {
@@ -383,6 +387,7 @@ describe("holdForecast (V5)", () => {
   const forecast = (resetsAt: number): UsageForecast => ({
     usedPercent: 50,
     ratePercentPerHour: 30,
+    rateKind: "recent",
     exhaustAt: NOW + HOUR,
     resetsAt,
     shortByMs: 3 * HOUR,

@@ -239,11 +239,22 @@ const LOOKBACK_MS: Record<ForecastWindow, number> = {
   weekly: 24 * HOUR,
 };
 
+/**
+ * Which pace a forecast's run-out comes from: the recent one (over the
+ * lookback) or the average since the window started.
+ */
+export type ForecastRateKind = "recent" | "average";
+
 /** A window that will run out before it resets. Times are epoch ms. */
 export interface UsageForecast {
   usedPercent: number;
-  /** The recent pace, in percent of the window per hour. */
+  /**
+   * The pace `exhaustAt` comes from, in percent of the window per hour: the
+   * slower of the two, so the later run-out.
+   */
   ratePercentPerHour: number;
+  /** Which pace {@link ratePercentPerHour} is. */
+  rateKind: ForecastRateKind;
   /** When the window runs out; `now` when it already has. */
   exhaustAt: number;
   resetsAt: number;
@@ -264,7 +275,8 @@ function windowEnabled(
  *
  * Both the recent pace (over the lookback) and the average pace (since the
  * window started) must run out at least the margin before the reset, so one
- * short burst never warns. The later of the two is reported.
+ * short burst never warns. The later of the two is reported, with the pace
+ * that produced it.
  *
  * @param samples The window's samples, oldest first, as {@link appendSample}
  * keeps them.
@@ -302,20 +314,25 @@ export function forecastOf(
   const averageRate = (usedPercent / elapsed) * HOUR;
 
   let exhaustAt: number;
-  if (usedPercent >= 100) exhaustAt = now;
-  else {
+  let rateKind: ForecastRateKind;
+  if (usedPercent >= 100) {
+    exhaustAt = now;
+    rateKind = recentRate > 0 ? "recent" : "average";
+  } else {
     if (recentRate <= 0) return null;
     const left = 100 - usedPercent;
     const byRecent = now + (left / recentRate) * HOUR;
     const byAverage = now + (left / averageRate) * HOUR;
     exhaustAt = Math.max(byRecent, byAverage);
+    rateKind = byAverage > byRecent ? "average" : "recent";
   }
 
   const shortByMs = resetsAt - exhaustAt;
   if (shortByMs < settings.marginMinutes * MINUTE) return null;
   return {
     usedPercent,
-    ratePercentPerHour: recentRate > 0 ? recentRate : averageRate,
+    ratePercentPerHour: rateKind === "recent" ? recentRate : averageRate,
+    rateKind,
     exhaustAt,
     resetsAt,
     shortByMs,
