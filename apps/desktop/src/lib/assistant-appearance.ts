@@ -18,9 +18,14 @@ import {
  *
  * - `dim`: a token's secondary part (a size, a slash), the lowest alpha, in
  *   steps of 5 from 75, that keeps 4.5:1. White on these fills is only
- *   about 5:1, so most need 85 to 100; a gradient whose light end is under
- *   4.5:1 even at full white stays at 100.
- * - `edge`: a chip's border, the lowest that keeps 3:1 (100 where none does).
+ *   about 5:1, so most need 85 to 100.
+ * - `edge`: a border (a quote's rule), the lowest that keeps 3:1.
+ *
+ * Every fill keeps white text at 4.5:1 or more over its whole sweep. The
+ * six gradients' light ends were darkened in oklch lightness alone, just
+ * that far (they were down to 2.9:1), Infrared's and Fluorescent's to 4.6:1
+ * for headroom; with little room above the floor, their `dim` is 100. A gradient stays in hex: hex stops blend in sRGB, as
+ * they always have, where `oklch()` stops would switch it to oklab.
  *
  * Auto's change with the theme, so they are tokens (`--accent-brand-dim`).
  */
@@ -71,39 +76,39 @@ export const BUBBLE_COLOURS: Record<
   steel: { label: "Steel", background: "#71717F", dim: "95%", edge: "65%" },
   ember: {
     label: "Ember",
-    background: "linear-gradient(168deg, #E57C00, #5E0000)",
+    background: "linear-gradient(168deg, #B46002, #5E0000)",
     dim: "100%",
-    edge: "100%",
+    edge: "70%",
   },
   midnight: {
     label: "Midnight",
-    background: "linear-gradient(180deg, #2C2C3A, #787891)",
+    background: "linear-gradient(180deg, #2C2C3A, #75748D)",
     dim: "100%",
-    edge: "75%",
+    edge: "70%",
   },
   infrared: {
     label: "Infrared",
-    background: "linear-gradient(192deg, #F65560, #442CED)",
-    dim: "100%",
-    edge: "95%",
-  },
-  lagoon: {
-    label: "Lagoon",
-    background: "linear-gradient(180deg, #004066, #32867D)",
+    background: "linear-gradient(192deg, #D83748, #442CED)",
     dim: "100%",
     edge: "75%",
   },
+  lagoon: {
+    label: "Lagoon",
+    background: "linear-gradient(180deg, #004066, #2E837A)",
+    dim: "100%",
+    edge: "70%",
+  },
   fluorescent: {
     label: "Fluorescent",
-    background: "linear-gradient(192deg, #EC13DD, #1B36C6)",
+    background: "linear-gradient(192deg, #D203C4, #1B36C6)",
     dim: "100%",
-    edge: "90%",
+    edge: "80%",
   },
   basil: {
     label: "Basil",
-    background: "linear-gradient(180deg, #2F9373, #077343)",
+    background: "linear-gradient(180deg, #1D8667, #077343)",
     dim: "100%",
-    edge: "80%",
+    edge: "70%",
   },
 };
 
