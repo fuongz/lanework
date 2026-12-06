@@ -26,6 +26,8 @@ export const ASSISTANT_ACTIONS = [
   "read_investigate",
   "delegate_conductor",
   "start_edit_session",
+  "manage_conductor",
+  "stop_conductor",
   "proposal_multi_worker",
   "paid_step",
   "commit",
@@ -70,6 +72,8 @@ export const DEFAULT_ASSISTANT_POLICY: Readonly<AssistantPolicy> =
     read_investigate: "auto",
     delegate_conductor: "auto_report",
     start_edit_session: "auto_report",
+    manage_conductor: "ask",
+    stop_conductor: "auto_report",
     proposal_multi_worker: "ask",
     paid_step: "ask",
     commit: "always_ask",
@@ -94,6 +98,15 @@ export const ASSISTANT_ACTION_COPY: Record<
   start_edit_session: {
     label: "Start an editing session",
     description: "Start a session or a chain that edits the checkout.",
+  },
+  manage_conductor: {
+    label: "Manage a conductor",
+    description:
+      "Reset a conductor (with or without a wrap-up) or edit its name, instructions, model or permission.",
+  },
+  stop_conductor: {
+    label: "Stop a conductor",
+    description: "Stop a conductor's turns, sessions and run, or one session.",
   },
   proposal_multi_worker: {
     label: "Run several workers",
@@ -231,6 +244,11 @@ export const ASSISTANT_ACTION_RULES: Record<
   ],
   delegate_conductor: [`${CONTROL}conversation_message`],
   start_edit_session: [`${CONTROL}sessions_start`, `${CONTROL}chain_start`],
+  manage_conductor: [
+    `${CONTROL}conductors_reset`,
+    `${CONTROL}conductors_update`,
+  ],
+  stop_conductor: [`${CONTROL}conductors_stop`],
   proposal_multi_worker: [],
   paid_step: [`${CONTROL}chain_continue`],
   commit: [
@@ -528,6 +546,14 @@ export const ACTIVITY_KINDS = [
   "brief",
   /** The evening wrap: memory saved, a handoff written, a day closed. */
   "wrap",
+  /** A conductor was reset, with no handoff (BE-21). */
+  "reset",
+  /** A conductor was reset after a wrap-up handoff (BE-21). */
+  "refresh",
+  /** A conductor, or one of its sessions, was stopped (BE-21). */
+  "stop",
+  /** A conductor was edited (BE-21). */
+  "edit",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 

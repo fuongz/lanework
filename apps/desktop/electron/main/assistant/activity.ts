@@ -3,7 +3,8 @@
 //
 // - Its control calls that start or hand off work (`onConductorCall`):
 //   sessions and chains started, conductors messaged, requests answered,
-//   paid steps continued.
+//   paid steps continued; conductors reset, refreshed, stopped or edited
+//   (BE-21).
 // - Its own tool calls that the policy gates (commit, push, release, a card
 //   moved to done), once each finished without an error.
 // - A proposal it made, once its turn ends with one ready.
@@ -17,6 +18,7 @@ import {
   isDoneStatus,
   SET_STATUS_TOOL,
 } from "../../../shared/assistant";
+import type { SessionResults } from "../../../shared/conductor-sessions";
 import type { ConversationEvent, ToolCall } from "../../../shared/conversation";
 import { latestReadyProposal } from "../../../shared/orchestration-proposals";
 import {
@@ -123,6 +125,47 @@ async function onCall(done: ConductorCallDone): Promise<void> {
         "delegated",
         `${out.started ? `Started ${out.name} and messaged it` : `Messaged ${out.name}`}: ${cut(input.summary || input.text, 160)}`,
         { conversation: out.conversation ?? out.to },
+      );
+      return;
+    }
+    // BE-21: the Assistant managing a conductor, one line per call.
+    case "conductors.reset": {
+      const out = result as SessionResults["conductors.reset"];
+      if (out.wrapUp && out.conversation)
+        recordActivity(
+          project,
+          "refresh",
+          `Wrapped up ${out.name} and started fresh`,
+          { conversation: out.conversation },
+        );
+      else
+        recordActivity(
+          project,
+          "reset",
+          `Reset ${out.name}`,
+          out.previous ? { conversation: out.previous } : ref,
+        );
+      return;
+    }
+    case "conductors.stop": {
+      const out = result as SessionResults["conductors.stop"];
+      recordActivity(
+        project,
+        "stop",
+        out.session
+          ? `Stopped a session of ${out.name}`
+          : `Stopped ${out.name}`,
+        out.session ? { ...ref, session: out.session } : ref,
+      );
+      return;
+    }
+    case "conductors.update": {
+      const out = result as SessionResults["conductors.update"];
+      recordActivity(
+        project,
+        "edit",
+        `Edited ${out.name}: ${out.changed.length ? out.changed.join(", ") : "nothing changed"}`,
+        ref,
       );
       return;
     }

@@ -81,6 +81,7 @@ import {
   codexMcpArgs,
   codexWorkerArgs,
   controlMcpFor,
+  controlRoleOf,
   isConductorTurn,
   joinHints,
   kitMcpFor,
@@ -614,11 +615,9 @@ export class CodexEngine implements ConversationEngine {
     const env = agentEnv(cli.env, target);
     // FE-155: the conductor tools only on a conductor's process.
     const asConductor = conductor && Boolean(env[SESSIONS_ENV.token]);
-    if (asConductor) env[CONTROL_ROLE_ENV] = "conductor";
     // FE-172: a routine run's process lists its schedule_* tools.
     const asRoutine =
       !asConductor && routine && Boolean(env[SESSIONS_ENV.token]);
-    if (asRoutine) env[CONTROL_ROLE_ENV] = "routine";
     // BE-18: a worker's process asks the board for its lean role.
     const worker = boardWorker(target, asConductor);
     if (localMcp)
@@ -635,6 +634,11 @@ export class CodexEngine implements ConversationEngine {
     // FE-206: the Assistant's policy; its asking control tools are not
     // approved up front.
     this.asks = await assistantAsks(target, "codex", asConductor);
+    // BE-21: `asks` is read for the project Assistant's own process alone,
+    // so only there does the role list its conductors_* tools.
+    const asAssistant = asConductor && this.asks !== null;
+    const role = controlRoleOf(asConductor, asRoutine, asAssistant);
+    if (role) env[CONTROL_ROLE_ENV] = role;
     // FE-168/D2: an older Codex asks before thread_read as before.
     if (control)
       overrides.push(
@@ -644,6 +648,7 @@ export class CodexEngine implements ConversationEngine {
           !belowMinimumNow("codex"),
           asRoutine,
           this.asks?.controlTools ?? [],
+          asAssistant,
         ),
       );
     // FE-158: this build's lwk for the kit, unless its backend is ts.

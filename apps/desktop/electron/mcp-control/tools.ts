@@ -14,6 +14,8 @@
 //   conversation_message say what the project's Assistant reaches (FE-206);
 //   conversation_message takes an optional `start`: the Assistant starts a
 //   conductor's conversation itself (BE-17).
+// - conductors_stop, conductors_reset and conductors_update (BE-21) are the
+//   contract's, served to the project's Assistant (`assistant` role) as is.
 // - memory_append and memory_write take an optional `about: "you"`: the
 //   project's Assistant keeps its profile of the user with them (FE-218).
 //
@@ -194,5 +196,6 @@ export function desktopControlTool(
     conductor: true,
     lead: true,
     routine: true,
+    assistant: true,
   }).find((tool) => tool.name === name);
 }

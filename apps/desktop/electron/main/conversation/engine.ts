@@ -91,6 +91,7 @@ import {
   claudeMcpArgs,
   claudeWorkerEntry,
   controlMcpFor,
+  controlRoleOf,
   isConductorTurn,
   joinHints,
   type KitMcp,
@@ -255,7 +256,8 @@ interface EngineDeps {
  *
  * A process with the control tools runs their safe ones without asking: a
  * conductor's all of its own, any other `thread_read` (`claudeControlAllowArgs`),
- * an `routine` run's (FE-172) also its schedule_* tools.
+ * an `routine` run's (FE-172) also its schedule_* tools, and the project
+ * `assistant`'s (BE-21) its conductors_* ones its policy does not ask before.
  *
  * `connectors` (FE-166) are the MCP servers this process starts without, as
  * `connectorPlan` says: fixed for the process's life, never changed mid-session.
@@ -293,6 +295,7 @@ export function engineArgs(
   ask: readonly string[] = [],
   cloudWorker: Record<string, unknown> | null = null,
   worker = false,
+  assistant = false,
 ): string[] {
   const settings = checkSettings(value);
   if (!settings || !isAgentSessionId(id)) throw new Error("Unknown settings");
@@ -347,7 +350,12 @@ export function engineArgs(
   // FE-168/D2: an older Claude Code asks before thread_read as before.
   if (controlMcp)
     args.push(
-      ...claudeControlAllowArgs(conductor, !belowMinimumNow("claude"), routine),
+      ...claudeControlAllowArgs(
+        conductor,
+        !belowMinimumNow("claude"),
+        routine,
+        assistant,
+      ),
     );
   // FE-166: a run worker holds only the servers `--mcp-config` names.
   if (connectors?.strict) args.push("--strict-mcp-config");
@@ -745,12 +753,10 @@ class Engine implements ConversationEngine {
       env[MCP_WAIT_ENV] = "0";
     // FE-155: the conductor tools only on a conductor's process.
     const asConductor = conductor && Boolean(env[SESSIONS_ENV.token]);
-    if (asConductor) env[CONTROL_ROLE_ENV] = "conductor";
     // FE-172: a routine run's process lists its schedule_* tools. Never
     // both: a conductor's turn is not a routine's.
     const asRoutine =
       !asConductor && routine && Boolean(env[SESSIONS_ENV.token]);
-    if (asRoutine) env[CONTROL_ROLE_ENV] = "routine";
     const guarded = leadGuarded(target);
     // FE-158: this build's lwk for the kit, unless its backend is ts.
     const kit = kitMcpFor();
@@ -773,6 +779,12 @@ class Engine implements ConversationEngine {
       compactsEarly(target, "claude", asConductor),
     ]);
     this.asks = asks;
+    // BE-21: `asks` is read for the project Assistant's own process alone
+    // (its own conductor binding is the Assistant, never a session's or a
+    // worker's), so only there does the role list its conductors_* tools.
+    const asAssistant = asConductor && asks !== null;
+    const role = controlRoleOf(asConductor, asRoutine, asAssistant);
+    if (role) env[CONTROL_ROLE_ENV] = role;
     // A value the user's env sets, even empty, is theirs.
     if (early && !Object.hasOwn(env, COMPACT_WINDOW_ENV))
       env[COMPACT_WINDOW_ENV] = CONDUCTOR_COMPACT_WINDOW;
@@ -814,6 +826,7 @@ class Engine implements ConversationEngine {
         asks?.ask ?? [],
         cloudWorker,
         worker,
+        asAssistant,
       ),
       { cwd: this.folder, env, stdio: ["pipe", "pipe", "pipe"] },
     );

@@ -29,6 +29,7 @@ import {
   conductorTurn,
   DEFAULT_MAX_WORKERS,
   enabledConnectorNames,
+  wrapUpPrompt,
 } from "../../../shared/conductor-prompt";
 import {
   type PaidStartAnswer,
@@ -103,6 +104,7 @@ import {
   withSummary,
 } from "../../../shared/conversation";
 import {
+  ControlInputError,
   canLead,
   LEAD_REF_PATTERN,
   leadConnectorRule,
@@ -122,6 +124,7 @@ import {
   isCardRef,
 } from "../../../shared/terminal";
 import { controlCliPath } from "../../control/install";
+import { sessionKey } from "../../session-store";
 import {
   assignConversation,
   conversationInstance,
@@ -147,6 +150,7 @@ import {
   controlEndpoint,
   isWorkerConversation,
   isWorkerFolder,
+  orchestrationMain,
   visibleText,
   workerFolderOf,
 } from "../orchestration";
@@ -170,6 +174,7 @@ import { accountDir, isSlug } from "../projects/store";
 import { routineFolderOf, routineLoop, routines } from "../routines";
 import {
   bindConductorConversation,
+  conductorConversationOf,
   conductorConversationsIn,
   conductorOfConversation,
   doneLaunching,
@@ -179,6 +184,7 @@ import {
   nameConversation,
   noteLaunching,
   registerAgentSession,
+  sessionStore,
   sessionTitleOf,
   setChainSteps,
   setRailThreads,
@@ -187,6 +193,7 @@ import {
   threadsChanged,
 } from "../terminal";
 import { readAgentFacts } from "../terminal/agent-facts";
+import { releaseConductor } from "../terminal/agent-marks";
 import { runningBackgroundCount } from "../terminal/background-tasks";
 import { opencodeDataDir } from "../terminal/opencode-sessions";
 import {
@@ -209,9 +216,19 @@ import {
   latestCodexProposal,
   readCodexConversation,
 } from "./codex-transcript";
+import {
+  CONTINUE_REQUEST,
+  conductorRunsOf,
+  createManageCap,
+  planConductorUpdate,
+  refuse,
+  resetConductor,
+  updateResult,
+  wrapReplyOf,
+} from "./conductor-manage";
 import { ConductorMemoryStore } from "./conductor-memory";
 import { ConductorSessions } from "./conductor-sessions";
-import type { ConductorStopDeps } from "./conductor-stop";
+import { type ConductorStopDeps, stopConductor } from "./conductor-stop";
 import { createContextUsageStore } from "./context-usage-store";
 import { createEngines } from "./engine";
 import { forkConversation } from "./fork";
@@ -681,6 +698,57 @@ export const assistantProfile = new AssistantProfileStore(() =>
 /** Control calls already passed to {@link onConductorCall}'s listeners. */
 const heardCalls = new WeakSet<Promise<unknown>>();
 
+/**
+ * The project Assistant's calls on the project's other conductors (BE-21),
+ * answered here rather than by {@link ConductorSessions}: their reach is
+ * the chat's (engines, the rail's store, the leads).
+ */
+const MANAGE_ACTIONS: ReadonlySet<SessionAction> = new Set([
+  "conductors.stop",
+  "conductors.reset",
+  "conductors.update",
+]);
+type ManageCall = Extract<
+  SessionCall,
+  { action: "conductors.stop" | "conductors.reset" | "conductors.update" }
+>;
+let manage:
+  | ((
+      project: string,
+      conversation: string | null,
+      call: ManageCall,
+    ) => Promise<SessionResults[ManageCall["action"]]>)
+  | null = null;
+/**
+ * {@link MANAGE_ACTIONS} calls by `project\0conversation\0requestId`: a wrap-up
+ * outlasts the control server's wait, and its retry under the same id must
+ * answer the same call, never run it twice.
+ */
+const manageRequests = new Map<
+  string,
+  Promise<SessionResults[SessionAction]>
+>();
+const MANAGE_REQUESTS_MAX = 256;
+
+function manageCall(
+  caller: { project: string; conversation: () => string | null },
+  call: ManageCall,
+  requestId: string,
+): Promise<SessionResults[SessionAction]> {
+  const conversation = caller.conversation();
+  const key = `${caller.project}\0${conversation ?? ""}\0${requestId}`;
+  const seen = manageRequests.get(key);
+  if (seen) return seen;
+  if (!manage) throw new Error("Conversations are not ready yet.");
+  const answer = manage(caller.project, conversation, call);
+  manageRequests.set(key, answer);
+  if (manageRequests.size > MANAGE_REQUESTS_MAX)
+    manageRequests.delete(manageRequests.keys().next().value as string);
+  // A refusal may be fixed and sent again under the same id.
+  answer.catch(() => manageRequests.delete(key));
+  return answer;
+}
+
 export const conductorSessionsControl = {
   callerOf: (token: string) => sessions?.callerOf(token) ?? null,
   call: (
@@ -689,7 +757,9 @@ export const conductorSessionsControl = {
     requestId: string,
   ): Promise<SessionResults[SessionAction]> => {
     if (!sessions) throw new Error("Conversations are not ready yet.");
-    const answer = sessions.call(caller, call, requestId);
+    const answer = MANAGE_ACTIONS.has(call.action)
+      ? manageCall(caller, call as ManageCall, requestId)
+      : sessions.call(caller, call, requestId);
     // NOTE: A retry under the same request id answers the same promise:
     // heard once.
     if (heardCalls.has(answer)) return answer;
@@ -2618,25 +2688,54 @@ export function registerConversation(
   const assistantStarts = new Map<string, Set<string>>();
   /** Starts under way, `project\0conductor`: one at a time per conductor. */
   const startingConductors = new Set<string>();
+  /** The project's folders, its primary one apart; none it cannot read. */
+  const rootsOf = async (project: string) => {
+    try {
+      const [primary, all] = await Promise.all([
+        terminalFolder(project),
+        projectFolders(project),
+      ]);
+      return { primary, others: all.filter((folder) => folder !== primary) };
+    } catch {
+      return { primary: null, others: [] as string[] };
+    }
+  };
+  /**
+   * `lead` with its context files as they are now (`withLiveContext`): a
+   * missing one left out, a folder marked with its `/`.
+   */
+  const liveLeadOf = async (
+    project: string,
+    lead: TeamLead,
+  ): Promise<TeamLead> => {
+    if (!lead.contextFiles.length) return lead;
+    const entries = await leadsMain
+      .inspectContext(project, lead.contextFiles)
+      .catch(() => []);
+    return {
+      ...lead,
+      contextFiles: entries.flatMap((entry) =>
+        entry.kind === "missing"
+          ? []
+          : [entry.kind === "folder" ? `${entry.path}/` : entry.path],
+      ),
+    };
+  };
   /**
    * The first turn of `lead`'s new conversation, as the composer builds it
    * (`conductorFirstTurn`, BE-17/D4): its rules with its live context files,
    * its memory, the checkout, its connectors and, for an Assistant, its
    * profile. A part main cannot read goes without, as the page's does.
+   * `handoff` (BE-21): the summary a wrap-up left, as the page's Start
+   * fresh sends it.
    */
   const conductorFirstTurnIn = async (
     project: string,
     lead: TeamLead,
     request: string,
     agent: ConversationAgent,
+    handoff: string | null = null,
   ): Promise<string> => {
-    const readRoots = async () => {
-      const [primary, all] = await Promise.all([
-        terminalFolder(project),
-        projectFolders(project),
-      ]);
-      return { primary, others: all.filter((folder) => folder !== primary) };
-    };
     const readConnectors = async () => {
       const folder = await terminalFolder(project);
       if (!folder) return [];
@@ -2644,27 +2743,15 @@ export function registerConversation(
       const inventory = await connectorInventory(folder, agent, where, account);
       return enabledConnectorNames(inventory, agent, lead);
     };
-    const [entries, memory, roots, connectors, profile] = await Promise.all([
-      lead.contextFiles.length
-        ? leadsMain.inspectContext(project, lead.contextFiles).catch(() => [])
-        : Promise.resolve([]),
+    const [live, memory, roots, connectors, profile] = await Promise.all([
+      liveLeadOf(project, lead),
       conductorMemory.read(project, lead.id).catch(() => null),
-      readRoots().catch(() => ({ primary: null, others: [] as string[] })),
+      rootsOf(project),
       readConnectors().catch(() => [] as string[]),
       lead.assistant
         ? assistantProfile.read().catch(() => null)
         : Promise.resolve(null),
     ]);
-    const live: TeamLead = lead.contextFiles.length
-      ? {
-          ...lead,
-          contextFiles: entries.flatMap((entry) =>
-            entry.kind === "missing"
-              ? []
-              : [entry.kind === "folder" ? `${entry.path}/` : entry.path],
-          ),
-        }
-      : lead;
     return conductorTurn(
       request,
       live,
@@ -2674,11 +2761,32 @@ export function registerConversation(
       memory,
       roots.others,
       connectors,
-      null,
+      handoff,
       null,
       null,
       profile,
     );
+  };
+  /**
+   * The settings `lead`'s new conversation starts on: its own model and
+   * permission, the rest as last picked (`conductorSettings`).
+   */
+  const conductorStartSettings = async (
+    lead: TeamLead,
+  ): Promise<ComposerSettings> => {
+    // A model Codex listed since the last read is known now, as the
+    // composer's start has it.
+    await codexModels();
+    await knowModel(lead.lead.model);
+    const settings = conductorSettings(await store.last(), lead);
+    // A conductor never runs on OpenCode: the last pick may be one.
+    return canLead(agentOfModel(settings.model))
+      ? settings
+      : {
+          ...settings,
+          model: DEFAULT_SETTINGS.model,
+          effort: DEFAULT_SETTINGS.effort,
+        };
   };
   /**
    * The project's Assistant (`assistant`, from `native`) starts conductor
@@ -2718,18 +2826,7 @@ export function registerConversation(
       );
     startingConductors.add(busy);
     try {
-      // A model Codex listed since the last read is known now, as the
-      // composer's start has it.
-      await codexModels();
-      await knowModel(lead.lead.model);
-      let settings = conductorSettings(await store.last(), lead);
-      // A conductor never runs on OpenCode: the last pick may be one.
-      if (!canLead(agentOfModel(settings.model)))
-        settings = {
-          ...settings,
-          model: DEFAULT_SETTINGS.model,
-          effort: DEFAULT_SETTINGS.effort,
-        };
+      const settings = await conductorStartSettings(lead);
       const agent = agentOfModel(settings.model);
       const assistantName = await conductorName(project, assistant);
       const from = await endpointOf(project, native, assistantName);
@@ -3063,6 +3160,389 @@ export function registerConversation(
       await engines.close(project, conversation);
       awaiting.clear(project, conversation);
     },
+  };
+
+  /** The chat's side of a conductor's Stop, for the Assistant's (BE-21). */
+  const stopEngines: Omit<ConductorStopDeps, "runsOf" | "stopRun"> = stoppable;
+
+  // ─── The Assistant manages the project's conductors (BE-21) ──────────────
+  //
+  // conductors.stop, .reset and .update: only the project's Assistant calls
+  // them (D1), on any other conductor of its project; a session a conductor
+  // started takes only a stop, and the user's own conversations none (D6).
+  // Reset and edits are capped per conductor per hour (D20); nothing here
+  // navigates (D9). The calls' own logic is `conductor-manage.ts`.
+
+  /** Resets, refreshes and edits of each conductor this hour (D20). */
+  const manageCap = createManageCap();
+  /** Conductors being reset or edited now, `project\0conductor`. */
+  const managing = new Set<string>();
+  /** How long a sent wrap-up may take to show its turn. */
+  const WRAP_START_MS = 60_000;
+  /** How long a wrap-up's turn may run before it is given up on. */
+  const WRAP_TURN_MS = 15 * 60_000;
+  /** What a call names: a conductor, or one session a conductor started. */
+  type ManageTarget =
+    | {
+        kind: "conductor";
+        lead: TeamLead;
+        /** Its own conversation's head; null when it has none. */
+        conversation: { id: string; agent: ConversationAgent } | null;
+      }
+    | { kind: "session"; lead: TeamLead; session: string };
+  const leadOrNull = (project: string, id: string) =>
+    teamLeadOf(project, id).catch(() => null);
+  /**
+   * The caller as the project's Assistant: its lead.
+   *
+   * @throws {ControlInputError} For any other conversation (D1). The role
+   *   env only lists the tools; this is the check.
+   */
+  const assistantOfCaller = async (
+    project: string,
+    native: string | null,
+  ): Promise<TeamLead> => {
+    if (!native)
+      refuse("This conversation has no id yet. Try again in a moment.");
+    const id = await conductorNow(project, native);
+    const lead = id ? await leadOrNull(project, id) : null;
+    if (!lead || !isAssistantLead(lead))
+      refuse(
+        "Only the project's Assistant may stop, reset or edit a conductor. Ask the user instead.",
+      );
+    return lead;
+  };
+  /**
+   * What `to` names for `assistant`: a conductor by its id, a conductor's
+   * own conversation, or a session a conductor started (D6).
+   *
+   * @throws {ControlInputError} For the Assistant itself, the user's own
+   *   conversations, and anything else.
+   */
+  const manageTargetOf = async (
+    project: string,
+    assistant: TeamLead,
+    to: string,
+  ): Promise<ManageTarget> => {
+    const yourself =
+      "That is you, the project's Assistant: you cannot stop, reset or edit yourself. Ask the user.";
+    const byId = LEAD_REF_PATTERN.test(to)
+      ? await leadOrNull(project, to)
+      : null;
+    if (byId) {
+      if (byId.id === assistant.id || isAssistantLead(byId)) refuse(yourself);
+      const own = conductorConversationOf(project, byId.id);
+      return {
+        kind: "conductor",
+        lead: byId,
+        conversation: own ? { id: own.id, agent: own.agent } : null,
+      };
+    }
+    const head = handoffs.now.headOf(to);
+    const own = conductorConversationsIn(project).find(
+      (entry) => entry.id === head || entry.id === to,
+    );
+    if (own) {
+      const lead = await leadOrNull(project, own.conductor);
+      if (!lead || lead.id === assistant.id || isAssistantLead(lead))
+        refuse(lead ? yourself : `"${to}" is no conductor of this project.`);
+      return {
+        kind: "conductor",
+        lead,
+        conversation: { id: own.id, agent: own.agent },
+      };
+    }
+    const launcher = launcherOfConversation(head) ?? launcherOfConversation(to);
+    if (launcher && launcher.project === project) {
+      const lead = await leadOrNull(project, launcher.conductor);
+      if (lead) return { kind: "session", lead, session: head };
+    }
+    refuse(
+      `"${to}" is no conductor of this project, nor a conversation or session of one. The user's own conversations are theirs. Call conversations_list for the ids.`,
+    );
+  };
+  /** One at a time per conductor; `run` with it held. */
+  const exclusive = async <T>(
+    project: string,
+    lead: TeamLead,
+    run: () => Promise<T>,
+  ): Promise<T> => {
+    const busy = `${project}\0${lead.id}`;
+    if (managing.has(busy) || startingConductors.has(busy))
+      refuse(`${lead.name} is being changed already: try again in a moment.`);
+    managing.add(busy);
+    try {
+      return await run();
+    } finally {
+      managing.delete(busy);
+    }
+  };
+  /**
+   * Send `text` to conversation `head` as the page's send does, and wait for
+   * that turn to end: its reply's text, or null when it ended with none.
+   */
+  const askTurn = async (
+    project: string,
+    head: string,
+    text: string,
+  ): Promise<string | null> => {
+    const native = handoffs.now.newestOf(head);
+    const folder = await folderOf(project);
+    const agent =
+      engines.pending(project, native)?.agent ??
+      (await agentOf(folder, native).catch(() => null)) ??
+      "claude";
+    const known =
+      engines.settingsOf(native) ?? (await store.of(native).catch(() => null));
+    const before = new Set(
+      ((await readWhole(project, head).catch(() => null))?.turns ?? [])
+        .filter((turn) => turn.role === "user")
+        .map((turn) => turn.id),
+    );
+    const envelope = readConductorEnvelope(text)?.id ?? null;
+    await sendTo(
+      sendRequest({
+        project,
+        conversation: native,
+        text,
+        attachments: [],
+        settings: settingsFor(agent, known ?? DEFAULT_SETTINGS),
+      }),
+    );
+    const sent = Date.now();
+    let seen = false;
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const now = handoffs.now.newestOf(head);
+      if (engines.pending(project, now)?.working) {
+        seen = true;
+        if (Date.now() - sent > WRAP_TURN_MS)
+          throw new Error("Its turn ran past 15 minutes.");
+        continue;
+      }
+      const read = await readWhole(project, head).catch(() => null);
+      const reply = wrapReplyOf(
+        read?.turns ?? [],
+        (turnText) =>
+          envelope !== null && readConductorEnvelope(turnText)?.id === envelope,
+        before,
+      );
+      if (reply.state === "done") return reply.text;
+      if (seen && reply.state === "waiting") return null;
+      if (Date.now() - sent > WRAP_START_MS)
+        throw new Error(
+          seen
+            ? "Its reply was not read back."
+            : "The wrap-up turn did not start.",
+        );
+    }
+  };
+  /** Stop: every engine of the conductor, or one session it started. */
+  const manageStop = async (
+    project: string,
+    target: ManageTarget,
+    input: SessionInputs["conductors.stop"],
+  ): Promise<SessionResults["conductors.stop"]> => {
+    const { lead } = target;
+    const engine = stopEngines;
+    const named =
+      target.kind === "session" ? target.session : (input.session ?? null);
+    if (named) {
+      if (target.kind === "session" && input.session !== undefined) {
+        if (handoffs.now.headOf(input.session) !== target.session)
+          refuse(
+            `"${input.session}" is not the session "to" names: name it once, as "to" or as "session".`,
+          );
+      }
+      const head = handoffs.now.headOf(named);
+      const launched = new Set(await conductors.sessionsOf(project, lead.id));
+      if (
+        !launched.has(named) &&
+        !launched.has(head) &&
+        !(launcherOfConversation(head)?.conductor === lead.id)
+      )
+        refuse(`"${named}" is no session ${lead.name} started.`);
+      const native = handoffs.now.newestOf(head);
+      const alive = engine.alive(project).includes(native);
+      if (alive) await engine.close(project, native);
+      return {
+        id: lead.id,
+        name: lead.name,
+        session: head,
+        stopped: { conversations: 0, sessions: alive ? 1 : 0, run: false },
+      };
+    }
+    const summary = await stopConductor(
+      {
+        ...engine,
+        runsOf: (at, id) => conductorRunsOf(orchestrationMain, at, id),
+        stopRun: (at, runId) => orchestrationMain.stop(at, runId),
+      },
+      project,
+      lead.id,
+    );
+    return {
+      id: lead.id,
+      name: lead.name,
+      stopped: {
+        conversations: summary.conversations,
+        sessions: summary.sessions,
+        run: summary.run !== null,
+      },
+    };
+  };
+  /** Reset, or wrap up and refresh (D4). */
+  const manageReset = async (
+    project: string,
+    target: ManageTarget,
+    input: SessionInputs["conductors.reset"],
+  ): Promise<SessionResults["conductors.reset"]> => {
+    if (target.kind !== "conductor")
+      refuse(
+        "A session a conductor started takes only conductors_stop: reset its conductor instead.",
+      );
+    const { lead, conversation } = target;
+    const wrapUp = input.wrapUp === true;
+    return exclusive(project, lead, async () => {
+      const giveBack = manageCap.take(project, lead.id, lead.name);
+      // A wrap-up the conductor already answered counts, handoff or not:
+      // asking again and again is what the cap is for.
+      let asked = false;
+      try {
+        const result = await resetConductor(
+          {
+            working: (at, head) =>
+              engines.pending(at, handoffs.now.newestOf(head))?.working ??
+              false,
+            close: async (at, head) => {
+              const native = handoffs.now.newestOf(head);
+              await engines.close(at, native);
+              awaiting.clear(at, native);
+            },
+            release: async (at, head) => {
+              releaseConductor(
+                sessionStore(),
+                sessionKey(conversation?.agent ?? "claude", head),
+              );
+              threadsChanged(at);
+            },
+            wrapUpPrompt: async (at, which) => {
+              const [live, roots] = await Promise.all([
+                liveLeadOf(at, which),
+                rootsOf(at),
+              ]);
+              return wrapUpPrompt(live, roots.primary, roots.others);
+            },
+            ask: (at, head, text) => {
+              asked = true;
+              return askTurn(at, head, text);
+            },
+            startFresh: async (at, which, handoff) => {
+              const settings = await conductorStartSettings(which);
+              const agent = agentOfModel(settings.model);
+              const text = await conductorFirstTurnIn(
+                at,
+                which,
+                CONTINUE_REQUEST,
+                agent,
+                handoff,
+              );
+              const started = await startNew(
+                sendRequest({
+                  project: at,
+                  conversation: randomUUID(),
+                  text,
+                  attachments: [],
+                  settings,
+                }),
+                which.id,
+                undefined,
+                which.instance ?? null,
+              );
+              return started.conversation;
+            },
+          },
+          project,
+          lead,
+          conversation?.id ?? null,
+          wrapUp,
+        );
+        // D12: a refresh takes the old conversation's place among those the
+        // Assistant started, if it held one; it never adds a start.
+        const started = assistantStarts.get(project);
+        if (
+          result.conversation &&
+          result.previous &&
+          started?.has(result.previous)
+        ) {
+          started.delete(result.previous);
+          started.add(result.conversation);
+        }
+        return result;
+      } catch (error) {
+        if (!asked) giveBack();
+        throw error;
+      }
+    });
+  };
+  /** Edit (D17): what may only go down goes down; a repo's takes connectors. */
+  const manageUpdate = async (
+    project: string,
+    target: ManageTarget,
+    input: SessionInputs["conductors.update"],
+  ): Promise<SessionResults["conductors.update"]> => {
+    if (target.kind !== "conductor")
+      refuse(
+        "A session a conductor started takes only conductors_stop: edit its conductor instead.",
+      );
+    const { lead } = target;
+    if (input.model !== undefined) {
+      await codexModels();
+      await knowModel(input.model);
+    }
+    const permission = lead.permission ?? (await store.last()).permission;
+    const plan = planConductorUpdate(lead, input, permission, (model) => {
+      const entry = allModels().find(
+        (known) => known.id === model && !known.legacy,
+      );
+      return entry && canLead(entry.agent) && isHarnessEnabled(entry.agent)
+        ? entry.agent
+        : null;
+    });
+    const save = plan.save;
+    if (!save) return updateResult(plan, input);
+    return exclusive(project, lead, async () => {
+      const giveBack = manageCap.take(project, lead.id, lead.name);
+      try {
+        // NOTE: A project's conductor saves its connector overlay only, as
+        // the page's Connectors dialog sends it (`parseRepoOverlay`).
+        await leadsMain.savePersonal(
+          project,
+          save.kind === "overlay"
+            ? (save.input as TeamLead)
+            : parseTeamLead(save.input, "personal"),
+        );
+      } catch (error) {
+        giveBack();
+        if (error instanceof ControlInputError) throw error;
+        refuse(error instanceof Error ? error.message : String(error));
+      }
+      return updateResult(plan, input);
+    });
+  };
+  manage = async (project, native, call) => {
+    const assistant = await assistantOfCaller(project, native);
+    const to =
+      call.action === "conductors.update" ? call.input.id : call.input.to;
+    const target = await manageTargetOf(project, assistant, to);
+    switch (call.action) {
+      case "conductors.stop":
+        return manageStop(project, target, call.input);
+      case "conductors.reset":
+        return manageReset(project, target, call.input);
+      case "conductors.update":
+        return manageUpdate(project, target, call.input);
+    }
   };
   // Launches saved before FE-128 go to their conductor while its
   // conversation is still bound, before a Reset could let it go.

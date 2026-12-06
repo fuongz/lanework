@@ -383,6 +383,14 @@ async function controlParity(home) {
       },
       roles: { conductor: true, lead: true },
     },
+    {
+      label: "sessions token, assistant",
+      env: {
+        [SESSIONS_TOKEN]: "parity-sessions",
+        [CONTROL_AS]: "assistant",
+      },
+      roles: { conductor: true, lead: false, assistant: true },
+    },
     { label: "no token", env: {}, roles: null },
   ];
   for (const { label, env, roles } of cases) {

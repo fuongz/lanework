@@ -29,12 +29,33 @@ export const CONTROL_FORWARD = [
 
 /**
  * Set to `conductor` on a conductor's (or a lead's) process, so the control
- * server lists the conductor tools there only; to `routine` on an
- * routine run's (FE-172), for its schedule_* tools. Every conversation
- * the app starts holds a sessions token (it may save a conductor), so the
- * token alone does not say whose conversation it is.
+ * server lists the conductor tools there only; to `assistant` on the
+ * project Assistant's (BE-21), which lists its conductors_* tools too; to
+ * `routine` on a routine run's (FE-172), for its schedule_* tools. Every
+ * conversation the app starts holds a sessions token (it may save a
+ * conductor), so the token alone does not say whose conversation it is.
+ *
+ * NOTE: The role only lists tools. Main checks every call against who the
+ * caller really is, so a forged role gains nothing.
  */
 export const CONTROL_ROLE_ENV = "LANEWORK_CONTROL_AS";
+
+/** What {@link CONTROL_ROLE_ENV} says of a process. */
+export type ControlRole = "conductor" | "assistant" | "routine";
+
+/**
+ * {@link CONTROL_ROLE_ENV}'s value for a process: the Assistant's when a
+ * conductor's process is the project Assistant's (BE-21); null for none.
+ * Never both a conductor's and a routine's.
+ */
+export function controlRoleOf(
+  conductor: boolean,
+  routine: boolean,
+  assistant: boolean,
+): ControlRole | null {
+  if (conductor) return assistant ? "assistant" : "conductor";
+  return routine ? "routine" : null;
+}
 
 /**
  * The control tools a conductor's process calls without a permission
@@ -84,6 +105,22 @@ export const ANY_ALLOWED_TOOLS = [
 ] as const;
 
 /**
+ * The control tools only the project Assistant's process has (BE-21),
+ * approved up front there only, so a row of its policy set to `auto` or
+ * `auto_report` (stop_conductor's default) runs without a prompt.
+ *
+ * NOTE: Never in {@link CONDUCTOR_ALLOWED_TOOLS} or {@link ANY_ALLOWED_TOOLS}.
+ * The policy's `ask` rows still ask (manage_conductor's default): Claude
+ * Code's ask rules win over an allow, and Codex's are left out of the
+ * approved list (`asking`).
+ */
+export const ASSISTANT_ALLOWED_TOOLS = [
+  "conductors_stop",
+  "conductors_reset",
+  "conductors_update",
+] as const;
+
+/**
  * The control tools a routine run's process (FE-172) calls without a
  * prompt, on top of the {@link ANY_ALLOWED_TOOLS}.
  *
@@ -98,25 +135,30 @@ export const ROUTINE_ALLOWED_TOOLS = [
 
 /**
  * The control tools a process runs without asking: a conductor's or any
- * other's list (plus a routine run's own), `thread_read` left out when
- * `threadRead` is false (a CLI older than Lanework's floor, FE-168/D2).
+ * other's list (plus a routine run's own, or the Assistant's), `thread_read`
+ * left out when `threadRead` is false (a CLI older than Lanework's floor,
+ * FE-168/D2).
  */
 function allowedTools(
   conductor: boolean,
   threadRead: boolean,
   routine: boolean,
+  assistant = false,
 ): string[] {
   const tools: readonly string[] = conductor
     ? CONDUCTOR_ALLOWED_TOOLS
     : ANY_ALLOWED_TOOLS;
-  return [...tools, ...(routine ? ROUTINE_ALLOWED_TOOLS : [])].filter(
-    (tool) => threadRead || tool !== "thread_read",
-  );
+  return [
+    ...tools,
+    ...(routine ? ROUTINE_ALLOWED_TOOLS : []),
+    ...(conductor && assistant ? ASSISTANT_ALLOWED_TOOLS : []),
+  ].filter((tool) => threadRead || tool !== "thread_read");
 }
 
 /**
  * Claude Code's `--allowedTools` for a process with the control server: the
- * {@link CONDUCTOR_ALLOWED_TOOLS} on a conductor's, the
+ * {@link CONDUCTOR_ALLOWED_TOOLS} on a conductor's (with the
+ * {@link ASSISTANT_ALLOWED_TOOLS} on the project Assistant's), the
  * {@link ANY_ALLOWED_TOOLS} on any other (with the
  * {@link ROUTINE_ALLOWED_TOOLS} on a routine run's), under the
  * server's prefix.
@@ -129,8 +171,9 @@ export function claudeControlAllowArgs(
   conductor = false,
   threadRead = true,
   routine = false,
+  assistant = false,
 ): string[] {
-  const tools = allowedTools(conductor, threadRead, routine);
+  const tools = allowedTools(conductor, threadRead, routine, assistant);
   if (!tools.length) return [];
   return [
     "--allowedTools",
@@ -292,7 +335,9 @@ export function claudeMcpArgs(
  * `sessions_answer` asks as the session's policy says.
  *
  * `asking` (FE-206) are the project Assistant's control tools its policy
- * asks before: never approved up front on its process.
+ * asks before: never approved up front on its process. `assistant`
+ * (BE-21): the process is the Assistant's, which also approves the
+ * {@link ASSISTANT_ALLOWED_TOOLS} its policy does not ask before.
  */
 export function codexControlArgs(
   control: string,
@@ -300,10 +345,14 @@ export function codexControlArgs(
   threadRead = true,
   routine = false,
   asking: readonly string[] = [],
+  assistant = false,
 ): string[] {
-  const allowed = allowedTools(conductor, threadRead, routine).filter(
-    (tool) => !asking.includes(tool),
-  );
+  const allowed = allowedTools(
+    conductor,
+    threadRead,
+    routine,
+    assistant,
+  ).filter((tool) => !asking.includes(tool));
   const tools = allowed.length
     ? `,tools={${allowed.map((tool) => `${tool}={approval_mode="approve"}`).join(",")}}`
     : "";

@@ -973,6 +973,13 @@ export class ConductorSessions {
         );
       case "chain.stop":
         return this.chains.stopFor(conductor, call.input.chainId);
+      // BE-21: answered in `index.ts` before they reach here.
+      case "conductors.stop":
+      case "conductors.reset":
+      case "conductors.update":
+        refuse(
+          "Only the project's Assistant may stop, reset or edit a conductor.",
+        );
     }
   }
 

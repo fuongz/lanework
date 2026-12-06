@@ -98,6 +98,47 @@ export function actionOfTool(
   return null;
 }
 
+/** The Assistant's conductor tools (BE-21), by MCP name: what each asks. */
+const MANAGE_TOOLS: Record<string, (input: Record<string, unknown>) => string> =
+  {
+    mcp__lanework_control__conductors_reset: (input) =>
+      input.wrapUp === true ? "wrap up and refresh" : "reset",
+    mcp__lanework_control__conductors_stop: (input) =>
+      typeof input.session === "string" ? "stop a session of" : "stop",
+    mcp__lanework_control__conductors_update: () => "edit",
+  };
+
+/**
+ * A permission card's title for one of the Assistant's conductor tools
+ * (BE-21): what it asks to do and to whom; null for any other tool.
+ */
+function manageTitle(
+  name: string,
+  tool: string,
+  input: string,
+  leads: readonly { id: string; name: string }[],
+  key: string,
+): string | null {
+  const verb = MANAGE_TOOLS[tool];
+  if (!verb) return null;
+  let raw: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(input) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      raw = parsed as Record<string, unknown>;
+  } catch {
+    // Not JSON: the target goes unnamed.
+  }
+  const to = typeof raw.to === "string" ? raw.to : raw.id;
+  const id =
+    typeof to === "string"
+      ? (conductorConversation(key, to)?.conductor ?? to)
+      : null;
+  const target =
+    (id && leads.find((lead) => lead.id === id)?.name) || "a conductor";
+  return `${name} asks to ${verb(raw)} ${target}`;
+}
+
 /** What one conversation is called on the list. */
 function nameOf(key: string, head: string): string {
   const conductor = conductorConversation(key, head);
@@ -185,6 +226,7 @@ export async function attentionOf(
   const items: AttentionItem[] = [];
 
   // Permission and question cards.
+  let named: readonly { id: string; name: string }[] | null = null;
   for (const entry of bridge.awaiting(key)) {
     if (entry.managed) continue;
     const head = entry.conversation;
@@ -213,12 +255,17 @@ export async function attentionOf(
         });
         continue;
       }
+      // BE-21: the Assistant's conductor tools say what and whom.
+      if (MANAGE_TOOLS[request.tool] && !named)
+        named = (await leadsMain.list(key).catch(() => ({ leads: [] }))).leads;
       items.push({
         id: `perm:${head}:${request.id}`,
         kind: "permission",
         project: key,
         source,
-        title: `${name} asks to use ${toolDisplayName(request.tool)}`,
+        title:
+          manageTitle(name, request.tool, request.input, named ?? [], key) ??
+          `${name} asks to use ${toolDisplayName(request.tool)}`,
         createdAt: entry.since,
         payload: {
           kind: "permission",

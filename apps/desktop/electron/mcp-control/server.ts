@@ -9,7 +9,8 @@
 //   serves the conductor tools and the `any` ones; `LANEWORK_CONTROL_TOKEN`
 //   (`CONTROL_ENV.token`) the lead's run tools. Neither: no tools at all.
 //   `LANEWORK_CONTROL_AS` narrows the sessions token: `conductor` adds the
-//   conductor tools, `routine` (FE-172) the loop's schedule_* ones.
+//   conductor tools, `routine` (FE-172) the loop's schedule_* ones,
+//   `assistant` (BE-21) both the conductor tools and the Assistant's own.
 // - A call is checked against the contract's shape (`checkShape`, as
 //   lanework-kit does), then sent through `../control/client.ts` exactly as
 //   the CLI sends it: sessions actions with the sessions token, run actions
@@ -69,6 +70,12 @@ export interface ControlEnv {
    * (`LANEWORK_CONTROL_AS=routine`, FE-172): it may set its loop's pace.
    */
   routine: boolean;
+  /**
+   * The app says this is the project Assistant's process
+   * (`LANEWORK_CONTROL_AS=assistant`, BE-21): it also manages the project's
+   * conductors.
+   */
+  assistant: boolean;
 }
 
 /** {@link ControlEnv} from `env`; an empty value counts as unset. */
@@ -79,6 +86,7 @@ export function controlEnvOf(env: NodeJS.ProcessEnv): ControlEnv {
     controlToken: env[CONTROL_ENV.token] || null,
     conductor: env.LANEWORK_CONTROL_AS === "conductor",
     routine: env.LANEWORK_CONTROL_AS === "routine",
+    assistant: env.LANEWORK_CONTROL_AS === "assistant",
   };
 }
 
@@ -87,20 +95,27 @@ export function controlEnvOf(env: NodeJS.ProcessEnv): ControlEnv {
  * the conductor's only on a conductor's process or a lead's (a lead is a
  * conductor leading a run); the `any` ones (conductors_create, models_list)
  * on every conversation the app started; the routine's (schedule_next,
- * schedule_stop) on a routine run's process only (FE-172).
+ * schedule_stop) on a routine run's process only (FE-172); the Assistant's
+ * (conductors_stop, conductors_reset, conductors_update) on its process only
+ * (BE-21). The Assistant is also a conductor, so it gets both.
  *
  * NOTE: The role only lists the tools; the app still checks each call
  * against the live run, so a forged env gains nothing.
  */
-export function controlRolesOf(
-  env: ControlEnv,
-): { conductor: boolean; lead: boolean; routine: boolean } | null {
+export function controlRolesOf(env: ControlEnv): {
+  conductor: boolean;
+  lead: boolean;
+  routine: boolean;
+  assistant: boolean;
+} | null {
   if (env.sessionsToken === null && env.controlToken === null) return null;
   const lead = env.controlToken !== null;
   return {
-    conductor: env.sessionsToken !== null && (env.conductor || lead),
+    conductor:
+      env.sessionsToken !== null && (env.conductor || env.assistant || lead),
     lead,
     routine: env.sessionsToken !== null && env.routine,
+    assistant: env.sessionsToken !== null && env.assistant,
   };
 }
 

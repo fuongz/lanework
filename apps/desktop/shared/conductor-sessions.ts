@@ -86,7 +86,9 @@ import {
  * Every action a conversation's sessions token carries, in the order
  * `--help` lists them. `sessions.*` and `memory.*` (FE-128) are a
  * conductor's own; `conductors.create` (BE-01, PD-04) and `thread.read`
- * (BE-03) any conversation the app started may call; `loop.*` (FE-172) only
+ * (BE-03) any conversation the app started may call; `conductors.stop`,
+ * `conductors.reset` and `conductors.update` (BE-21) only the project's
+ * Assistant; `loop.*` (FE-172) only
  * a self-paced routine's run; `chain.*` (FE-180) a conductor's own.
  */
 export const SESSION_ACTIONS = [
@@ -101,6 +103,9 @@ export const SESSION_ACTIONS = [
   "memory.write",
   "models.list",
   "conductors.create",
+  "conductors.stop",
+  "conductors.reset",
+  "conductors.update",
   "thread.read",
   "conversations.list",
   "conversations.message",
@@ -330,6 +335,34 @@ export interface SessionInputs {
     effort?: Effort;
     contextFiles?: string[];
     permission?: Permission;
+  };
+  /**
+   * The project's Assistant only (BE-21): end a conductor's engines as the
+   * rail's Stop does. `to` is a conductor's id or a conductor conversation's
+   * id; `session` stops only that one session the conductor started.
+   */
+  "conductors.stop": { to: string; session?: string };
+  /**
+   * The project's Assistant only (BE-21): move the conductor's conversation
+   * under its Sessions and end its process. `wrapUp` first asks for a
+   * handoff and starts the next conversation from it.
+   */
+  "conductors.reset": { to: string; wrapUp?: boolean };
+  /**
+   * The project's Assistant only (BE-21): edit a conductor; only what is
+   * sent changes. `permission` may only be lowered and `disableConnectors`
+   * only turns connectors off: main enforces both.
+   */
+  "conductors.update": {
+    id: string;
+    name?: string;
+    icon?: LeadIcon;
+    instructions?: string;
+    model?: string;
+    effort?: Effort;
+    contextFiles?: string[];
+    permission?: Permission;
+    disableConnectors?: string[];
   };
 }
 
@@ -645,6 +678,38 @@ export interface SessionResults {
     effort: Effort | null;
     contextFiles: string[];
     permission: Permission | null;
+  };
+  /** What was ended; `stopped` counts the engines it cut off. */
+  "conductors.stop": {
+    /** The conductor's id. */
+    id: string;
+    name: string;
+    /** The one session it stopped, when `session` was named. */
+    session?: string;
+    stopped: { conversations: number; sessions: number; run: boolean };
+  };
+  /** The conductor as reset; its next message starts the new conversation. */
+  "conductors.reset": {
+    id: string;
+    name: string;
+    wrapUp: boolean;
+    /** The conversation that moved under its Sessions; null for none. */
+    previous: string | null;
+    /** The new conversation, when a wrap-up already started it. */
+    conversation?: string;
+  };
+  /** The conductor as it stands after the edit. */
+  "conductors.update": {
+    id: string;
+    name: string;
+    icon: LeadIcon;
+    model: string;
+    effort: Effort | null;
+    contextFiles: string[];
+    permission: Permission | null;
+    disabledConnectors: string[];
+    /** The fields that changed. */
+    changed: string[];
   };
 }
 
@@ -1155,7 +1220,101 @@ const SCHEMAS: {
       return out;
     },
   },
+  "conductors.stop": {
+    fields: ["to", "session"],
+    parse: (input) => {
+      const out: SessionInputs["conductors.stop"] = {
+        to: conductorTarget(input.to, "to"),
+      };
+      if (input.session !== undefined) out.session = sessionId(input.session);
+      return out;
+    },
+  },
+  "conductors.reset": {
+    fields: ["to", "wrapUp"],
+    parse: (input) => ({
+      to: conductorTarget(input.to, "to"),
+      ...(flag(input.wrapUp, "wrapUp", false) ? { wrapUp: true } : {}),
+    }),
+  },
+  "conductors.update": {
+    fields: [
+      "id",
+      "name",
+      "icon",
+      "instructions",
+      "model",
+      "effort",
+      "contextFiles",
+      "permission",
+      "disableConnectors",
+    ],
+    parse: (input) => {
+      const out: SessionInputs["conductors.update"] = {
+        id: conductorTarget(input.id, "id"),
+      };
+      if (input.name !== undefined) {
+        out.name = controlText(input.name, "name", LEAD_NAME_MAX);
+        if (/[\r\n]/.test(out.name)) fail("name must be one line");
+      }
+      if (input.icon !== undefined)
+        out.icon = oneOf(input.icon, LEAD_ICONS, "icon");
+      if (input.instructions !== undefined) {
+        if (
+          typeof input.instructions !== "string" ||
+          input.instructions.length > LEAD_INSTRUCTIONS_MAX
+        )
+          fail(
+            `instructions must be a string of at most ${LEAD_INSTRUCTIONS_MAX} characters`,
+          );
+        out.instructions = input.instructions;
+      }
+      if (input.model !== undefined) {
+        if (
+          typeof input.model !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(input.model)
+        )
+          fail("model must be a model id");
+        out.model = input.model;
+      }
+      if (input.effort !== undefined)
+        out.effort = controlEffort(input.effort, "effort");
+      if (input.contextFiles !== undefined) {
+        if (
+          !Array.isArray(input.contextFiles) ||
+          input.contextFiles.length > LEAD_CONTEXT_FILES_MAX
+        )
+          fail(
+            `contextFiles must list at most ${LEAD_CONTEXT_FILES_MAX} paths`,
+          );
+        out.contextFiles = [
+          ...new Set(
+            input.contextFiles.map((entry, index) =>
+              contextPath(entry, `Context file ${index + 1}`),
+            ),
+          ),
+        ];
+      }
+      if (input.permission !== undefined)
+        out.permission = oneOf(input.permission, PERMISSIONS, "permission");
+      if (input.disableConnectors !== undefined)
+        out.disableConnectors = controlConnectors(
+          input.disableConnectors,
+          "disableConnectors",
+        );
+      return out;
+    },
+  },
 };
+
+/** A conductor's id or a conductor conversation's id (BE-21). */
+const CONDUCTOR_TARGET = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$/;
+
+function conductorTarget(value: unknown, label: string): string {
+  if (typeof value !== "string" || !CONDUCTOR_TARGET.test(value))
+    fail(`${label} must be an id from conversations.list`);
+  return value;
+}
 
 function ledgerEntry(value: unknown): ConductorLedgerEntry | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -1501,6 +1660,30 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             taken id gets -2, -3... It does not start the conductor or make
             it the default; the user opens it from the rail.
             icon: ${LEAD_ICONS.join(", ")}.`,
+  "conductors.stop": `  conductors.stop {"to":"<conductor id>","session":"<session id>"}
+            The project's Assistant only (BE-21). Stop a conductor as the
+            rail's Stop does: its running turns, the sessions it started and
+            its run end. Conversations and memory stay; its next message
+            starts it again. "to" is a conductor's id or a conductor
+            conversation's id (conversations.list). With "session", stop
+            only that one session it started. Never the Assistant itself or
+            the user's own conversations.`,
+  "conductors.reset": `  conductors.reset {"to":"<conductor id>","wrapUp":true}
+            The project's Assistant only (BE-21). Reset a conductor: its old
+            conversation moves under the conductor's Sessions and its
+            process ends. A plain reset starts the next conversation with no
+            handoff; "wrapUp":true first asks the conductor for a handoff
+            and starts the next conversation from it.`,
+  "conductors.update": `  conductors.update {"id":"<conductor id>","name":"...","icon":"...",
+                    "instructions":"## Role\\n...","model":"<model id>",
+                    "effort":"${EFFORTS.join("|")}","contextFiles":["docs/x.md"],
+                    "permission":"${PERMISSIONS.join("|")}",
+                    "disableConnectors":["slack"]}
+            The project's Assistant only (BE-21). Edit a conductor of this
+            project; send only what changes. "permission" may only be
+            lowered, and a connector only turned off ("disableConnectors"):
+            raising either stays the user's. A repo conductor takes only
+            "disableConnectors". icon: ${LEAD_ICONS.join(", ")}.`,
 };
 
 /**

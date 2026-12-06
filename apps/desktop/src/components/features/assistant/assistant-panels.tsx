@@ -10,8 +10,11 @@ import {
   Moon02Icon,
   Notification03Icon,
   PauseIcon,
+  PencilEdit02Icon,
   PlayIcon,
+  Refresh01Icon,
   Shield01Icon,
+  StopIcon,
   Sun03Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
@@ -654,6 +657,10 @@ const ACTIVITY_LOOK: Record<
   policy_changed: { verb: "Policy", icon: Shield01Icon },
   brief: { verb: "Brief", icon: Sun03Icon },
   wrap: { verb: "Wrapped up", icon: Moon02Icon },
+  reset: { verb: "Reset", icon: Refresh01Icon },
+  refresh: { verb: "Wrapped up and started fresh", icon: Refresh01Icon },
+  stop: { verb: "Stopped", icon: StopIcon },
+  edit: { verb: "Edited", icon: PencilEdit02Icon },
 };
 
 /** What the Assistant and its conductors did since the user last looked. */
