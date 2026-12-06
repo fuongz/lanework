@@ -1,13 +1,14 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   launchEnv,
   removeProfile,
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 test("a new machine is walked through onboarding and left at the gate", async () => {
   const profile = await mkdtemp(join(tmpdir(), "lanework-gate-"));
@@ -88,10 +89,10 @@ test("a revoke on the control plane closes the gate with no restart", async () =
   try {
     const page = await application.firstWindow();
 
-    // An accepted credential opens the app.
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    // An accepted credential opens the app: with no project yet, its bare
+    // first-run screen, which has no switcher (a057f02).
+    const landing = page.getByRole("heading", { name: "No projects yet" });
+    await expect(landing).toBeVisible();
 
     // Revoked on the SERVER. Nothing travels down to this machine, so only the
     // heartbeat can notice — and `onSessionChange` is what carries it to the UI.
@@ -103,6 +104,7 @@ test("a revoke on the control plane closes the gate with no restart", async () =
     await expect(
       page.getByRole("heading", { name: "Sign in to continue" }),
     ).toBeHidden();
+    await expect(landing).toBeHidden();
     await expect(
       page.getByRole("button", { name: /^Switch project/ }),
     ).toBeHidden();

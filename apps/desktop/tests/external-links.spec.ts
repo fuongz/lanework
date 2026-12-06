@@ -1,8 +1,9 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { launchEnv, removeProfile, seedCredential } from "./auth-fixtures";
+import { electron } from "./electron";
 
 test("GitHub device login opens in the browser while other popups stay blocked", async () => {
   const profile = await mkdtemp(join(tmpdir(), "lanework-external-"));

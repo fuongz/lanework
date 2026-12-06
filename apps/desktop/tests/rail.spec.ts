@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ElectronApplication,
-  _electron as electron,
   expect,
   type Locator,
   type Page,
@@ -18,6 +17,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 const projects: Project[] = [
   {

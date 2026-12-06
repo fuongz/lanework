@@ -4,7 +4,7 @@
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   brewNameOf,
   cleanVersion,
@@ -19,6 +19,7 @@ import {
 } from "../electron/main/harness/rules";
 import { compareVersions } from "../shared/harness";
 import { launchEnv, removeProfile, seedCredential } from "./auth-fixtures";
+import { electron } from "./electron";
 
 const home = "/Users/someone";
 

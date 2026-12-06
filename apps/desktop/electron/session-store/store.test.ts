@@ -131,12 +131,24 @@ describe("open + migrate", () => {
       project: "proj-a",
       userAccess: false,
     });
-    // As a file migrated to 3 before 4 existed: every launch locked. The
-    // tables later migrations made (5: automations, 8: renamed to routines)
-    // go too, or running them again would find them there.
-    store.db.exec(
-      "DROP TABLE routine_run; DROP TABLE routine; PRAGMA user_version = 3",
-    );
+    // As a file migrated to 3 before 4 existed: every launch locked. What
+    // later migrations made goes too, or running them again would find it
+    // there: the tables of 5 (automations, renamed to routines in 8) and the
+    // columns of 9 (former conductor), with the rail index as 3 left it.
+    store.db.exec(`
+      DROP TABLE routine_run;
+      DROP TABLE routine;
+      DROP INDEX agent_session_rail;
+      ALTER TABLE agent_session DROP COLUMN former_conductor_id;
+      ALTER TABLE agent_session DROP COLUMN former_conductor_project;
+      CREATE INDEX agent_session_rail ON agent_session(
+        project, archived_at, pinned_at, updated_at DESC,
+        conductor_id, key, agent, cli_id, cli_title, name,
+        working, card_board, card_id, bg_running, bg_total,
+        launched_by_conductor, launched_by_project, launched_user_access
+      );
+      PRAGMA user_version = 3;
+    `);
     assert.equal(migrate(store.db), SCHEMA_VERSION);
     assert.equal(store.getSession(launched)?.launchedBy?.userAccess, true);
     assert.equal(store.getSession(own)?.launchedBy, null);

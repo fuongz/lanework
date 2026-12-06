@@ -8,12 +8,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { Project } from "../shared/projects";
 import {
   launchEnv,
@@ -22,6 +17,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 const projects: Project[] = [
   {
@@ -173,10 +169,18 @@ test("the title stays in view as row two while the issue scrolls", async () => {
     await expect(
       page.getByText("Paragraph 1 of a long description.", { exact: true }),
     ).not.toBeInViewport();
-    // …and the title is still there, stuck at the top of the card.
+    // …and the title is still there, stuck at the top of the card: the top of
+    // the pane that scrolls, a few pixels of its frosted row above it.
     await expect(title).toBeInViewport();
+    const paneTop = await title.evaluate((el) => {
+      let node = el.parentElement;
+      while (node && !/auto|scroll/.test(getComputedStyle(node).overflowY))
+        node = node.parentElement;
+      return node?.getBoundingClientRect().top ?? -1;
+    });
     const stuck = (await title.boundingBox())?.y ?? -1;
-    expect(Math.abs(stuck - initialY)).toBeLessThan(12);
+    expect(stuck).toBeGreaterThanOrEqual(paneTop - 1);
+    expect(stuck).toBeLessThan(paneTop + 12);
     // The redesigned title keeps its size as it sticks over frosted glass.
     await expect.poll(size).toBe(initialSize);
     expect(

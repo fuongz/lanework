@@ -1,12 +1,7 @@
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  type ElectronApplication,
-  _electron as electron,
-  type Page,
-  test,
-} from "@playwright/test";
+import { type ElectronApplication, type Page, test } from "@playwright/test";
 import {
   DEAD_API,
   launchEnv,
@@ -15,6 +10,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 /**
  * Every screen this app can show, as pictures.

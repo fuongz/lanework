@@ -3,12 +3,7 @@ import { mkdirSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { MachineRecord } from "../electron/main/auth/store";
 import { moveLegacyProjectsDir } from "../electron/main/paths";
 import {
@@ -32,6 +27,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 const projects: Project[] = [
   {
@@ -63,13 +59,23 @@ async function switchTo(page: Page, name: string): Promise<void> {
   // the label and then relaunching races that write, and the app reopens the
   // PREVIOUS project. The board's own state is the first thing that can only
   // appear after `select` resolved.
-  await expect(
-    page
-      .getByRole("button", { name: /^Refresh board — (Live|Saved copy)/ })
-      .or(page.getByText("Board not available yet"))
-      .or(page.getByText("Could not load this board", { exact: true }))
-      .first(),
-  ).toBeVisible();
+  //
+  // A project with a folder here opens on its Assistant since FE-206
+  // (17d131f), not its issues: from there, on to the board, as these tests
+  // did before.
+  const board = page
+    .getByRole("button", { name: /^Refresh board — (Live|Saved copy)/ })
+    .or(page.getByText("Board not available yet"))
+    .or(page.getByText("Could not load this board", { exact: true }))
+    .first();
+  const assistant = page.getByRole("region", { name: "Assistant" });
+  await expect(board.or(assistant).first()).toBeVisible();
+  if (await assistant.isVisible())
+    await page
+      .getByRole("navigation", { name: "Project" })
+      .getByRole("link", { name: /^Issues/ })
+      .click();
+  await expect(board).toBeVisible();
 }
 
 /** Open a project's own page from the Settings project list. */
@@ -1325,13 +1331,14 @@ test("the project menu shows the agents running in each project", async () => {
       "ws-lanework",
     );
 
-    // From ANOTHER project, the menu still says what Lanework has running —
-    // and says nothing about a project with no agent.
+    // From ANOTHER project, the menu still says Lanework has agents running —
+    // and says nothing about a project with no agent. A dot on the tile says
+    // it since f0d1539, not which harness or how many.
     await switchTo(page, "Cloud project");
     await page.getByRole("button", { name: /^Switch project/ }).click();
     await expect(
       page.getByRole("option", { name: /^Lanework/ }),
-    ).toHaveAccessibleName(/1 agent running: Claude$/);
+    ).toHaveAccessibleName(/, agents running$/);
     await expect(
       page.getByRole("option", { name: /^Cloud project/ }),
     ).not.toHaveAccessibleName(/running/);

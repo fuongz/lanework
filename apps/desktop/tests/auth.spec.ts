@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { resolveApi } from "../electron/main/auth/client";
 import { pkcePair } from "../electron/main/auth/pkce";
 import {
@@ -13,6 +13,7 @@ import { APP_HOME_NAME, appHomeDir } from "../electron/main/paths";
 import type { Principal, RedactedSession, Verdict } from "../shared/auth";
 import { can, lockState } from "../shared/policy";
 import { agentConfigEnv, removeProfile } from "./auth-fixtures";
+import { electron } from "./electron";
 
 // These modules are deliberately free of any `electron` import, so the whole
 // pure core is exercised here without booting the app.

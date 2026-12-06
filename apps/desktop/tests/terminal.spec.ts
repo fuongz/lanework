@@ -18,7 +18,6 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   type ElectronApplication,
-  _electron as electron,
   expect,
   type Locator,
   type Page,
@@ -48,6 +47,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 /**
  * The page's header (FE-58): an agent's name, facts, Model, Tasks, Stop. Once
@@ -2323,6 +2323,8 @@ test("a card an agent is working on carries its spinner, on the board and in the
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
     await pullSessions(page);
+    // A project opens on its Assistant since FE-206 (17d131f).
+    await toBoard(page);
     const working = issueRow(page, "Show who is working");
     await expect(working).toHaveCount(1);
     await expect(issueRow(page, "Nobody on this one")).toHaveCount(1);
@@ -2469,6 +2471,8 @@ test("an agent on another machine marks its card too, and this machine's own is 
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
     await pullSessions(page);
+    // A project opens on its Assistant since FE-206 (17d131f).
+    await toBoard(page);
     const decio = issueRow(page, "Decio is on this one");
     const mine = issueRow(page, "Show who is working");
 
@@ -2610,6 +2614,10 @@ async function bootHanding(cards: StubCard[]) {
   });
   const page = await app.firstWindow();
   await switchTo(page, "Alpha");
+  // A project opens on its Assistant since FE-206 (17d131f); these cards are
+  // handed out from the Issues list.
+  await toBoard(page);
+  await expect(page).toHaveURL(/\/w\/alpha\/issues/);
   return { plane, profile, app, page };
 }
 

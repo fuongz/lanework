@@ -5,12 +5,7 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { AgentHome } from "../electron/main/agent-home";
 import {
   codexRules,
@@ -29,6 +24,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 /**
  * Seeded into every place a secret can sit — `env`, `headers`, `args`, a

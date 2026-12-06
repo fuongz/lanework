@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ElectronApplication,
-  _electron as electron,
   expect,
   type Page,
   test,
@@ -35,6 +34,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 test.skip(process.platform === "win32", "These drive a POSIX shell.");
 

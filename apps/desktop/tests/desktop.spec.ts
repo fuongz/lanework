@@ -1,8 +1,9 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { launchEnv, removeProfile, seedCredential } from "./auth-fixtures";
+import { electron } from "./electron";
 
 test("production SPA supports native IPC, navigation and persisted preferences", async () => {
   const profile = await mkdtemp(join(tmpdir(), "lanework-test-"));
@@ -128,6 +129,8 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "permissions",
       "connectors",
       "autonomy",
+      // FE-206 (17d131f): the project's Assistant.
+      "assistant",
     ]);
     expect(
       await page.evaluate(

@@ -2,12 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  type ElectronApplication,
-  _electron as electron,
-  type Page,
-  test,
-} from "@playwright/test";
+import { type ElectronApplication, type Page, test } from "@playwright/test";
 import { claudeProjectDir } from "../electron/main/terminal/agent-sessions";
 import { conversationChannels } from "../shared/conversation";
 import type { DesktopTerminalApi } from "../shared/terminal";
@@ -17,6 +12,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 /**
  * The app's best screens, for a post — not for QA.

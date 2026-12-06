@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ElectronApplication,
-  _electron as electron,
   expect,
   type Page,
   test,
@@ -14,6 +13,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 /** An enrolled install talking to a stub, so every test starts past the gate. */
 async function open(
@@ -71,11 +71,12 @@ async function open(
   // it, and the navigation times out — the failure looks like a broken route
   // rather than a race.
   //
-  // The rail's project switcher is the signal: it is on screen for every state
-  // the app can be in — no projects, one open, or a list to choose from — which
-  // a heading from any single one of those is not.
+  // The signal is the first-run screen: this stub has no project, and with
+  // none the screen stands in for the whole shell once the board has loaded
+  // (a057f02). Not the rail's project switcher: on an empty install it shows
+  // only for the moment before the board loads, so waiting for it raced.
   await page
-    .getByRole("button", { name: /^Switch project/ })
+    .getByRole("heading", { name: "No projects yet" })
     .waitFor({ state: "visible", timeout: 15_000 });
   return {
     app,
@@ -127,9 +128,10 @@ test("settings is a full window, and every section deep-links", async () => {
     ) as { version: string };
     await expect(page.getByText(`v${version}`)).toBeVisible();
 
+    // Back on the app's front door: with no project yet, the first-run screen.
     await page.getByRole("link", { name: "Back to app" }).click();
     await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
+      page.getByRole("heading", { name: "No projects yet" }),
     ).toBeVisible();
   } finally {
     await cleanup();

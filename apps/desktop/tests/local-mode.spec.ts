@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ElectronApplication,
-  _electron as electron,
   expect,
   type Page,
   test,
@@ -26,6 +25,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 const PROJECT = "Local notes";
 const CARD = "Written with no account";

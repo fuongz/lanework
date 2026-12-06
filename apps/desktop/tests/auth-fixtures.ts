@@ -60,6 +60,17 @@ export function agentConfigEnv(profile: string): Record<string, string> {
 }
 
 /**
+ * What follows the app path in a launch's `args` (BE-22): macOS skips window
+ * restoration for this process (`NSArgumentDomain`, nothing written to any
+ * defaults domain).
+ *
+ * NOTE: After any `Electron` crash, macOS asks "reopen its windows?" in a
+ * modal before the next launch's `ready`, and the spec waits out
+ * `firstWindow()` on a window nobody can see.
+ */
+export const LAUNCH_ARGS = ["-ApplePersistenceIgnoreState", "YES"];
+
+/**
  * The environment an Electron launch needs to stay off the real control plane
  * and out of the developer's real `~/.lanew`.
  *

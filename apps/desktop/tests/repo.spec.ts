@@ -12,12 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { MachineRecord } from "../electron/main/auth/store";
 import * as worktree from "../electron/main/git/worktree";
 import { writeFolders } from "../electron/main/projects/store";
@@ -34,6 +29,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 test.skip(process.platform === "win32", "These drive a POSIX git.");
 

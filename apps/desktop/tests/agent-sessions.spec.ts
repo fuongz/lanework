@@ -21,7 +21,6 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   type ElectronApplication,
-  _electron as electron,
   expect,
   type Page,
   test,
@@ -124,6 +123,7 @@ import {
   seedCredential,
   startStubPlane,
 } from "./auth-fixtures";
+import { electron } from "./electron";
 
 async function tempDir(prefix: string): Promise<string> {
   return realpath(await mkdtemp(join(tmpdir(), prefix)));
@@ -1033,7 +1033,8 @@ test("FE-38: a Claude conversation's numbers are its newest cost-state's — and
     costUSD: 0.7312,
     stale: false,
     tokens: { input: 141_000, output: 4020, cached: 130_000 },
-    context: { tokens: 142_320, window: null },
+    // `cached` and `fresh` split it since fed8568 (the context popover).
+    context: { tokens: 142_320, window: null, cached: 140_000, fresh: 2320 },
     lines: { added: 120, removed: 8 },
     duration: { wall: 252_000, api: 90_000, tools: 30_000 },
     recap: {
@@ -1059,7 +1060,12 @@ test("FE-38: a Claude conversation's numbers are its newest cost-state's — and
     output: 4020 + 300,
     cached: 130_000 + 150_000,
   });
-  expect(after.context).toEqual({ tokens: 150_001, window: null });
+  expect(after.context).toEqual({
+    tokens: 150_001,
+    window: null,
+    cached: 150_000,
+    fresh: 1,
+  });
 
   // Saved again: the new totals, nothing added on top.
   await appendFile(
@@ -1162,7 +1168,7 @@ test("FE-38: a Codex conversation's numbers are its newest token_count's — its
     costUSD: null,
     stale: false,
     tokens: { input: 1_753_176, output: 17_326, cached: 1_665_152 },
-    context: { tokens: 88_039, window: 258_400 },
+    context: { tokens: 88_039, window: 258_400, cached: 87_040, fresh: 999 },
     lines: null,
     duration: null,
     recap: null,
