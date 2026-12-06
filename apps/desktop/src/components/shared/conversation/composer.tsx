@@ -36,6 +36,7 @@ import { insertDictation } from "#/../shared/dictation";
 import { harnessDisabledMessage } from "#/../shared/harness-enabled";
 import type { LeadsList, TeamLead } from "#/../shared/orchestration";
 import { useInstanceChoice } from "#/components/shared/accounts/instance-picker";
+import { StatusPing } from "#/components/shared/agents/status-ping";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
@@ -128,8 +129,36 @@ export interface Unqueued {
  */
 type Kind = SuggestionKind | "lead" | "issue";
 
-/** One row of the list; a team lead's carries the lead, an issue's the issue. */
-type Item = Suggestion & { lead?: TeamLead; issue?: IssueItem };
+/**
+ * Where a conductor named with `@` stands (FE-228/D18), as its dot in the
+ * list shows it.
+ */
+export type MentionDot = "running" | "waiting" | "idle" | "unopened";
+
+/**
+ * The conductors `@` offers ahead of the files (FE-228): the Assistant's
+ * composer only, never itself.
+ */
+export interface Mentionable {
+  leads: readonly TeamLead[];
+  dots: Readonly<Record<string, MentionDot>>;
+}
+
+/** Which letters of a conductor's name and id a query matched. */
+interface MentionHits {
+  name: readonly number[];
+  id: readonly number[];
+}
+
+/**
+ * One row of the list; a team lead's carries the lead, an issue's the
+ * issue. A conductor named with `@` also carries the letters it matched.
+ */
+type Item = Suggestion & {
+  lead?: TeamLead;
+  issue?: IssueItem;
+  mention?: MentionHits;
+};
 
 /**
  * A `/` at a line's start, or an `@` after a space: what the caret is in.
@@ -359,8 +388,43 @@ function leadChip(lead: TeamLead): ChipSpec {
   };
 }
 
-/** `label` with the part `query` matches in weight, as the list shows it. */
-function Matched({ label, query }: { label: string; query: string }) {
+/**
+ * `label` with the part `query` matches in weight, as the list shows it;
+ * given `hits`, those letters instead.
+ */
+function Matched({
+  label,
+  query,
+  hits,
+}: {
+  label: string;
+  query: string;
+  hits?: readonly number[];
+}) {
+  if (hits) {
+    if (!hits.length) return <>{label}</>;
+    const bold = new Set(hits);
+    const runs: { text: string; bold: boolean }[] = [];
+    for (const [index, letter] of [...label].entries()) {
+      const last = runs[runs.length - 1];
+      if (last && last.bold === bold.has(index)) last.text += letter;
+      else runs.push({ text: letter, bold: bold.has(index) });
+    }
+    return (
+      <>
+        {runs.map((run, index) =>
+          run.bold ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: runs never reorder.
+            <span key={index} className="font-semibold">
+              {run.text}
+            </span>
+          ) : (
+            run.text
+          ),
+        )}
+      </>
+    );
+  }
   const needle = query
     .replace(/[-_:]+/g, " ")
     .trim()
@@ -441,6 +505,104 @@ function leadItems(leads: TeamLead[], query: string): Item[] {
   return [...byId, ...byName]
     .slice(0, 12)
     .map((lead) => ({ value: `@${lead.id}`, detail: lead.name, lead }));
+}
+
+/** `query`'s letters in order in `text`, where each was found, or null. */
+function subsequence(text: string, query: string): number[] | null {
+  const hits: number[] = [];
+  let from = 0;
+  for (const letter of query) {
+    const at = text.indexOf(letter, from);
+    if (at < 0) return null;
+    hits.push(at);
+    from = at + 1;
+  }
+  return hits;
+}
+
+/**
+ * How well `query` names `lead` (FE-228/D24), best first: an id prefix, a
+ * word's start in the name, the letters in order in the name, then in the
+ * id. Null when it does not.
+ */
+function matchLead(
+  lead: TeamLead,
+  query: string,
+): { rank: number; hits: MentionHits } | null {
+  const q = query.toLowerCase();
+  const range = (from: number) =>
+    Array.from({ length: q.length }, (_, at) => from + at);
+  if (!q) return { rank: 0, hits: { name: [], id: [] } };
+  if (lead.id.startsWith(q))
+    return { rank: 0, hits: { name: [], id: range(0) } };
+  const name = lead.name.toLowerCase();
+  for (let at = name.indexOf(q); at >= 0; at = name.indexOf(q, at + 1))
+    if (at === 0 || !/[a-z0-9]/.test(name[at - 1] ?? ""))
+      return { rank: 1, hits: { name: range(at), id: [] } };
+  const inName = subsequence(name, q);
+  if (inName) return { rank: 2, hits: { name: inName, id: [] } };
+  const inId = subsequence(lead.id, q);
+  if (inId) return { rank: 3, hits: { name: [], id: inId } };
+  return null;
+}
+
+/** The conductors `query` finds after `@`, best match first (FE-228). */
+function mentionItems(leads: readonly TeamLead[], query: string): Item[] {
+  return leads
+    .map((lead, order) => ({ lead, order, match: matchLead(lead, query) }))
+    .filter((entry) => entry.match !== null)
+    .sort(
+      (a, b) =>
+        (a.match?.rank ?? 0) - (b.match?.rank ?? 0) || a.order - b.order,
+    )
+    .slice(0, 8)
+    .map(({ lead, match }) => ({
+      value: `@${lead.id}`,
+      detail: lead.name,
+      lead,
+      mention: match?.hits ?? { name: [], id: [] },
+    }));
+}
+
+/** Each conductor ever offered after `@`, by `project\nid` (FE-228/D13). */
+const mentionedBefore = new Set<string>();
+
+/** What a conductor's dot says, for its row. */
+const DOT_LABELS: Record<MentionDot, string> = {
+  running: "Running",
+  waiting: "Waiting on you",
+  idle: "Idle",
+  unopened: "Not started",
+};
+
+/**
+ * A conductor's dot in the `@` list (FE-228/D18): the rail's own while it
+ * runs or waits on the person; a quiet one at rest, a hollow one before it
+ * has a conversation.
+ */
+function MentionStatus({ dot }: { dot: MentionDot }) {
+  return (
+    <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-1.5 ps-2 text-[11px]">
+      {dot === "running" || dot === "waiting" ? (
+        <StatusPing
+          tone={dot === "running" ? "running" : "awaiting"}
+          inline
+          className="ring-0"
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            dot === "idle"
+              ? "bg-muted-foreground/50"
+              : "ring-muted-foreground/60 ring-1 ring-inset",
+          )}
+        />
+      )}
+      {DOT_LABELS[dot]}
+    </span>
+  );
 }
 
 function readBase64(file: File): Promise<string> {
@@ -548,6 +710,11 @@ export const Composer = forwardRef<
      */
     instance?: string | null;
     onInstance?: (id: string | null) => void;
+    /**
+     * The conductors `@` offers ahead of the files, each drawn as a chip
+     * (FE-228). Absent: `@` offers files only.
+     */
+    mentions?: Mentionable | null;
   }
 >(function Composer(
   {
@@ -572,6 +739,7 @@ export const Composer = forwardRef<
     onHandoff,
     instance,
     onInstance,
+    mentions = null,
   },
   ref,
 ) {
@@ -637,6 +805,15 @@ export const Composer = forwardRef<
   useLayoutEffect(() => {
     leadsRef.current = leads;
   });
+  // The conductors `@` offers (FE-228), for the lookup.
+  const mentionsRef = useRef(mentions);
+  useLayoutEffect(() => {
+    mentionsRef.current = mentions;
+  });
+  useEffect(() => {
+    for (const lead of mentions?.leads ?? [])
+      mentionedBefore.add(`${project}\n${lead.id}`);
+  }, [mentions, project]);
   // The board's issues, offered after `#` (FE-217).
   const issues = useIssueBoard(project);
   const issuesRef = useRef(issues);
@@ -689,7 +866,11 @@ export const Composer = forwardRef<
    * render and in ChipEditor's layout effect, both before the refs are set.
    */
   const leadFor = (token: string): TeamLead | null => {
-    if (!onOrchestrate || !token.startsWith("@")) return null;
+    if (!token.startsWith("@")) return null;
+    // FE-228: anywhere in the Assistant's text, a conductor it offers.
+    const mentioned = mentions?.leads.find((lead) => `@${lead.id}` === token);
+    if (mentioned) return mentioned;
+    if (!onOrchestrate) return null;
     const named = /^\s*\/orchestrate[ \t]+(@\S+)/.exec(text)?.[1];
     if (named !== token) return null;
     return leads?.leads.find((lead) => `@${lead.id}` === token) ?? null;
@@ -719,6 +900,12 @@ export const Composer = forwardRef<
   useEffect(() => {
     if (leads) learned((n) => n + 1);
   }, [leads]);
+  // The conductors read after the text was drawn (FE-228): drawn again, so
+  // each `@id` is a chip.
+  const mentionLeads = mentions?.leads;
+  useEffect(() => {
+    if (mentionLeads) learned((n) => n + 1);
+  }, [mentionLeads]);
   // The board read or changed: drawn again, so `#FE-215` is a chip.
   useEffect(() => {
     if (issues) learned((n) => n + 1);
@@ -920,6 +1107,14 @@ export const Composer = forwardRef<
       );
       return;
     }
+    // FE-228: the conductors first, at once; the files follow when main
+    // answers.
+    const conductors =
+      kind === "file" && mentionsRef.current
+        ? mentionItems(mentionsRef.current.leads, found.query)
+        : [];
+    if (conductors.length)
+      setSuggest({ ...found, items: conductors, index: 0 });
     const surface = window.desktop?.conversation;
     if (!surface) return;
     // The app's own command, ahead of the CLI's: only where it is handled.
@@ -947,6 +1142,7 @@ export const Composer = forwardRef<
         if (mine !== asked.current) return;
         const items = [
           ...own,
+          ...conductors,
           // The app's own commands once, ahead of a CLI's of the same name.
           ...listed.filter(
             (item) =>
@@ -955,14 +1151,25 @@ export const Composer = forwardRef<
               !(onWrap && item.value === WRAP.value),
           ),
         ];
-        setSuggest(
+        setSuggest((current) =>
           items.length
-            ? { ...found, items: items.slice(0, 12), index: 0 }
+            ? {
+                ...found,
+                items: items.slice(0, conductors.length + 12),
+                // Moved through the conductors meanwhile: kept there.
+                index:
+                  current && current.start === found.start
+                    ? Math.min(current.index, conductors.length)
+                    : 0,
+              }
             : null,
         );
       })
       .catch(() => {
-        if (mine === asked.current) setSuggest(null);
+        if (mine !== asked.current) return;
+        setSuggest(
+          conductors.length ? { ...found, items: conductors, index: 0 } : null,
+        );
       });
   };
 
@@ -1006,7 +1213,8 @@ export const Composer = forwardRef<
 
   const choose = (item: Item) => {
     if (!suggest) return;
-    if (suggest.kind !== "lead" && suggest.kind !== "issue") remember([item]);
+    // A conductor or an issue is no command or path: never remembered as one.
+    if (!item.lead && !item.issue) remember([item]);
     const end = field.current?.selection()?.start ?? text.length;
     const next = `${text.slice(0, suggest.start)}${item.value} ${text.slice(end)}`;
     caret.current = suggest.start + item.value.length + 1;
@@ -1157,6 +1365,22 @@ export const Composer = forwardRef<
     };
   };
 
+  /**
+   * The conductors `text` names with `@` that were offered once and are
+   * gone now (FE-228/D13). Only where conductors are offered, and only ids
+   * seen as one: any other `@word` is a path or plain words.
+   */
+  const goneMentions = (value: string): string[] => {
+    if (!mentions) return [];
+    const live = new Set(mentions.leads.map((lead) => lead.id));
+    const named = [...value.matchAll(/(?<=^|\s)@([^\s@]+)/g)].map(
+      (match) => match[1] ?? "",
+    );
+    return [...new Set(named)].filter(
+      (id) => !live.has(id) && mentionedBefore.has(`${project}\n${id}`),
+    );
+  };
+
   const send = async () => {
     if (empty || isSending()) return;
     // `/clear` alone is the page's, and asks first: the words go, nothing is
@@ -1193,6 +1417,18 @@ export const Composer = forwardRef<
     if (handing && working && agent) {
       setError(
         `${AGENT_LABELS[agent]} is still working. Stop it or wait for its turn to end, then send to hand off to ${AGENT_LABELS[handingTo]}.`,
+      );
+      return;
+    }
+    // FE-228/D13: a conductor named with `@` that is gone since is said,
+    // and the words stay to fix.
+    const gone = goneMentions(text);
+    if (gone.length) {
+      const names = gone.map((id) => `@${id}`);
+      setError(
+        names.length === 1
+          ? `${names[0]} is no longer a conductor. Remove it, or type @ to pick another.`
+          : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are no longer conductors. Remove them, or type @ to pick others.`,
       );
       return;
     }
@@ -1382,6 +1618,147 @@ export const Composer = forwardRef<
   // NOTE: closed in this render, so it is never drawn over a hidden row.
   if (modelMenu && (suspended || dictating)) setModelMenu(false);
 
+  /** One row of the `/`, `@` or `#` list. */
+  const row = (item: Item, index: number) => {
+    if (!suggest) return null;
+    return item.issue ? (
+      <button
+        key={item.value}
+        type="button"
+        id={optionId(index)}
+        role="option"
+        aria-selected={index === suggest.index}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => choose(item)}
+        onPointerEnter={() => setSuggest({ ...suggest, index })}
+        className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
+      >
+        <IssueIcon className="text-muted-foreground size-3.5 shrink-0" />
+        <span className="text-muted-foreground shrink-0 font-mono text-[12px]">
+          <Matched label={item.issue.taskId} query={suggest.query} />
+        </span>
+        <span className="min-w-0 truncate text-[13px]">
+          <Matched label={item.issue.title} query={suggest.query} />
+        </span>
+        <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 ps-2 text-[11px]">
+          {item.issue.priority && (
+            <span className="capitalize">{item.issue.priority}</span>
+          )}
+          <span>{item.issue.lane}</span>
+        </span>
+      </button>
+    ) : item.mention && item.lead ? (
+      <button
+        key={item.value}
+        type="button"
+        id={optionId(index)}
+        role="option"
+        aria-selected={index === suggest.index}
+        aria-label={`${item.lead.name}, @${item.lead.id}, ${DOT_LABELS[mentions?.dots[item.lead.id] ?? "unopened"].toLowerCase()}`}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => choose(item)}
+        onPointerEnter={() => setSuggest({ ...suggest, index })}
+        className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
+      >
+        <ConductorMark
+          lead={item.lead}
+          className="text-muted-foreground size-3.5 shrink-0"
+          strokeWidth={1.8}
+        />
+        <span className="min-w-0 truncate text-[13px]">
+          <Matched
+            label={item.lead.name}
+            query={suggest.query}
+            hits={item.mention.name}
+          />
+        </span>
+        <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+          @
+          <Matched
+            label={item.lead.id}
+            query={suggest.query}
+            hits={item.mention.id}
+          />
+        </span>
+        <MentionStatus dot={mentions?.dots[item.lead.id] ?? "unopened"} />
+      </button>
+    ) : item.lead ? (
+      <button
+        key={item.value}
+        type="button"
+        id={optionId(index)}
+        role="option"
+        aria-selected={index === suggest.index}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => choose(item)}
+        onPointerEnter={() => setSuggest({ ...suggest, index })}
+        className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
+      >
+        <ConductorMark
+          lead={item.lead}
+          className="text-muted-foreground size-3.5 shrink-0"
+          strokeWidth={1.8}
+        />
+        <span className="min-w-0 truncate text-[13px]">{item.lead.name}</span>
+        <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+          {item.value}
+        </span>
+        <span className="text-muted-foreground ml-auto shrink-0 text-[11px]">
+          {leads?.defaultId === item.lead.id
+            ? `Default, ${LEAD_SOURCE_LABELS[item.lead.source].toLowerCase()}`
+            : LEAD_SOURCE_LABELS[item.lead.source]}
+        </span>
+      </button>
+    ) : item.kind ? (
+      <button
+        key={item.value}
+        type="button"
+        id={optionId(index)}
+        role="option"
+        aria-selected={index === suggest.index}
+        title={item.value}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => choose(item)}
+        onPointerEnter={() => setSuggest({ ...suggest, index })}
+        className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1 text-left"
+      >
+        <SuggestionIcon item={item} tinted />
+        <span className="shrink-0 text-[13px]">
+          <Matched label={item.label ?? item.value} query={suggest.query} />
+        </span>
+        {item.detail && (
+          <span className="text-muted-foreground min-w-0 truncate text-[13px]">
+            {item.detail}
+          </span>
+        )}
+        {item.source && (
+          <span className="text-muted-foreground ml-auto shrink-0 ps-2 text-[11px]">
+            {SOURCE_LABELS[item.source]}
+          </span>
+        )}
+      </button>
+    ) : (
+      <button
+        key={item.value}
+        type="button"
+        id={optionId(index)}
+        role="option"
+        aria-selected={index === suggest.index}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => choose(item)}
+        onPointerEnter={() => setSuggest({ ...suggest, index })}
+        className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left"
+      >
+        <span className="shrink-0 font-mono text-[12px]">{item.value}</span>
+        {item.detail && (
+          <span className="text-muted-foreground min-w-0 truncate text-xs">
+            {item.detail}
+          </span>
+        )}
+      </button>
+    );
+  };
+
   if (agent && !enabledHarnesses[agent])
     return <HarnessOffNote agent={agent} />;
 
@@ -1465,127 +1842,48 @@ export const Composer = forwardRef<
                     ? "Conductors"
                     : suggest.kind === "issue"
                       ? "Issues"
-                      : "Files"
+                      : suggest.items.some((item) => item.mention)
+                        ? "Conductors and files"
+                        : "Files"
               }
               className="bg-popover text-popover-foreground ring-foreground/10 absolute right-0 bottom-full left-0 z-20 mb-1.5 max-h-56 overflow-y-auto rounded-xl p-1 shadow-lg ring-1"
             >
               {suggest.kind === "lead" && !leads && (
                 <ListSkeleton label="Reading the conductors" rows={2} />
               )}
-              {suggest.items.map((item, index) =>
-                item.issue ? (
-                  <button
-                    key={item.value}
-                    type="button"
-                    id={optionId(index)}
-                    role="option"
-                    aria-selected={index === suggest.index}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => choose(item)}
-                    onPointerEnter={() => setSuggest({ ...suggest, index })}
-                    className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
-                  >
-                    <IssueIcon className="text-muted-foreground size-3.5 shrink-0" />
-                    <span className="text-muted-foreground shrink-0 font-mono text-[12px]">
-                      <Matched
-                        label={item.issue.taskId}
-                        query={suggest.query}
-                      />
-                    </span>
-                    <span className="min-w-0 truncate text-[13px]">
-                      <Matched label={item.issue.title} query={suggest.query} />
-                    </span>
-                    <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 ps-2 text-[11px]">
-                      {item.issue.priority && (
-                        <span className="capitalize">
-                          {item.issue.priority}
-                        </span>
+              {suggest.items.some((item) => item.mention) ? (
+                // FE-228: the conductors, then the files, each under its
+                // heading; ↑↓ runs through both as one list.
+                <>
+                  {/* biome-ignore lint/a11y/useSemanticElements: a listbox's groups are role="group"; a fieldset is a form's. */}
+                  <div role="group" aria-labelledby={`${listId}-conductors`}>
+                    <div
+                      id={`${listId}-conductors`}
+                      className="text-muted-foreground px-2.5 pt-1 pb-0.5 text-[11px] font-medium"
+                    >
+                      Conductors
+                    </div>
+                    {suggest.items.map((item, index) =>
+                      item.mention ? row(item, index) : null,
+                    )}
+                  </div>
+                  {suggest.items.some((item) => !item.mention) && (
+                    // biome-ignore lint/a11y/useSemanticElements: a listbox's groups are role="group"; a fieldset is a form's.
+                    <div role="group" aria-labelledby={`${listId}-files`}>
+                      <div
+                        id={`${listId}-files`}
+                        className="text-muted-foreground px-2.5 pt-2 pb-0.5 text-[11px] font-medium"
+                      >
+                        Files
+                      </div>
+                      {suggest.items.map((item, index) =>
+                        item.mention ? null : row(item, index),
                       )}
-                      <span>{item.issue.lane}</span>
-                    </span>
-                  </button>
-                ) : item.lead ? (
-                  <button
-                    key={item.value}
-                    type="button"
-                    id={optionId(index)}
-                    role="option"
-                    aria-selected={index === suggest.index}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => choose(item)}
-                    onPointerEnter={() => setSuggest({ ...suggest, index })}
-                    className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
-                  >
-                    <ConductorMark
-                      lead={item.lead}
-                      className="text-muted-foreground size-3.5 shrink-0"
-                      strokeWidth={1.8}
-                    />
-                    <span className="min-w-0 truncate text-[13px]">
-                      {item.lead.name}
-                    </span>
-                    <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
-                      {item.value}
-                    </span>
-                    <span className="text-muted-foreground ml-auto shrink-0 text-[11px]">
-                      {leads?.defaultId === item.lead.id
-                        ? `Default, ${LEAD_SOURCE_LABELS[item.lead.source].toLowerCase()}`
-                        : LEAD_SOURCE_LABELS[item.lead.source]}
-                    </span>
-                  </button>
-                ) : item.kind ? (
-                  <button
-                    key={item.value}
-                    type="button"
-                    id={optionId(index)}
-                    role="option"
-                    aria-selected={index === suggest.index}
-                    title={item.value}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => choose(item)}
-                    onPointerEnter={() => setSuggest({ ...suggest, index })}
-                    className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1 text-left"
-                  >
-                    <SuggestionIcon item={item} tinted />
-                    <span className="shrink-0 text-[13px]">
-                      <Matched
-                        label={item.label ?? item.value}
-                        query={suggest.query}
-                      />
-                    </span>
-                    {item.detail && (
-                      <span className="text-muted-foreground min-w-0 truncate text-[13px]">
-                        {item.detail}
-                      </span>
-                    )}
-                    {item.source && (
-                      <span className="text-muted-foreground ml-auto shrink-0 ps-2 text-[11px]">
-                        {SOURCE_LABELS[item.source]}
-                      </span>
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    key={item.value}
-                    type="button"
-                    id={optionId(index)}
-                    role="option"
-                    aria-selected={index === suggest.index}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => choose(item)}
-                    onPointerEnter={() => setSuggest({ ...suggest, index })}
-                    className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left"
-                  >
-                    <span className="shrink-0 font-mono text-[12px]">
-                      {item.value}
-                    </span>
-                    {item.detail && (
-                      <span className="text-muted-foreground min-w-0 truncate text-xs">
-                        {item.detail}
-                      </span>
-                    )}
-                  </button>
-                ),
+                    </div>
+                  )}
+                </>
+              ) : (
+                suggest.items.map(row)
               )}
             </div>
           )}

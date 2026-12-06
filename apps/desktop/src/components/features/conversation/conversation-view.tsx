@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { isAssistantLead } from "#/../shared/assistant";
 import {
   AGENT_LABELS,
   type AssistantTurn,
@@ -34,7 +35,7 @@ import {
   settingsFor,
   type UserTurn,
 } from "#/../shared/conversation";
-import { canLead } from "#/../shared/orchestration";
+import { canLead, type TeamLead } from "#/../shared/orchestration";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
 import {
   AssistantAttention,
@@ -49,6 +50,7 @@ import {
 } from "#/components/features/conversation/turn-view";
 import {
   ConductorNames,
+  ConductorOpener,
   MessengerContext,
 } from "#/components/features/conversation/turn-view.context";
 import {
@@ -65,10 +67,15 @@ import {
 import { useConversationFacts } from "#/components/shared/agents/use-agent-facts";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
+import {
+  mentionDot,
+  useConductorStatuses,
+} from "#/components/shared/conductors/conductor-status";
 import { setChatAgent } from "#/components/shared/conversation/chat-agent";
 import {
   Composer,
   type ComposerHandle,
+  type Mentionable,
   type Unqueued,
 } from "#/components/shared/conversation/composer";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
@@ -216,6 +223,34 @@ const chatPlaces = new Map<string, { turn: string; offset: number }>();
  * A conversation as a chat: its turns, folded tool calls and per-turn usage,
  * and a composer that sends the next turn through the user's own CLI.
  */
+/**
+ * Each conductor's dot for the Assistant's `@` list (FE-228/D18), handed up
+ * only when one changes. Draws nothing.
+ */
+function MentionDots({
+  project,
+  leads,
+  onDots,
+}: {
+  project: string;
+  leads: readonly TeamLead[];
+  onDots: (dots: Mentionable["dots"]) => void;
+}) {
+  const statuses = useConductorStatuses(project, leads);
+  const key = leads
+    .map((lead) => `${lead.id}=${mentionDot(statuses[lead.id])}`)
+    .join("\n");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: handed up only when a dot changes.
+  useEffect(() => {
+    onDots(
+      Object.fromEntries(
+        leads.map((lead) => [lead.id, mentionDot(statuses[lead.id])]),
+      ),
+    );
+  }, [key, onDots]);
+  return null;
+}
+
 export function ConversationView() {
   const { slug, conversation } = useParams({ from: ROUTE });
   // NOTE: Keyed by WHICH conversation: the route stays mounted from one to the
@@ -581,6 +616,25 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   const conductor = conductorId
     ? (orchestration.leads?.find((entry) => entry.id === conductorId) ?? null)
     : null;
+  // FE-228: the conductors `@` names in the Assistant's composer, each with
+  // its live dot; never the Assistant itself, and none in any other chat.
+  const mentionLeads = useMemo(
+    () =>
+      conductor?.assistant
+        ? (orchestration.leads ?? []).filter((lead) => !isAssistantLead(lead))
+        : [],
+    [conductor?.assistant, orchestration.leads],
+  );
+  // NOTE: Read by <MentionDots>, not here: the statuses follow every
+  // session of the project, and this view would redraw with each.
+  const [mentionDots, setMentionDots] = useState<Mentionable["dots"]>({});
+  const mentions = useMemo<Mentionable | null>(
+    () =>
+      conductor?.assistant && orchestration.leads
+        ? { leads: mentionLeads, dots: mentionDots }
+        : null,
+    [conductor?.assistant, orchestration.leads, mentionLeads, mentionDots],
+  );
   // FE-215: what the Files editor handed this conductor ("Ask Assistant").
   useHandoffInto(
     conductor?.assistant ? ASSISTANT_HANDOFF : conductorId,
@@ -628,6 +682,21 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
         ]),
       ),
     [orchestration.leads],
+  );
+  // FE-228/D26: in the Assistant's chat, a conductor named in a sent prompt
+  // opens its conversation.
+  const openConductor = useMemo(
+    () =>
+      conductor?.assistant
+        ? (lead: string) =>
+            void (lead === conductor.id
+              ? navigate({ to: "/w/$slug/assistant", params: { slug } })
+              : navigate({
+                  to: "/w/$slug/conductors/$lead",
+                  params: { slug, lead },
+                }))
+        : null,
+    [conductor, navigate, slug],
   );
   // In a conductor's conversation, `/orchestrate` plans as that conductor.
   const orchestrate: typeof orchestration.orchestrate = (
@@ -1566,151 +1635,157 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                     </Empty>
                   ) : (
                     <ConductorNames.Provider value={conductorNames}>
-                      <MessengerContext.Provider value={messenger}>
-                        <FileOpenerProvider
-                          slug={slug}
-                          project={project}
-                          conversation={id}
-                        >
-                          {links.from && !links.from.thread && project && (
-                            <HandoffLine
-                              slug={slug}
-                              project={project}
-                              handoff={links.from}
-                              side="from"
-                            />
-                          )}
-                          {canLoadEarlier && (
-                            <div className="flex w-full min-w-0 items-center gap-3">
-                              <span
-                                aria-hidden="true"
-                                className="bg-border h-px flex-1"
+                      <ConductorOpener.Provider value={openConductor}>
+                        <MessengerContext.Provider value={messenger}>
+                          <FileOpenerProvider
+                            slug={slug}
+                            project={project}
+                            conversation={id}
+                          >
+                            {links.from && !links.from.thread && project && (
+                              <HandoffLine
+                                slug={slug}
+                                project={project}
+                                handoff={links.from}
+                                side="from"
                               />
-                              <button
-                                type="button"
-                                onClick={loadEarlier}
-                                disabled={loadingEarlier}
-                                aria-busy={loadingEarlier}
-                                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/40 flex h-6 shrink-0 items-center rounded-md px-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
-                              >
-                                {loadingEarlier
-                                  ? "Loading earlier turns…"
-                                  : "Load earlier turns"}
-                              </button>
-                              <span
-                                aria-hidden="true"
-                                className="bg-border h-px flex-1"
-                              />
-                            </div>
-                          )}
-                          {visible.map((turn, index) => (
-                            <Fragment key={turn.id}>
-                              {messenger
-                                ? newDay(
-                                    visible[index - 1]?.at ?? null,
-                                    turn.at,
-                                  ) && <MessengerDay at={turn.at} />
-                                : dayBreaks.has(turn.id) &&
-                                  turn.role === "user" && (
-                                    <DayDivider at={turn.at} />
-                                  )}
+                            )}
+                            {canLoadEarlier && (
+                              <div className="flex w-full min-w-0 items-center gap-3">
+                                <span
+                                  aria-hidden="true"
+                                  className="bg-border h-px flex-1"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={loadEarlier}
+                                  disabled={loadingEarlier}
+                                  aria-busy={loadingEarlier}
+                                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/40 flex h-6 shrink-0 items-center rounded-md px-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
+                                >
+                                  {loadingEarlier
+                                    ? "Loading earlier turns…"
+                                    : "Load earlier turns"}
+                                </button>
+                                <span
+                                  aria-hidden="true"
+                                  className="bg-border h-px flex-1"
+                                />
+                              </div>
+                            )}
+                            {visible.map((turn, index) => (
+                              <Fragment key={turn.id}>
+                                {messenger
+                                  ? newDay(
+                                      visible[index - 1]?.at ?? null,
+                                      turn.at,
+                                    ) && <MessengerDay at={turn.at} />
+                                  : dayBreaks.has(turn.id) &&
+                                    turn.role === "user" && (
+                                      <DayDivider at={turn.at} />
+                                    )}
+                                <TurnView
+                                  turn={turn}
+                                  delta={turn === lastOpen ? delta : ""}
+                                  slug={slug}
+                                  conversation={id}
+                                  handlers={handlers}
+                                  forking={forking}
+                                  anchor={anchor}
+                                  compacted={
+                                    firstShown + index < compactedBefore
+                                  }
+                                />
+                                <RunsAfterTurn
+                                  slug={slug}
+                                  orchestration={orchestration}
+                                  placed={runsInPlace.get(turn.id)}
+                                />
+                              </Fragment>
+                            ))}
+                            {stream && (
                               <TurnView
-                                turn={turn}
-                                delta={turn === lastOpen ? delta : ""}
+                                turn={stream}
+                                delta={delta}
                                 slug={slug}
                                 conversation={id}
                                 handlers={handlers}
                                 forking={forking}
-                                anchor={anchor}
-                                compacted={firstShown + index < compactedBefore}
-                              />
-                              <RunsAfterTurn
-                                slug={slug}
-                                orchestration={orchestration}
-                                placed={runsInPlace.get(turn.id)}
-                              />
-                            </Fragment>
-                          ))}
-                          {stream && (
-                            <TurnView
-                              turn={stream}
-                              delta={delta}
-                              slug={slug}
-                              conversation={id}
-                              handlers={handlers}
-                              forking={forking}
-                            />
-                          )}
-                          {costNote &&
-                            contextTokens !== null &&
-                            !readOnly &&
-                            !working &&
-                            !stream &&
-                            waiting.length === 0 &&
-                            costNoticeDue(
-                              contextTokens,
-                              dismissedAt,
-                              costFrom ?? undefined,
-                            ) && (
-                              <ContextCostNotice
-                                note={costNote}
-                                busy={wrap.busy}
-                                onWrap={wrap.start}
-                                onDismiss={() => dismissCost(id, contextTokens)}
                               />
                             )}
-                          {waiting.map((entry) => (
-                            <UserBubble
-                              key={entry.key}
-                              text={orchestrationText(entry.text)}
-                              attachments={entry.attachments}
-                              time={null}
-                              pending="Sending…"
-                            />
-                          ))}
-                          {project &&
-                            links.to
-                              .filter((entry) => !entry.thread)
-                              .map((entry) => (
-                                <HandoffLine
-                                  key={`${entry.to.conversation}:${entry.at}`}
-                                  slug={slug}
-                                  project={project}
-                                  handoff={entry}
-                                  side="to"
+                            {costNote &&
+                              contextTokens !== null &&
+                              !readOnly &&
+                              !working &&
+                              !stream &&
+                              waiting.length === 0 &&
+                              costNoticeDue(
+                                contextTokens,
+                                dismissedAt,
+                                costFrom ?? undefined,
+                              ) && (
+                                <ContextCostNotice
+                                  note={costNote}
+                                  busy={wrap.busy}
+                                  onWrap={wrap.start}
+                                  onDismiss={() =>
+                                    dismissCost(id, contextTokens)
+                                  }
                                 />
-                              ))}
-                          {thinking &&
-                          messenger &&
-                          !(engine.state === "running" && engine.retry) ? (
-                            <TypingBubble
-                              mark={messenger.mark}
-                              label={`${conductor?.name ?? label} is typing`}
-                            />
-                          ) : (
-                            thinking && (
-                              <WorkingLine
-                                label={
-                                  engine.state === "starting"
-                                    ? `Starting ${label}…`
-                                    : "Working…"
-                                }
-                                since={lastPromptAt}
-                                retry={
-                                  engine.state === "running"
-                                    ? engine.retry
-                                    : undefined
-                                }
-                                agent={label}
+                              )}
+                            {waiting.map((entry) => (
+                              <UserBubble
+                                key={entry.key}
+                                text={orchestrationText(entry.text)}
+                                attachments={entry.attachments}
+                                time={null}
+                                pending="Sending…"
                               />
-                            )
-                          )}
-                          <OrchestrationPanel
-                            slug={slug}
-                            orchestration={earlierRuns.panel}
-                          />
-                        </FileOpenerProvider>
-                      </MessengerContext.Provider>
+                            ))}
+                            {project &&
+                              links.to
+                                .filter((entry) => !entry.thread)
+                                .map((entry) => (
+                                  <HandoffLine
+                                    key={`${entry.to.conversation}:${entry.at}`}
+                                    slug={slug}
+                                    project={project}
+                                    handoff={entry}
+                                    side="to"
+                                  />
+                                ))}
+                            {thinking &&
+                            messenger &&
+                            !(engine.state === "running" && engine.retry) ? (
+                              <TypingBubble
+                                mark={messenger.mark}
+                                label={`${conductor?.name ?? label} is typing`}
+                              />
+                            ) : (
+                              thinking && (
+                                <WorkingLine
+                                  label={
+                                    engine.state === "starting"
+                                      ? `Starting ${label}…`
+                                      : "Working…"
+                                  }
+                                  since={lastPromptAt}
+                                  retry={
+                                    engine.state === "running"
+                                      ? engine.retry
+                                      : undefined
+                                  }
+                                  agent={label}
+                                />
+                              )
+                            )}
+                            <OrchestrationPanel
+                              slug={slug}
+                              orchestration={earlierRuns.panel}
+                            />
+                          </FileOpenerProvider>
+                        </MessengerContext.Provider>
+                      </ConductorOpener.Provider>
                     </ConductorNames.Provider>
                   )}
                 </div>
@@ -1871,6 +1946,13 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       onResume={resumeQueue}
                       onClear={clearQueue}
                     />
+                    {project && mentions && (
+                      <MentionDots
+                        project={project}
+                        leads={mentionLeads}
+                        onDots={setMentionDots}
+                      />
+                    )}
                     <Composer
                       ref={composer}
                       slug={slug}
@@ -1905,6 +1987,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       onOrchestrate={canLead(agent) ? orchestrate : undefined}
                       onClear={clearing.onClear}
                       onWrap={conductor ? wrap.start : undefined}
+                      mentions={mentions}
                       onStop={stop}
                       onEditLastQueued={() => {
                         // A queued repair has nothing typed to give back (FE-91).

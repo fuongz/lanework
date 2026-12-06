@@ -10,6 +10,14 @@ export const ConductorNames = createContext<
 >(new Map());
 
 /**
+ * Opens a conductor's conversation from an `@id` in a sent prompt
+ * (FE-228/D26). Null where no page provides it: the chip only says who.
+ */
+export const ConductorOpener = createContext<((id: string) => void) | null>(
+  null,
+);
+
+/**
  * The Assistant's chat drawn as a messenger (FE-213): bubbles either side,
  * the Assistant's mark beside its own. Null everywhere else: the work view.
  */

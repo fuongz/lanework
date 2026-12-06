@@ -13,6 +13,7 @@ import {
   proposalRun,
   useProposalEdits,
 } from "#/components/features/orchestration/orchestration-panel.store";
+import type { MentionDot } from "#/components/shared/conversation/composer";
 import { liveRun, useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { conductorConversation } from "#/lib/conductors";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
@@ -306,6 +307,19 @@ export function useConductorStatuses(
     else out[conductor.id] = { ...IDLE, conversation };
   }
   return out;
+}
+
+/**
+ * A conductor's dot in the Assistant's `@` list (FE-228/D18): working or
+ * running is running, needing the person is waiting, no conversation yet is
+ * unopened, the rest is idle.
+ */
+export function mentionDot(status: ConductorStatus | undefined): MentionDot {
+  if (!status) return "unopened";
+  if (status.state === "needs-you") return "waiting";
+  if (status.state === "working" || status.state === "running")
+    return "running";
+  return status.conversation === null ? "unopened" : "idle";
 }
 
 /**

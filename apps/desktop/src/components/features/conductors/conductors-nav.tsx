@@ -14,6 +14,13 @@ import {
 } from "#/components/shared/agents/session-preview-card";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
+import {
+  type ConductorState,
+  type ConductorStatus,
+  useConductorStatuses,
+  useConductorStops,
+  useFinishedConductors,
+} from "#/components/shared/conductors/conductor-status";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
@@ -58,13 +65,6 @@ import { notify } from "#/stores/notify";
 import { useSessionTabs } from "#/stores/session-tabs";
 import { ConductorDialog, type ConductorDialogMode } from "./conductor-dialog";
 import { ConductorProfile } from "./conductor-profile";
-import {
-  type ConductorState,
-  type ConductorStatus,
-  useConductorStatuses,
-  useConductorStops,
-  useFinishedConductors,
-} from "./conductor-status";
 
 /**
  * What Stop ends, one short line each, for its dialog: its conversations,

@@ -12,7 +12,10 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useContext, useState } from "react";
 import type { Attachment, Suggestion } from "#/../shared/conversation";
-import { ConductorNames } from "#/components/features/conversation/turn-view.context";
+import {
+  ConductorNames,
+  ConductorOpener,
+} from "#/components/features/conversation/turn-view.context";
 import {
   FileOpenerContext,
   ImageViewerContext,
@@ -89,6 +92,7 @@ export function PromptToken({
   known?: Suggestion;
 }) {
   const conductors = useContext(ConductorNames);
+  const openConductor = useContext(ConductorOpener);
   const command = token.startsWith("/");
   const looked = useKnown(command && !known ? token : "");
   const listed = command ? (known ?? looked) : undefined;
@@ -99,23 +103,35 @@ export function PromptToken({
   // A plain command's slash: on the user's bubble, its secondary part.
   const slash =
     command && token !== "/orchestrate" && !skill && listed?.kind !== "builtin";
+  // FE-228/D26: a conductor that still exists opens its conversation; on
+  // the user's bubble it is a chip there, in the bubble's own colours.
+  const opens = conductor && openConductor ? openConductor : null;
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <span
-            data-bubble-ink=""
-            className={cn(
-              "mx-px inline-flex items-baseline gap-1 align-baseline font-medium",
-              token === "/orchestrate"
-                ? "text-tone-violet"
-                : conductor
-                  ? "text-tone-teal"
-                  : command && !skill
-                    ? "text-muted-foreground"
-                    : "text-primary",
-            )}
-          />
+          opens ? (
+            <button
+              type="button"
+              data-bubble-ink="chip"
+              onClick={() => opens(named)}
+              className="text-tone-teal hover:bg-tone-teal/10 focus-visible:ring-ring/40 mx-px inline-flex cursor-pointer items-baseline gap-1 rounded-[5px] px-1 align-baseline font-medium outline-none focus-visible:ring-2"
+            />
+          ) : (
+            <span
+              data-bubble-ink=""
+              className={cn(
+                "mx-px inline-flex items-baseline gap-1 align-baseline font-medium",
+                token === "/orchestrate"
+                  ? "text-tone-violet"
+                  : conductor
+                    ? "text-tone-teal"
+                    : command && !skill
+                      ? "text-muted-foreground"
+                      : "text-primary",
+              )}
+            />
+          )
         }
       >
         {(command || path || conductor) &&
