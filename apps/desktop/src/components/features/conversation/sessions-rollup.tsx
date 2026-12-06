@@ -1,13 +1,16 @@
-import { InformationCircleIcon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
-import type { SessionTokens } from "#/../shared/conversation";
-import { TokenTotal } from "#/components/shared/conversation/token-total";
-import { useSessionFacts } from "#/components/shared/conversation/use-session-facts";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "#/components/ui/tooltip";
+  Coins01Icon,
+  MessageMultiple01Icon,
+  PercentCircleIcon,
+} from "@hugeicons/core-free-icons";
+import type { SessionTokens } from "#/../shared/conversation";
+import { ContextRow } from "#/components/shared/agents/conversation-facts";
+import {
+  TOKENS_ICON,
+  TokenTooltip,
+  tokenTotalText,
+} from "#/components/shared/conversation/token-total";
+import { useSessionFacts } from "#/components/shared/conversation/use-session-facts";
 import { addTokens, cacheHitRate, estimateUSD } from "#/lib/session-cost";
 import { useConductorSessions } from "./conductor-sessions.list";
 
@@ -51,61 +54,50 @@ export function SessionsRollup({
     ({ session }) => facts[session.id]?.tokens,
   ).length;
   const hit = tokens ? cacheHitRate(tokens) : null;
+  const tokensNote =
+    counted < sessions.length
+      ? `${counted} of ${sessions.length} sessions could be read`
+      : "Across every session this conductor started";
   return (
     <section
       aria-label="Your sessions"
       data-testid="context-sessions"
-      className="border-border mt-1 flex flex-col gap-1 border-t px-1.5 pt-2 pb-1 text-xs"
+      className="border-border mt-1 border-t px-1.5 pt-1 text-[13px]"
     >
-      <header className="flex items-center gap-2">
-        <h3 className="text-muted-foreground font-medium">Sessions</h3>
-        <span className="text-muted-foreground tabular-nums">
-          {sessions.length}
-        </span>
-        <TokenTotal
-          tokens={tokens}
-          note={
-            counted < sessions.length
-              ? `${counted} of ${sessions.length} sessions could be read`
-              : "Across every session this conductor started"
-          }
-          className="ms-auto text-xs"
+      <dl className="flex flex-col">
+        <ContextRow
+          icon={MessageMultiple01Icon}
+          label="Sessions"
+          value={sessions.length}
         />
-      </header>
-      <dl className="grid grid-cols-[1fr_auto] gap-y-0.5">
-        <dt className="text-muted-foreground flex items-center gap-1">
-          At API prices
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={PRICE_NOTE}
-                  className="hover:text-foreground focus-visible:ring-ring/30 grid size-4 place-items-center rounded-sm outline-none focus-visible:ring-2"
-                />
-              }
-            >
-              <HugeiconsIcon
-                icon={InformationCircleIcon}
-                className="size-3"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </TooltipTrigger>
-            <TooltipContent>
-              {priced < counted
-                ? `${PRICE_NOTE} ${counted - priced} session${counted - priced === 1 ? " runs a model" : "s run models"} without a known price, left out.`
-                : PRICE_NOTE}
-            </TooltipContent>
-          </Tooltip>
-        </dt>
-        <dd className="text-end tabular-nums">
-          {priced > 0 ? `≈$${usd.toFixed(2)}` : "Unknown"}
-        </dd>
-        <dt className="text-muted-foreground">Cache hit rate</dt>
-        <dd className="text-end tabular-nums">
-          {hit !== null ? percent(hit) : "Unknown"}
-        </dd>
+        <ContextRow
+          icon={TOKENS_ICON}
+          label="Tokens"
+          value={
+            tokens ? (
+              <TokenTooltip tokens={tokens} note={tokensNote}>
+                <span>{tokenTotalText(tokens)}</span>
+              </TokenTooltip>
+            ) : (
+              "Unknown"
+            )
+          }
+        />
+        <ContextRow
+          icon={Coins01Icon}
+          label="At API prices"
+          value={priced > 0 ? `≈$${usd.toFixed(2)}` : "Unknown"}
+          note={
+            priced < counted
+              ? `${PRICE_NOTE} ${counted - priced} session${counted - priced === 1 ? " runs a model" : "s run models"} without a known price, left out.`
+              : PRICE_NOTE
+          }
+        />
+        <ContextRow
+          icon={PercentCircleIcon}
+          label="Cache hit rate"
+          value={hit !== null ? percent(hit) : "Unknown"}
+        />
       </dl>
     </section>
   );

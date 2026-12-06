@@ -78,8 +78,11 @@ const PART_TONE: Record<ContextPart["key"], string> = {
   free: "bg-foreground/10",
 };
 
-/** One row of the context card's table: its icon, label and value. */
-function ContextRow({
+/**
+ * One row of the context popover's table: its icon, label and value. A
+ * conductor's sessions rollup (FE-227) draws its rows with it too.
+ */
+export function ContextRow({
   icon,
   label,
   value,
@@ -87,8 +90,9 @@ function ContextRow({
 }: {
   icon: IconSvgElement;
   label: string;
-  value: string;
-  /** Why the value is a guess, behind an info icon. */
+  /** The number, or an element (a tooltip trigger) that draws it. */
+  value: ReactNode;
+  /** What the value is, or why it is a guess, behind an info icon. */
   note?: string;
 }) {
   return (
