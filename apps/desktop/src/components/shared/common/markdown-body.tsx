@@ -236,6 +236,15 @@ const CODE_CHAT =
 const CODE_DEFAULT =
   "bg-foreground/[0.06] rounded px-1 py-0.5 font-mono text-[0.85em]";
 
+/** Inline code: a pill, the chat's a step larger. */
+export function InlineCode({ text, chat }: { text: string; chat: boolean }) {
+  return (
+    <code data-bubble-ink="chip" className={chat ? CODE_CHAT : CODE_DEFAULT}>
+      {text}
+    </code>
+  );
+}
+
 /**
  * The classes of a badge: inline code with an icon before it (a colour, a
  * file).
@@ -276,6 +285,7 @@ function ColorBadge({
         render={
           <code
             data-color={color}
+            data-bubble-ink="chip"
             // Focusable, so the keyboard reaches the large swatch too.
             // biome-ignore lint/a11y/noNoninteractiveTabindex: it opens a tooltip.
             tabIndex={0}
@@ -345,6 +355,7 @@ export function FileBadge({
       <button
         type="button"
         data-file={path}
+        data-bubble-ink="chip"
         title={`Open ${path}`}
         onClick={(event) =>
           image && (event.metaKey || event.ctrlKey) ? image(path) : open(path)
@@ -388,6 +399,7 @@ export function FileBadge({
   return (
     <code
       data-file={path}
+      data-bubble-ink="chip"
       className={`${badgeClass(chat)} items-start gap-[0.3em]`}
     >
       {body}
@@ -469,11 +481,7 @@ function Spans({ spans }: { spans: Inline[] }) {
             return (
               <FileBadge key={key} value={span.text} path={path} chat={chat} />
             );
-          return (
-            <code key={key} className={chat ? CODE_CHAT : CODE_DEFAULT}>
-              {span.text}
-            </code>
-          );
+          return <InlineCode key={key} text={span.text} chat={chat} />;
         }
         if (span.kind === "strong")
           return (
@@ -660,7 +668,10 @@ function BlockView({ block }: { block: Block }) {
   if (block.kind === "list") return <ListView list={block} chat={chat} />;
   if (block.kind === "quote")
     return (
-      <blockquote className="border-border text-muted-foreground border-l-2 pl-3">
+      <blockquote
+        data-bubble-ink="dim"
+        className="border-border text-muted-foreground border-l-2 pl-3"
+      >
         <Spans spans={block.spans} />
       </blockquote>
     );

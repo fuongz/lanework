@@ -20,12 +20,23 @@ import {
   type AssistantAppearance as AssistantAppearanceValue,
   type AssistantVoice,
 } from "#/../shared/orchestration";
-import { MessengerContext } from "#/components/features/conversation/turn-view.context";
+import {
+  AttachmentChip,
+  PlacedChip,
+  PromptToken,
+} from "#/components/features/conversation/turn-view.chips";
+import {
+  ConductorNames,
+  MessengerContext,
+} from "#/components/features/conversation/turn-view.context";
+import { LinkChip } from "#/components/features/conversation/turn-view.link-chip";
 import {
   Bubble,
   MessengerDay,
 } from "#/components/features/conversation/turn-view.messenger";
+import { InlineCode } from "#/components/shared/common/markdown-body";
 import { ConductorPage } from "#/components/shared/conductors/conductor-page";
+import { IssuePill } from "#/components/shared/conversation/composer.issues";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import type {
   SettingsRowSpec,
@@ -264,14 +275,93 @@ function Swatch({
 }
 
 /**
+ * The preview's favicon, as main hands one over (a `data:` URL): a dark
+ * page mark on a transparent ground, the hardest kind for a dark bubble.
+ */
+const SAMPLE_FAVICON = `data:image/svg+xml,${encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='#24292f' d='M3 1.5h6.5L13 5v9.5H3z'/><path fill='#fff' d='M5 7h6v1H5zm0 2h6v1H5zm0 2h4v1H5z'/></svg>",
+)}`;
+
+/** The preview's one conductor, for its `@` mention. */
+const SAMPLE_CONDUCTORS = new Map([
+  ["ops", { name: "Ops", icon: "Robot02Icon" as const }],
+]);
+
+/**
+ * A reply with every kind of inline token a sent prompt draws, from the
+ * chat's own components and static data, so a colour shows how its chips
+ * read: a skill, a folder and a file placed in the text, a task, a
+ * conductor, inline code, a link with its favicon and one with the globe,
+ * and an attachment. Nothing in it reads the disk or asks main: no path to
+ * open, live links (no preview asked for; the favicon is a static `data:`
+ * URL, as main's are), a task with its title given.
+ */
+function SampleChips() {
+  return (
+    <ConductorNames.Provider value={SAMPLE_CONDUCTORS}>
+      <p className="font-content text-[14px] leading-[1.6] [overflow-wrap:anywhere]">
+        On it:{" "}
+        <PromptToken
+          token="/humanize"
+          known={{
+            value: "/humanize",
+            detail: null,
+            label: "Humanize",
+            kind: "skill",
+          }}
+        />{" "}
+        <PlacedChip
+          file={{ name: "chatgpt", path: null, image: false, folder: true }}
+        />{" "}
+        and{" "}
+        <PlacedChip
+          file={{
+            name: "button.tsx",
+            path: null,
+            image: false,
+            folder: false,
+            size: 2150,
+          }}
+        />{" "}
+        for{" "}
+        <IssuePill
+          slug="preview"
+          card={{ taskId: "FE-210", title: "Review the onboarding copy" }}
+        />
+        , <PromptToken token="@ops" /> <InlineCode text="bun dev" chat />{" "}
+        <LinkChip
+          href="https://docs.example.com/guide"
+          text="Docs"
+          live
+          sample={{
+            url: "https://docs.example.com/guide",
+            title: null,
+            icon: SAMPLE_FAVICON,
+          }}
+        />{" "}
+        <LinkChip href="https://example.com" text="example.com" live />{" "}
+        <AttachmentChip
+          attachment={{ name: "shot.png", mediaType: "image/png", path: null }}
+        />
+      </p>
+    </ConductorNames.Provider>
+  );
+}
+
+/**
  * The chat as it will look (FE-216): a few messages either way, the
- * user's in the picked colour.
+ * user's in the picked colour, one with every kind of chip.
+ *
+ * NOTE: `inert`, not only hidden from assistive tech: its chips are the
+ * real, clickable ones, and here a click, a hover tooltip or a focus stop
+ * would only mislead.
  */
 function AppearancePreview({ look }: { look: AssistantAppearanceValue }) {
   return (
     <MessengerContext.Provider value={{ mark: null }}>
       <div
         aria-hidden="true"
+        inert
         className="flex flex-col gap-1 overflow-hidden rounded-xl border px-4 py-4 text-sm"
         style={bubbleStyle(look)}
       >
@@ -289,7 +379,7 @@ function AppearancePreview({ look }: { look: AssistantAppearanceValue }) {
         </Bubble>
         <div className="flex justify-end">
           <Bubble side="right" place={{ first: true, last: true }}>
-            On it 👍
+            <SampleChips />
           </Bubble>
         </div>
       </div>

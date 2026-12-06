@@ -266,6 +266,12 @@ html[data-window-inactive] .text-shimmer {
      colour. Dark mode lifts it: see there. */
   --accent-brand: oklch(0.557 0.158 45.4);
   --accent-brand-foreground: oklch(0.985 0 0);
+  /* On the Auto bubble (`.lw-own-bubble`): a chip's fill, away from the
+     text; a token's secondary part (4.5:1 needs 95% on #bb4d00, and a
+     picked accent may sit lighter); a chip's border at 3:1. */
+  --accent-brand-shade: oklch(0 0 0);
+  --accent-brand-dim: 100%;
+  --accent-brand-edge: 70%;
 
   /* Selected text: the brand's 50-ish tint, so a selection reads as the
      app's own colour rather than the system blue. The text keeps its own. */
@@ -393,6 +399,10 @@ html[data-window-inactive] .text-shimmer {
      hairline on the dark ground, where #bb4d00 is only 3.8:1. This is 6.8:1. */
   --accent-brand: oklch(0.7 0.15 48);
   --accent-brand-foreground: oklch(0.145 0 0);
+  /* Dark text on the lifted brand: 7.0:1, so 75% keeps 4.9:1. */
+  --accent-brand-shade: oklch(1 0 0);
+  --accent-brand-dim: 75%;
+  --accent-brand-edge: 55%;
 
   --tone-neutral: oklch(0.7 0 0);
   --tone-violet: oklch(0.72 0.16 290);
@@ -892,3 +902,73 @@ html[data-window-inactive] .text-shimmer {
    over a translucent ground Chromium's `backdrop-filter` blurs nothing, so
    the rail's text showed sharp through every popover. Opaque, the glass
    (`MENU_SURFACE`) blurs what is under it. */
+
+/* The user's own bubble (`OWN_BUBBLE`, FE-216): its inline tokens take the
+   bubble's text colour, never a colour meant for the neutral page, where the
+   accent and the muted grey vanish on a blue, red or black fill. A token opts
+   in with `data-bubble-ink` and keeps its own colours everywhere else (the
+   composer, the Assistant's text, the work view):
+
+   - `data-bubble-ink`: the text colour, its icons and underline too.
+   - `data-bubble-ink="dim"`: a secondary part (a size, a slash, a quote), at
+     the bubble's `--lw-bubble-dim`, the alpha that keeps 4.5:1 on it.
+   - `data-bubble-ink="chip"`: a filled token (a task id, a link, code). Its
+     fill is a shade away from the text, so the text gains contrast on it;
+     its border is the text at `--lw-bubble-edge`, 3:1.
+
+   Per-bubble values come from `bubbleStyle()`; without them, Auto's tokens.
+
+   NOTE: Unlayered, so these beat the tokens' own colour utilities (see the
+   reduced-motion block above). */
+.lw-own-bubble {
+  --lw-ink: var(--lw-bubble-fg, var(--accent-brand-foreground));
+  --lw-ink-dim: var(--lw-bubble-dim, var(--accent-brand-dim));
+  --lw-ink-edge: color-mix(
+    in srgb,
+    var(--lw-ink) var(--lw-bubble-edge, var(--accent-brand-edge)),
+    transparent
+  );
+  --lw-ink-shade: var(--lw-bubble-shade, var(--accent-brand-shade));
+}
+/* A link reads as one by its underline, not its hue; a link chip by its
+   fill and weight, as everywhere else. */
+.lw-own-bubble a {
+  color: inherit;
+}
+.lw-own-bubble a:not([data-bubble-ink="chip"]) {
+  text-decoration-line: underline;
+}
+.lw-own-bubble [data-bubble-ink],
+.lw-own-bubble [data-bubble-ink] :not([data-bubble-ink]) {
+  color: inherit;
+  text-decoration-color: currentColor;
+}
+/* A file type's icon paints its hue inline: only `!important` beats that. */
+.lw-own-bubble [data-bubble-ink] svg:not([data-bubble-ink]) {
+  /* biome-ignore lint/complexity/noImportantStyles: beats FileTypeIcon's inline colour (see above) */
+  color: inherit !important;
+}
+.lw-own-bubble [data-bubble-ink="dim"] {
+  color: color-mix(in srgb, currentColor var(--lw-ink-dim), transparent);
+  border-color: var(--lw-ink-edge);
+}
+.lw-own-bubble [data-bubble-ink="chip"] {
+  background-color: color-mix(in srgb, var(--lw-ink-shade) 15%, transparent);
+  border-color: var(--lw-ink-edge);
+}
+/* A favicon keeps its own colours, made for a light tab bar: a dark mark
+   on a transparent ground would vanish on a dark or saturated bubble. A
+   white tile behind it, as the browser's tab strip gives it. */
+.lw-own-bubble [data-bubble-ink] img[data-favicon] {
+  background-color: #fff;
+  padding: 1px;
+}
+/* The focus ring is the brand's, which is the Auto bubble's own fill: on
+   the bubble it is the text colour, so it shows on every one. */
+.lw-own-bubble :focus-visible {
+  --tw-ring-color: currentColor;
+  outline-color: currentColor;
+}
+.lw-own-bubble :is(a, button)[data-bubble-ink="chip"]:hover {
+  background-color: color-mix(in srgb, var(--lw-ink-shade) 25%, transparent);
+}

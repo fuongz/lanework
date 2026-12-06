@@ -4,6 +4,11 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
 import { useProjectPull, usePullChecks } from "#/stores/project-pulls";
 import { checksLabel, checksTone, stateIcon, stateLabel } from "./pull-state";
@@ -86,25 +91,35 @@ export function PullChip({ slug, number }: { slug: string; number: number }) {
   const open = useOpenPull(slug, number);
   const mark = pull ? stateIcon(pull) : null;
   return (
-    <button
-      type="button"
-      onClick={open}
-      title={`Open #${number} in Pull requests`}
-      className="bg-foreground/[0.04] hover:bg-foreground/[0.08] inline-flex max-w-[22rem] items-center gap-1 rounded-md px-1.5 align-baseline text-[0.92em] transition-colors"
-    >
-      <HugeiconsIcon
-        icon={mark?.icon ?? GitPullRequestIcon}
-        className={cn(
-          "size-3 shrink-0 self-center",
-          mark?.tone ?? "text-muted-foreground",
-        )}
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-      <span className="text-muted-foreground shrink-0 tabular-nums">
-        #{number}
-      </span>
-      {pull && <span className="min-w-0 truncate">{pull.title}</span>}
-    </button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            onClick={open}
+            data-bubble-ink="chip"
+            className="bg-foreground/[0.04] hover:bg-foreground/[0.08] inline-flex max-w-[22rem] items-center gap-1 rounded-md px-1.5 align-baseline text-[0.92em] transition-colors"
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={mark?.icon ?? GitPullRequestIcon}
+          className={cn(
+            "size-3 shrink-0 self-center",
+            mark?.tone ?? "text-muted-foreground",
+          )}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        <span
+          data-bubble-ink="dim"
+          className="text-muted-foreground shrink-0 tabular-nums"
+        >
+          #{number}
+        </span>
+        {pull && <span className="min-w-0 truncate">{pull.title}</span>}
+      </TooltipTrigger>
+      <TooltipContent>Open #{number} in Pull requests</TooltipContent>
+    </Tooltip>
   );
 }

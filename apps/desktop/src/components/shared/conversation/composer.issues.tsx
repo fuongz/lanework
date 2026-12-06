@@ -167,7 +167,7 @@ export function IssuePill({
   card,
 }: {
   slug: string;
-  card: BoardCard & { taskId: string };
+  card: Pick<BoardCard, "title"> & { taskId: string };
 }) {
   return (
     <Tooltip>
@@ -176,6 +176,7 @@ export function IssuePill({
           <Link
             to="/w/$slug/issues/$taskId"
             params={{ slug, taskId: card.taskId }}
+            data-bubble-ink="chip"
             className="bg-foreground/[0.07] hover:bg-foreground/[0.12] mx-px inline-flex items-baseline gap-1 rounded-md px-1.5 align-baseline font-mono text-[0.86em] font-medium no-underline! text-inherit! transition-colors"
           />
         }

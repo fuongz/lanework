@@ -2,7 +2,11 @@ import { Globe02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useParams } from "@tanstack/react-router";
 import { memo } from "react";
-import { isOpenableUrl, isPreviewUrl } from "#/../shared/conversation";
+import {
+  isOpenableUrl,
+  isPreviewUrl,
+  type LinkPreview,
+} from "#/../shared/conversation";
 import { parsePullUrl } from "#/../shared/git";
 import type { LinkRenderer } from "#/components/shared/common/markdown-body";
 import {
@@ -56,18 +60,25 @@ function copyLink(text: string) {
  * Anything else, such as a relative path the agent wrote, stays text with
  * its target in the tooltip.
  */
-const LinkChip = memo(function LinkChip({
+export const LinkChip = memo(function LinkChip({
   href,
   text,
   live,
+  sample,
 }: {
   href: string;
   text: string;
   live: boolean;
+  /**
+   * Its favicon and title given outright (the Appearance preview): main is
+   * never asked, as while `live`.
+   */
+  sample?: LinkPreview;
 }) {
   const web = isOpenableUrl(href);
   const previewed = isPreviewUrl(href);
-  const found = usePreview(previewed && !live ? href : null);
+  const fetched = usePreview(previewed && !live && !sample ? href : null);
+  const found = sample ?? fetched;
   // A link written as its own URL reads better as the page's title (or its
   // host, when main won't fetch it); one the author named keeps their words.
   const label =
@@ -91,17 +102,25 @@ const LinkChip = memo(function LinkChip({
                 // biome-ignore lint/a11y/useAnchorContent: the trigger's children — the icon and the label — are drawn inside this anchor.
                 <a
                   href={href}
+                  data-bubble-ink="chip"
                   rel="noreferrer noopener"
                   onClick={(event) => {
                     event.preventDefault();
                     open();
                   }}
                   // A badge: the page's mark and its host (or the link's
-                  // words), on one line within the sentence.
-                  className="bg-muted/70 border-border hover:bg-muted text-foreground mx-px inline-flex max-w-full translate-y-[-1px] items-center gap-1 rounded-md border px-1.5 align-middle text-[0.86em] leading-[1.6] no-underline transition-colors dark:bg-foreground/[0.06] dark:hover:bg-foreground/[0.1]"
+                  // words), on one line within the sentence. No border: a
+                  // fill of the text colour reads on every ground it sits on
+                  // (the page, the grey and tinted bubbles, the user's),
+                  // where the old `bg-muted` fill matched the grey bubble
+                  // and only its border showed it.
+                  className="bg-foreground/[0.07] hover:bg-foreground/[0.12] text-foreground focus-visible:ring-ring mx-px inline-flex max-w-full translate-y-[-1px] items-center gap-1 rounded-md px-1.5 align-middle text-[0.86em] leading-[1.6] font-medium no-underline transition-colors outline-none focus-visible:ring-2"
                 />
               ) : (
-                <span className="decoration-foreground/30 underline decoration-dotted underline-offset-[3px] [overflow-wrap:anywhere]" />
+                <span
+                  data-bubble-ink=""
+                  className="decoration-foreground/30 underline decoration-dotted underline-offset-[3px] [overflow-wrap:anywhere]"
+                />
               )
             }
           >
@@ -110,6 +129,7 @@ const LinkChip = memo(function LinkChip({
                 src={found.icon}
                 alt=""
                 aria-hidden="true"
+                data-favicon=""
                 className="size-3.5 shrink-0 rounded-[4px]"
               />
             ) : (

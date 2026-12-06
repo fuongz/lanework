@@ -1,12 +1,7 @@
 import {
   ArrowDown01Icon,
   ArrowRight01Icon,
-  CommandLineIcon,
-  CubeIcon,
-  Folder01Icon,
   QuoteDownIcon,
-  SlashIcon,
-  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -32,45 +27,40 @@ import {
   splitHandoffText,
   splitSummary,
 } from "#/../shared/conversation";
-import {
-  ConductorNames,
-  MessengerContext,
-} from "#/components/features/conversation/turn-view.context";
+import { MessengerContext } from "#/components/features/conversation/turn-view.context";
 import {
   LinkedText,
   MarkdownBody,
 } from "#/components/shared/common/markdown-body";
 import {
-  FileOpenerContext,
-  ImageViewerContext,
-} from "#/components/shared/common/markdown-body.context";
-import { AttachmentPreview } from "#/components/shared/conversation/composer.attachments";
-import {
   IssuePill,
   issueMentions,
 } from "#/components/shared/conversation/composer.issues";
-import { useKnown } from "#/components/shared/conversation/composer.known";
-import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { OWN_BUBBLE } from "#/lib/assistant-appearance";
-import { sentAttachment } from "#/lib/attachment-previews";
 import {
   clock,
   downloadMarkdown,
   fileNameFor,
   turnText,
 } from "#/lib/conversation-format";
-import { fileSize } from "#/lib/file-size";
-import { leadIcon } from "#/lib/orchestration-prompt";
 import { splitQuotes } from "#/lib/quote";
 import { cn } from "#/lib/utils";
 import { answerSources } from "#/lib/web-sources";
 import { useBoard } from "#/stores/board";
 import { AssistantActions, UserActions } from "./turn-view.actions";
+import {
+  AttachmentChip,
+  fileName,
+  mentionOf,
+  type Placed,
+  PlacedChip,
+  PromptToken,
+} from "./turn-view.chips";
 import { CompactionDivider } from "./turn-view.compaction";
 import { HandoffDivider } from "./turn-view.handoff";
 import { LaunchedSessionCard } from "./turn-view.launched-session";
@@ -143,120 +133,12 @@ function deltaAfterOpen(delta: string, before: string): string {
   return delta.slice(close.index + close[0].length);
 }
 
-function AttachmentChip({ attachment }: { attachment: Attachment }) {
-  return (
-    <span
-      title={attachment.path ?? attachment.name}
-      className="bg-foreground/[0.06] inline-flex max-w-60 items-center gap-1.5 rounded-md px-2 py-1 text-xs"
-    >
-      <FileTypeIcon
-        path={attachment.path ?? attachment.name}
-        className="size-3.5 shrink-0"
-      />
-      <span className="truncate">{attachment.name}</span>
-    </span>
-  );
-}
-
 /**
  * The `/command` that starts a prompt, and each `@path` or `@conductor` in
  * it, drawn as the composer drew them while it was written (FE-92, FE-93):
  * weighted, with the command's mark. The rest is linked text.
  */
 const PROMPT_TOKEN = /^\/[^\s/]+(?=\s|$)|(?<=^|\s)@(?:"(?:[^"\\]|\\.)*"|\S+)/g;
-
-/** A path's last part, its file name; the full path stays in the title. */
-function fileName(path: string): string {
-  return path.replace(/\/+$/, "").split("/").pop() || path;
-}
-
-/**
- * What an `@` mention names: the path as written, without the quotes main
- * puts around one with a space in it (`@"/a b/c.csv"`, as the CLI reads it).
- */
-function mentionOf(token: string): string {
-  const rest = token.slice(1);
-  return rest.length > 1 && rest.startsWith('"') && rest.endsWith('"')
-    ? rest.slice(1, -1).replace(/\\(.)/g, "$1")
-    : rest;
-}
-
-/** The commands the composer names rather than spells out. */
-const COMMAND_LABELS: Record<string, string> = {
-  "/orchestrate": "Orchestrate",
-};
-
-/**
- * One `/command` or `@mention` of a prompt. A command a list has named shows
- * as the composer's chip did: a skill its cube and name, in the accent.
- */
-function PromptToken({ token }: { token: string }) {
-  const conductors = useContext(ConductorNames);
-  const command = token.startsWith("/");
-  const listed = useKnown(command ? token : "");
-  const named = command ? "" : mentionOf(token);
-  const conductor = command ? undefined : conductors.get(named);
-  const path = !command && !conductor && /[./]/.test(named);
-  const skill = listed?.kind === "skill";
-  return (
-    <span
-      title={
-        command
-          ? listed?.detail
-            ? `${token}\n${listed.detail}`
-            : token
-          : `@${named}`
-      }
-      className={cn(
-        "mx-px inline-flex items-baseline gap-1 align-baseline font-medium",
-        token === "/orchestrate"
-          ? "text-tone-violet"
-          : conductor
-            ? "text-tone-teal"
-            : command && !skill
-              ? "text-muted-foreground"
-              : "text-primary",
-      )}
-    >
-      {(command || path || conductor) &&
-        (path && !/\/$/.test(named) ? (
-          <FileTypeIcon
-            path={named}
-            inherit
-            // The first line's middle, not the badge's: a long name wraps.
-            className="mt-[0.3em] size-3.5 shrink-0 self-start"
-          />
-        ) : (
-          <HugeiconsIcon
-            icon={
-              conductor
-                ? leadIcon(conductor.icon)
-                : token === "/orchestrate"
-                  ? UserGroupIcon
-                  : skill
-                    ? CubeIcon
-                    : listed?.kind === "builtin"
-                      ? CommandLineIcon
-                      : command
-                        ? SlashIcon
-                        : Folder01Icon
-            }
-            // The first line's middle, not the badge's: a long name wraps.
-            className="mt-[0.3em] size-3.5 shrink-0 self-start"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        ))}
-      {conductor
-        ? conductor.name
-        : command
-          ? (COMMAND_LABELS[token] ?? listed?.label ?? token)
-          : path
-            ? fileName(named)
-            : token}
-    </span>
-  );
-}
 
 /**
  * Where a prompt's code is: its fenced blocks (to the end when a fence never
@@ -279,15 +161,6 @@ function outsideCode(text: string, pattern: RegExp): RegExpExecArray[] {
 /** The composer's tokens of a prompt, without the ones inside its code. */
 function promptTokens(text: string): RegExpExecArray[] {
   return outsideCode(text, PROMPT_TOKEN);
-}
-
-/** An attachment drawn where the composer's chip for it was. */
-interface Placed {
-  name: string;
-  path: string | null;
-  image: boolean;
-  folder: boolean;
-  size?: number;
 }
 
 /** Where a prompt's attachments are, by the offset of each `[name]`. */
@@ -378,104 +251,6 @@ function placeAttachments(
     });
   }
   return placement;
-}
-
-/**
- * An attachment in a prompt, as the composer's chip drew it: the image's
- * thumbnail (when this app sent it) or its type's icon, its name, its size.
- *
- * A click shows an image large: the one sent from here, else the file at
- * its path. A file with a path opens in Repository › Files.
- */
-function PlacedChip({ file }: { file: Placed }) {
-  const sent = sentAttachment(file.name, file.size);
-  const size = file.size ?? sent?.size;
-  const preview = file.image ? sent?.preview : undefined;
-  const openFile = useContext(FileOpenerContext);
-  const viewImage = useContext(ImageViewerContext);
-  // On the messenger's painted bubble the accent and muted greys vanish:
-  // the chip takes the bubble's own text colour there.
-  const onBubble = useContext(MessengerContext) !== null;
-  const [showing, setShowing] = useState(false);
-  const path = file.path;
-  const click = preview
-    ? () => setShowing(true)
-    : path && file.image && viewImage
-      ? () => viewImage(path)
-      : path && !file.folder && openFile
-        ? () => openFile(path)
-        : null;
-  const className = cn(
-    "mx-px inline-flex items-baseline gap-1 align-baseline font-medium",
-    onBubble ? "text-inherit" : "text-primary",
-  );
-  const body = (
-    <>
-      {preview ? (
-        <img
-          src={preview}
-          alt=""
-          draggable={false}
-          className="ring-border mt-[0.3em] size-3.5 shrink-0 self-start rounded-[3px] object-cover ring-1"
-        />
-      ) : file.folder ? (
-        <HugeiconsIcon
-          icon={Folder01Icon}
-          className="mt-[0.3em] size-3.5 shrink-0 self-start"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      ) : (
-        <FileTypeIcon
-          path={file.name}
-          inherit
-          className="mt-[0.3em] size-3.5 shrink-0 self-start"
-        />
-      )}
-      {file.name}
-      {size !== undefined && (
-        <span
-          className={cn(
-            "text-[11px] font-normal tabular-nums",
-            onBubble ? "opacity-70" : "text-muted-foreground",
-          )}
-        >
-          {fileSize(size)}
-        </span>
-      )}
-    </>
-  );
-  if (!click)
-    return (
-      <span title={path ?? file.name} className={className}>
-        {body}
-      </span>
-    );
-  return (
-    <>
-      <button
-        type="button"
-        title={
-          file.image ? `Preview ${file.name}` : `Open ${path ?? file.name}`
-        }
-        onClick={click}
-        className={cn(
-          className,
-          "focus-visible:ring-ring/40 cursor-pointer rounded-sm text-left outline-none hover:underline focus-visible:ring-2",
-        )}
-      >
-        {body}
-      </button>
-      {preview && (
-        <AttachmentPreview
-          name={file.name}
-          src={preview}
-          open={showing}
-          onOpenChange={setShowing}
-        />
-      )}
-    </>
-  );
 }
 
 function PromptText({
@@ -645,7 +420,7 @@ export function UserBubble({
           className={cn(
             "flex min-w-0 flex-col gap-2",
             messenger
-              ? `${OWN_BUBBLE} rounded-[18px] px-3.5 py-2 [&_a]:text-inherit [&_a]:underline`
+              ? `${OWN_BUBBLE} rounded-[18px] px-3.5 py-2`
               : "bg-muted rounded-2xl px-3.5 py-2.5 dark:bg-foreground/[0.07]",
           )}
         >
@@ -661,6 +436,7 @@ export function UserBubble({
                 className="text-muted-foreground mt-[3px] size-3.5 shrink-0"
                 strokeWidth={2}
                 aria-hidden="true"
+                data-bubble-ink="dim"
               />
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {summary}
