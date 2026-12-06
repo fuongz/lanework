@@ -42,6 +42,18 @@ export interface MessagingPolicyDeps {
 const pairOf = (from: Endpoint, to: Endpoint) =>
   `${from.project}\0${from.head}\0${to.head}`;
 
+/**
+ * The key of the project's Assistant messaging a conductor (BE-17/D6): the
+ * two conductors' ids, not their conversations' heads, so the user's answer
+ * holds for that conductor's next conversation too, and a conductor with no
+ * conversation yet can be asked about before anything starts.
+ */
+export const conductorPairOf = (
+  project: string,
+  from: string,
+  to: string,
+): string => `${project}\0conductor:${from}\0conductor:${to}`;
+
 export function createMessagingPolicy(deps: MessagingPolicyDeps) {
   const now = deps.now ?? Date.now;
   let allowed: Set<string> | null = null;
@@ -66,19 +78,30 @@ export function createMessagingPolicy(deps: MessagingPolicyDeps) {
   return {
     /**
      * Let the message through, or refuse it: over the hourly limit (D4), or
-     * the user did not allow the pair (D2, asked on its first message).
+     * the user did not allow the pair (D2, asked on its first message). A
+     * `to` with no conversation yet has an empty `head` and `conversation`.
      *
      * @throws {MessagingError} With what the sender is told.
      */
-    async admit(from: Endpoint, to: Endpoint, preview: string): Promise<void> {
-      const key = pairOf(from, to);
+    async admit(
+      from: Endpoint,
+      to: Endpoint,
+      preview: string,
+      /** The pair's key instead of the heads' ({@link conductorPairOf}). */
+      pair?: string,
+    ): Promise<void> {
+      const key = pair ?? pairOf(from, to);
       const recent = (sent.get(key) ?? []).filter((at) => now() - at < HOUR_MS);
       if (recent.length >= MESSAGES_PER_HOUR)
         throw new MessagingError(
           `${MESSAGES_PER_HOUR} messages to ${to.name} in the last hour already: wait, or ask the user.`,
         );
       const pairs = load();
-      if (!pairs.has(key)) {
+      // A pair the user always allowed by its heads, before BE-17, still is.
+      const kept =
+        pairs.has(key) ||
+        (pair !== undefined && to.head !== "" && pairs.has(pairOf(from, to)));
+      if (!kept) {
         let answer = asking.get(key);
         if (!answer) {
           answer = deps.ask(from, to, preview);

@@ -285,7 +285,16 @@ export interface SessionInputs {
    * A message to another conversation (PD-06): `to` a conductor's id, or
    * `"conductor"` for a session's own conductor.
    */
-  "conversations.message": { to: string; text: string; summary?: string };
+  "conversations.message": {
+    to: string;
+    text: string;
+    summary?: string;
+    /**
+     * The project's Assistant only (BE-17): `to` names a conductor with no
+     * conversation yet, so main starts one with this message first.
+     */
+    start?: boolean;
+  };
   /**
    * When a self-paced routine runs next (FE-172): `minutes` after this
    * run ends ({@link LOOP_MINUTES_MIN}-{@link LOOP_MINUTES_MAX}). The last
@@ -576,9 +585,11 @@ export interface SessionResults {
       role?: string;
       /**
        * Where it stands: running a turn, waiting on the user for a
-       * permission or a question, or idle.
+       * permission or a question, or idle. "unopened" (BE-19): a conductor
+       * with no conversation yet, its `to` its conductor id; only
+       * `conversations.message` with `start: true` reaches it.
        */
-      status?: "idle" | "running" | "waiting";
+      status?: "idle" | "running" | "waiting" | "unopened";
     }[];
   };
   "conversations.message":
@@ -589,6 +600,13 @@ export interface SessionResults {
         status: "delivered";
         /** It reads the message once its running turn ends. */
         queued: boolean;
+        /**
+         * BE-17: the conductor had no conversation, so this started one,
+         * the message its first turn.
+         */
+        started?: true;
+        /** The conversation it went to, when it was started. */
+        conversation?: string;
       }
     | {
         to: string;
@@ -991,7 +1009,7 @@ const SCHEMAS: {
   },
   "conversations.list": { fields: [], parse: () => ({}) },
   "conversations.message": {
-    fields: ["to", "text", "summary"],
+    fields: ["to", "text", "summary", "start"],
     parse: (input) => {
       if (
         typeof input.to !== "string" ||
@@ -1000,10 +1018,14 @@ const SCHEMAS: {
         fail(
           'to must be a conductor\'s id from conversations.list, or "conductor" for your own',
         );
+      const start = flag(input.start, "start", false);
+      if (start && input.to === "conductor")
+        fail('start goes with a conductor\'s id, not "conductor"');
       return {
         to: input.to,
         text: controlText(input.text, "text", PROMPT_MAX),
         ...summaryOf(input.summary),
+        ...(start ? { start } : {}),
       };
     },
   },
@@ -1432,15 +1454,21 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             that conductor ("to":"conductor"). Each with its agent and
             whether it is busy. The project's Assistant gets every
             conductor conversation, "to" its conversation id, with its
-            conductor, role and status (idle, running, waiting).`,
+            conductor, role and status (idle, running, waiting). It also
+            gets each conductor with no conversation yet: status
+            "unopened", "to" its conductor id; message it with
+            "start":true (conversations.message) to start one.`,
   "conversations.message": `  conversations.message {"to":"<conductor id>|conductor","text":"...",
-                         "summary":"A few words"}
+                         "summary":"A few words","start":false}
             Message another conversation of this project (PD-06). The
             first message between two conversations asks the user; at most
             20 an hour to one. A busy one reads it once its turn ends. When
             both of you run on Claude it answers "send-it" with an address:
             send the text yourself with SendMessage to it (Lanework checks
-            it arrived, and delivers it otherwise).`,
+            it arrived, and delivers it otherwise). The project's Assistant
+            only: "start":true with a conductor's id starts that
+            conductor's conversation when it has none, this message its
+            first turn (at most 3 you started open at once).`,
   "loop.next": `  loop.next {"minutes":30,"reason":"A few words"}
             Self-paced routine runs only (FE-172). When the routine
             runs next: "minutes" (${LOOP_MINUTES_MIN}-${LOOP_MINUTES_MAX}) after

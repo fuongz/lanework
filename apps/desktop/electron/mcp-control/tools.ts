@@ -11,7 +11,9 @@
 //   use, none when left out (FE-227).
 // - run_list and models_list say they list those instances with their quota.
 // - thread_read takes an optional `conversation`, and conversations_list and
-//   conversation_message say what the project's Assistant reaches (FE-206).
+//   conversation_message say what the project's Assistant reaches (FE-206);
+//   conversation_message takes an optional `start`: the Assistant starts a
+//   conductor's conversation itself (BE-17).
 // - memory_append and memory_write take an optional `about: "you"`: the
 //   project's Assistant keeps its profile of the user with them (FE-218).
 //
@@ -113,9 +115,17 @@ const OVERLAY: Record<
   },
   conversations_list: {
     describe:
-      "The project's Assistant gets every conductor conversation of its project, each with its conductor, role and status (idle, running, waiting).",
+      'The project\'s Assistant gets every conductor conversation of its project, each with its conductor, role and status (idle, running, waiting). It also gets each conductor with no conversation yet, status "unopened" and to its conductor id: message it with conversation_message and start: true to start its conversation.',
   },
+  // BE-17: the project's Assistant starts a conductor's conversation itself.
   conversation_message: {
+    properties: {
+      start: {
+        type: "boolean",
+        description:
+          "The project's Assistant only: with a conductor's id as to, start that conductor's conversation when it has none, this message its first turn. At most 3 you started run at once. One that has a conversation is only messaged",
+      },
+    },
     describe:
       "The project's Assistant may name any conductor conversation by its to id, or a conductor's id for its newest one.",
   },

@@ -10,12 +10,15 @@ import {
   type ConnectorSource,
 } from "#/../shared/connectors";
 import { AGENT_LABELS } from "#/../shared/conversation";
-import {
-  isLegacyConnectors,
-  type LeadConnectors,
-  migrateLeadConnectors,
-  type TeamLead,
-} from "#/../shared/orchestration";
+import type { LeadConnectors } from "#/../shared/orchestration";
+
+// NOTE: What a conductor's prompt names lives in shared/ (BE-17/D4), so main
+// lists the same connectors when the Assistant starts a conductor.
+export {
+  allowedConnectors,
+  CONNECTORS_PROMPT_MAX,
+  enabledConnectorNames,
+} from "#/../shared/conductor-prompt";
 
 export const CONNECTOR_SOURCE_LABELS: Record<ConnectorSource, string> = {
   user: "Your config",
@@ -24,9 +27,6 @@ export const CONNECTOR_SOURCE_LABELS: Record<ConnectorSource, string> = {
   plugin: "Plugins",
   "claude-ai": "Claude.ai account",
 };
-
-/** The most names the conductor's prompt lists. */
-export const CONNECTORS_PROMPT_MAX = 30;
 
 /** How one connector stands for a conductor on `agent`. */
 export type ConnectorState =
@@ -82,47 +82,6 @@ export function connectorGroups(
       ? [{ source, label: CONNECTOR_SOURCE_LABELS[source], rows }]
       : [];
   });
-}
-
-/**
- * The names `lead` allows (FE-220). A lead still holding the pre-FE-220
- * denylist (main could not migrate it yet) reads as `inventory` minus that
- * list, the way the migration will move it, so its switches show what it
- * has on today.
- */
-export function allowedConnectors(
-  lead: Pick<TeamLead, "connectors">,
-  inventory: ConnectorInventory | null,
-): string[] {
-  const connectors = lead.connectors;
-  if (!isLegacyConnectors(connectors)) return connectors?.enabled ?? [];
-  const names = (inventory?.connectors ?? [])
-    .filter((connector) => !connector.lanework)
-    .map((connector) => connector.name);
-  return migrateLeadConnectors(connectors, names).enabled;
-}
-
-/**
- * The names a conductor on `agent` may be told it can use: every connector
- * of that agent that is not Lanework's own, allowed for it and not waiting
- * on a sign-in. Sorted and without repeats, so the line never changes
- * between two reads of the same inventory.
- */
-export function enabledConnectorNames(
-  inventory: ConnectorInventory | null,
-  agent: ConnectorAgent,
-  lead: Pick<TeamLead, "connectors">,
-): string[] {
-  if (!inventory) return [];
-  const enabled = new Set(allowedConnectors(lead, inventory));
-  const names = new Set<string>();
-  for (const connector of inventory.connectors) {
-    if (connector.lanework || connector.agent !== agent) continue;
-    if (connector.auth === "needs-auth" || !enabled.has(connector.name))
-      continue;
-    names.add(connector.name);
-  }
-  return [...names].sort().slice(0, CONNECTORS_PROMPT_MAX);
 }
 
 /** `enabled` with `name` switched on or off. */

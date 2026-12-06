@@ -110,12 +110,19 @@ async function onCall(done: ConductorCallDone): Promise<void> {
     }
     case "conversations.message": {
       const input = call.input as { text: string; summary?: string };
-      const out = result as { name: string; to: string };
+      const out = result as {
+        name: string;
+        to: string;
+        started?: true;
+        conversation?: string;
+      };
+      // BE-17/D9: a conductor the Assistant started itself says so, with
+      // the new conversation as its link.
       recordActivity(
         project,
         "delegated",
-        `Messaged ${out.name}: ${cut(input.summary || input.text, 160)}`,
-        { conversation: out.to },
+        `${out.started ? `Started ${out.name} and messaged it` : `Messaged ${out.name}`}: ${cut(input.summary || input.text, 160)}`,
+        { conversation: out.conversation ?? out.to },
       );
       return;
     }

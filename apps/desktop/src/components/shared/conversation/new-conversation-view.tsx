@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { conductorSettings } from "#/../shared/conductor-prompt";
 import {
   agentOfModel,
   allModels,
@@ -343,23 +344,4 @@ export function NewConversationPage({
       </div>
     </section>
   );
-}
-
-/**
- * The settings a conductor's conversation starts on: its own model and
- * effort when the app offers that model, and its permission; the rest as
- * last picked.
- */
-function conductorSettings(
-  last: ComposerSettings,
-  conductor: TeamLead | null,
-): ComposerSettings {
-  if (!conductor) return last;
-  const own = conductor.lead;
-  const offered = allModels().some((entry) => entry.id === own.model);
-  return {
-    ...last,
-    ...(offered ? { model: own.model, effort: own.effort ?? last.effort } : {}),
-    permission: conductor.permission ?? last.permission,
-  };
 }

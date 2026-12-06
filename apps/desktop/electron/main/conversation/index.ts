@@ -25,6 +25,12 @@ import {
   chainChannels,
 } from "../../../shared/conductor-chains";
 import {
+  conductorSettings,
+  conductorTurn,
+  DEFAULT_MAX_WORKERS,
+  enabledConnectorNames,
+} from "../../../shared/conductor-prompt";
+import {
   type PaidStartAnswer,
   type PaidStartInfo,
   paidStartChannels,
@@ -97,6 +103,7 @@ import {
   withSummary,
 } from "../../../shared/conversation";
 import {
+  canLead,
   LEAD_REF_PATTERN,
   leadConnectorRule,
   parseTeamLead,
@@ -150,13 +157,14 @@ import {
 } from "../orchestration/engine-tap";
 import {
   createConductor,
+  leadsMain,
   onTeamLeadsChanged,
   teamLeadOf,
 } from "../orchestration/leads";
 import { readInstances } from "../orchestration/quota";
 import { assistantProfileFile, conductorMemoryFile } from "../paths";
 import { setPermissionConductors } from "../permissions/gate";
-import { knownProject, terminalFolder } from "../projects";
+import { knownProject, projectFolders, terminalFolder } from "../projects";
 import { watchProjectTurns } from "../projects/move-turns";
 import { accountDir, isSlug } from "../projects/store";
 import { routineFolderOf, routineLoop, routines } from "../routines";
@@ -235,8 +243,10 @@ import {
 import {
   allowedPairsOf,
   type Consent,
+  conductorPairOf,
   createMessagingPolicy,
 } from "./messaging/policy";
+import { unopenedConductors } from "./messaging/unopened";
 import { openCodeClient } from "./opencode-client";
 import { createOpenCodeModels, openCodeModelsOfIds } from "./opencode-models";
 import {
@@ -2485,7 +2495,12 @@ export function registerConversation(
       const options = {
         type: "question" as const,
         message: `${from.name} wants to message ${to.name}`,
-        detail: `${preview.slice(0, 400)}${preview.length > 400 ? "..." : ""}\n\nThe message reaches ${to.name} as one from another conversation, and shows in both chats.`,
+        // BE-17: a conductor with no conversation yet is started by it.
+        detail: `${preview.slice(0, 400)}${preview.length > 400 ? "..." : ""}\n\n${
+          to.conversation
+            ? `The message reaches ${to.name} as one from another conversation, and shows in both chats.`
+            : `${to.name} has no conversation yet: allowing starts one on its own model, with this message as its first turn. Nothing starts if you don't allow it.`
+        }`,
         buttons: ["Allow once", "Always allow", "Don't allow"],
         defaultId: 0,
         cancelId: 2,
@@ -2561,22 +2576,210 @@ export function registerConversation(
           : (sessionTitleOf(native) ?? "A session"),
         conductor,
       },
-      reachable: out.map((entry) => ({
-        to: entry.to,
-        name: entry.name,
-        agent: entry.agent,
-        busy:
-          engines.pending(project, handoffs.now.newestOf(entry.head))
-            ?.working ?? false,
-        ...(assistant
-          ? {
-              conductor: entry.conductor,
-              role: roles.get(entry.conductor) ?? "",
-              status: statusOf(project, handoffs.now.newestOf(entry.head)),
-            }
-          : {}),
-      })),
+      reachable: [
+        ...out.map((entry) => ({
+          to: entry.to,
+          name: entry.name,
+          agent: entry.agent,
+          busy:
+            engines.pending(project, handoffs.now.newestOf(entry.head))
+              ?.working ?? false,
+          ...(assistant
+            ? {
+                conductor: entry.conductor,
+                role: roles.get(entry.conductor) ?? "",
+                status: statusOf(project, handoffs.now.newestOf(entry.head)),
+              }
+            : {}),
+        })),
+        // BE-19/D3: only the project's Assistant sees conductors that have
+        // no conversation yet; `start: true` takes their `to` as is.
+        ...(assistant && conductor
+          ? unopenedConductors(
+              (await leadsMain.list(project)).leads,
+              new Set(
+                conductorConversationsIn(project).map((c) => c.conductor),
+              ),
+              conductor,
+              (lead) => {
+                const agent = agentOfModel(lead.lead.model);
+                return canLead(agent) ? agent : "claude";
+              },
+            )
+          : []),
+      ],
     };
+  };
+  /**
+   * The conductor conversations the project's Assistant started (BE-17/D12),
+   * by project: the cap counts those whose process is alive. Kept for the
+   * app's run only, as the processes are.
+   */
+  const assistantStarts = new Map<string, Set<string>>();
+  /** Starts under way, `project\0conductor`: one at a time per conductor. */
+  const startingConductors = new Set<string>();
+  /**
+   * The first turn of `lead`'s new conversation, as the composer builds it
+   * (`conductorFirstTurn`, BE-17/D4): its rules with its live context files,
+   * its memory, the checkout, its connectors and, for an Assistant, its
+   * profile. A part main cannot read goes without, as the page's does.
+   */
+  const conductorFirstTurnIn = async (
+    project: string,
+    lead: TeamLead,
+    request: string,
+    agent: ConversationAgent,
+  ): Promise<string> => {
+    const readRoots = async () => {
+      const [primary, all] = await Promise.all([
+        terminalFolder(project),
+        projectFolders(project),
+      ]);
+      return { primary, others: all.filter((folder) => folder !== primary) };
+    };
+    const readConnectors = async () => {
+      const folder = await terminalFolder(project);
+      if (!folder) return [];
+      const { where, account } = activeClaude();
+      const inventory = await connectorInventory(folder, agent, where, account);
+      return enabledConnectorNames(inventory, agent, lead);
+    };
+    const [entries, memory, roots, connectors, profile] = await Promise.all([
+      lead.contextFiles.length
+        ? leadsMain.inspectContext(project, lead.contextFiles).catch(() => [])
+        : Promise.resolve([]),
+      conductorMemory.read(project, lead.id).catch(() => null),
+      readRoots().catch(() => ({ primary: null, others: [] as string[] })),
+      readConnectors().catch(() => [] as string[]),
+      lead.assistant
+        ? assistantProfile.read().catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    const live: TeamLead = lead.contextFiles.length
+      ? {
+          ...lead,
+          contextFiles: entries.flatMap((entry) =>
+            entry.kind === "missing"
+              ? []
+              : [entry.kind === "folder" ? `${entry.path}/` : entry.path],
+          ),
+        }
+      : lead;
+    return conductorTurn(
+      request,
+      live,
+      agent,
+      roots.primary,
+      null,
+      memory,
+      roots.others,
+      connectors,
+      null,
+      null,
+      null,
+      profile,
+    );
+  };
+  /**
+   * The project's Assistant (`assistant`, from `native`) starts conductor
+   * `input.to`'s conversation, with its message as the first turn (BE-17).
+   *
+   * In order, so a refusal starts nothing: the conductor is checked, then
+   * the cap (D12), then the user's consent for the pair (D6). The process
+   * then starts as the composer's start does, on the conductor's own model
+   * and account (D4), and shows on the rail by itself; nothing navigates
+   * (D9). Its idle limit is any conductor's (D15).
+   */
+  const startConductorFor = async (
+    project: string,
+    native: string,
+    assistant: string,
+    input: SessionInputs["conversations.message"],
+  ): Promise<SessionResults["conversations.message"]> => {
+    const lead = await teamLeadOf(project, input.to).catch(() => null);
+    if (!lead || lead.id === assistant || isAssistantLead(lead))
+      throw new MessagingError(
+        `"${input.to}" is no other conductor of this project. Call conversations.list for whom you may message, or ask the user for the conductor's id.`,
+      );
+    const busy = `${project}\0${lead.id}`;
+    if (startingConductors.has(busy))
+      throw new MessagingError(
+        `${lead.name}'s conversation is starting: message it again in a moment.`,
+      );
+    const alive = new Set(engines.alive(project));
+    const started = assistantStarts.get(project) ?? new Set<string>();
+    const open =
+      [...started].filter((id) => alive.has(handoffs.now.newestOf(id))).length +
+      [...startingConductors].filter((key) => key.startsWith(`${project}\0`))
+        .length;
+    if (open >= DEFAULT_MAX_WORKERS)
+      throw new MessagingError(
+        `${open} conductor conversations you started are open already, the most at once: message one that is already open, or ask the user.`,
+      );
+    startingConductors.add(busy);
+    try {
+      // A model Codex listed since the last read is known now, as the
+      // composer's start has it.
+      await codexModels();
+      await knowModel(lead.lead.model);
+      let settings = conductorSettings(await store.last(), lead);
+      // A conductor never runs on OpenCode: the last pick may be one.
+      if (!canLead(agentOfModel(settings.model)))
+        settings = {
+          ...settings,
+          model: DEFAULT_SETTINGS.model,
+          effort: DEFAULT_SETTINGS.effort,
+        };
+      const agent = agentOfModel(settings.model);
+      const assistantName = await conductorName(project, assistant);
+      const from = await endpointOf(project, native, assistantName);
+      const to: Endpoint = {
+        project,
+        conversation: "",
+        head: "",
+        agent,
+        name: lead.name,
+        pid: null,
+      };
+      await messagingPolicy.admit(
+        from,
+        to,
+        input.summary ? `${input.summary}\n\n${input.text}` : input.text,
+        conductorPairOf(project, assistant, lead.id),
+      );
+      // NOTE: A user turn, so the chat and the next send read its context;
+      // the first line says who wrote it, which the user did not.
+      const request = [
+        `From ${assistantName}, the project's Assistant, not the user. Answer it with conversation_message, "to":"${assistant}".`,
+        withSummary(input.summary, input.text),
+      ].join("\n\n");
+      const text = await conductorFirstTurnIn(project, lead, request, agent);
+      const { conversation } = await startNew(
+        sendRequest({
+          project,
+          conversation: randomUUID(),
+          text,
+          attachments: [],
+          settings,
+        }),
+        lead.id,
+        undefined,
+        lead.instance ?? null,
+      );
+      started.add(conversation);
+      assistantStarts.set(project, started);
+      return {
+        to: input.to,
+        name: lead.name,
+        channel: "lanework",
+        status: "delivered",
+        queued: false,
+        started: true,
+        conversation,
+      };
+    } finally {
+      startingConductors.delete(busy);
+    }
   };
   const messagingSend = async (
     project: string,
@@ -2584,12 +2787,21 @@ export function registerConversation(
     input: SessionInputs["conversations.message"],
   ): Promise<SessionResults["conversations.message"]> => {
     const { conductor, out, assistant } = await reachableFrom(project, native);
+    // BE-17/D19: only the project's Assistant starts a conductor's
+    // conversation; a conductor or a session is refused, whatever it names.
+    if (input.start && !assistant)
+      throw new MessagingError(
+        "Only the project's Assistant may start a conductor's conversation (start).",
+      );
     // FE-206: the Assistant may also name a conductor: its newest listed one.
     const target =
       out.find((entry) => entry.to === input.to) ??
       (assistant
         ? out.find((entry) => entry.conductor === input.to)
         : undefined);
+    // BE-17/D1: a conductor with no conversation, named with start.
+    if (!target && input.start && assistant && conductor)
+      return startConductorFor(project, native, conductor, input);
     if (!target)
       throw new MessagingError(
         conductor
@@ -2603,10 +2815,15 @@ export function registerConversation(
       ).then((name) => endpointOf(project, native, name)),
       endpointOf(project, handoffs.now.newestOf(target.head), target.name),
     ]);
+    // BE-17/D6: the Assistant's pair is keyed by the two conductors, so the
+    // user's answer holds for that conductor's later conversations too.
     await messagingPolicy.admit(
       from,
       to,
       input.summary ? `${input.summary}\n\n${input.text}` : input.text,
+      assistant && conductor
+        ? conductorPairOf(project, conductor, target.conductor)
+        : undefined,
     );
     const delivery = await messagingGateway.send({
       from,
