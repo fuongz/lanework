@@ -41,6 +41,7 @@ import {
   updaterChannels,
 } from "../../../shared/updater";
 import { broadcast, handle } from "../ipc";
+import { onQuit } from "../quit";
 import { quitForUpdate } from "../terminal";
 import { updaterLog } from "./log";
 import { fetchReleaseNotes } from "./release-notes";
@@ -458,7 +459,7 @@ export function registerUpdater(
   if (app.isPackaged && !isPrereleaseVersion(app.getVersion()))
     pending = prepareWhatsNew().catch(() => null);
 
-  app.on("will-quit", () => schedule(false));
+  onQuit("updater", () => schedule(false));
 
   handle(updaterChannels.get, devUrl, (args): UpdaterState => {
     noArgs(args);

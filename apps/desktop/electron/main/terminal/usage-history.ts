@@ -24,6 +24,7 @@ import {
   type UsageSample,
   windowOfMinutes,
 } from "../../../shared/usage-forecast";
+import { onQuit } from "../quit";
 import { testEnv } from "../test-seams";
 
 /** Bumped when the file's shape changes; any other version starts empty. */
@@ -110,7 +111,7 @@ function writeNow(): void {
 function scheduleWrite(): void {
   if (!quitHooked) {
     quitHooked = true;
-    app.on("will-quit", writeNow);
+    onQuit("usage-history", writeNow);
   }
   if (writeTimer) return;
   writeTimer = setTimeout(writeNow, WRITE_DELAY_MS);

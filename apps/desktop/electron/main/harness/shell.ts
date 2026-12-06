@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import {
   defaultShell,
   killGroupOnExit,
+  killShellTree,
   type ShellChoice,
   shellEnv,
 } from "../terminal/shell-env";
@@ -64,12 +65,9 @@ export function runInLoginShell(
       detached: true,
     });
     const exited = killGroupOnExit(child.pid);
+    // BE-23: the CLI too, which an interactive bash puts in its own group.
     const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // Already exited.
-      }
+      if (child.pid) killShellTree(child.pid);
     };
     const settle = (code: number | null) => {
       if (settled) return;

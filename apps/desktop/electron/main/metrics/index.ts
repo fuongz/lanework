@@ -16,6 +16,7 @@ import { getSetting, setSetting } from "../app-db/settings";
 import { handle } from "../ipc";
 import { windowLocation } from "../notifications";
 import { metricsDir } from "../paths";
+import { onQuit } from "../quit";
 import { terminalActivity } from "../terminal";
 import { appendSample, hourFile, pruneSamples, routeTemplate } from "./log";
 
@@ -160,7 +161,7 @@ function stop(): void {
 
 export function registerMetrics(devUrl?: string): void {
   if (readSettings().enabled) start();
-  app.on("will-quit", stop);
+  onQuit("metrics", stop);
 
   handle(metricsChannels.get, devUrl, (args): MetricsSettings => {
     if (args.length) throw new Error("This operation takes no arguments");

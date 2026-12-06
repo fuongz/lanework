@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { release } from "node:os";
 import { join, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { app, BrowserWindow } from "electron";
+import { BrowserWindow } from "electron";
 import {
   type DictationEvent,
   dictationChannels,
@@ -23,6 +23,7 @@ import {
   isDictationLocale,
 } from "../../../shared/dictation";
 import { broadcast, handle } from "../ipc";
+import { onQuit } from "../quit";
 
 /**
  * The helper's path, outside the asar archive.
@@ -199,7 +200,7 @@ export function registerDictation(devUrl: string | undefined): void {
       if (typeof session !== "number") throw new Error("Invalid session");
       end(session, command);
     });
-  app.on("will-quit", () => {
+  onQuit("dictation", () => {
     if (running) end(running.session, "cancel");
   });
 }

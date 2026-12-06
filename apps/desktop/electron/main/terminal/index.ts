@@ -83,6 +83,7 @@ import {
   projectFolders,
   terminalFolder,
 } from "../projects";
+import { onQuit } from "../quit";
 import {
   allCodexRollouts,
   claudeTranscriptOf,
@@ -2410,7 +2411,7 @@ export function registerTerminal(devUrl?: string): void {
       app.quit();
     });
   });
-  app.on("will-quit", () => {
+  onQuit("terminal", () => {
     // Whatever way the quit came, the tabs it kills stay on the list.
     tabKeeper?.freeze();
     pullRun?.abort();

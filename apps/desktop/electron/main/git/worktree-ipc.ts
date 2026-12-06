@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { app, shell } from "electron";
+import { shell } from "electron";
 import {
   type BranchList,
   type CoAuthorCandidate,
@@ -32,6 +32,7 @@ import {
 import { broadcast, handle as handleIpc } from "../ipc";
 import { knownProject } from "../projects";
 import { readFolders } from "../projects/store";
+import { onQuit } from "../quit";
 import type { TrustFinding } from "./repo-trust";
 import { askAgain, restrictTrust, trustState } from "./trust-gate";
 import {
@@ -299,17 +300,21 @@ function versionOf(value: unknown): FileVersion | null {
 /** Register the local-repository IPC handlers. */
 export function registerWorktree(devUrl?: string): void {
   const temporaryPreviews = new Set<string>();
-  app.once("will-quit", () => {
-    // Electron does not wait for promises from will-quit. These private
-    // directories contain only our exported image and must be removed now.
-    for (const directory of temporaryPreviews) {
-      try {
-        rmSync(directory, { recursive: true, force: true });
-      } catch {
-        /* The OS may still hold an open preview on some platforms. */
+  onQuit(
+    "worktree-previews",
+    () => {
+      // Electron does not wait for promises from will-quit. These private
+      // directories contain only our exported image and must be removed now.
+      for (const directory of temporaryPreviews) {
+        try {
+          rmSync(directory, { recursive: true, force: true });
+        } catch {
+          /* The OS may still hold an open preview on some platforms. */
+        }
       }
-    }
-  });
+    },
+    { once: true },
+  );
   handle(
     worktreeChannels.openImagePreview,
     devUrl,

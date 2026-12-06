@@ -171,6 +171,7 @@ import { setPermissionConductors } from "../permissions/gate";
 import { knownProject, projectFolders, terminalFolder } from "../projects";
 import { watchProjectTurns } from "../projects/move-turns";
 import { accountDir, isSlug } from "../projects/store";
+import { onQuit } from "../quit";
 import { routineFolderOf, routineLoop, routines } from "../routines";
 import {
   bindConductorConversation,
@@ -5260,9 +5261,7 @@ export function registerConversation(
     },
   );
 
-  // NOTE: One quit listener for the whole conversation module: main's
-  // modules already hold ten, Node's warning threshold.
-  app.on("will-quit", () => {
+  onQuit("conversation", () => {
     limits.dispose();
     engines.killAll();
   });

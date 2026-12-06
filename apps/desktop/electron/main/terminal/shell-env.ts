@@ -176,6 +176,26 @@ function groupsUnder(leaders: Set<number>): Set<number> {
 }
 
 /**
+ * Kill detached shells and every process group under them, now (BE-23).
+ *
+ * The tree is read before anything is killed: a CLI whose shell dies first
+ * is handed to launchd, and nothing would lead back to it. Nothing on
+ * Windows, where no shell is detached into a group.
+ *
+ * @param pids The shells, each leading its own group.
+ */
+export function killShellTree(...pids: number[]): void {
+  if (process.platform === "win32" || pids.length === 0) return;
+  for (const group of groupsUnder(new Set(pids))) {
+    try {
+      process.kill(-group, "SIGKILL");
+    } catch {
+      // Already exited.
+    }
+  }
+}
+
+/**
  * Kill a detached shell, and every group under it, if this process exits
  * first.
  *
@@ -191,16 +211,7 @@ export function killGroupOnExit(pid: number | undefined): () => void {
   shellGroups.add(pid);
   if (!killsOnExit) {
     killsOnExit = true;
-    process.once("exit", () => {
-      if (!shellGroups.size) return;
-      for (const group of groupsUnder(shellGroups)) {
-        try {
-          process.kill(-group, "SIGKILL");
-        } catch {
-          // Already exited.
-        }
-      }
-    });
+    process.once("exit", () => killShellTree(...shellGroups));
   }
   return () => {
     shellGroups.delete(pid);

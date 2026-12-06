@@ -32,6 +32,7 @@ import { isHarnessEnabled } from "../harness/enabled";
 import { broadcast } from "../ipc";
 import { appHomeDir } from "../paths";
 import { terminalFolder } from "../projects";
+import { onQuit } from "../quit";
 import { listenControl, type SessionsControl } from "./control-server";
 import { setEngineTap } from "./engine-tap";
 import { teamLeadOf } from "./leads";
@@ -101,7 +102,7 @@ function orchestrator(): Orchestrator {
     app.isPackaged ? "Lanework (Applications)" : "Lanework dev",
     () => instance?.takeOver(),
   );
-  app.on("will-quit", () => ownership.release());
+  onQuit("orchestration", () => ownership.release());
   const created = new Orchestrator({
     ownership,
     engines: () => sharedEngines(),

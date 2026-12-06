@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { BrowserWindow } from "electron";
 import { parseProjectAvatar } from "../../../shared/project-avatar";
 import {
   type BoardActivityPage,
@@ -29,6 +29,7 @@ import {
 } from "../../../shared/projects";
 import type { MachineRecord } from "../auth/store";
 import { broadcast, handle } from "../ipc";
+import { onQuit } from "../quit";
 import {
   archiveCard,
   attachFile,
@@ -1442,7 +1443,7 @@ export function registerProjects(devUrl?: string): void {
   });
   // FE-122: never quit holding a board's lock; a crash's lock is resumed or
   // released at the next launch (`onProjectMoved`).
-  app.on("will-quit", releaseMoveLocks);
+  onQuit("projects", releaseMoveLocks);
   handle(
     projectChannels.exportToLocal,
     devUrl,

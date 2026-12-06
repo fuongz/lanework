@@ -1,5 +1,6 @@
-import { app, Menu, Tray } from "electron";
+import { Menu, Tray } from "electron";
 import { APP_DISPLAY_NAME } from "../channel";
+import { onQuit } from "../quit";
 import { menuBarIcon } from "./icon";
 
 /** One thing that needs the person, listed above Open (FE-136/D6). */
@@ -51,8 +52,12 @@ export function installMenuBar(showWindow: () => void): void {
   tray = own;
   own.setToolTip(APP_DISPLAY_NAME);
   own.setContextMenu(buildMenu());
-  app.once("will-quit", () => {
-    own.destroy();
-    tray = null;
-  });
+  onQuit(
+    "menu-bar",
+    () => {
+      own.destroy();
+      tray = null;
+    },
+    { once: true },
+  );
 }

@@ -120,6 +120,7 @@ import {
 } from "./projects/session";
 import { readFolders } from "./projects/store";
 import { registerAppProtocol } from "./protocol";
+import { onQuit, runQuitSteps } from "./quit";
 import { registerReadiness } from "./readiness";
 import { registerFileSearch, registerRepoSearch } from "./repo-search";
 import { registerRoutines, setBuiltinRoutines, stopRoutines } from "./routines";
@@ -824,27 +825,37 @@ if (tracing) {
   app.on("quit", (_event, code) => trace(`quit ${code}`));
   process.on("exit", (code) => trace(`process exit ${code}`));
 }
+onQuit("routines", stopRoutines);
+onQuit("permissions", () => void flushPermissions());
+onQuit("control-server", () => {
+  void controlServer?.close();
+  controlServer = null;
+});
+onQuit("kit-socket", () => {
+  void kitSocket?.close();
+  kitSocket = null;
+});
+onQuit("lwk-serve", () => void shutdownLwkServe());
+onQuit("app-db", closeAppDb);
+// BE-23: the only will-quit listener. Modules register through `onQuit`,
+// and run in `QUIT_ORDER` (`quit.ts`).
 app.on("will-quit", (event) => {
   trace("will-quit");
   // BE-22: an @parcel/watcher op that settles after exit aborts the app.
+  // NOTE: Called before the steps, which close watchers (the terminal's):
+  // once it has run, a close leaves its subscription to this sweep, rather
+  // than queueing an unsubscribe the quit would then refuse to run.
   const watching = quitWatches();
+  runQuitSteps();
+  trace("will-quit steps done");
   if (watching) {
-    trace("will-quit waits for a watcher op");
+    trace("will-quit waits for the watchers");
     event.preventDefault();
     void Promise.race([
       watching,
       new Promise((resolve) => setTimeout(resolve, 1000)),
     ]).then(() => app.exit(0));
   }
-  stopRoutines();
-  void flushPermissions();
-  void controlServer?.close();
-  controlServer = null;
-  void kitSocket?.close();
-  kitSocket = null;
-  void shutdownLwkServe();
-  closeAppDb();
-  trace("will-quit handlers done");
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

@@ -8,6 +8,7 @@ import {
   defaultShell,
   exportWords,
   killGroupOnExit,
+  killShellTree,
   type ShellChoice,
   shellEnv,
 } from "./shell-env";
@@ -237,11 +238,14 @@ export function createClaudeAuthProbe(options: AgentProbeOptions = {}) {
           detached: process.platform !== "win32",
         },
       );
+      // BE-23: the CLI too, which an interactive bash puts in its own group.
       const kill = () => {
+        if (process.platform !== "win32" && child.pid) {
+          killShellTree(child.pid);
+          return;
+        }
         try {
-          if (process.platform !== "win32" && child.pid)
-            process.kill(-child.pid, "SIGKILL");
-          else child.kill("SIGKILL");
+          child.kill("SIGKILL");
         } catch {
           // Already exited.
         }
