@@ -10,6 +10,7 @@ import {
 } from "#/components/shared/board/issue-detail.checklist.utils";
 import { LabelChip } from "#/components/shared/board/label-chip";
 import { LabelPicker } from "#/components/shared/board/label-picker";
+import { useLaneStatus } from "#/components/shared/board/lane-status";
 import { Avatar } from "#/components/shared/board/people";
 import { memberOf } from "#/components/shared/board/people.utils";
 import {
@@ -36,7 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { Select, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { categoryOf, columnOf } from "#/lib/board-view";
+import { categoryOf } from "#/lib/board-view";
 import { useBoard } from "#/stores/board";
 import { presenceKind } from "#/stores/board-presence";
 import { useChecklistTicks } from "./issue-detail.checklist";
@@ -174,6 +175,7 @@ function AssigneeRow({
  */
 export function Fields({ card }: { card: BoardCard }) {
   const checklist = useChecklistTicks(card).items;
+  const status = useLaneStatus(card);
   const view = useBoard((state) => state.view);
   const update = useBoard((state) => state.update);
   const busy = useBoard((state) => state.busy);
@@ -191,27 +193,18 @@ export function Fields({ card }: { card: BoardCard }) {
     <>
       <RailGroup title="Properties">
         <Row label="Status">
-          <StatusIcon column={columnOf(view?.columns ?? [], card.columnKey)} />
-          <Select
-            value={card.columnKey}
-            onValueChange={(value) =>
-              void useBoard.getState().move(card.id, value)
-            }
-          >
+          <StatusIcon column={status.current} />
+          <Select value={card.columnKey} onValueChange={status.move}>
             <SelectTrigger
               size="sm"
               aria-label="Status"
-              disabled={writing}
+              disabled={status.disabled}
               className={RAIL}
             >
-              <SelectValue>
-                {(value: string) =>
-                  columnOf(view?.columns ?? [], value)?.name ?? value
-                }
-              </SelectValue>
+              <SelectValue>{status.nameOf}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {(view?.columns ?? []).map((column) => (
+              {status.lanes.map((column) => (
                 <SelectItem key={column.key} value={column.key}>
                   {column.name}
                 </SelectItem>

@@ -16,11 +16,18 @@ import {
   ContextMenuGroup,
   ContextMenuItem,
   ContextMenuLabel,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
 import { useBoard } from "#/stores/board";
 import { AssignAgentMenuItems, useAssignAgent } from "./assign-agent";
+import { StatusIcon } from "./glyphs";
+import { useLaneStatus } from "./lane-status";
 
 /**
  * What a right click on a card offers, on a lane card and a list row alike.
@@ -60,6 +67,10 @@ export function IssueMenu({
         <ContextMenuContent>
           <ContextMenuGroup>
             <ContextMenuLabel>{name}</ContextMenuLabel>
+            <StatusSubmenu card={card} />
+          </ContextMenuGroup>
+          <ContextMenuSeparator />
+          <ContextMenuGroup>
             <AssignAgentMenuItems assign={assign} />
           </ContextMenuGroup>
           <ContextMenuSeparator />
@@ -85,6 +96,41 @@ export function IssueMenu({
       />
       {assign.dialog}
     </>
+  );
+}
+
+/**
+ * Status: the board's lanes, the card's own ticked, as the properties rail
+ * lists them. Picking one moves the card through the same store call the
+ * rail makes, so a send-back still asks why and a refused Review or Done
+ * still opens the checklist at the missing evidence.
+ */
+function StatusSubmenu({ card }: { card: BoardCard }) {
+  const status = useLaneStatus(card);
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger disabled={status.disabled}>
+        Status
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent className="w-48">
+        <ContextMenuRadioGroup
+          value={card.columnKey}
+          onValueChange={(value: string) => status.move(value)}
+        >
+          {status.lanes.map((column) => (
+            <ContextMenuRadioItem
+              key={column.key}
+              value={column.key}
+              // A radio item stays open by default; a status pick is done.
+              closeOnClick
+            >
+              <StatusIcon column={column} />
+              {column.name}
+            </ContextMenuRadioItem>
+          ))}
+        </ContextMenuRadioGroup>
+      </ContextMenuSubContent>
+    </ContextMenuSub>
   );
 }
 

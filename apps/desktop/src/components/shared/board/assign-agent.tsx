@@ -677,6 +677,7 @@ export function AssignAgentButton({
             agents={assign.agents}
             onPick={assign.assign}
             Item={DropdownMenuItem}
+            itemClassName="text-[13px]"
           />
           <LevelItems
             level={assign.level}
@@ -783,6 +784,7 @@ function AgentItems({
   Item,
   icons = true,
   label = (agent) => agent,
+  itemClassName,
 }: {
   agents: TerminalAgent[];
   disabled?: boolean;
@@ -791,6 +793,12 @@ function AgentItems({
   /** The agent's mark before its name; a context menu is text only. */
   icons?: boolean;
   label?: (agent: string) => string;
+  /**
+   * Extra classes on each agent row. The Assign dropdown sets its 13px here;
+   * the right-click menu sets none, so its rows keep the context menu's own
+   * size, like Status and Delete beside them.
+   */
+  itemClassName?: string;
 }) {
   useInstancesWatch();
   const list = useInstances((state) => state.list);
@@ -802,7 +810,7 @@ function AgentItems({
       return [
         <Item
           key={agent}
-          className="text-[13px]"
+          className={itemClassName}
           disabled={disabled}
           onClick={() => onPick(agent)}
         >
@@ -817,7 +825,7 @@ function AgentItems({
     return instances.map((instance) => (
       <Item
         key={instance.id}
-        className="text-[13px]"
+        className={itemClassName}
         disabled={disabled}
         onClick={async () => {
           await instancesSurface()
