@@ -355,8 +355,11 @@ test("in the app: edit config.toml — a switch saves one line, broken TOML cann
     const page: Page = await app.firstWindow();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    // The stub has no projects, so the app settles on the first-run screen,
+    // which hides the switcher (a057f02); the switcher only shows until the
+    // board loads.
     await page
-      .getByRole("button", { name: /^Switch project/ })
+      .getByRole("heading", { name: "No projects yet" })
       .waitFor({ state: "visible", timeout: 15_000 });
     // The Agents page and its Open button are gone (/settings/agents now sends
     // you to Harness), and the config files are out of the nav while their
