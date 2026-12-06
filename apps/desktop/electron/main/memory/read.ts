@@ -3,6 +3,7 @@
 //
 // NOTE: Read-only, and nothing here imports Electron. Main calls it, and a
 // spec drives it under plain Node against a fake home folder.
+import { existsSync } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import {
   basename,
@@ -286,6 +287,10 @@ export async function readMemory(
  * the folder's is listening, and one change is reported then, so a write
  * Claude made in between is read by the next listing.
  *
+ * NOTE: Nor does the parent's own start. Its subscribe is async, and a
+ * folder made around then may never reach it as an event (seen under load),
+ * so the folder is looked for once the parent listens too.
+ *
  * @returns A function that stops the watch.
  */
 export function watchMemory(dir: string, onChange: () => void): () => void {
@@ -321,15 +326,26 @@ export function watchMemory(dir: string, onChange: () => void): () => void {
     return folder !== null;
   };
   // Null: no conversations in this folder either.
-  if (!follow())
-    parent = watchPath(dirname(dir), { onError: closeParent }, (events) => {
-      if (folder || !events.some((event) => event.name === basename(dir)))
-        return;
-      follow(() => {
-        closeParent();
-        changed();
-      });
+  const handOver = () => {
+    if (stopped || folder) return;
+    follow(() => {
+      closeParent();
+      changed();
     });
+  };
+  if (!follow())
+    parent = watchPath(
+      dirname(dir),
+      {
+        onError: closeParent,
+        onReady: () => {
+          if (existsSync(dir)) handOver();
+        },
+      },
+      (events) => {
+        if (events.some((event) => event.name === basename(dir))) handOver();
+      },
+    );
   return () => {
     stopped = true;
     if (timer) clearTimeout(timer);

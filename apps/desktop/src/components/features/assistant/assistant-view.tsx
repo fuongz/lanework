@@ -1,7 +1,13 @@
 import { AiChat02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Navigate, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import {
+  type NavigateOptions,
+  useMatch,
+  useNavigate,
+  useParams,
+  useRouter,
+} from "@tanstack/react-router";
+import { useLayoutEffect, useState } from "react";
 import { isAssistantLead } from "#/../shared/assistant";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
@@ -19,6 +25,27 @@ import { useProjectKey } from "#/hooks/use-project-key";
 import { ipcMessage } from "#/lib/ipc-error";
 
 const ROUTE = "/_app/w/$slug/assistant" as const;
+
+/**
+ * `<Navigate>`, unless the user has already gone somewhere else.
+ *
+ * NOTE: The redirect waits on the project's folders and leads. A link
+ * clicked meanwhile starts its own navigation while this page is still
+ * mounted, and a plain `<Navigate>` would then pull the user back to the
+ * Assistant, losing the click.
+ */
+function MoveOn(props: NavigateOptions) {
+  const router = useRouter();
+  const navigate = useNavigate();
+  const here = useMatch({ from: ROUTE, select: (match) => match.pathname });
+  // The first target is the one: each target mounts its own (`key`).
+  const [options] = useState(props);
+  useLayoutEffect(() => {
+    if (router.latestLocation.pathname !== here) return;
+    void navigate(options);
+  }, [router, navigate, here, options]);
+  return null;
+}
 
 /**
  * The project's Assistant (FE-206), at a URL that never changes: it finds
@@ -40,13 +67,16 @@ export function AssistantView() {
   const [error, setError] = useState<string | null>(null);
 
   if (roots && !hasFolder)
-    return <Navigate to="/w/$slug/issues" params={{ slug }} replace />;
+    return (
+      <MoveOn key="issues" to="/w/$slug/issues" params={{ slug }} replace />
+    );
   if (!project || !roots || !list)
     return <ConversationSkeleton label="Opening the Assistant" />;
   const assistant = list.leads.find(isAssistantLead);
   if (assistant)
     return (
-      <Navigate
+      <MoveOn
+        key={assistant.id}
         to="/w/$slug/conductors/$lead"
         params={{ slug, lead: assistant.id }}
         replace

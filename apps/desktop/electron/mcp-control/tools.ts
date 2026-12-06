@@ -78,11 +78,24 @@ const OVERLAY: Record<
     describe?: string;
   }
 > = {
+  // BE-15: with no model named, the tier picks a Claude session's model.
   sessions_start: {
     properties: {
       instance: SESSION_INSTANCE,
       specialist: SPECIALIST,
       connectors: CONNECTORS,
+      tier: {
+        type: "string",
+        enum: ["light", "standard", "heavy"],
+        description:
+          'With no model, specialist or instance, the tier picks a Claude session\'s model: "standard" (Sonnet, effort medium) when left out, "light" (Haiku, effort low) for a chore, "heavy" (Opus) only with reason',
+      },
+      reason: {
+        type: "string",
+        maxLength: 200,
+        description:
+          'Why it needs Opus or "tier": "heavy": one line, required for those',
+      },
     },
   },
   chain_start: {

@@ -126,14 +126,20 @@ function groupByNamespace(projects: Project[]): Entry[] {
 function RunningDot({ agents }: { agents: RunningAgent[] }) {
   if (agents.length === 0) return null;
   return (
-    <>
-      <span
-        aria-hidden="true"
-        className="bg-tone-emerald ring-popover absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
-      />
-      <span className="sr-only">, agents running</span>
-    </>
+    <span
+      aria-hidden="true"
+      className="bg-tone-emerald ring-popover absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
+    />
   );
+}
+
+/**
+ * What the dot says, for a screen reader. Placed after the row's name, so
+ * the name still leads: "Lanework, agents running".
+ */
+function RunningNote({ agents }: { agents: RunningAgent[] }) {
+  if (agents.length === 0) return null;
+  return <span className="sr-only">, agents running</span>;
 }
 
 /**
@@ -337,6 +343,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
           <RunningDot agents={runningIn(project)} />
         </span>
         <span className="truncate">{label}</span>
+        <RunningNote agents={runningIn(project)} />
         {/* Pinned rows lead the list; the mark says why this one is up. */}
         {pinned.has(project.slug) && (
           <HugeiconsIcon
@@ -632,6 +639,11 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                           )}
                         </span>
                         <span className="truncate">{entry.namespace}</span>
+                        {!expanded && (
+                          <RunningNote
+                            agents={entry.projects.flatMap(runningIn)}
+                          />
+                        )}
                         {!expanded && (
                           <span className="text-foreground/75 bg-foreground/[0.08] dark:bg-foreground/[0.12] ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full px-1.5 text-[10.5px] leading-none font-medium tabular-nums">
                             {entry.projects.length}
