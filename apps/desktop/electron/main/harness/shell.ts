@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import {
   defaultShell,
+  killGroupOnExit,
   type ShellChoice,
   shellEnv,
 } from "../terminal/shell-env";
@@ -40,8 +41,9 @@ const MAX_BYTES = 256 * 1024;
  *   the user's profile (see `createAgentProbe`).
  * - NOTE: stdin is `/dev/null`, so a prompt (a profile's, `npm`'s, `sudo`'s)
  *   reads nothing and moves on instead of waiting forever.
- * - The shell gets its own process group, killed whole at `timeoutMs`, so a
- *   CLI the shell started cannot outlive it.
+ * - The shell gets its own process group, killed whole at `timeoutMs`, or
+ *   when this process exits first, so a CLI the shell started cannot outlive
+ *   it.
  */
 export function runInLoginShell(
   script: string,
@@ -61,6 +63,7 @@ export function runInLoginShell(
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
+    const exited = killGroupOnExit(child.pid);
     const kill = () => {
       try {
         if (child.pid) process.kill(-child.pid, "SIGKILL");
@@ -71,6 +74,7 @@ export function runInLoginShell(
     const settle = (code: number | null) => {
       if (settled) return;
       settled = true;
+      exited();
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abort);
       resolve({ stdout, stderr, code });

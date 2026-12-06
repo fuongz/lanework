@@ -3,6 +3,7 @@
 // NOTE: No native imports (FE-80, AM-01). The main process, the harness and
 // the chat CLI need these too, and importing them from `sessions.ts` dragged
 // node-pty's addon and xterm headless into the main bundle.
+import { execFileSync } from "node:child_process";
 
 export interface ShellChoice {
   file: string;
@@ -135,4 +136,73 @@ export function exportWords(env: Record<string, string>): string {
   return Object.entries(env)
     .map(([key, value]) => `export ${key}=${quoted(value)}; `)
     .join("");
+}
+
+/** The detached shells running now, by pid: each leads its process group. */
+const shellGroups = new Set<number>();
+let killsOnExit = false;
+
+/**
+ * The process groups of `leaders` and of everything they started.
+ *
+ * NOTE: An interactive bash (`-i`, as `/bin/sh` is) has job control, and
+ * puts the command it runs in a group of its own: killing the shell's group
+ * leaves the CLI running. zsh hides this by exec'ing its last command.
+ */
+function groupsUnder(leaders: Set<number>): Set<number> {
+  const groups = new Set(leaders);
+  try {
+    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+      encoding: "utf8",
+      timeout: 2000,
+    })
+      .trim()
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/).map(Number));
+    const under = new Set(leaders);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [pid, ppid, pgid] of rows)
+        if (!under.has(pid) && under.has(ppid)) {
+          under.add(pid);
+          groups.add(pgid);
+          grew = true;
+        }
+    }
+  } catch {
+    // No `ps`: the shells' own groups still go.
+  }
+  return groups;
+}
+
+/**
+ * Kill a detached shell, and every group under it, if this process exits
+ * first.
+ *
+ * NOTE: A detached shell is stopped by its caller's timer, which dies with
+ * the app. Quitting mid-probe left the shell and the CLI it ran going on:
+ * the user's `claude` kept rewriting `.claude.json` in the config folder it
+ * was given after the app had gone (BE-22, the FE-46 spec's ENOTEMPTY).
+ *
+ * @returns Call it once the shell has exited.
+ */
+export function killGroupOnExit(pid: number | undefined): () => void {
+  if (!pid || process.platform === "win32") return () => {};
+  shellGroups.add(pid);
+  if (!killsOnExit) {
+    killsOnExit = true;
+    process.once("exit", () => {
+      if (!shellGroups.size) return;
+      for (const group of groupsUnder(shellGroups)) {
+        try {
+          process.kill(-group, "SIGKILL");
+        } catch {
+          // Already exited.
+        }
+      }
+    });
+  }
+  return () => {
+    shellGroups.delete(pid);
+  };
 }

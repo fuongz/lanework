@@ -29,6 +29,7 @@ import {
   sep,
 } from "node:path";
 import { loadWatcher, type WatcherModule } from "./native";
+import { trace } from "./startup-trace";
 
 export interface WatchEvent {
   type: "create" | "update" | "delete";
@@ -193,11 +194,60 @@ function fsWatch(
  * starts a fresh one.
  */
 let parcelQueue: Promise<unknown> = Promise.resolve();
+/** The op running now, settled either way; null when none is. */
+let running: Promise<void> | null = null;
+let quitting = false;
+/** The unsubscribes of the subscriptions still up, swept at quit. */
+const live = new Set<() => Promise<void>>();
 
 function inOrder<T>(op: () => Promise<T>): Promise<T> {
-  const run = parcelQueue.then(op, op);
+  const start = (): Promise<T> => {
+    // See `quitWatches`.
+    if (quitting) return Promise.reject(new Error("The app is quitting"));
+    const work = op();
+    const settled: Promise<void> = work.then(
+      () => {
+        if (running === settled) running = null;
+      },
+      () => {
+        if (running === settled) running = null;
+      },
+    );
+    running = settled;
+    return work;
+  };
+  const run = parcelQueue.then(start, start);
   parcelQueue = run.catch(() => undefined);
   return run;
+}
+
+/**
+ * Ends every @parcel/watcher subscription before the process exits (BE-22):
+ * no op starts in the queue after it; the one running settles, then each
+ * subscription still up is unsubscribed, one at a time.
+ *
+ * NOTE: parcel calls into JS from its own threads: an op's promise, and a
+ * subscription's events. One that lands once exit has begun throws into a
+ * dying environment, and N-API aborts the process (`napi_throw`, SIGABRT):
+ * the closes made at quit queued unsubscribes that ran after exit, and a
+ * subscription left up took an event during teardown.
+ *
+ * @returns What to wait for before exiting (it never rejects), or null when
+ *   nothing is running or subscribed.
+ */
+export function quitWatches(): Promise<void> | null {
+  quitting = true;
+  if (!running && live.size === 0) return null;
+  return (async () => {
+    // The queue's tail settles after the subscribed handler of its last op
+    // ran, so a subscription just made is in `live` by then.
+    await parcelQueue;
+    await null;
+    for (const unsubscribe of [...live]) {
+      live.delete(unsubscribe);
+      await unsubscribe().catch(() => undefined);
+    }
+  })();
 }
 
 /**
@@ -232,11 +282,17 @@ function parcelWatch(
   const close = () => {
     if (closed) return;
     closed = true;
+    trace(`watch close ${path} subscribed=${unsubscribe !== null}`);
     fallback?.close();
-    if (unsubscribe) void inOrder(unsubscribe).catch(() => undefined);
+    // At quit, `quitWatches` sweeps it instead.
+    if (unsubscribe && !quitting) {
+      live.delete(unsubscribe);
+      void inOrder(unsubscribe).catch(() => undefined);
+    }
   };
-  inOrder(() =>
-    parcel.subscribe(
+  inOrder(() => {
+    trace(`watch subscribe ${path}`);
+    return parcel.subscribe(
       path,
       (error, events) => {
         if (closed) return;
@@ -261,15 +317,30 @@ function parcelWatch(
         if (out.length > 0) deliver(out);
       },
       options.ignore?.length ? { ignore: options.ignore } : undefined,
-    ),
-  ).then(
+    );
+  }).then(
     (subscription) => {
-      unsubscribe = () => subscription.unsubscribe();
-      if (closed) void inOrder(unsubscribe).catch(() => undefined);
-      else options.onReady?.();
+      trace(`watch subscribed ${path} closed=${closed}`);
+      unsubscribe = () => {
+        trace(`watch unsubscribe ${path}`);
+        return subscription.unsubscribe().then(
+          () => trace(`watch unsubscribed ${path}`),
+          (error: unknown) => {
+            trace(`watch unsubscribe failed ${path}: ${String(error)}`);
+            throw error;
+          },
+        );
+      };
+      if (quitting) live.add(unsubscribe);
+      else if (closed) void inOrder(unsubscribe).catch(() => undefined);
+      else {
+        live.add(unsubscribe);
+        options.onReady?.();
+      }
     },
     (error: unknown) => {
-      if (closed) return;
+      trace(`watch subscribe failed ${path}: ${String(error)}`);
+      if (closed || quitting) return;
       try {
         fallback = fsWatch(
           path,

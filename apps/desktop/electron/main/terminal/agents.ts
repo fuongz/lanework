@@ -7,6 +7,7 @@ import { TERMINAL_AGENTS, type TerminalAgent } from "../../../shared/terminal";
 import {
   defaultShell,
   exportWords,
+  killGroupOnExit,
   type ShellChoice,
   shellEnv,
 } from "./shell-env";
@@ -245,9 +246,11 @@ export function createClaudeAuthProbe(options: AgentProbeOptions = {}) {
           // Already exited.
         }
       };
+      const exited = killGroupOnExit(child.pid);
       const settle = () => {
         if (settled) return;
         settled = true;
+        exited();
         clearTimeout(timer);
         try {
           resolve(

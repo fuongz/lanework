@@ -124,6 +124,7 @@ import { registerReadiness } from "./readiness";
 import { registerFileSearch, registerRepoSearch } from "./repo-search";
 import { registerRoutines, setBuiltinRoutines, stopRoutines } from "./routines";
 import { appOrigin, isTrustedUrl } from "./security";
+import { trace, tracing } from "./startup-trace";
 import { registerStorage } from "./storage";
 import { registerStructuralSearch } from "./structural-search";
 import {
@@ -139,6 +140,7 @@ import { testEnv } from "./test-seams";
 import { registerSessionSearch } from "./transcripts/search";
 import { registerUpdater } from "./updater";
 import { countActiveRuns } from "./updater/live-work";
+import { quitWatches } from "./watch";
 
 // ─── Orchestration and Jev (FE-87) ─────────────────────────────────────────
 //
@@ -430,6 +432,7 @@ async function linkedRootsFor(cwd: string): Promise<string[]> {
   return [];
 }
 
+trace("main body");
 // The release, or "Lanework (Preview)" with its own userData and app home:
 // first, before anything reads either (`channel.ts`).
 applyChannel();
@@ -467,6 +470,7 @@ if (devUrl && new URL(devUrl).origin !== "http://127.0.0.1:5175")
 // FE-107, and in one flat folder until FE-108.
 moveLegacyProjectsDir();
 migrateProjectsLayout();
+trace("migrations done; waiting for whenReady");
 /**
  * INF-05 (SR-07/SW-04): the production CSP (`protocol.ts`) on the Vite dev
  * origin too, so dev renders the same hostile content (PR bodies,
@@ -575,6 +579,23 @@ function createWindow() {
   window.webContents.on("will-redirect", (event, url) => {
     if (!isTrustedUrl(url, devUrl)) event.preventDefault();
   });
+  if (tracing) {
+    trace(`window created id=${window.id}`);
+    const contents = window.webContents;
+    contents.on("did-start-loading", () => trace("did-start-loading"));
+    contents.on("dom-ready", () => trace("dom-ready"));
+    contents.on("did-finish-load", () => trace("did-finish-load"));
+    contents.on("did-fail-load", (_event, code, description, url) =>
+      trace(`did-fail-load ${code} ${description} ${url}`),
+    );
+    contents.on("render-process-gone", (_event, details) =>
+      trace(`render-process-gone ${details.reason} ${details.exitCode}`),
+    );
+    contents.on("unresponsive", () => trace("renderer unresponsive"));
+    window.once("ready-to-show", () => trace("ready-to-show"));
+    window.once("show", () => trace("window show"));
+    window.once("closed", () => trace("window closed"));
+  }
   window.once("ready-to-show", () => window.show());
   window.loadURL(devUrl ?? `${appOrigin}/`).catch((error: unknown) => {
     console.error("Unable to load renderer", error);
@@ -584,6 +605,7 @@ function createWindow() {
 app
   .whenReady()
   .then(() => {
+    trace("whenReady");
     // Everything is refused except writing text to the clipboard and listing
     // the installed fonts.
     //
@@ -777,17 +799,43 @@ app
     });
     startPullWatcher(readLinkedOpenPulls);
     installMenu();
+    trace("createWindow");
     createWindow();
     installMenuBar(() => void showWindow());
+    trace("whenReady handler done");
     app.on("activate", () => {
       if (!BrowserWindow.getAllWindows().length) createWindow();
     });
   })
   .catch((error: unknown) => {
+    trace(`whenReady failed: ${String(error)}`);
     console.error(error);
     app.quit();
   });
-app.on("will-quit", () => {
+if (tracing) {
+  // Ticks while main's loop is free, until the first window shows: a gap
+  // says main was blocked, steady ticks with no `window show` say it was not.
+  const tick = setInterval(() => trace("tick"), 1000);
+  tick.unref();
+  app.once("browser-window-created", (_event, window) =>
+    window.once("show", () => clearInterval(tick)),
+  );
+  app.on("before-quit", () => trace("before-quit"));
+  app.on("quit", (_event, code) => trace(`quit ${code}`));
+  process.on("exit", (code) => trace(`process exit ${code}`));
+}
+app.on("will-quit", (event) => {
+  trace("will-quit");
+  // BE-22: an @parcel/watcher op that settles after exit aborts the app.
+  const watching = quitWatches();
+  if (watching) {
+    trace("will-quit waits for a watcher op");
+    event.preventDefault();
+    void Promise.race([
+      watching,
+      new Promise((resolve) => setTimeout(resolve, 1000)),
+    ]).then(() => app.exit(0));
+  }
   stopRoutines();
   void flushPermissions();
   void controlServer?.close();
@@ -796,6 +844,7 @@ app.on("will-quit", () => {
   kitSocket = null;
   void shutdownLwkServe();
   closeAppDb();
+  trace("will-quit handlers done");
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
