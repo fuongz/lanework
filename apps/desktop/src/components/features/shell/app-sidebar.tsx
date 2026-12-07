@@ -1,4 +1,5 @@
 import {
+  ChartHistogramIcon,
   Folder02Icon,
   GitCommitIcon,
   InboxIcon,
@@ -579,6 +580,22 @@ export function AppSidebar({
                 <span className="min-w-0 truncate">Routines</span>
               </Link>
             </RefreshMenu>
+            {/* This project's tokens, quota and lines of code per day
+                (PD-13); every project's are Settings → Reports. */}
+            <Link
+              to="/w/$slug/reports"
+              params={{ slug }}
+              className={ROW}
+              activeProps={ACTIVE}
+            >
+              <HugeiconsIcon
+                icon={ChartHistogramIcon}
+                className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 truncate">Reports</span>
+            </Link>
           </nav>
         )}
         {/* Conductors (FE-95/D2): under Project, above Pinned and

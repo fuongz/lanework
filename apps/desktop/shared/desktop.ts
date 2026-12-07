@@ -24,6 +24,7 @@ import type {
 import type { DesktopPermissionsApi } from "./permissions";
 import type { DesktopProjectsApi } from "./projects";
 import type { DesktopReadinessApi } from "./readiness";
+import type { DesktopReportsApi } from "./reports";
 import type { DesktopRoutinesApi } from "./routines";
 import type { DesktopStorageApi } from "./storage";
 import type { DesktopTerminalApi } from "./terminal";
@@ -155,6 +156,7 @@ export interface DesktopApi {
   /** Settings → Storage: the app folder's size, and clearing its cache. */
   storage: DesktopStorageApi;
   /** Agent runs on a schedule, and their history (FE-99). */
+  reports: DesktopReportsApi;
   routines: DesktopRoutinesApi;
   /** A project's autonomy dial for agents handed a card (PD-08). */
   autonomy: DesktopAutonomyApi;

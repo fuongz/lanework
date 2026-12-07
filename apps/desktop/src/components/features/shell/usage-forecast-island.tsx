@@ -10,9 +10,7 @@ import type {
 } from "#/components/features/shell/usage-forecast-island.utils";
 import {
   dismissForecast,
-  HOUR,
   isForecastQuiet,
-  MINUTE,
   NO_QUIET,
   readForecastQuiet,
   settleForecastQuiet,
@@ -22,9 +20,16 @@ import {
 import { accountName } from "#/components/shared/accounts/instance-picker.utils";
 import { HarnessIcon } from "#/components/shared/agents/harness-island";
 import { Button } from "#/components/ui/button";
+import { useForecastTargets, useUsageHistory } from "#/hooks/use-usage-history";
+import {
+  FORECAST_WINDOW_NAMES,
+  formatRate,
+  formatTime,
+  headline,
+  shortfallText,
+  whose,
+} from "#/lib/usage-forecast-text";
 import { cn } from "#/lib/utils";
-import { desktopSurface, findDesktopSurface } from "#/server/desktop";
-import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { useHarnessInstances, useInstances } from "#/stores/instances";
 import {
   announceIsland,
@@ -41,35 +46,18 @@ import {
   type HarnessInstance,
 } from "../../../../shared/accounts";
 import {
-  FORECAST_AGENTS,
   FORECAST_WINDOWS,
   type ForecastAgent,
-  type ForecastRateKind,
   type ForecastWindow,
   forecastOf,
   type HeldForecast,
   historyKey,
   holdForecast,
   type UsageForecast,
-  type UsageHistory,
 } from "../../../../shared/usage-forecast";
-
-const DAY = 24 * HOUR;
-
-/** How often the samples are read again; a local read, no network. */
-const REFRESH_MS = MINUTE;
 
 /** Where Dismiss and Snooze are kept, so a reload does not nag again. */
 export const FORECAST_QUIET_STORAGE_KEY = "lanework.usage-forecast.quiet";
-
-const NAMES: Record<ForecastAgent, string> = {
-  claude: "Claude",
-  codex: "Codex",
-};
-const WINDOW_NAMES: Record<ForecastWindow, string> = {
-  "five-hour": "5-hour",
-  weekly: "weekly",
-};
 
 function loadQuiet(): ForecastQuiet {
   try {
@@ -85,121 +73,6 @@ function saveQuiet(quiet: ForecastQuiet): void {
   } catch {
     // A full or blocked storage only means the island may ask again.
   }
-}
-
-/** Whose quota: "Claude", or "Claude (Personal)" for another account. */
-function whose(agent: ForecastAgent, account: HarnessInstance | null): string {
-  return account && !account.isDefault
-    ? `${NAMES[agent]} (${account.label})`
-    : NAMES[agent];
-}
-
-/**
- * A clock time in the user's locale: the time alone today, with the day and
- * the date on any other day ("Thu, Dec 10, 12:35 PM" in en-US).
- */
-function formatTime(at: number, now: number): string {
-  const date = new Date(at);
-  const today = new Date(now).toDateString() === date.toDateString();
-  return new Intl.DateTimeFormat(undefined, {
-    ...(today ? {} : { weekday: "short", month: "short", day: "numeric" }),
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
-}
-
-/** `count` and its unit, singular for one: "1 hour", "35 hours". */
-function plural(count: number, unit: string): string {
-  return `${count} ${count === 1 ? unit : `${unit}s`}`;
-}
-
-/** A rough length: "about 3 hours", "about 40 minutes", "about 2 days". */
-function formatSpan(ms: number): string {
-  if (ms >= 2 * DAY) return `about ${plural(Math.round(ms / DAY), "day")}`;
-  if (ms >= HOUR) return `about ${plural(Math.round(ms / HOUR), "hour")}`;
-  return `about ${plural(Math.max(1, Math.round(ms / MINUTE)), "minute")}`;
-}
-
-/** Which pace the forecast went by, as the Pace row names it. */
-function rateLabel(kind: ForecastRateKind, window: ForecastWindow): string {
-  if (kind === "recent") return "recent";
-  return window === "weekly" ? "week average" : "window average";
-}
-
-/** The Pace row: "0.7% an hour, week average", "22% an hour, recent". */
-function formatRate(
-  percentPerHour: number,
-  kind: ForecastRateKind,
-  window: ForecastWindow,
-): string {
-  const rounded =
-    percentPerHour >= 10
-      ? Math.round(percentPerHour)
-      : Math.round(percentPerHour * 10) / 10;
-  return `${rounded}% an hour, ${rateLabel(kind, window)}`;
-}
-
-/** The pill's one line, and the sentence the island says. */
-function headline(
-  agent: ForecastAgent,
-  account: HarnessInstance | null,
-  window: ForecastWindow,
-  forecast: UsageForecast,
-  now: number,
-): string {
-  const quota = `${whose(agent, account)} ${WINDOW_NAMES[window]} quota`;
-  return forecast.exhaustAt <= now
-    ? `${quota} has run out`
-    : `${quota} may run out around ${formatTime(forecast.exhaustAt, now)}`;
-}
-
-/**
- * Reads the usage samples on mount, every minute and when the window gets
- * focus, and the time they were read at.
- */
-function useUsageHistory(enabled: boolean): {
-  history: UsageHistory | null;
-  now: number;
-} {
-  const [state, setState] = useState<{
-    history: UsageHistory | null;
-    now: number;
-  }>(() => ({ history: null, now: Date.now() }));
-  useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    const load = () => {
-      // FE-197: every other signed-in account is read on the same beat;
-      // main records each reading, so its pace builds up as the default's.
-      const { list, readQuota } = useInstances.getState();
-      for (const entry of list?.instances ?? [])
-        if (!entry.isDefault) void readQuota(entry.id);
-      let read: Promise<UsageHistory>;
-      try {
-        read = desktopSurface("terminal").usageHistory();
-      } catch {
-        return;
-      }
-      read
-        .then((history) => {
-          if (alive) setState({ history, now: Date.now() });
-        })
-        .catch(() => {});
-    };
-    load();
-    const timer = window.setInterval(load, REFRESH_MS);
-    window.addEventListener("focus", load);
-    // An instance was added, removed or signed in again: read at once
-    // rather than at the next minute.
-    const off = findDesktopSurface("harness")?.instances?.onChanged(load);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", load);
-      off?.();
-    };
-  }, [enabled]);
-  return state;
 }
 
 /**
@@ -251,21 +124,9 @@ export function UsageForecastIsland() {
   // render of the same reading lands on the same value.
   const held = useRef<Partial<Record<ForecastKey, HeldForecast | null>>>({});
   const forecasts: Partial<Record<ForecastKey, UsageForecast | null>> = {};
-  const list = useInstances((state) => state.list);
-  // Each agent's default (null: before the list is read, or with no other
-  // account), then every other account of it.
-  // FE-202: a harness turned off gets no forecast.
-  const enabled = useEnabledHarnesses();
-  const targets = FORECAST_AGENTS.filter((agent) => enabled[agent]).flatMap(
-    (agent) => {
-      const accounts = (list?.instances ?? []).filter(
-        (entry) => entry.harness === agent,
-      );
-      return accounts.length > 1
-        ? accounts.map((account) => ({ agent, account }))
-        : [{ agent, account: null as HarnessInstance | null }];
-    },
-  );
+  // Each agent's default, else every account of it; none for a harness
+  // turned off (FE-202).
+  const targets = useForecastTargets();
   for (const { agent, account } of targets)
     for (const window of FORECAST_WINDOWS) {
       const key = historyKey(agent, window, account?.id);
@@ -382,14 +243,11 @@ function ForecastContent({
           id,
           priority: ISLAND_PRIORITY.usageForecast,
           tone: "warning",
-          label: `${whose(agent, account)} ${WINDOW_NAMES[window]} usage forecast`,
+          label: `${whose(agent, account)} ${FORECAST_WINDOW_NAMES[window]} usage forecast`,
           swapKey: `${id}:${forecast.exhaustAt <= now ? "out" : "ahead"}`,
           history: {
             title: headline(agent, account, window, forecast, now),
-            description:
-              forecast.exhaustAt <= now
-                ? `It resets in ${formatSpan(forecast.shortByMs)}.`
-                : `That is ${formatSpan(forecast.shortByMs)} before it resets.`,
+            description: shortfallText(forecast, now),
             route: "/settings/usage",
             projectSlug: null,
           },
@@ -472,7 +330,6 @@ function Panel({
   onDismiss: () => void;
   onSnooze: () => void;
 }) {
-  const out = forecast.exhaustAt <= now;
   const title = headline(agent, account, window, forecast, now);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening, not on each new reading.
   useEffect(() => {
@@ -480,7 +337,7 @@ function Panel({
   }, []);
   return (
     <section
-      aria-label={`${whose(agent, account)} ${WINDOW_NAMES[window]} usage forecast`}
+      aria-label={`${whose(agent, account)} ${FORECAST_WINDOW_NAMES[window]} usage forecast`}
       className="flex w-[min(380px,calc(100vw-32px))] flex-col gap-3 p-4 pt-3.5"
     >
       <header className="flex items-start gap-2.5">
@@ -488,9 +345,7 @@ function Panel({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 className="text-[13px] font-semibold tracking-tight">{title}</h2>
           <p className="text-[12px] text-white/60">
-            {out
-              ? `It resets in ${formatSpan(forecast.shortByMs)}.`
-              : `That is ${formatSpan(forecast.shortByMs)} before it resets.`}
+            {shortfallText(forecast, now)}
             {/* With more than one, say whose. */}
             {others.length > 0 &&
               ` This is the ${account && !account.isDefault ? account.label : "Default"} account's quota.`}

@@ -271,6 +271,116 @@ function windowEnabled(
 }
 
 /**
+ * Where a window stands at `now`, whatever the island would say about it: how
+ * much is used, when it resets, and the pace a forecast goes by.
+ *
+ * {@link forecastOf} is this plus the island's gates (the window's switch,
+ * {@link QUIET}'s floor on use, the margin). The Reports page (PD-13) shows
+ * it as is, so a window the island stays silent about still says whether it
+ * lasts until its reset.
+ */
+export interface UsageOutlook {
+  usedPercent: number;
+  resetsAt: number;
+  /**
+   * The pace and what it leads to; null while the window is too young or has
+   * too few readings in the lookback to measure one ({@link QUIET}).
+   */
+  pace: {
+    /** The slower of the recent and the average pace: the later run-out. */
+    ratePercentPerHour: number;
+    rateKind: ForecastRateKind;
+    /** When the window runs out at that pace; null when it never does. */
+    exhaustAt: number | null;
+    /**
+     * `resetsAt - exhaustAt`: how long it would be out before the reset.
+     * Zero or less means it lasts until the reset; null with `exhaustAt`.
+     */
+    shortByMs: number | null;
+  } | null;
+}
+
+/**
+ * A window's {@link UsageOutlook}, from its samples.
+ *
+ * @param samples The window's samples, oldest first, as {@link appendSample}
+ * keeps them.
+ * @returns `null` with no reading, or none that says when the window resets,
+ * or once that reset has passed.
+ */
+export function outlookOf(
+  samples: UsageSample[],
+  window: ForecastWindow,
+  now: number,
+): UsageOutlook | null {
+  const latest = samples.at(-1);
+  if (!latest || latest.resetsAt === null || latest.resetsAt <= now)
+    return null;
+  const resetsAt = latest.resetsAt;
+  const usedPercent = latest.usedPercent;
+
+  const startedAt = resetsAt - WINDOW_MINUTES[window] * MINUTE;
+  const elapsed = now - startedAt;
+  const since = Math.max(now - LOOKBACK_MS[window], startedAt);
+  const recent = samples.filter(
+    (sample) => sample.at >= since && sample.at <= now,
+  );
+  if (
+    elapsed < QUIET.minElapsedMinutes * MINUTE ||
+    recent.length < QUIET.minSamples
+  )
+    return { usedPercent, resetsAt, pace: null };
+  const first = recent[0];
+  const last = recent[recent.length - 1];
+  const span = last.at - first.at;
+  const recentRate =
+    span > 0 ? ((last.usedPercent - first.usedPercent) / span) * HOUR : 0;
+  const averageRate = (usedPercent / elapsed) * HOUR;
+
+  if (usedPercent >= 100) {
+    const rateKind: ForecastRateKind = recentRate > 0 ? "recent" : "average";
+    return {
+      usedPercent,
+      resetsAt,
+      pace: {
+        ratePercentPerHour: rateKind === "recent" ? recentRate : averageRate,
+        rateKind,
+        exhaustAt: now,
+        shortByMs: resetsAt - now,
+      },
+    };
+  }
+  if (recentRate <= 0)
+    return {
+      usedPercent,
+      resetsAt,
+      pace: {
+        ratePercentPerHour: 0,
+        rateKind: "recent",
+        exhaustAt: null,
+        shortByMs: null,
+      },
+    };
+  const left = 100 - usedPercent;
+  const byRecent = now + (left / recentRate) * HOUR;
+  const byAverage = now + (left / averageRate) * HOUR;
+  const rateKind: ForecastRateKind =
+    byAverage > byRecent ? "average" : "recent";
+  const exhaustAt = Math.max(byRecent, byAverage);
+  const finite = Number.isFinite(exhaustAt);
+  return {
+    usedPercent,
+    resetsAt,
+    pace: {
+      ratePercentPerHour: rateKind === "recent" ? recentRate : averageRate,
+      rateKind,
+      exhaustAt: finite ? exhaustAt : null,
+      shortByMs: finite ? resetsAt - exhaustAt : null,
+    },
+  };
+}
+
+/**
  * Forecasts whether a window runs out before it resets (FE-181/D4).
  *
  * Both the recent pace (over the lookback) and the average pace (since the
@@ -290,52 +400,18 @@ export function forecastOf(
   settings: UsageForecastSettings,
 ): UsageForecast | null {
   if (!windowEnabled(window, settings)) return null;
-  const latest = samples.at(-1);
-  if (!latest || latest.resetsAt === null || latest.resetsAt <= now)
-    return null;
-  const resetsAt = latest.resetsAt;
-  const usedPercent = latest.usedPercent;
-  if (usedPercent < QUIET.minUsedPercent) return null;
-
-  const startedAt = resetsAt - WINDOW_MINUTES[window] * MINUTE;
-  const elapsed = now - startedAt;
-  if (elapsed < QUIET.minElapsedMinutes * MINUTE) return null;
-
-  const since = Math.max(now - LOOKBACK_MS[window], startedAt);
-  const recent = samples.filter(
-    (sample) => sample.at >= since && sample.at <= now,
-  );
-  if (recent.length < QUIET.minSamples) return null;
-  const first = recent[0];
-  const last = recent[recent.length - 1];
-  const span = last.at - first.at;
-  const recentRate =
-    span > 0 ? ((last.usedPercent - first.usedPercent) / span) * HOUR : 0;
-  const averageRate = (usedPercent / elapsed) * HOUR;
-
-  let exhaustAt: number;
-  let rateKind: ForecastRateKind;
-  if (usedPercent >= 100) {
-    exhaustAt = now;
-    rateKind = recentRate > 0 ? "recent" : "average";
-  } else {
-    if (recentRate <= 0) return null;
-    const left = 100 - usedPercent;
-    const byRecent = now + (left / recentRate) * HOUR;
-    const byAverage = now + (left / averageRate) * HOUR;
-    exhaustAt = Math.max(byRecent, byAverage);
-    rateKind = byAverage > byRecent ? "average" : "recent";
-  }
-
-  const shortByMs = resetsAt - exhaustAt;
-  if (shortByMs < settings.marginMinutes * MINUTE) return null;
+  const outlook = outlookOf(samples, window, now);
+  if (!outlook || outlook.usedPercent < QUIET.minUsedPercent) return null;
+  const { pace } = outlook;
+  if (!pace || pace.exhaustAt === null || pace.shortByMs === null) return null;
+  if (pace.shortByMs < settings.marginMinutes * MINUTE) return null;
   return {
-    usedPercent,
-    ratePercentPerHour: rateKind === "recent" ? recentRate : averageRate,
-    rateKind,
-    exhaustAt,
-    resetsAt,
-    shortByMs,
+    usedPercent: outlook.usedPercent,
+    ratePercentPerHour: pace.ratePercentPerHour,
+    rateKind: pace.rateKind,
+    exhaustAt: pace.exhaustAt,
+    resetsAt: outlook.resetsAt,
+    shortByMs: pace.shortByMs,
   };
 }
 

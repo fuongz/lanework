@@ -2,6 +2,7 @@ import {
   Analytics01Icon,
   Archive02Icon,
   BatteryEcoChargingIcon,
+  ChartHistogramIcon,
   CommandLineIcon,
   DashboardSpeed02Icon,
   DashboardSquare02Icon,
@@ -93,6 +94,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         icon: Analytics01Icon,
         keywords:
           "usage quota limit forecast warning island five hour weekly reset margin",
+      },
+      {
+        to: "/settings/reports",
+        label: "Reports",
+        icon: ChartHistogramIcon,
+        keywords:
+          "reports report tokens input output cached cost model quota run out forecast pace lines of code loc commits agents per day week month all projects outside lanework csv export",
       },
       {
         to: "/settings/storage",

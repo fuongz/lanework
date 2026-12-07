@@ -13,8 +13,8 @@ import { trace } from "./startup-trace";
  * Every quit step, in the order it runs.
  *
  * 1. What the user sees: the menu bar icon.
- * 2. What would start new work: timers, the update schedule, routines, a
- *    dictation.
+ * 2. What would start new work: timers, the update schedule, routines, the
+ *    reports scan, a dictation.
  * 3. Live work: terminals, agent engines, run ownership, board move locks.
  * 4. What is left to save: usage history, pending permissions.
  * 5. What serves other processes: the control server, the kit socket, lwk.
@@ -26,6 +26,7 @@ export const QUIT_ORDER = [
   "metrics",
   "updater",
   "routines",
+  "reports",
   "dictation",
   "terminal",
   "conversation",

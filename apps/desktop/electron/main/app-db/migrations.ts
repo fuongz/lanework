@@ -74,6 +74,49 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX assistant_days_project ON assistant_days(project, at);
   `,
+  // 4: Reports' daily rollup (PD-13; `reports/rollup/`). `report_day` is
+  // the tokens one model used on one local day in one project ('' project =
+  // outside Lanework, '' model = unknown, '' instance = the default
+  // account); `report_quota_day` the highest and last reading of one rate
+  // window that day; `report_source` where each transcript was read up to,
+  // with the scanner's own JSON in `state`, so a scan resumes and a file
+  // read again replaces its earlier part. Lines of code are not cached:
+  // they are read live from git. Times are epoch milliseconds.
+  `
+  CREATE TABLE report_day (
+    day       TEXT NOT NULL,
+    project   TEXT NOT NULL DEFAULT '',
+    agent     TEXT NOT NULL,
+    model     TEXT NOT NULL DEFAULT '',
+    instance  TEXT NOT NULL DEFAULT '',
+    input     INTEGER NOT NULL DEFAULT 0,
+    output    INTEGER NOT NULL DEFAULT 0,
+    cached    INTEGER NOT NULL DEFAULT 0,
+    cost_usd  REAL,
+    PRIMARY KEY (day, project, agent, model, instance)
+  );
+  CREATE TABLE report_quota_day (
+    day           TEXT NOT NULL,
+    agent         TEXT NOT NULL,
+    instance      TEXT NOT NULL DEFAULT '',
+    "window"      TEXT NOT NULL,
+    peak_percent  REAL NOT NULL,
+    end_percent   REAL NOT NULL,
+    samples       INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    PRIMARY KEY (day, agent, instance, "window")
+  );
+  CREATE TABLE report_source (
+    path        TEXT PRIMARY KEY,
+    agent       TEXT NOT NULL,
+    instance    TEXT NOT NULL DEFAULT '',
+    size        INTEGER NOT NULL,
+    mtime       INTEGER NOT NULL,
+    offset      INTEGER NOT NULL,
+    state       TEXT,
+    scanned_at  INTEGER NOT NULL
+  );
+  `,
 ];
 
 /** The schema this build writes. */

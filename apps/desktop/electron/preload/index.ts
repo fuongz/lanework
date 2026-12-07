@@ -117,6 +117,11 @@ import {
   readinessChannels,
 } from "../../shared/readiness";
 import {
+  type DesktopReportsApi,
+  type ReportsChange,
+  reportsChannels,
+} from "../../shared/reports";
+import {
   type DesktopRoutinesApi,
   type RoutinesChange,
   routinesChannels,
@@ -331,6 +336,14 @@ const metrics: DesktopMetricsApi = {
   get: () => ipcRenderer.invoke(metricsChannels.get),
   set: (enabled) => ipcRenderer.invoke(metricsChannels.set, enabled),
   reveal: () => ipcRenderer.invoke(metricsChannels.reveal),
+};
+
+/** Reports (PD-13): the request is checked again in main. */
+const reports: DesktopReportsApi = {
+  get: (request) => ipcRenderer.invoke(reportsChannels.get, request),
+  refresh: () => ipcRenderer.invoke(reportsChannels.refresh),
+  onChanged: (listener) =>
+    subscribe<ReportsChange>(reportsChannels.changed, listener),
 };
 
 /**
@@ -1426,6 +1439,7 @@ const desktop: DesktopApi = {
   attention,
   metrics,
   storage,
+  reports,
   routines,
   updater,
   handoff,

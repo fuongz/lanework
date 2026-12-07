@@ -123,6 +123,8 @@ import { registerAppProtocol } from "./protocol";
 import { onQuit, runQuitSteps } from "./quit";
 import { registerReadiness } from "./readiness";
 import { registerFileSearch, registerRepoSearch } from "./repo-search";
+import { registerReports } from "./reports/ipc";
+import { startReportsRollup, stopReportsRollup } from "./reports/rollup";
 import { registerRoutines, setBuiltinRoutines, stopRoutines } from "./routines";
 import { appOrigin, isTrustedUrl } from "./security";
 import { trace, tracing } from "./startup-trace";
@@ -683,6 +685,10 @@ app
     setBuiltinRoutines([rhythmRoutines, conductorRoutines]);
     // FE-99: after the conversation view, whose engines a run starts on.
     registerRoutines(devUrl);
+    // PD-13: token and quota rollup from local transcripts, no LLM call; its
+    // first scan waits 20 s so startup stays quiet.
+    registerReports(devUrl);
+    startReportsRollup();
     // FE-165: no work until a project's first permission request.
     registerPermissions(devUrl, { pendingPermission });
     // PD-08: no work until a project's first get.
@@ -826,6 +832,7 @@ if (tracing) {
   process.on("exit", (code) => trace(`process exit ${code}`));
 }
 onQuit("routines", stopRoutines);
+onQuit("reports", stopReportsRollup);
 onQuit("permissions", () => void flushPermissions());
 onQuit("control-server", () => {
   void controlServer?.close();

@@ -25,6 +25,7 @@ import {
   windowOfMinutes,
 } from "../../../shared/usage-forecast";
 import { onQuit } from "../quit";
+import { recordQuotaDay } from "../reports/rollup/quota-day";
 import { testEnv } from "../test-seams";
 
 /** Bumped when the file's shape changes; any other version starts empty. */
@@ -156,6 +157,10 @@ export function recordUsage(
       continue;
     all[key] = after;
     changed = true;
+    // The daily snapshot Reports reads (PD-13); it takes the clamped value
+    // the history kept, and never throws.
+    const kept = after.at(-1);
+    if (kept) recordQuotaDay(agent, instance, window, kept.usedPercent, at);
   }
   if (changed) scheduleWrite();
 }
