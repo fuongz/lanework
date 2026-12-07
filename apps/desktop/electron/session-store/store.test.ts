@@ -212,14 +212,14 @@ describe("open + migrate", () => {
       conductor: null,
       ...extra,
     });
-    const builtins = [
-      "assistant-brief:proj-a",
-      "assistant-wrap:proj-a",
-      "assistant-brief:proj-b",
-      "assistant-wrap:proj-b",
+    const builtins: readonly (readonly [id: string, project: string])[] = [
+      ["assistant-brief:proj-a", "proj-a"],
+      ["assistant-wrap:proj-a", "proj-a"],
+      ["assistant-brief:proj-b", "proj-b"],
+      ["assistant-wrap:proj-b", "proj-b"],
     ];
-    for (const id of builtins)
-      store.saveRoutine(routine(id, id.split(":")[1]!));
+    for (const [id, project] of builtins)
+      store.saveRoutine(routine(id, project));
     store.saveRoutine(routine("user-routine", "proj-a"));
     store.saveRoutine(
       routine("assistant-brief:proj-c", "proj-c", { conductor: "lead" }),
@@ -227,7 +227,7 @@ describe("open + migrate", () => {
     const userBefore = store.getRoutine("user-routine");
     store.db.exec("PRAGMA user_version = 10");
     assert.equal(migrate(store.db), SCHEMA_VERSION);
-    for (const id of builtins) {
+    for (const [id] of builtins) {
       assert.equal(store.getRoutine(id)?.enabled, false, id);
       assert.equal(store.getRoutine(id)?.nextRunAt, null, id);
     }
