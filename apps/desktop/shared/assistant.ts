@@ -631,13 +631,13 @@ export const DEFAULT_ASSISTANT_RHYTHM: Readonly<
   Omit<AssistantRhythm, "timezone">
 > = Object.freeze({
   brief: Object.freeze({
-    enabled: true,
+    enabled: false,
     hour: 8,
     minute: 30,
     days: "weekdays" as const,
   }),
   wrap: Object.freeze({
-    enabled: true,
+    enabled: false,
     hour: 18,
     minute: 30,
     days: "weekdays" as const,

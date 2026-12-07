@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import type { Routine } from "../../shared/routines";
 import { openDatabase } from "../local-store/driver";
 import { sessionStorePath } from "../main/paths";
 import {
@@ -184,6 +185,59 @@ describe("open + migrate", () => {
       .map((row) => String(row.detail))
       .join("\n");
     assert.match(plan, /COVERING INDEX agent_session_rail/);
+  });
+
+  test("11 turns the stored Assistant brief and wrap off, once, and nothing else", () => {
+    const store = open(join(home, "rhythm-11.db"));
+    const routine = (
+      id: string,
+      project: string,
+      extra: Partial<Routine> = {},
+    ): Routine => ({
+      id,
+      project,
+      name: id,
+      prompt: "Do it.",
+      agent: "claude",
+      settings: {} as Routine["settings"],
+      workspace: "current",
+      schedule: { kind: "preset", preset: "weekdays", hour: 8, minute: 30 },
+      timezone: "UTC",
+      graceMinutes: 60,
+      timeoutMinutes: 30,
+      enabled: true,
+      nextRunAt: at(30),
+      createdAt: at(0),
+      updatedAt: at(0),
+      conductor: null,
+      ...extra,
+    });
+    const builtins = [
+      "assistant-brief:proj-a",
+      "assistant-wrap:proj-a",
+      "assistant-brief:proj-b",
+      "assistant-wrap:proj-b",
+    ];
+    for (const id of builtins)
+      store.saveRoutine(routine(id, id.split(":")[1]!));
+    store.saveRoutine(routine("user-routine", "proj-a"));
+    store.saveRoutine(
+      routine("assistant-brief:proj-c", "proj-c", { conductor: "lead" }),
+    );
+    const userBefore = store.getRoutine("user-routine");
+    store.db.exec("PRAGMA user_version = 10");
+    assert.equal(migrate(store.db), SCHEMA_VERSION);
+    for (const id of builtins) {
+      assert.equal(store.getRoutine(id)?.enabled, false, id);
+      assert.equal(store.getRoutine(id)?.nextRunAt, null, id);
+    }
+    assert.deepEqual(store.getRoutine("user-routine"), userBefore);
+    assert.equal(store.getRoutine("assistant-brief:proj-c")?.enabled, true);
+    // Turned back on afterwards: a second start leaves it on.
+    store.saveRoutine(routine("assistant-brief:proj-a", "proj-a"));
+    assert.equal(migrate(store.db), SCHEMA_VERSION);
+    assert.equal(store.getRoutine("assistant-brief:proj-a")?.enabled, true);
+    assert.equal(store.getRoutine("assistant-brief:proj-a")?.nextRunAt, at(30));
   });
 });
 

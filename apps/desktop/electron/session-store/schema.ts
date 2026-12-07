@@ -180,6 +180,19 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE routine ADD COLUMN conductor TEXT;
   `,
+  // 11: the Assistant's morning brief and evening wrap are off by default
+  // (DEFAULT_ASSISTANT_RHYTHM), so the ones stored on before that turn off,
+  // once per install: the version is the marker, and one turned back on
+  // later stays on. Only the two built-ins (`assistant-<kind>:<slug>`, no
+  // conductor); the user's routines, a conductor's and loops are left alone.
+  // NOTE: The store cannot tell a brief on by the old default from one the
+  // user kept on deliberately, so that one goes off too; the user picked
+  // that trade-off over leaving every old project's routines running.
+  `
+  UPDATE routine SET enabled = 0, next_run_at = NULL
+   WHERE conductor IS NULL
+     AND (id GLOB 'assistant-brief:?*' OR id GLOB 'assistant-wrap:?*');
+  `,
 ];
 
 /** The version a fully migrated database reports. */
