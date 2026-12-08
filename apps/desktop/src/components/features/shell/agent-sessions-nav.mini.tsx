@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Fragment } from "react";
+import { AGENT_LABELS, type ConversationAgent } from "#/../shared/conversation";
 import type { AgentSession, TerminalSession } from "#/../shared/terminal";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   Tooltip,
@@ -17,7 +18,7 @@ import { AwaitingDot } from "./agent-sessions-nav.row";
 /** A new conversation not listed yet, as the rail's hook describes one. */
 interface PendingSlot {
   key: string;
-  agent: AgentSession["agent"];
+  agent: ConversationAgent;
   label: string;
   working: boolean;
   current: boolean;
@@ -67,7 +68,7 @@ export function AgentSessionsMini({
     Object.values(awaiting).some((entry) => entry.conversation === session.id);
   const slot = (
     key: string,
-    kind: AgentSession["agent"],
+    kind: ConversationAgent,
     label: string,
     tip: string,
     state: "working" | "running" | "awaiting" | null,
@@ -90,7 +91,7 @@ export function AgentSessionsMini({
         {state === "awaiting" ? (
           <AwaitingDot className="size-4" />
         ) : (
-          <TerminalKindIcon kind={kind} className="size-4" />
+          <AgentMark kind={kind} className="size-4" />
         )}
         {state && state !== "awaiting" && (
           <span
@@ -105,7 +106,7 @@ export function AgentSessionsMini({
     </Tooltip>
   );
   const sessionSlot = (session: AgentSession) => {
-    const agent = TERMINAL_KIND_LABELS[session.agent];
+    const agent = AGENT_LABELS[session.agent];
     const working = isWorking(session);
     const terminal = isRunning(session);
     const waiting = isAwaiting(session);
@@ -129,7 +130,7 @@ export function AgentSessionsMini({
             entry.key,
             entry.agent,
             `Open “${entry.label}”`,
-            `${entry.label} — ${TERMINAL_KIND_LABELS[entry.agent]}, ${entry.working ? "starting" : "new"}`,
+            `${entry.label} — ${AGENT_LABELS[entry.agent]}, ${entry.working ? "starting" : "new"}`,
             entry.working ? "working" : null,
             entry.current,
             entry.open,

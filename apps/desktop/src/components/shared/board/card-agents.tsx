@@ -3,8 +3,10 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { AGENT_LABELS } from "#/../shared/conversation";
 import type { BoardMember, BoardPresence } from "#/../shared/projects";
-import type { AgentSession } from "#/../shared/terminal";
+import { type AgentSession, isTerminalAgent } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import type { CardAgent } from "#/components/shared/board/card-agents.utils";
 import {
   agentLabel,
@@ -13,7 +15,6 @@ import {
 } from "#/components/shared/board/card-agents.utils";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
-import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   Tooltip,
   TooltipContent,
@@ -68,7 +69,7 @@ export function useCardAgents(card: CardRef): CardAgent[] {
             project,
             card.id,
             me,
-            sessions.map((session) => session.agent),
+            sessions.map((session) => session.agent).filter(isTerminalAgent),
           )
         : NO_ROWS,
     ),
@@ -168,6 +169,14 @@ export function CardAgentsLine({ card }: { card: CardRef }) {
   if (agents.length === 0 || !project || !slug) return null;
   const now = Date.now();
   const open = async (session: AgentSession) => {
+    // Antigravity runs only as a chat (BE-25): it opens there.
+    if (!isTerminalAgent(session.agent)) {
+      void navigate({
+        to: "/w/$slug/agents/chat/$conversation",
+        params: { slug, conversation: session.id },
+      });
+      return;
+    }
     const terminal = await resume(project, session);
     if (terminal)
       void navigate({
@@ -222,12 +231,9 @@ export function CardAgentsLine({ card }: { card: CardRef }) {
             <span className="relative grid size-4 shrink-0 place-items-center">
               <WorkingMark />
             </span>
-            <TerminalKindIcon
-              kind={session.agent}
-              className="size-3.5 shrink-0"
-            />
+            <AgentMark kind={session.agent} className="size-3.5 shrink-0" />
             <span className="shrink-0 font-medium">
-              {TERMINAL_KIND_LABELS[session.agent]}
+              {AGENT_LABELS[session.agent]}
             </span>
             <span className="text-muted-foreground shrink-0">working on</span>
             <span className="text-breathe min-w-0 truncate">

@@ -1,5 +1,5 @@
-// Where the user's own `claude` (or `codex`, or `opencode`) is, for the
-// headless engine (FE-62/D1, FE-104).
+// Where the user's own `claude` (or `codex`, `opencode` or Antigravity's
+// `agy`) is, for the headless engine (FE-62/D1, FE-104, BE-25).
 //
 // Found the way the terminal finds agent CLIs (`terminal/agents.ts`): the
 // user's login AND interactive shell is asked, because Claude's installer may
@@ -19,6 +19,7 @@ import { access, constants } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { findInstance, instanceEnv } from "../accounts/instances";
+import { AGY_COMMAND, agyBinaries } from "../antigravity/paths";
 import { defaultShell, shellEnv } from "../terminal/shell-env";
 
 /** An agent CLI's binary and the environment to run it with. */
@@ -27,8 +28,13 @@ export interface ClaudeCli {
   env: Record<string, string>;
 }
 
-/** The CLIs the chat runs. */
-type CliName = "claude" | "codex" | "opencode";
+/** The CLIs the chat runs, by their harness's name. */
+export type CliName = "claude" | "codex" | "opencode" | "antigravity";
+
+/** The command each CLI answers to on a PATH: Antigravity's is `agy`. */
+function commandOf(name: CliName): string {
+  return name === "antigravity" ? AGY_COMMAND : name;
+}
 
 /** Fences the probe's answers off from whatever the shell profile prints. */
 const MARK = "__lanework_agent_cli__";
@@ -48,7 +54,7 @@ async function executable(file: string): Promise<boolean> {
 function cliPath(answer: string, name: CliName = "claude"): string | null {
   const line = answer.trim().split("\n").pop()?.trim() ?? "";
   if (isAbsolute(line)) return line;
-  const alias = new RegExp(`^(?:alias\\s+)?${name}=(['"]?)(.+?)\\1$`)
+  const alias = new RegExp(`^(?:alias\\s+)?${commandOf(name)}=(['"]?)(.+?)\\1$`)
     .exec(line)?.[2]
     ?.trim();
   if (!alias) return null;
@@ -71,7 +77,7 @@ function probe(
   if (process.platform === "win32")
     return Promise.resolve({ path: null, PATH: null });
   const shell = defaultShell(env);
-  const script = `printf '%s\\n' '${MARK}'; command -v ${name}; printf '%s\\n' '${MARK}'; printf '%s\\n' "$PATH"`;
+  const script = `printf '%s\\n' '${MARK}'; command -v ${commandOf(name)}; printf '%s\\n' '${MARK}'; printf '%s\\n' "$PATH"`;
   return new Promise((resolve) => {
     let out = "";
     const child = spawn(shell.file, [...shell.args, "-i", "-c", script], {
@@ -97,9 +103,16 @@ function probe(
   });
 }
 
-/** Each CLI's own installers' places, when the shell could not say. */
-function installed(name: CliName): string[] {
+/**
+ * Each CLI's own installers' places, when the shell could not say.
+ *
+ * Antigravity's are its install order (BE-25/D9): `agy` on `env`'s PATH,
+ * Google's install script's target, then Lanework's managed runtime.
+ */
+function installed(name: CliName, env: NodeJS.ProcessEnv): string[] {
   switch (name) {
+    case "antigravity":
+      return agyBinaries({ env }).map((entry) => entry.path);
     case "claude":
       return [
         join(homedir(), ".local", "bin", "claude"),
@@ -128,6 +141,8 @@ const MISSING: Record<CliName, string> = {
   claude: "Claude Code is not installed on this Mac.",
   codex: "Codex is not installed on this Mac.",
   opencode: "OpenCode is not installed on this Mac.",
+  antigravity:
+    "Antigravity (agy) is not installed on this Mac. Install it in Settings → Agents.",
 };
 
 /** The `claude` binary; see {@link createAgentCli}. */
@@ -177,7 +192,7 @@ export function createAgentCli(
       const found = await probe(process.env, name);
       const env = { ...base };
       if (found.PATH) env.PATH = found.PATH;
-      const candidates = [found.path, ...installed(name)].filter(
+      const candidates = [found.path, ...installed(name, env)].filter(
         (entry): entry is string => Boolean(entry),
       );
       for (const file of candidates)

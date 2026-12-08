@@ -82,6 +82,77 @@ function openaiPrices(): [RegExp, Price][] {
 }
 
 /**
+ * A Gemini model id exactly (BE-25/D24): alone, after a provider prefix
+ * (`google/gemini-4-neon`) or as Antigravity names it (`agy:gemini-4-neon`).
+ * Antigravity's reasoning-effort variants (`-extra-low`, `-low`, `-medium`,
+ * `-high`) are the same model asked to think less or more: thinking tokens
+ * are billed as output, so they share the base id's price. Any other suffix
+ * is a different model and matches nothing.
+ */
+function geminiId(id: string): RegExp {
+  const escaped = id.replaceAll(".", "\\.");
+  return new RegExp(
+    `(^|[/:])${escaped}(-(extra-low|low|medium|high))?(-\\d{4}-\\d{2}-\\d{2})?$`,
+  );
+}
+
+/** From this day (local), a Gemini row's later price applies. */
+const GEMINI_PRICE_CHANGE = "2027-01-01";
+
+/**
+ * Gemini's API prices, Standard tier, Paid, USD per 1M text tokens: input,
+ * context-cache read, output (output includes thinking tokens). Read
+ * 2026-12-08 in full from
+ * - https://ai.google.dev/gemini-api/docs/pricing
+ *   (301 to https://aistudio.google.com/docs/pricing; the page shows no
+ *   "last updated" date)
+ *
+ * Rows, by the id the page gives each model:
+ * - Gemini 4 Carbon, Neon, Hydrogen: one price.
+ * - `gemini-4-argon`: the page lists it at the Carbon rate (it is deprecated
+ *   and routes to Carbon from 2026-12-15).
+ * - `gemini-3.8-flash`, `gemini-3.6-flash`: the page gives two prices, one
+ *   through 2026-12-31 and one from 2027-01-01 ({@link GEMINI_PRICE_CHANGE});
+ *   the day it is asked on picks one.
+ * - `gemini-3.1-pro-preview`: the page gives a second, higher price for
+ *   prompts over 200k tokens; Reports sees a day's totals, not each prompt's
+ *   length, so this is the short-prompt price, a little under for long ones.
+ * - Where the page splits input by modality (text, image, video, audio), the
+ *   text price: a coding agent sends text.
+ *
+ * NOTE: Not priced, so shown as "—" (never guessed): every model the page
+ * does not list, among them `gemini-3.5-flash` and `gemini-3.7-flash`, which
+ * agy offers; and every Claude and GPT model served through agy (`agy:`
+ * ids), which Google's page does not price (BE-25/D24).
+ */
+function geminiPrices(on: Date): [RegExp, Price][] {
+  const day = `${on.getFullYear()}-${String(on.getMonth() + 1).padStart(2, "0")}-${String(on.getDate()).padStart(2, "0")}`;
+  const later = day >= GEMINI_PRICE_CHANGE;
+  const table: [string, number, number, number][] = [
+    // id, input, cached input, output
+    ["gemini-4-carbon", 4, 0.2, 20],
+    ["gemini-4-neon", 3, 0.15, 15],
+    ["gemini-4-hydrogen", 1.5, 0.075, 7.5],
+    ["gemini-4-argon", 4, 0.2, 20],
+    later
+      ? ["gemini-3.8-flash", 1.5, 0.15, 7.5]
+      : ["gemini-3.8-flash", 0.75, 0.075, 3.75],
+    later
+      ? ["gemini-3.6-flash", 1.5, 0.15, 7.5]
+      : ["gemini-3.6-flash", 0.75, 0.075, 3.75],
+    ["gemini-3.5-flash-lite", 0.3, 0.03, 2.5],
+    ["gemini-3.1-flash-lite", 0.25, 0.025, 1.5],
+    ["gemini-3.1-pro-preview", 2, 0.2, 12],
+    ["gemini-3-flash-preview", 0.5, 0.05, 3],
+    ["gemini-2.5-flash-lite", 0.1, 0.01, 0.4],
+  ];
+  return table.map(([id, input, cacheRead, output]) => [
+    geminiId(id),
+    { input, output, cacheRead },
+  ]);
+}
+
+/**
  * Anthropic's first-party API prices (cached 2026-11-03), newest first: the
  * first pattern a model id matches prices it. Then OpenAI's, by exact id.
  */
@@ -101,19 +172,36 @@ const PRICES: readonly [RegExp, Price][] = [
 /** A 5-minute cache write, as a share of the input price. */
 const CACHE_WRITE_RATE = 1.25;
 
-/** The price of model `model`; null for a model it does not know. */
-export function priceOf(model: string | null | undefined): Price | null {
+/**
+ * The price of model `model`, on day `on` (today by default); null for a
+ * model it does not know.
+ *
+ * An Antigravity id (`agy:<id>`) is priced only when it is a Gemini model:
+ * the Claude and GPT models agy serves are billed by its plan, not by the
+ * providers' API prices below, so they read "—" (BE-25/D24).
+ */
+export function priceOf(
+  model: string | null | undefined,
+  on: Date = new Date(),
+): Price | null {
   if (!model) return null;
   const id = model.toLowerCase();
-  return PRICES.find(([pattern]) => pattern.test(id))?.[1] ?? null;
+  if (id.startsWith("agy:"))
+    return geminiPrices(on).find(([pattern]) => pattern.test(id))?.[1] ?? null;
+  return (
+    [...PRICES, ...geminiPrices(on)].find(([pattern]) =>
+      pattern.test(id),
+    )?.[1] ?? null
+  );
 }
 
 /** What `tokens` cost on `model` at API prices, in USD; null when unpriced. */
 export function estimateUSD(
   tokens: SessionTokens,
   model: string | null | undefined,
+  on: Date = new Date(),
 ): number | null {
-  const price = priceOf(model);
+  const price = priceOf(model, on);
   if (!price) return null;
   const write = (tokens.cacheWrite ?? 0) * price.input * CACHE_WRITE_RATE;
   return (

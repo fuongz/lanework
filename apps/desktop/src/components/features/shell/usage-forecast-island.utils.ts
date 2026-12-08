@@ -1,4 +1,5 @@
 import {
+  type AntigravityQuotaGroup,
   type ForecastAgent,
   type ForecastWindow,
   historyKey,
@@ -139,6 +140,7 @@ export function usageForecastIslandId(
   agent: ForecastAgent,
   window: ForecastWindow,
   instance: string | null = null,
+  group: AntigravityQuotaGroup | null = null,
 ): string {
-  return `usage-forecast:${historyKey(agent, window, instance)}`;
+  return `usage-forecast:${historyKey(agent, window, instance, group)}`;
 }

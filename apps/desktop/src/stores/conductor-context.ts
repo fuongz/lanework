@@ -73,8 +73,10 @@ export async function assistantProfile(
 export async function conductorConnectors(
   project: string,
   lead: TeamLead,
-  agent: ConnectorAgent,
+  agent: ConnectorAgent | "antigravity",
 ): Promise<string[]> {
+  // Connectors are the Claude, Codex and OpenCode CLIs' own; agy has none.
+  if (agent === "antigravity") return [];
   const surface = window.desktop?.connectors;
   if (!surface) return [];
   const inventory = await surface.inventory(project, agent).catch(() => null);

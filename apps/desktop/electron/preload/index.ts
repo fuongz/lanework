@@ -13,6 +13,12 @@ import {
   type DesktopAgentSetupApi,
 } from "../../shared/agent-setup";
 import {
+  type AgyLoginView,
+  type AgyState,
+  antigravityChannels,
+  type DesktopAntigravityApi,
+} from "../../shared/antigravity-setup";
+import {
   type AssistantEvent,
   assistantChannels,
   type DesktopAssistantApi,
@@ -548,8 +554,47 @@ const harnessEnabled: DesktopHarnessEnabledApi = {
     ),
 };
 
-/** The agent CLIs on this machine: versions, accounts and updates. */
-const harness: DesktopHarnessApi = {
+/** Antigravity's install and sign-in (BE-25/D6, D9). */
+const antigravity: DesktopAntigravityApi = {
+  state: () => ipcRenderer.invoke(antigravityChannels.state),
+  mcpPrefs: () => ipcRenderer.invoke(antigravityChannels.mcpPrefs),
+  setMcpPref: (key, on) =>
+    ipcRenderer.invoke(antigravityChannels.setMcpPref, key, on),
+  models: () => ipcRenderer.invoke(antigravityChannels.models),
+  installScript: () => ipcRenderer.invoke(antigravityChannels.installScript),
+  cancelInstall: () => ipcRenderer.invoke(antigravityChannels.cancelInstall),
+  signInStatus: (instanceId) =>
+    ipcRenderer.invoke(antigravityChannels.signInStatus, instanceId),
+  startLogin: (instanceId, method, gcp) =>
+    gcp
+      ? ipcRenderer.invoke(
+          antigravityChannels.startLogin,
+          instanceId,
+          method,
+          gcp,
+        )
+      : ipcRenderer.invoke(antigravityChannels.startLogin, instanceId, method),
+  submitCode: (instanceId, code) =>
+    ipcRenderer.invoke(antigravityChannels.submitCode, instanceId, code),
+  cancelLogin: (instanceId) =>
+    ipcRenderer.invoke(antigravityChannels.cancelLogin, instanceId),
+  saveCredentials: (input) =>
+    ipcRenderer.invoke(antigravityChannels.saveCredentials, input),
+  signOut: (instanceId) =>
+    ipcRenderer.invoke(antigravityChannels.signOut, instanceId),
+  onChanged: (listener) =>
+    subscribe<AgyState>(antigravityChannels.changed, listener),
+  onLoginChanged: (listener) =>
+    subscribe<AgyLoginView>(antigravityChannels.loginChanged, listener),
+};
+
+/**
+ * The agent CLIs on this machine: versions, accounts and updates.
+ *
+ * NOTE: `antigravity` is not on `DesktopHarnessApi` (a W0 file): the renderer
+ * reads it through `src/stores/antigravity.ts`, which names the wider type.
+ */
+const harness: DesktopHarnessApi & { antigravity: DesktopAntigravityApi } = {
   list: () => ipcRenderer.invoke(harnessChannels.list),
   accounts: () => ipcRenderer.invoke(harnessChannels.accounts),
   check: () => ipcRenderer.invoke(harnessChannels.check),
@@ -561,6 +606,7 @@ const harness: DesktopHarnessApi = {
   signIn: (agent) => ipcRenderer.invoke(harnessChannels.signIn, agent),
   instances,
   enabled: harnessEnabled,
+  antigravity,
   onChanged: (listener) =>
     subscribe<HarnessInfo[]>(harnessChannels.changed, listener),
 };

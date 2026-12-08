@@ -7,6 +7,7 @@ import {
   categorySource,
   partSource,
 } from "#/../shared/context-usage";
+import type { Turn } from "#/../shared/conversation";
 import type { AgentFacts } from "#/../shared/terminal";
 import type { UsageSnapshot } from "#/stores/context-usage";
 import type { Fact } from "./facts";
@@ -277,4 +278,35 @@ export function linesFact(facts: AgentFacts): Fact | null {
     text: `+${exact(facts.lines.added)} −${exact(facts.lines.removed)}`,
     title: `${exact(facts.lines.added)} lines added, ${exact(facts.lines.removed)} removed by Claude's own count, all along — committed ones too${stale}`,
   };
+}
+
+/**
+ * An Antigravity chat's facts, from its newest turn that carries agy's
+ * `usage_update` (BE-25): the context's fill and the model's window, as agy
+ * sent them. Null until a turn has one: no ring, never a guessed window.
+ */
+export function antigravityFacts(
+  turns: readonly Turn[],
+  model: string | null,
+): AgentFacts | null {
+  if (!model) return null;
+  for (let at = turns.length - 1; at >= 0; at--) {
+    const turn = turns[at];
+    const context = turn?.role === "assistant" ? turn.usage?.context : null;
+    if (!context) continue;
+    return {
+      agent: "antigravity",
+      model: turn?.role === "assistant" ? (turn.model ?? model) : model,
+      effort: null,
+      costUSD: null,
+      stale: false,
+      tokens: null,
+      context: { tokens: context.tokens, window: context.window },
+      lines: null,
+      duration: null,
+      recap: null,
+      partial: false,
+    };
+  }
+  return null;
 }

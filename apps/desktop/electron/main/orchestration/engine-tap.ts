@@ -219,6 +219,12 @@ export interface ConnectorPlan {
  */
 export type ConnectorRule = LeadConnectors | LegacyLeadConnectors;
 
+/**
+ * The agents whose conductor policy (FE-179/FE-206/PD-12) is read at process
+ * start: Claude, Codex and Antigravity (BE-25). OpenCode keeps no policy.
+ */
+export type PolicyAgent = "claude" | "codex" | "antigravity";
+
 /** Where a process's connector rule comes from; main installs it. */
 export interface ConnectorSource {
   /**
@@ -249,7 +255,7 @@ export interface ConnectorSource {
    */
   denied?: (
     target: EngineTarget,
-    agent: "claude" | "codex",
+    agent: PolicyAgent,
   ) => string[] | Promise<string[]>;
   /**
    * The ask plan of the project's Assistant (FE-206) when `target` is its
@@ -258,7 +264,7 @@ export interface ConnectorSource {
    */
   asks?: (
     target: EngineTarget,
-    agent: "claude" | "codex",
+    agent: PolicyAgent,
   ) => AssistantAskPlan | null | Promise<AssistantAskPlan | null>;
   /**
    * Whether `target` is the project Assistant's own conversation (PD-12);
@@ -266,7 +272,7 @@ export interface ConnectorSource {
    */
   assistant?: (
     target: EngineTarget,
-    agent: "claude" | "codex",
+    agent: PolicyAgent,
   ) => boolean | Promise<boolean>;
   /**
    * Whether `target` is a session a conductor (or the Assistant) started
@@ -388,7 +394,7 @@ async function claudeAiUnloadable(project: string): Promise<boolean> {
  */
 export async function conductorToolDeny(
   target: EngineTarget,
-  agent: "claude" | "codex",
+  agent: PolicyAgent,
   conductor: boolean,
 ): Promise<string[]> {
   if (!conductor) return [];
@@ -412,7 +418,7 @@ export async function conductorToolDeny(
  */
 export async function assistantAsks(
   target: EngineTarget,
-  agent: "claude" | "codex",
+  agent: PolicyAgent,
   conductor: boolean,
 ): Promise<AssistantAskPlan | null> {
   if (!conductor) return null;
@@ -435,7 +441,7 @@ export async function assistantAsks(
  */
 export async function compactsEarly(
   target: EngineTarget,
-  agent: "claude" | "codex",
+  agent: PolicyAgent,
   conductor: boolean,
 ): Promise<boolean> {
   if (!conductor) return false;

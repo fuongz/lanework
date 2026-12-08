@@ -1947,7 +1947,7 @@ export const Composer = forwardRef<
               chipFor={chipFor}
               chipsVersion={chipsVersion}
               readOnly={dictating}
-              label="Message Claude"
+              label={`Message ${AGENT_LABELS[handingTo ?? agent ?? agentOfModel(settings.model)]}`}
               placeholder={
                 dictation.status === "preparing"
                   ? "Downloading the speech model…"

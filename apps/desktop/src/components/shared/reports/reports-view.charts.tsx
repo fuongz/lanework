@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import type { ReportAgent, ReportDay } from "#/../shared/reports";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   Tooltip,
   TooltipContent,
@@ -13,7 +13,7 @@ import { AGENT_NAMES, formatDay, formatShortDay } from "./reports-view.utils";
 // The page's charts (PD-13), drawn in plain SVG and divs: no chart library.
 //
 // Colour follows the entity, in a fixed order: Claude Code amber, Codex
-// blue, OpenCode emerald, from the theme's tone tokens. In dark mode each is
+// blue, OpenCode emerald, Antigravity violet, from the theme's tone tokens. In dark mode each is
 // mixed 15% into the card so it sits inside the dark lightness band; both
 // sets pass the dataviz validator (lightness, chroma, CVD, contrast).
 // Token types are one gray ramp from the foreground, light to dark.
@@ -28,6 +28,7 @@ export const AGENT_COLOR: Record<ReportAgent, string> = {
   claude: tone("amber"),
   codex: tone("blue"),
   opencode: tone("emerald"),
+  antigravity: tone("violet"),
 };
 
 /** A step of the foreground's gray ramp, for parts that are not harnesses. */
@@ -203,10 +204,7 @@ export function HarnessBreakdown({
             />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex items-center gap-1.5 text-[13px] font-medium">
-                <TerminalKindIcon
-                  kind={entry.agent}
-                  className="size-3.5 shrink-0"
-                />
+                <AgentMark kind={entry.agent} className="size-3.5 shrink-0" />
                 {AGENT_NAMES[entry.agent]}
               </span>
               <span className="text-muted-foreground flex flex-wrap gap-x-2 text-xs tabular-nums">

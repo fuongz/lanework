@@ -62,7 +62,9 @@ function record(
       : [];
   });
   const agent = instance.harness;
-  if (readings.length > 0 && agent !== "opencode")
+  // Antigravity's history is kept per quota group, which one account
+  // reading (the fuller group of each window) does not carry.
+  if (readings.length > 0 && agent !== "opencode" && agent !== "antigravity")
     recordUsage(agent, readings, at, instance.id);
 }
 

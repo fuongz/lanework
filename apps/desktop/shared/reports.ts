@@ -13,7 +13,12 @@
 import type { ForecastWindow } from "./usage-forecast";
 
 /** The harnesses whose tokens are counted. */
-export const REPORT_AGENTS = ["claude", "codex", "opencode"] as const;
+export const REPORT_AGENTS = [
+  "claude",
+  "codex",
+  "opencode",
+  "antigravity",
+] as const;
 export type ReportAgent = (typeof REPORT_AGENTS)[number];
 
 /** How long rollup rows are kept, in days (PD-13/D16). */

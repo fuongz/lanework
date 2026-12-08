@@ -4,6 +4,7 @@ import { ipcMessage } from "#/lib/ipc-error";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useChatEngines } from "#/stores/chat-engines";
 import { useNewChats } from "#/stores/new-chats";
+import type { HarnessAgent } from "../../shared/harness";
 import {
   type AgentActivity,
   type AgentCard,
@@ -16,6 +17,7 @@ import {
   type CodexQuota,
   type CodexResetOutcome,
   type DesktopTerminalApi,
+  isTerminalAgent,
   isWorkflowAgentKey,
   type OpenCodeUsage,
   type TerminalAgent,
@@ -210,16 +212,13 @@ interface AgentSessionsState {
  *
  * Ids are only unique per agent.
  */
-export function agentKey(session: {
-  agent: TerminalAgent;
-  id: string;
-}): string {
+export function agentKey(session: { agent: HarnessAgent; id: string }): string {
   return `${session.agent}:${session.id}`;
 }
 
 /** A sub-agent's key: its conversation's {@link agentKey}, then its own id. */
 export function subagentKey(
-  session: { agent: TerminalAgent; id: string },
+  session: { agent: HarnessAgent; id: string },
   subagent: { id: string },
 ): string {
   return `${agentKey(session)}/${subagent.id}`;
@@ -398,7 +397,7 @@ const sameJson = (a: unknown, b: unknown) =>
  */
 function startedHere(
   project: string,
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
 ): boolean {
   const chats = useNewChats.getState();
@@ -558,9 +557,13 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
   archive: async (project, session) => {
     const surface = window.desktop?.terminal;
     if (!surface) return;
+    // agy has no archive of its own (BE-25); the rail offers none.
+    const agent = session.agent;
+    if (!isTerminalAgent(agent))
+      throw new Error("An Antigravity chat cannot be archived here.");
     const listed = await surface.archiveAgentSession(
       project,
-      session.agent,
+      agent,
       session.id,
     );
     latest.set(project, (latest.get(project) ?? 0) + 1);
@@ -572,11 +575,11 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
   remove: async (project, session) => {
     const surface = window.desktop?.terminal;
     if (!surface) return;
-    const listed = await surface.deleteAgentSession(
-      project,
-      session.agent,
-      session.id,
-    );
+    // agy's history is its own profile's (BE-25): Remove, not Delete.
+    const agent = session.agent;
+    if (!isTerminalAgent(agent))
+      throw new Error("An Antigravity chat cannot be deleted here.");
+    const listed = await surface.deleteAgentSession(project, agent, session.id);
     forgetDraft(session.id);
     latest.set(project, (latest.get(project) ?? 0) + 1);
     set((state) => ({

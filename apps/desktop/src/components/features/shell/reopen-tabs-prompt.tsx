@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { ReopenTab } from "#/../shared/terminal";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   AlertDialog,
@@ -114,10 +114,7 @@ export function ReopenTabsPrompt() {
               key={`${tab.agent}:${tab.resume ?? "new"}:${index}`}
               className="flex items-start gap-2 rounded-md px-1 py-1"
             >
-              <TerminalKindIcon
-                kind={tab.agent}
-                className="mt-0.5 size-4 shrink-0"
-              />
+              <AgentMark kind={tab.agent} className="mt-0.5 size-4 shrink-0" />
               <div className="grid min-w-0 gap-0.5">
                 <p className="truncate text-sm">{titleOf(tab)}</p>
                 <p

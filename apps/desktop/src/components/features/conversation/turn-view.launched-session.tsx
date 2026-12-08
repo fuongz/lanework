@@ -4,8 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { userMayActOn } from "#/../shared/terminal";
 import type { LaunchedSession } from "#/components/features/conversation/turn-view.launched-session.utils";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { StatusPing } from "#/components/shared/agents/status-ping";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
@@ -59,7 +59,7 @@ export function LaunchedSessionCard({
       className="group/launched border-border hover:bg-foreground/[0.03] flex max-w-full min-w-0 items-center gap-2.5 self-start rounded-xl border px-3 py-2 text-left text-[13px] transition-colors"
     >
       <span className="relative flex shrink-0">
-        <TerminalKindIcon kind={agent} className="size-3.5" />
+        <AgentMark kind={agent} className="size-3.5" />
         {(awaiting || working) && (
           <StatusPing tone={awaiting ? "awaiting" : "working"} />
         )}

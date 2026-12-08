@@ -34,6 +34,7 @@ import type {
 } from "#/../shared/orchestration";
 import { StepGlyph } from "#/components/features/orchestration/run-steps";
 import { taskWaves } from "#/components/features/orchestration/run-steps.utils";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { durationText } from "#/components/shared/agents/facts.utils";
 import { FileBadge } from "#/components/shared/common/markdown-body";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
@@ -44,7 +45,6 @@ import {
   TaskBadge,
   TaskRow,
 } from "#/components/shared/orchestration/task-row";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -432,7 +432,7 @@ function RetryMenu({
           className="flex-col items-start gap-0.5"
         >
           <span className="flex items-center gap-1.5">
-            <TerminalKindIcon kind={choice.agent} className="size-3.5" />
+            <AgentMark kind={choice.agent} className="size-3.5" />
             {choice.label}
             {choice.nearLimit && (
               <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[11px] font-normal">
@@ -593,10 +593,7 @@ function WorkerRow({
             label={`${modelName(task.model) ?? task.model}${task.effort ? `, ${EFFORT_LABELS[task.effort]} effort` : ""}${task.tier ? `, ${task.tier} tier` : ""}`}
           >
             <span className="border-border bg-background text-muted-foreground hidden h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] sm:flex">
-              <TerminalKindIcon
-                kind={task.agent}
-                className="size-3.5 shrink-0"
-              />
+              <AgentMark kind={task.agent} className="size-3.5 shrink-0" />
               <span>{modelName(task.model) ?? task.model}</span>
               {(task.effort || task.tier) && (
                 <span className="text-muted-foreground/70">

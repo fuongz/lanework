@@ -9,7 +9,20 @@ export const NPM_PACKAGES: Record<HarnessAgent, string> = {
   claude: "@anthropic-ai/claude-code",
   codex: "@openai/codex",
   opencode: "opencode-ai",
+  // Antigravity is not on npm and has no latest-version source: its Update
+  // button is always offered (`HARNESS_WITHOUT_LATEST`).
+  antigravity: "",
 };
+
+/** The shell word each harness's CLI answers to, when it is not its name. */
+export const HARNESS_COMMANDS: Partial<Record<HarnessAgent, string>> = {
+  antigravity: "agy",
+};
+
+/** The command a harness's CLI runs as. */
+export function commandOf(agent: HarnessAgent): string {
+  return HARNESS_COMMANDS[agent] ?? agent;
+}
 
 const VERSION = /\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?/;
 
@@ -87,6 +100,12 @@ export function installMethodOf(
   home: string,
 ): InstallMethod {
   if (!realPath) return "unknown";
+  // Antigravity: Google's script puts `agy` in `~/.local/bin`.
+  if (agent === "antigravity")
+    return under(realPath, posix.join(home, ".local", "bin")) ||
+      under(realPath, posix.join(home, ".gemini"))
+      ? "native"
+      : "unknown";
   // NOTE: Before `/node_modules/`. The older "local" Claude install keeps its
   // own `node_modules` under `~/.claude/local`, and `claude update` updates
   // it, not `npm i -g`.
@@ -133,6 +152,10 @@ export function updateCommandOf(
   method: InstallMethod,
   realPath: string | null,
 ): string | null {
+  // Antigravity updates itself: `agy update`, through the binary found,
+  // whatever way it was installed.
+  if (agent === "antigravity")
+    return realPath ? `${shQuote(realPath)} update` : null;
   switch (method) {
     case "native":
       return agent === "claude"

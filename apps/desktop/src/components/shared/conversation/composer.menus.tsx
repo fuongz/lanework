@@ -40,7 +40,7 @@ import {
   type InstanceChoice,
 } from "#/components/shared/accounts/instance-picker";
 import { accountName } from "#/components/shared/accounts/instance-picker.utils";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -191,7 +191,7 @@ function ModelPanel({
       className="group/model h-9 gap-2 rounded-lg px-2.5 text-[13px]"
     >
       {only === "favorites" && (
-        <TerminalKindIcon kind={entry.agent} className="size-3.5 shrink-0" />
+        <AgentMark kind={entry.agent} className="size-3.5 shrink-0" />
       )}
       <span className="flex-1 truncate">{entry.label}</span>
       {entry.preferred && (
@@ -252,7 +252,7 @@ function ModelPanel({
             onClick={() => setOnly(tab)}
             className="aria-pressed:bg-foreground/10 hover:bg-foreground/[0.06] flex size-8 items-center justify-center rounded-lg transition-colors"
           >
-            <TerminalKindIcon kind={tab} className="size-4" />
+            <AgentMark kind={tab} className="size-4" />
           </button>
         ))}
         {/* An item, so picking it closes the menu on its way to Settings. */}
@@ -533,7 +533,7 @@ export function ModelMenu({
             <span className="shrink-0">Model</span>
             {/* One line however long the name: OpenCode's run long. */}
             <span className="text-muted-foreground ml-auto flex min-w-0 items-center gap-1.5">
-              <TerminalKindIcon kind={kind} className="size-3.5 shrink-0" />
+              <AgentMark kind={kind} className="size-3.5 shrink-0" />
               <span className="truncate">{name}</span>
             </span>
           </DropdownMenuSubTrigger>
@@ -592,7 +592,7 @@ export function ModelFace({
 }) {
   return (
     <>
-      {kind && <TerminalKindIcon kind={kind} className={iconClassName} />}
+      {kind && <AgentMark kind={kind} className={iconClassName} />}
       <span className="min-w-0 truncate">{name}</span>
       {effort && (
         <span className={cn("shrink-0", effortClassName)}>{effort}</span>

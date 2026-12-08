@@ -26,6 +26,7 @@ import {
   useState,
 } from "react";
 import type {
+  ConversationAgent,
   ConversationContacts,
   ConversationPeer,
   ConversationSubagent,
@@ -39,7 +40,7 @@ import {
   type AgentFileTouch,
   type AgentSession,
   type AgentWorkspace,
-  type TerminalAgent,
+  isTerminalAgent,
   userMayActOn,
 } from "#/../shared/terminal";
 import type { WorktreeFile } from "#/../shared/worktree";
@@ -48,6 +49,7 @@ import {
   useConductorOf,
   useSessionTitle,
 } from "#/components/features/conversation/turn-view.peer";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   BackgroundTaskRow,
   useOpenBackgroundTask,
@@ -73,7 +75,6 @@ import { splitPath } from "#/components/shared/diff/patch-view-file-header.utils
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { stateIcon, stateLabel } from "#/components/shared/pulls/pull-state";
 import { MARK } from "#/components/shared/repo/file-tree";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Badge } from "#/components/ui/badge";
 import {
   Tooltip,
@@ -121,7 +122,7 @@ interface Reads {
 
 /** A conversation whose details are read: the conductor's own, or a session. */
 export interface ReadSource {
-  agent: TerminalAgent;
+  agent: ConversationAgent;
   id: string;
   /** A turn of it runs now: its details are read again once it ends. */
   working: boolean;
@@ -162,8 +163,13 @@ function useReads(project: string, slug: string, sources: ReadSource[]) {
     const out = await Promise.all(
       latest.current.map(async ({ agent, id }): Promise<Reads> => {
         const [workspace, files, chat] = await Promise.allSettled([
-          surface.agentWorkspace(project, agent, id),
-          surface.agentFiles(project, agent, id),
+          // Antigravity has no terminal record to read (BE-25).
+          agent === "antigravity"
+            ? Promise.reject(new Error("No terminal record"))
+            : surface.agentWorkspace(project, agent, id),
+          agent === "antigravity"
+            ? Promise.reject(new Error("No terminal record"))
+            : surface.agentFiles(project, agent, id),
           // The pages it searched and read: nothing is fetched, the
           // transcript already holds them. NOTE: Main answers only these
           // (`summary`), from the fold it keeps: `read` sends the newest
@@ -185,7 +191,9 @@ function useReads(project: string, slug: string, sources: ReadSource[]) {
           pulls:
             chat.status === "fulfilled" ? (chat.value.pulls ?? null) : null,
           error:
-            workspace.status === "rejected" && files.status === "rejected"
+            agent !== "antigravity" &&
+            workspace.status === "rejected" &&
+            files.status === "rejected"
               ? ipcMessage(workspace.reason, "This session could not be read.")
               : null,
         };
@@ -406,7 +414,10 @@ function UsageFacts({
       .then((value) => {
         if (live) setTokens(value ?? null);
       });
-    readFacts(project, { agent: session.agent, id: session.id });
+    // Antigravity has no terminal record to read (BE-25): its tokens above
+    // are the chat's own.
+    const agent = session.agent;
+    if (isTerminalAgent(agent)) readFacts(project, { agent, id: session.id });
     return () => {
       live = false;
     };
@@ -524,7 +535,7 @@ export function ConductorOverview({
               onClick={() => onOpenSession(session.id)}
               className={cn(SUB_ROW, "hover:bg-foreground/[0.04] text-left")}
             >
-              <TerminalKindIcon kind={session.agent} className="size-3.5" />
+              <AgentMark kind={session.agent} className="size-3.5" />
               <span className="min-w-0 flex-1 truncate">
                 {session.title || "Session"}
               </span>

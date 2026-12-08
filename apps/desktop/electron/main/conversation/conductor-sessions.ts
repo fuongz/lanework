@@ -1477,7 +1477,7 @@ export class ConductorSessions {
     // FE-197/D7: an instance named without an agent or model picks its
     // agent; a role's agent stays its own.
     const named = input.instance ? this.namedInstance(input.instance) : null;
-    const { agent, model, tier, effort } = await this.pickModel(
+    const picked = await this.pickModel(
       conductor,
       base,
       named && !role && !input.agent && !input.model
@@ -1485,6 +1485,7 @@ export class ConductorSessions {
         : input,
       role,
     );
+    const { agent, model, tier, effort } = picked;
     if (named) await this.mustBeSignedIn(named);
     const instance = named
       ? this.instanceOn(named, agent)

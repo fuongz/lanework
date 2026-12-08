@@ -211,7 +211,12 @@ function makeFake(): DesktopHarnessApi | null {
               }
             : {
                 version: info.latest,
-                update: { state: "done", version: info.latest },
+                update: {
+                  state: "done",
+                  version: info.latest,
+                  previous: info.version,
+                  at: Date.now(),
+                },
               },
         );
       }, 2000);

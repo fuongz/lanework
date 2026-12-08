@@ -807,7 +807,11 @@ export async function agentFileMarks(
   const since = roots.headAt ?? 0;
   const after = (iso: string) =>
     Math.floor((Date.parse(iso) || 0) / 1000) * 1000 > since;
-  const recent = sessions.filter((session) => lastMoved(session) > since);
+  // Antigravity's have no transcript to read edits from (BE-25).
+  const recent = sessions.filter(
+    (session): session is AgentSession & { agent: TerminalAgent } =>
+      isTerminalAgent(session.agent) && lastMoved(session) > since,
+  );
   const read = await Promise.all(
     recent.map(async (session) => ({
       session,

@@ -19,4 +19,14 @@ export interface FileState extends LedgerState {
   model?: string;
   /** Codex: the thread's running total, [input, cached, output]. */
   total?: [number, number, number];
+  /**
+   * Antigravity's live source: when Lanework first recorded one of the
+   * conversation's turns. Its history file's calls from then on are the
+   * live rows', so the backfill leaves them out (BE-25).
+   */
+  liveFirstAt?: number | null;
+  /** Antigravity's history file: the live cut it was read with. */
+  liveCut?: number | null;
+  /** Antigravity's history file: rows whose shape it did not understand. */
+  skipped?: number;
 }

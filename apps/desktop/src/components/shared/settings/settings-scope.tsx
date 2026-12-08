@@ -40,8 +40,11 @@ const fold = (text: string) =>
 
 const ALL = "All projects";
 
-/** The option rows' look, shared by "All projects" and each project. */
-const OPTION = `${RAIL_ROW} relative aria-selected:bg-foreground/[0.08] focus-visible:bg-foreground/[0.08] flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 text-left text-[13px] focus:outline-none`;
+/**
+ * The option rows' look, shared by "All projects" and each project, and by
+ * the harness switcher's rows.
+ */
+export const MENU_OPTION = `${RAIL_ROW} relative aria-selected:bg-foreground/[0.08] focus-visible:bg-foreground/[0.08] flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 text-left text-[13px] focus:outline-none`;
 
 /**
  * What a scoped Settings page applies to (FE-145): "Applying settings for"
@@ -245,7 +248,7 @@ export function SettingsScope({
                   role="option"
                   aria-selected={all}
                   onClick={chooseAll}
-                  className={OPTION}
+                  className={MENU_OPTION}
                 >
                   <HugeiconsIcon
                     icon={DashboardSquare02Icon}
@@ -280,7 +283,7 @@ export function SettingsScope({
                   role="option"
                   aria-selected={!all && project.slug === selected?.slug}
                   onClick={() => choose(project.slug)}
-                  className={OPTION}
+                  className={MENU_OPTION}
                 >
                   <ProjectTile
                     project={project}

@@ -21,6 +21,7 @@ const EXAMPLE: Record<ConversationAgent, string> = {
   claude: "claude-opus-5-5",
   codex: "gpt-6.1-sol",
   opencode: "provider/model",
+  antigravity: "agy:model-id",
 };
 
 /**

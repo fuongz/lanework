@@ -23,7 +23,7 @@ const ERROR_TEXT: Record<ClaudeUsageError, string> = {
 };
 
 /** The agents whose account usage the strip can show. */
-export type UsageAgent = "claude" | "codex" | "opencode";
+export type UsageAgent = "claude" | "codex" | "opencode" | "antigravity";
 
 /** One limit as the strip draws it, whichever agent it came from. */
 export interface UsageWindow {
@@ -254,4 +254,9 @@ export function barTone(used: number) {
 }
 
 export const usageAgent = (kind: string | undefined): UsageAgent | null =>
-  kind === "claude" || kind === "codex" || kind === "opencode" ? kind : null;
+  kind === "claude" ||
+  kind === "codex" ||
+  kind === "opencode" ||
+  kind === "antigravity"
+    ? kind
+    : null;

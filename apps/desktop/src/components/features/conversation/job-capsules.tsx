@@ -13,11 +13,13 @@ import {
   modelName,
   type SessionTokens,
 } from "#/../shared/conversation";
-import type {
-  AgentSession,
-  BackgroundTask,
-  TerminalAgent,
+import type { HarnessAgent } from "#/../shared/harness";
+import {
+  type AgentSession,
+  type BackgroundTask,
+  isTerminalAgent,
 } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   backgroundCue,
   TASK_KIND_ICONS,
@@ -33,7 +35,6 @@ import { useBackgroundTasks } from "#/components/shared/agents/use-background-ta
 import { useModels } from "#/components/shared/conversation/composer.models";
 import { TokenTotal } from "#/components/shared/conversation/token-total";
 import { useSessionFacts } from "#/components/shared/conversation/use-session-facts";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   Tooltip,
   TooltipContent,
@@ -67,13 +68,13 @@ function ModelDetail({
   agent,
   settings,
 }: {
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   settings: ComposerSettings | null;
 }) {
   const effort = settings ? effortFor(settings.model, settings.effort) : null;
   return (
     <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[11px]">
-      <TerminalKindIcon kind={agent} className="size-3 shrink-0 opacity-60" />
+      <AgentMark kind={agent} className="size-3 shrink-0 opacity-60" />
       {settings && <span>{modelName(settings.model) ?? settings.model}</span>}
       {effort && (
         <span className="text-muted-foreground/70">
@@ -442,12 +443,16 @@ export function JobCapsules({
             label: sub.title,
             value: working ? "working" : (sub.type ?? "done"),
             running: working,
-            onOpen: () =>
+            onOpen: () => {
+              // Only a terminal agent's transcript lists sub-agents.
+              const of = session.agent;
+              if (!isTerminalAgent(of)) return;
               void navigate({
                 to: "/w/$slug/agents/sub/$conversation/$sub",
                 params: { slug, conversation: session.id, sub: sub.id },
-                search: { agent: session.agent },
-              }),
+                search: { agent: of },
+              });
+            },
           }))}
         />
       )}

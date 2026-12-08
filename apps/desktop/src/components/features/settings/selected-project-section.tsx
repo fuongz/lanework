@@ -16,6 +16,7 @@ import type { FolderTrust } from "#/../shared/agent-setup";
 import type { Project } from "#/../shared/projects";
 import type { ReadinessCheck, ReadinessFix } from "#/../shared/readiness";
 import type { RepoTrust } from "#/../shared/worktree";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { ProjectTile } from "#/components/shared/projects/project-tile";
 import {
@@ -35,7 +36,6 @@ import {
   useProjectTrust,
   useRepoTrust,
 } from "#/components/shared/settings/use-project-trust";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -316,7 +316,7 @@ function TrustSection({ slug }: { slug: string }) {
                 key={agent}
                 leading={
                   <TrustMark>
-                    <TerminalKindIcon kind={agent} className="size-4.5" />
+                    <AgentMark kind={agent} className="size-4.5" />
                   </TrustMark>
                 }
                 label={name}

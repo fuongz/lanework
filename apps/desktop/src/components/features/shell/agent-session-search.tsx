@@ -1,9 +1,9 @@
 import { useParams } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { AGENT_LABELS } from "#/../shared/conversation";
 import type { MatchLine, SessionMatch } from "#/../shared/fs-search";
 import type { AgentSession } from "#/../shared/terminal";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
-import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   Command,
   CommandDialog,
@@ -66,7 +66,7 @@ export function AgentSessionSearch({
     if (words.length === 0) return ordered;
     return ordered.filter((session) => {
       const text =
-        `${session.title} ${session.cliTitle} ${TERMINAL_KIND_LABELS[session.agent]}`.toLowerCase();
+        `${session.title} ${session.cliTitle} ${AGENT_LABELS[session.agent]}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
   }, [ordered, query]);
@@ -123,7 +123,7 @@ export function AgentSessionSearch({
                   value={keyOf(session.agent, session.id)}
                   onSelect={() => pick(session)}
                 >
-                  <TerminalKindIcon
+                  <AgentMark
                     kind={session.agent}
                     className="size-3.5 shrink-0"
                   />
@@ -131,7 +131,7 @@ export function AgentSessionSearch({
                       edge: the item's hidden tick has `ml-auto` too. */}
                   <span
                     className="min-w-0 flex-1 truncate"
-                    title={TERMINAL_KIND_LABELS[session.agent]}
+                    title={AGENT_LABELS[session.agent]}
                   >
                     {session.title}
                   </span>
@@ -151,14 +151,14 @@ export function AgentSessionSearch({
                   onSelect={() => pick(session)}
                   className="items-start"
                 >
-                  <TerminalKindIcon
+                  <AgentMark
                     kind={session.agent}
                     className="mt-0.5 size-3.5 shrink-0"
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span
                       className="truncate"
-                      title={TERMINAL_KIND_LABELS[session.agent]}
+                      title={AGENT_LABELS[session.agent]}
                     >
                       {session.title}
                     </span>

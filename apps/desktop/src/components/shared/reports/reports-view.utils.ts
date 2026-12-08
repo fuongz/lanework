@@ -13,7 +13,11 @@ import {
   type TokenDayRow,
   tokenTotal,
 } from "#/../shared/reports";
-import type { ForecastWindow } from "#/../shared/usage-forecast";
+import {
+  ANTIGRAVITY_QUOTA_GROUPS,
+  type AntigravityQuotaGroup,
+  type ForecastWindow,
+} from "#/../shared/usage-forecast";
 import { estimateUSD, priceOf } from "#/lib/session-cost";
 
 /** What a harness is called in the tables. */
@@ -21,6 +25,7 @@ export const AGENT_NAMES: Record<ReportAgent, string> = {
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 /** A row the transcript named no model for (PD-13/D25). */
@@ -28,6 +33,16 @@ export const UNKNOWN_MODEL = "Unknown model";
 
 /** A conversation no project here holds (PD-13/D25). */
 export const OUTSIDE_LANEWORK = "Outside Lanework";
+
+/**
+ * The model group an Antigravity quota row is of: its rows name the group
+ * (`gemini`, `claude-gpt`) where another harness's name an account (BE-25).
+ */
+export function quotaGroupOfInstance(
+  instance: string | null,
+): AntigravityQuotaGroup | null {
+  return ANTIGRAVITY_QUOTA_GROUPS.find((group) => group === instance) ?? null;
+}
 
 export const WINDOW_NAMES: Record<ForecastWindow, string> = {
   "five-hour": "5h",
@@ -164,7 +179,9 @@ export interface RowCost {
 }
 
 export function rowCost(row: TokenDayRow): RowCost {
-  const price = priceOf(row.model);
+  // The prices of the day the tokens were used on, where they change by date.
+  const on = new Date(`${row.day}T12:00:00`);
+  const price = priceOf(row.model, Number.isNaN(on.getTime()) ? undefined : on);
   const savings = price
     ? (row.cached * (price.input - price.cacheRead)) / 1_000_000
     : null;
@@ -179,6 +196,7 @@ export function rowCost(row: TokenDayRow): RowCost {
       subagents: false,
     },
     row.model,
+    Number.isNaN(on.getTime()) ? undefined : on,
   );
   return usd === null
     ? { usd: null, source: "unpriced", savings: null }

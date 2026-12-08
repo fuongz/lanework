@@ -172,12 +172,12 @@ export interface OrchestrationEngines {
     instance?: string | null,
   ): Promise<EngineState>;
   /**
-   * Start a NEW conversation on a CLI that names it itself: a Codex or an
-   * OpenCode worker (FE-105). Answers once it is named. `instance` as for
-   * {@link start}; OpenCode has none.
+   * Start a NEW conversation on a CLI that names it itself: a Codex, an
+   * OpenCode (FE-105) or an Antigravity (BE-25) worker. Answers once it is
+   * named. `instance` as for {@link start}; OpenCode has none.
    */
   startNamed(
-    agent: "codex" | "opencode",
+    agent: "codex" | "opencode" | "antigravity",
     project: string,
     folder: string,
     out: Outgoing,
@@ -503,6 +503,10 @@ function preferredChoice(
  * The tiers' models when Jev has none set: the lead's own CLI's. A lead is
  * never OpenCode (FE-105/D5); an OpenCode worker is picked by
  * {@link preferredChoice}.
+ *
+ * An Antigravity lead's tiers are its preferred model, on agy's own effort:
+ * agy names no efforts (BE-25). Before agy has listed its models there is
+ * none, and Claude's tiers stand in.
  */
 function defaultTiers(lead: ConversationAgent): Record<Tier, TierModel> {
   if (lead === "codex") {
@@ -512,6 +516,15 @@ function defaultTiers(lead: ConversationAgent): Record<Tier, TierModel> {
       standard: { agent: "codex", model, effort: "medium" },
       heavy: { agent: "codex", model, effort: "high" },
     };
+  }
+  if (lead === "antigravity") {
+    const model = settingsFor("antigravity", DEFAULT_SETTINGS).model;
+    if (model)
+      return {
+        light: { agent: "antigravity", model, effort: null },
+        standard: { agent: "antigravity", model, effort: null },
+        heavy: { agent: "antigravity", model, effort: null },
+      };
   }
   return structuredClone(DEFAULT_TIERS);
 }
@@ -1935,7 +1948,8 @@ export class Orchestrator {
           own.scratch,
           // NOTE: OpenCode's process is the user's service, started before
           // the run: our TMPDIR never reaches it (FE-105). Its writes and
-          // its result still reach the run through the engine tap.
+          // its result still reach the run through the engine tap. agy's
+          // process is the engine's own, so it does (BE-25).
           task.agent !== "opencode",
         ),
         settings,
@@ -1951,16 +1965,19 @@ export class Orchestrator {
           out,
           task.agent,
         );
-      else if (task.agent === "codex" || task.agent === "opencode") {
-        // Both name their own conversation (FE-105): OpenCode's session is
-        // made in the worktree, so the engine tap finds the worker by it.
+      else if (task.agent !== "claude") {
+        // Each names its own conversation (FE-105, BE-25): OpenCode's
+        // session is made in the worktree, so the engine tap finds the
+        // worker by it.
         const started = await engines.startNamed(
           task.agent,
           record.run.project,
           worktree,
           out,
           null,
-          task.agent === "codex" ? this.spawnInstance(task, "codex") : null,
+          task.agent === "opencode"
+            ? null
+            : this.spawnInstance(task, task.agent),
         );
         task.conversation = started.conversation;
         opened = started.conversation;
@@ -2864,7 +2881,7 @@ export class Orchestrator {
    */
   private spawnInstance(
     task: OrchestrationTask,
-    agent: "claude" | "codex",
+    agent: "claude" | "codex" | "antigravity",
   ): string {
     const own = task.instance ? this.deps.instances?.find(task.instance) : null;
     return own?.harness === agent ? own.id : defaultInstanceId(agent);

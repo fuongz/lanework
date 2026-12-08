@@ -34,7 +34,7 @@ import {
   switcherOf,
 } from "./instances";
 import { forgetQuotas, instanceQuota } from "./quota";
-import { ACCOUNT_HARNESSES } from "./registry";
+import { ACCOUNT_HARNESSES, adapterFor } from "./registry";
 
 function list(): InstancesList {
   const store = instanceStore();
@@ -204,6 +204,7 @@ async function remove(instance: HarnessInstance): Promise<void> {
   // Its live tabs and chats restart on the default and resume first, so
   // none keeps running as an account that no longer exists.
   await moveOffInstance(instance);
+  await adapterFor(instance.harness)?.onRemove?.(instance);
   await instanceStore().remove(instance.id);
   forgetAssignments(instance.id);
 }

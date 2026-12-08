@@ -1,3 +1,4 @@
+import { AGENT_LABELS } from "#/../shared/conversation";
 import type { BoardPresence } from "#/../shared/projects";
 import type { AgentSession } from "#/../shared/terminal";
 import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
@@ -24,7 +25,7 @@ export function agentLabel(agent: string): string {
  */
 export function describe(agent: CardAgent, now: number): string {
   if (agent.from === "local")
-    return `${TERMINAL_KIND_LABELS[agent.session.agent]} working: ${agent.session.title}`;
+    return `${AGENT_LABELS[agent.session.agent]} working: ${agent.session.title}`;
   return `${agentLabel(agent.row.agent)} on ${agent.name}, ${relativeTime(agent.row.lastSeenAt, now)}`;
 }
 

@@ -26,13 +26,13 @@ import {
 } from "#/../shared/conversation";
 import type { TierModel } from "#/../shared/orchestration";
 import type { AgentFacts, AgentSession } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   ModelFace,
   PermissionIcon,
 } from "#/components/shared/conversation/composer.menus";
 import { useModels } from "#/components/shared/conversation/composer.models";
 import { handoffAgent } from "#/components/shared/conversation/composer-limit.utils";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   PreviewCard,
   PreviewCardContent,
@@ -236,14 +236,18 @@ async function readCard(
     };
   const sessions = chain ?? [newest];
   const [workspace, ...facts] = await Promise.all([
-    terminal
-      ?.agentWorkspace(project, newest.agent, newest.conversation)
-      .catch(() => null) ?? null,
-    ...sessions.map(
-      (entry) =>
-        terminal
-          ?.agentFacts(project, entry.agent, entry.conversation)
-          .catch(() => null) ?? null,
+    // Antigravity has no terminal record to read: its facts are Lanework's own.
+    newest.agent === "antigravity"
+      ? null
+      : (terminal
+          ?.agentWorkspace(project, newest.agent, newest.conversation)
+          .catch(() => null) ?? null),
+    ...sessions.map((entry) =>
+      entry.agent === "antigravity"
+        ? null
+        : (terminal
+            ?.agentFacts(project, entry.agent, entry.conversation)
+            .catch(() => null) ?? null),
     ),
   ]);
   return {
@@ -560,10 +564,7 @@ function CardBody({
                     key={entry.model}
                     className="flex min-w-0 items-center gap-1"
                   >
-                    <TerminalKindIcon
-                      kind={entry.agent}
-                      className="size-3 shrink-0"
-                    />
+                    <AgentMark kind={entry.agent} className="size-3 shrink-0" />
                     <span className="truncate">
                       {modelName(entry.model) ?? entry.model}
                     </span>

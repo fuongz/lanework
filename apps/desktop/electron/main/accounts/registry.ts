@@ -3,6 +3,7 @@
 // NOTE: A third harness is its adapter file and one line here. Nothing else
 // lists them: the store, the IPC and the renderer follow this map.
 import type { AccountHarness } from "../../../shared/accounts";
+import { antigravityAdapter } from "../harness/antigravity-account";
 import type { AccountAdapter } from "./adapter";
 import { claudeAdapter } from "./claude";
 import { codexAdapter } from "./codex";
@@ -10,6 +11,7 @@ import { codexAdapter } from "./codex";
 const ADAPTERS: Partial<Record<AccountHarness, AccountAdapter>> = {
   claude: claudeAdapter,
   codex: codexAdapter,
+  antigravity: antigravityAdapter,
 };
 
 /** The harnesses that have accounts, in a fixed order. */

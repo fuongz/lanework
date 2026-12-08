@@ -6,7 +6,7 @@ import {
   type ConversationHandoffLinks,
   modelName,
 } from "#/../shared/conversation";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { useAgentSessions } from "#/stores/agent-sessions";
 
 const NONE: ConversationHandoffLinks = { from: null, to: [] };
@@ -118,7 +118,7 @@ export function HandoffLine({
           }
           className="text-foreground/80 hover:text-foreground focus-visible:ring-ring/40 flex min-w-0 items-center gap-1.5 rounded-md px-1 font-medium transition-colors outline-none focus-visible:ring-2 motion-reduce:transition-none"
         >
-          <TerminalKindIcon kind={other.agent} className="size-3.5 shrink-0" />
+          <AgentMark kind={other.agent} className="size-3.5 shrink-0" />
           <span className="truncate">
             {title || (model ? `${harness} (${model})` : `a ${harness} chat`)}
           </span>

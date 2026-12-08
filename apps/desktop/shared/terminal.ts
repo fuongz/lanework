@@ -8,6 +8,7 @@
 // terminal is for. It cannot start one somewhere else.
 
 import type { Permission } from "./conversation";
+import type { HarnessAgent } from "./harness";
 import type { UsageHistory } from "./usage-forecast";
 
 /**
@@ -40,6 +41,25 @@ export function isTerminalAgent(value: unknown): value is TerminalAgent {
   return (
     typeof value === "string" &&
     (TERMINAL_AGENTS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * The agents whose conversations the rail lists: the terminal agents, and
+ * Antigravity, which runs only as a chat (BE-25). `HARNESS_AGENTS` again,
+ * kept here so this module never imports `harness.ts` at run time (that one
+ * imports this).
+ */
+export const SESSION_AGENTS: readonly HarnessAgent[] = [
+  ...TERMINAL_AGENTS,
+  "antigravity",
+];
+
+/** Whether `value` names an agent whose conversations the rail lists. */
+export function isSessionAgent(value: unknown): value is HarnessAgent {
+  return (
+    typeof value === "string" &&
+    (SESSION_AGENTS as readonly string[]).includes(value)
   );
 }
 
@@ -284,7 +304,11 @@ export interface AgentSession {
    * ({@link isAgentSessionIdOf}).
    */
   id: string;
-  agent: TerminalAgent;
+  /**
+   * Its CLI. Antigravity's has no terminal record (BE-25): no PTY tab, no
+   * transcript for the facts, files or workspace the terminal agents have.
+   */
+  agent: HarnessAgent;
   /** What the rail shows: the name given in Lanework, else `cliTitle`. */
   title: string;
   /**
@@ -332,7 +356,7 @@ export interface AgentSession {
    * The agents a thread ran on, oldest first, each once: set only when an
    * in-place handoff joined sessions of more than one agent into this row.
    */
-  agents?: TerminalAgent[];
+  agents?: HarnessAgent[];
   /**
    * Whether its agent is thinking or working right now: a turn is open in
    * the transcript.
@@ -747,7 +771,8 @@ export interface AgentFileMarks {
  * known" (FE-38/D1).
  */
 export interface AgentFacts {
-  agent: TerminalAgent;
+  /** `antigravity` only for a chat's own facts, built from its turns (BE-25). */
+  agent: TerminalAgent | "antigravity";
   /** The model its newest answer came from, as the CLI names it. */
   model: string | null;
   /** Codex only: the reasoning effort its newest turn ran at. */
@@ -888,7 +913,8 @@ export interface AgentCard {
  */
 export interface AgentActivity {
   project: string;
-  agent: TerminalAgent;
+  /** Antigravity's is said by its chat engine, at a turn's start and end. */
+  agent: HarnessAgent;
   id: string;
   working: boolean;
   /** The card it is on, as {@link AgentSession.card}. */
@@ -1179,10 +1205,10 @@ const OPENCODE_ID = /^ses_[0-9A-Za-z]{26}$/;
  *
  * NOTE: {@link isAgentSessionId}'s rule, per agent: OpenCode's ids are not
  * UUIDs, but letters, digits and one underscore are no more a shell's syntax
- * than hex and dashes are.
+ * than hex and dashes are. Antigravity's are UUIDs agy names (BE-25).
  */
 export function isAgentSessionIdOf(
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   value: unknown,
 ): value is string {
   return agent === "opencode"
@@ -1437,14 +1463,14 @@ export interface DesktopTerminalApi {
    */
   renameAgentSession: (
     project: string,
-    agent: TerminalAgent,
+    agent: HarnessAgent,
     id: string,
     name: string,
   ) => Promise<AgentSession[]>;
   /** Pins or unpins a conversation, and answers the new listing. */
   pinAgentSession: (
     project: string,
-    agent: TerminalAgent,
+    agent: HarnessAgent,
     id: string,
     pinned: boolean,
   ) => Promise<AgentSession[]>;
@@ -1454,7 +1480,7 @@ export interface DesktopTerminalApi {
    */
   releaseAgentSessionConductor: (
     project: string,
-    agent: TerminalAgent,
+    agent: HarnessAgent,
     id: string,
   ) => Promise<AgentSession[]>;
   /**
@@ -1476,7 +1502,7 @@ export interface DesktopTerminalApi {
    */
   forgetAgentSession: (
     project: string,
-    agent: TerminalAgent,
+    agent: HarnessAgent,
     id: string,
   ) => Promise<AgentSession[]>;
   /**

@@ -4,8 +4,8 @@
 
 import { conductorRole, isAssistantLead } from "../../../../shared/assistant";
 import type { SessionResults } from "../../../../shared/conductor-sessions";
+import type { HarnessAgent } from "../../../../shared/harness";
 import type { TeamLead } from "../../../../shared/orchestration";
-import type { TerminalAgent } from "../../../../shared/terminal";
 
 type Reachable = SessionResults["conversations.list"]["reachable"][number];
 
@@ -20,7 +20,7 @@ export function unopenedConductors(
   leads: readonly TeamLead[],
   opened: ReadonlySet<string>,
   self: string,
-  agentOf: (lead: TeamLead) => TerminalAgent,
+  agentOf: (lead: TeamLead) => HarnessAgent,
 ): Reachable[] {
   return leads
     .filter(

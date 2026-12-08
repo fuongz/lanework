@@ -10,7 +10,7 @@ import {
   type HandoffTurnSide,
   modelName,
 } from "#/../shared/conversation";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { clock } from "#/lib/conversation-format";
 
 /** What the new session was given, for the divider's hover. */
@@ -35,7 +35,7 @@ function Side({ side }: { side: HandoffTurnSide }) {
   const model = side.model ? (modelName(side.model) ?? side.model) : harness;
   return (
     <span className="flex min-w-0 items-center gap-1" title={harness}>
-      <TerminalKindIcon kind={side.agent} className="size-3.5 shrink-0" />
+      <AgentMark kind={side.agent} className="size-3.5 shrink-0" />
       <span className="truncate">{model}</span>
     </span>
   );

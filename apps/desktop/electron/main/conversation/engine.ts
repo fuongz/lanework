@@ -17,7 +17,8 @@
 //
 // `createEngines` holds every CLI's engines behind one interface
 // (`conversation-engine.ts`, FE-104): this Claude one, Codex's
-// (`codex-engine.ts`) and OpenCode's (`opencode-engine.ts`).
+// (`codex-engine.ts`), OpenCode's (`opencode-engine.ts`) and Antigravity's
+// (`antigravity-engine.ts`, BE-25).
 //
 // NOTE: Nothing the page typed becomes an argument: settings are checked
 // again against the fixed lists (`checkSettings`) and the id is a UUID.
@@ -51,6 +52,7 @@ import {
   conversationInstance,
   newConversationInstance,
 } from "../accounts/instances";
+import { AGY_DEFAULT_INSTANCE_ID } from "../antigravity/paths";
 import {
   claudeDeniedMcpServers,
   claudeDisallowedTools,
@@ -78,6 +80,10 @@ import {
 } from "../orchestration/engine-tap";
 import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
 import { claudeSubject } from "../permissions/matcher";
+import {
+  AntigravityEngine,
+  type AntigravityEngineDeps,
+} from "./antigravity-engine";
 import { assistantGate } from "./assistant-gate";
 import { cardRunMayUse } from "./card-runs";
 import type { ClaudeCli } from "./claude-cli";
@@ -140,6 +146,15 @@ interface EngineDeps {
    * absent, an OpenCode conversation cannot run.
    */
   opencode?: OpenCodeEngineDeps["service"];
+  /**
+   * The `agy` binary, for an Antigravity conversation (BE-25); absent, an
+   * Antigravity conversation cannot run.
+   */
+  antigravityCli?: () => Promise<ClaudeCli>;
+  /** How Antigravity instance `id` signs in; absent, a Google account. */
+  antigravityAuth?: AntigravityEngineDeps["auth"];
+  /** Told each Antigravity session's config options: its model list. */
+  antigravityModels?: AntigravityEngineDeps["models"];
   emit: (event: ConversationEvent) => void;
   /**
    * How long an engine may sit idle before its process ends, or null for
@@ -1883,7 +1898,7 @@ export function createEngines(input: EngineDeps) {
    */
   const instanceOf =
     (
-      agent: "claude" | "codex",
+      agent: "claude" | "codex" | "antigravity",
       engine: () => ConversationEngine | null,
       pinned: string | null,
     ) =>
@@ -1915,6 +1930,23 @@ export function createEngines(input: EngineDeps) {
     emit: deps.emit,
     remember: deps.remember,
     outcome: deps.outcome,
+  });
+  const antigravityDeps = (
+    instance: () => string | null,
+  ): AntigravityEngineDeps => ({
+    cli: () =>
+      deps.antigravityCli
+        ? deps.antigravityCli()
+        : Promise.reject(new Error("Antigravity is not available.")),
+    instance: () => instance() ?? AGY_DEFAULT_INSTANCE_ID,
+    auth: deps.antigravityAuth,
+    emit: deps.emit,
+    remember: deps.remember,
+    localMcp: deps.localMcp,
+    board: deps.board,
+    outcome: deps.outcome,
+    ownConductor: deps.ownConductor,
+    models: deps.antigravityModels,
   });
   const keyOf = (project: string, conversation: string) =>
     `${project}\0${conversation}`;
@@ -1954,6 +1986,14 @@ export function createEngines(input: EngineDeps) {
           folder,
           opencodeDeps(),
         );
+      case "antigravity":
+        made = new AntigravityEngine(
+          project,
+          conversation,
+          folder,
+          antigravityDeps(instanceOf("antigravity", () => made, pinned)),
+        );
+        return made;
       case "claude": {
         if (!conversation) throw new Error("A conversation is required.");
         const instance = instanceOf("claude", () => made, pinned);
@@ -2348,15 +2388,15 @@ export function createEngines(input: EngineDeps) {
      * new trust. A running turn is never cut off: its process restarts before
      * the next turn instead.
      *
-     * NOTE: OpenCode has no folder trust (FE-104): nothing asks for it, so
-     * none of its engines is ever matched here.
+     * NOTE: OpenCode (FE-104) and Antigravity (BE-25) have no folder trust:
+     * nothing asks for it, so none of their engines is ever matched here.
      */
     async retrust(
       project: string,
       folder: string,
       agent: ConversationAgent,
     ): Promise<void> {
-      if (agent === "opencode") return;
+      if (agent === "opencode" || agent === "antigravity") return;
       await Promise.all(
         [...engines.values()]
           .filter(

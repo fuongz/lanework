@@ -14,6 +14,19 @@ export interface SourceRow {
   state: string | null;
 }
 
+/** Run `body` as one transaction. */
+export function inTransaction<T>(db: SqlDatabase, body: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const out = body();
+    db.exec("COMMIT");
+    return out;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 /** Every source's cursor, without its (large) state. */
 export function loadSources(
   db: SqlDatabase,

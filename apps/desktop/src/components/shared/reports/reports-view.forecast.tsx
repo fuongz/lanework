@@ -1,6 +1,6 @@
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { useForecastTargets } from "#/hooks/use-usage-history";
 import { clamp, usageTone } from "#/lib/agent-usage";
 import {
@@ -13,6 +13,8 @@ import {
 import { cn } from "#/lib/utils";
 import type { HarnessInstance } from "../../../../shared/accounts";
 import {
+  ANTIGRAVITY_QUOTA_GROUPS,
+  type AntigravityQuotaGroup,
   FORECAST_WINDOWS,
   type ForecastAgent,
   type ForecastWindow,
@@ -26,6 +28,8 @@ interface Row {
   key: string;
   agent: ForecastAgent;
   account: HarnessInstance | null;
+  /** Antigravity's quota group; null for the harnesses with one quota. */
+  group: AntigravityQuotaGroup | null;
   window: ForecastWindow;
   outlook: UsageOutlook;
 }
@@ -64,7 +68,7 @@ function Facts({ row, now }: { row: Row; now: number }) {
 
 /** One window's sentence: when it runs out, or that it lasts. */
 function OutlookRow({ row, now }: { row: Row; now: number }) {
-  const { agent, account, window, outlook } = row;
+  const { agent, account, group, window, outlook } = row;
   const { pace } = outlook;
   // Runs out before the reset: the island's own sentence, with no margin
   // and no floor on use, since nothing here interrupts anyone.
@@ -75,10 +79,10 @@ function OutlookRow({ row, now }: { row: Row; now: number }) {
         : null
       : null;
   const title = short
-    ? headline(agent, account, window, short, now)
+    ? headline(agent, account, window, short, now, group)
     : pace
-      ? `${quotaName(agent, account, window)} lasts until it resets`
-      : quotaName(agent, account, window);
+      ? `${quotaName(agent, account, window, group)} lasts until it resets`
+      : quotaName(agent, account, window, group);
   const detail = short
     ? shortfallText(short, now)
     : pace
@@ -99,7 +103,7 @@ function OutlookRow({ row, now }: { row: Row; now: number }) {
             aria-label="May run out"
           />
         ) : (
-          <TerminalKindIcon kind={agent} className="size-3.5" />
+          <AgentMark kind={agent} className="size-3.5" />
         )}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -132,11 +136,17 @@ export function QuotaOutlook({
 }) {
   const targets = useForecastTargets();
   const rows: Row[] = targets.flatMap(({ agent, account }) =>
-    FORECAST_WINDOWS.flatMap((window) => {
-      const key = historyKey(agent, window, account?.id);
-      const outlook = outlookOf(history?.[key] ?? [], window, now);
-      return outlook ? [{ key, agent, account, window, outlook }] : [];
-    }),
+    // Antigravity meters its Gemini and its Claude and GPT models apart.
+    (agent === "antigravity" ? [...ANTIGRAVITY_QUOTA_GROUPS] : [null]).flatMap(
+      (group) =>
+        FORECAST_WINDOWS.flatMap((window) => {
+          const key = historyKey(agent, window, account?.id, group);
+          const outlook = outlookOf(history?.[key] ?? [], window, now);
+          return outlook
+            ? [{ key, agent, account, group, window, outlook }]
+            : [];
+        }),
+    ),
   );
   if (rows.length === 0) return null;
   return (

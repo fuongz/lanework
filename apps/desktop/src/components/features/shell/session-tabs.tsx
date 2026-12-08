@@ -10,11 +10,12 @@ import {
   useMemo,
   useRef,
 } from "react";
-import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
+import type { ConversationAgent } from "#/../shared/conversation";
+import type { AgentSession } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { useProjectKey } from "#/hooks/use-project-key";
@@ -226,7 +227,7 @@ export function SessionTabs() {
   const workers = useMemo(() => {
     const out = new Map<
       string,
-      { title: string; agent: TerminalAgent; working: boolean }
+      { title: string; agent: ConversationAgent; working: boolean }
     >();
     for (const run of runs)
       for (const task of run.tasks)
@@ -310,7 +311,7 @@ export function SessionTabs() {
                 strokeWidth={1.5}
               />
             ) : agent ? (
-              <TerminalKindIcon kind={agent} className="size-3.5" />
+              <AgentMark kind={agent} className="size-3.5" />
             ) : null}
           </span>
           <span

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { SESSIONS_ENV } from "../../../shared/conductor-sessions";
 import { MCP_ROLE_ENV, MCP_ROLE_WORKER } from "../../../shared/mcp-role";
 import { CONTROL_ENV } from "../../../shared/orchestration";
+import type { McpServer } from "../acp/schema";
 import { lwkBinaryPath } from "../agent-setup/lwk-install";
 import { appHomeDir } from "../paths";
 
@@ -321,6 +322,75 @@ export function claudeMcpArgs(
       env: Object.fromEntries(CONTROL_FORWARD.map((k) => [k, `\${${k}:-}`])),
     };
   return ["--mcp-config", JSON.stringify({ mcpServers })];
+}
+
+/**
+ * An ACP agent's per-session `mcpServers` (BE-25/D10): the local board shim
+ * (with the worker role on a `worker`'s), the kit, and the control shim, all
+ * over stdio, the transport every ACP agent must take. Each goes in the
+ * `session/new` (or `session/resume`) of one conversation only; the
+ * agent's own config is never touched.
+ *
+ * The control entry carries the variables the shim reads BY VALUE: ACP's
+ * stdio entry has no way to name variables to inherit. They travel on the
+ * agent's stdin, never on an argument list, and only those `env` holds.
+ *
+ * NOTE: A cloud board has no stdio form (it is HTTP with the agent's own
+ * OAuth sign-in), so `shim` null sends no board server: the agent then has
+ * the board only through the user's own MCP config.
+ */
+export function acpMcpServers(options: {
+  shim: string | null;
+  worker?: boolean;
+  control: string | null;
+  env: Record<string, string | undefined>;
+  kit: KitMcp | null;
+}): McpServer[] {
+  const servers: McpServer[] = [];
+  if (options.shim)
+    servers.push({
+      name: "lanework",
+      command: options.shim,
+      args: [],
+      env: options.worker
+        ? [{ name: MCP_ROLE_ENV, value: MCP_ROLE_WORKER }]
+        : [],
+    });
+  if (options.kit)
+    servers.push({
+      name: KIT_SERVER,
+      command: options.kit.command,
+      args: ["mcp"],
+      env: [{ name: "LANEWORK_HOME", value: options.kit.home }],
+    });
+  if (options.control)
+    servers.push({
+      name: CONTROL_SERVER,
+      command: options.control,
+      args: [],
+      env: CONTROL_FORWARD.flatMap((name) => {
+        const value = options.env[name];
+        return value ? [{ name, value }] : [];
+      }),
+    });
+  return servers;
+}
+
+/**
+ * The control tools an ACP agent's process may run without asking, by MCP
+ * name (`mcp__lanework_control__<tool>`): the same list Claude's
+ * `--allowedTools` gets (see {@link claudeControlAllowArgs}). ACP has no
+ * way to approve a tool up front, so the engine answers these itself.
+ */
+export function acpControlAllowed(
+  conductor = false,
+  routine = false,
+  assistant = false,
+  asking: readonly string[] = [],
+): string[] {
+  return allowedTools(conductor, true, routine, assistant)
+    .filter((tool) => !asking.includes(tool))
+    .map((tool) => `mcp__${CONTROL_SERVER}__${tool}`);
 }
 
 /**

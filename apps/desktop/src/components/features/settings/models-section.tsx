@@ -11,7 +11,11 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Reorder, useDragControls } from "motion/react";
 import { useMemo, useState } from "react";
-import type { AgentModel, ConversationAgent } from "#/../shared/conversation";
+import {
+  type AgentModel,
+  antigravityModelName,
+  type ConversationAgent,
+} from "#/../shared/conversation";
 import {
   arrangeModels,
   modelGroupKey,
@@ -168,7 +172,9 @@ function ModelRow({
       <span className="ml-1 flex min-w-0 flex-1 items-baseline gap-2">
         <span className="shrink-0 truncate text-[13px]">{entry.label}</span>
         <span className="text-muted-foreground min-w-0 truncate font-mono text-[12px]">
-          {entry.id}
+          {entry.agent === "antigravity"
+            ? antigravityModelName(entry.id)
+            : entry.id}
         </span>
       </span>
       {entry.legacy && (

@@ -5,6 +5,7 @@ export const HARNESS_NAMES: Record<HarnessAgent, string> = {
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 /**

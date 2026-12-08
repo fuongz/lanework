@@ -2,11 +2,13 @@
 // the Reports page's Quota section (PD-13), so both say the same sentence.
 
 import type { HarnessInstance } from "../../shared/accounts";
-import type {
-  ForecastAgent,
-  ForecastRateKind,
-  ForecastWindow,
-  UsageForecast,
+import {
+  ANTIGRAVITY_QUOTA_GROUP_LABELS,
+  type AntigravityQuotaGroup,
+  type ForecastAgent,
+  type ForecastRateKind,
+  type ForecastWindow,
+  type UsageForecast,
 } from "../../shared/usage-forecast";
 
 const MINUTE = 60_000;
@@ -16,6 +18,7 @@ const DAY = 24 * HOUR;
 export const FORECAST_NAMES: Record<ForecastAgent, string> = {
   claude: "Claude",
   codex: "Codex",
+  antigravity: "Antigravity",
 };
 
 export const FORECAST_WINDOW_NAMES: Record<ForecastWindow, string> = {
@@ -23,14 +26,20 @@ export const FORECAST_WINDOW_NAMES: Record<ForecastWindow, string> = {
   weekly: "weekly",
 };
 
-/** Whose quota: "Claude", or "Claude (Personal)" for another account. */
+/**
+ * Whose quota: "Claude", or "Claude (Personal)" for another account.
+ * Antigravity meters two model groups apart, named after it: "Antigravity
+ * Gemini", "Antigravity Claude and GPT".
+ */
 export function whose(
   agent: ForecastAgent,
   account: HarnessInstance | null,
+  group?: AntigravityQuotaGroup | null,
 ): string {
-  return account && !account.isDefault
-    ? `${FORECAST_NAMES[agent]} (${account.label})`
+  const name = group
+    ? `${FORECAST_NAMES[agent]} ${ANTIGRAVITY_QUOTA_GROUP_LABELS[group]}`
     : FORECAST_NAMES[agent];
+  return account && !account.isDefault ? `${name} (${account.label})` : name;
 }
 
 /**
@@ -83,8 +92,9 @@ export function quotaName(
   agent: ForecastAgent,
   account: HarnessInstance | null,
   window: ForecastWindow,
+  group?: AntigravityQuotaGroup | null,
 ): string {
-  return `${whose(agent, account)} ${FORECAST_WINDOW_NAMES[window]} quota`;
+  return `${whose(agent, account, group)} ${FORECAST_WINDOW_NAMES[window]} quota`;
 }
 
 /** The pill's one line, and the sentence the island says. */
@@ -94,8 +104,9 @@ export function headline(
   window: ForecastWindow,
   forecast: Pick<UsageForecast, "exhaustAt">,
   now: number,
+  group?: AntigravityQuotaGroup | null,
 ): string {
-  const quota = quotaName(agent, account, window);
+  const quota = quotaName(agent, account, window, group);
   return forecast.exhaustAt <= now
     ? `${quota} has run out`
     : `${quota} may run out around ${formatTime(forecast.exhaustAt, now)}`;

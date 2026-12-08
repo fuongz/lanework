@@ -144,3 +144,13 @@ export class Ledger {
     ];
   }
 }
+
+/** The rows' increments that take an earlier read's contribution back out. */
+export function takeBack(state: LedgerState): Map<string, Bucket> {
+  const out = new Map<string, Bucket>();
+  for (const [key, [input, output, cached, cost]] of Object.entries(
+    state.buckets,
+  ))
+    out.set(key, [-input, -output, -cached, cost === null ? null : -cost]);
+  return out;
+}

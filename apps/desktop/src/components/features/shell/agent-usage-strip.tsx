@@ -13,12 +13,12 @@ import type {
   CodexResetCredits,
   CodexResetOutcome,
 } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   HarnessAccountLine,
   useHarnessAccounts,
 } from "#/components/shared/agents/harness-account";
 import { useChatAgent } from "#/components/shared/conversation/chat-agent";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { UsageBar } from "#/components/shared/terminal/usage-bar";
 import { Button } from "#/components/ui/button";
 import {
@@ -27,6 +27,7 @@ import {
   PopoverTrigger,
 } from "#/components/ui/popover";
 import { useClock } from "#/hooks/use-clock";
+import { useUsageHistory } from "#/hooks/use-usage-history";
 import {
   clamp,
   claudeView,
@@ -38,6 +39,7 @@ import {
   titleCase,
   type UsageAgent,
   type UsageView,
+  type UsageWindow,
   updatedText,
   usageAgent,
   usageTone,
@@ -47,12 +49,20 @@ import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { useTerminal } from "#/stores/terminal";
+import {
+  ANTIGRAVITY_QUOTA_GROUP_LABELS,
+  ANTIGRAVITY_QUOTA_GROUPS,
+  type AntigravityQuotaGroup,
+  historyKey,
+  type UsageHistory,
+} from "../../../../shared/usage-forecast";
 
 /** What the strip calls each agent, where room is short. */
 const SHORT: Record<UsageAgent, string> = {
   claude: "Claude",
   codex: "Codex",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 /** Coming back to the window refreshes at most this often. */
@@ -73,7 +83,7 @@ let focusRefreshed = 0;
  * picked model runs on. Skip them and a chat shows no usage at all unless the
  * terminal panel happens to have that agent's tab active.
  */
-function useUsageAgent(project: string): UsageAgent | null {
+function useUsageAgent(project: string): UsageAgent | "antigravity" | null {
   const chat = useLocation({
     select: (location) => location.pathname.includes("/agents/chat/"),
   });
@@ -94,7 +104,10 @@ function useUsageAgent(project: string): UsageAgent | null {
   });
   if (terminalId) return usageAgent(viewed);
   if (sub) return usageAgent(subAgent);
-  if (chat) return chatAgent;
+  if (chat)
+    return chatAgent === "antigravity"
+      ? chatAgent
+      : usageAgent(chatAgent ?? undefined);
   return usageAgent(tab);
 }
 
@@ -160,6 +173,10 @@ export function AgentUsageStrip({ project }: { project: string }) {
     return () => window.removeEventListener("focus", onFocus);
   }, [agent, project, refreshClaude, loadCodexUsage]);
 
+  // Antigravity has two quota groups, each with a 5-hour and a weekly window
+  // (BE-25): its own strip, read from the recorded usage.
+  if (agent === "antigravity") return <AntigravityUsage />;
+
   const view =
     agent === "claude"
       ? claudeView(claudeUsage)
@@ -216,7 +233,7 @@ export function AgentUsageStrip({ project }: { project: string }) {
         }
         className="text-muted-foreground hover:bg-rail-hover hover:text-foreground aria-expanded:bg-rail-hover aria-expanded:text-foreground flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs whitespace-nowrap tabular-nums transition-colors"
       >
-        <TerminalKindIcon kind={view.agent} className="size-3 shrink-0" />
+        <AgentMark kind={view.agent} className="size-3 shrink-0" />
         {session === null ? (
           <span className="opacity-70">{view.empty}</span>
         ) : (
@@ -298,7 +315,7 @@ function UsageDetails({
     <>
       <div className="flex items-center gap-2.5 px-1 pt-0.5">
         <span className="bg-muted grid size-8 shrink-0 place-items-center rounded-lg">
-          <TerminalKindIcon kind={view.agent} className="size-4" />
+          <AgentMark kind={view.agent} className="size-4" />
         </span>
         {/* Line 1: the agent and its plan. Line 2: the account (signed
             in, its organization, its email). The plan Settings › Agents
@@ -661,5 +678,157 @@ function ResetLabel({
         </span>
       </span>
     </span>
+  );
+}
+
+// ── Antigravity (BE-25) ───────────────────────────────────────────────────
+
+interface GroupUsage {
+  group: AntigravityQuotaGroup;
+  fiveHour: UsageWindow | null;
+  weekly: UsageWindow | null;
+  /** The newest reading's time, epoch ms. */
+  at: number | null;
+}
+
+/**
+ * Each quota group's windows from the newest sample of each. A window that
+ * reset since its sample says nothing of now, so it reads as no data.
+ */
+function groupsOf(history: UsageHistory | null, now: number): GroupUsage[] {
+  return ANTIGRAVITY_QUOTA_GROUPS.map((group) => {
+    const read = (window: "five-hour" | "weekly") => {
+      const sample =
+        history?.[historyKey("antigravity", window, null, group)]?.at(-1);
+      if (!sample || (sample.resetsAt !== null && sample.resetsAt <= now))
+        return null;
+      return {
+        window: { usedPercent: sample.usedPercent, resetsAt: sample.resetsAt },
+        at: sample.at,
+      };
+    };
+    const five = read("five-hour");
+    const week = read("weekly");
+    return {
+      group,
+      fiveHour: five?.window ?? null,
+      weekly: week?.window ?? null,
+      at: Math.max(five?.at ?? 0, week?.at ?? 0) || null,
+    };
+  });
+}
+
+/**
+ * Antigravity's usage on the right of the terminal bar: the fuller 5-hour
+ * window of its two groups, and in the popover both groups with both
+ * windows. Main reads `agy usage` every few minutes; there is no refresh
+ * here, and nothing shows until a first reading (signed out, or older than
+ * the CLI's usage report).
+ */
+function AntigravityUsage() {
+  const { history, now: readAt } = useUsageHistory(true);
+  const now = useClock();
+  const groups = groupsOf(history, now);
+  const session = groups
+    .flatMap((entry) => (entry.fiveHour ? [entry.fiveHour] : []))
+    .reduce<UsageWindow | null>(
+      (fullest, window) =>
+        !fullest || window.usedPercent > fullest.usedPercent ? window : fullest,
+      null,
+    );
+  const newest = Math.max(0, ...groups.map((entry) => entry.at ?? 0)) || null;
+  if (!history || (!session && !groups.some((entry) => entry.weekly)))
+    return null;
+  const left =
+    session?.resetsAt == null ? null : resetClock(session.resetsAt, now);
+  const summary = groups
+    .map(
+      (entry) =>
+        `${ANTIGRAVITY_QUOTA_GROUP_LABELS[entry.group]}: ${[
+          ["5h", entry.fiveHour],
+          ["weekly", entry.weekly],
+        ]
+          .flatMap(([label, window]) =>
+            window
+              ? [
+                  `${label} ${Math.round(clamp((window as UsageWindow).usedPercent))}% used`,
+                ]
+              : [],
+          )
+          .join(", ")}`,
+    )
+    .join("; ");
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<button type="button" />}
+        data-testid="antigravity-quota"
+        aria-label={`Antigravity usage: ${summary}`}
+        className="text-muted-foreground hover:bg-rail-hover hover:text-foreground aria-expanded:bg-rail-hover aria-expanded:text-foreground flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs whitespace-nowrap tabular-nums transition-colors"
+      >
+        <AgentMark kind="antigravity" className="size-3 shrink-0" />
+        {session === null ? (
+          <span className="opacity-70">weekly</span>
+        ) : (
+          <>
+            <span className={cn(usageTone(clamp(session.usedPercent)).text)}>
+              {`${Math.round(clamp(session.usedPercent))}%`}
+            </span>
+            {session.resetsAt != null && left !== null && (
+              <ResetLabel at={session.resetsAt} now={now} clock={left} />
+            )}
+          </>
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        className="w-75 gap-2.5 p-2"
+        aria-label="Antigravity usage details"
+        data-testid="antigravity-quota-details"
+      >
+        <div className="flex items-center gap-2.5 px-1 pt-0.5">
+          <span className="bg-muted grid size-8 shrink-0 place-items-center rounded-lg">
+            <AgentMark kind="antigravity" className="size-4" />
+          </span>
+          <h2 className="text-[13px] leading-4 font-medium">Antigravity</h2>
+        </div>
+        {groups.map((entry) => (
+          <div
+            key={entry.group}
+            className="flex flex-col gap-3 border-t px-1 pt-2.5"
+            data-testid={`antigravity-quota-${entry.group}`}
+          >
+            <h3 className="text-foreground/80 text-[13px]">
+              {ANTIGRAVITY_QUOTA_GROUP_LABELS[entry.group]}
+            </h3>
+            <UsageBar
+              name={`Antigravity ${ANTIGRAVITY_QUOTA_GROUP_LABELS[entry.group]}`}
+              label="5h"
+              region={`${ANTIGRAVITY_QUOTA_GROUP_LABELS[entry.group]} 5-hour limit`}
+              window={entry.fiveHour}
+              now={now}
+            />
+            <UsageBar
+              name={`Antigravity ${ANTIGRAVITY_QUOTA_GROUP_LABELS[entry.group]}`}
+              label="Weekly"
+              region={`${ANTIGRAVITY_QUOTA_GROUP_LABELS[entry.group]} weekly limit`}
+              window={entry.weekly}
+              now={now}
+            />
+          </div>
+        ))}
+        <p
+          className="text-muted-foreground px-1 pb-0.5 text-[11px] leading-4"
+          data-testid="antigravity-usage-updated"
+        >
+          {updatedText(
+            newest === null ? null : new Date(newest).toISOString(),
+            readAt,
+          )}
+        </p>
+      </PopoverContent>
+    </Popover>
   );
 }

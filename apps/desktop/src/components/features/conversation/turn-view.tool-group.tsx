@@ -29,11 +29,11 @@ import type {
   ToolOutput,
 } from "#/../shared/conversation";
 import { maskToolNames } from "#/../shared/tool-names";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { ImageThumb } from "#/components/shared/common/markdown-body";
 import { ImageViewerContext } from "#/components/shared/common/markdown-body.context";
 import { ToolName } from "#/components/shared/conversation/tool-name";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Badge } from "#/components/ui/badge";
 import {
   ContextMenu,
@@ -644,7 +644,7 @@ export const ToolGroup = memo(function ToolGroup({
             )}
           >
             {lead ? (
-              <TerminalKindIcon kind={kind} className="size-3.5" />
+              <AgentMark kind={kind} className="size-3.5" />
             ) : (
               <HugeiconsIcon
                 icon={KIND_ICONS[calls[0]?.kind ?? "other"]}

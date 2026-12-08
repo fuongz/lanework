@@ -14,12 +14,12 @@ import type {
   Turn,
 } from "#/../shared/conversation";
 import type { OrchestrationRun, TeamLead } from "#/../shared/orchestration";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { durationText } from "#/components/shared/agents/facts.utils";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { useModels } from "#/components/shared/conversation/composer.models";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import {
@@ -395,7 +395,7 @@ export function LeadRuns({
                 className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
               >
                 <span className="relative flex shrink-0">
-                  <TerminalKindIcon kind={agent} className="size-4" />
+                  <AgentMark kind={agent} className="size-4" />
                   {(going || waiting) && (
                     <StatusPing tone={waiting ? "awaiting" : "working"} />
                   )}

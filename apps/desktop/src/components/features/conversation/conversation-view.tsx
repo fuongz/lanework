@@ -59,8 +59,10 @@ import {
   TypingBubble,
 } from "#/components/features/conversation/turn-view.messenger";
 import { promptLines } from "#/components/features/conversation/turn-view.utils";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { ContextButton } from "#/components/shared/agents/conversation-facts";
 import {
+  antigravityFacts,
   contextCostNote,
   handoffNote,
 } from "#/components/shared/agents/conversation-facts.utils";
@@ -84,7 +86,6 @@ import {
   TrustDialog,
 } from "#/components/shared/settings/trust-dialog";
 import { useProjectTrust } from "#/components/shared/settings/use-project-trust";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Alert, AlertDescription } from "#/components/ui/alert";
 import {
   Empty,
@@ -346,7 +347,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   // transcript lands ("claude" fused with an OpenCode `ses_…` id) is refused
   // (terminal:agent-facts "A valid conversation is required"). The hook
   // skips until the agent is known, then reads with the right pair.
-  const facts = useConversationFacts(project, agent, id);
+  const readFacts = useConversationFacts(project, agent, id);
 
   const [settings, setSettings] = useState<ComposerSettings | null>(null);
   // A conversation just started from the new page: its first message,
@@ -410,6 +411,16 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   }, [loaded, own, settings, agent, ranOn]);
 
   const turns = conversation?.turns ?? [];
+  // NOTE: Antigravity's own numbers are in its turns (BE-25): agy's
+  // `usage_update` rides the turn's usage, as it has no transcript to read.
+  const agyFacts = useMemo(
+    () =>
+      agent === "antigravity"
+        ? antigravityFacts(conversation?.turns ?? [], settings?.model ?? ranOn)
+        : null,
+    [agent, conversation?.turns, settings?.model, ranOn],
+  );
+  const facts = agent === "antigravity" ? agyFacts : readFacts;
   // What a send lands as: a user turn; `/compact` as the compaction it asked
   // for (FE-120), as the CLI keeps no turn of the command itself.
   const userTurns = useMemo(
@@ -435,13 +446,14 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   } = useProjectTrust(project ?? null);
   const [trustAsk, setTrustAsk] = useState<TrustAsk | null>(null);
   // OpenCode asks no trust question for a folder (FE-104): no banner.
+  // Only Claude Code and Codex ask it; Antigravity, like OpenCode, does not.
+  const trustAgent = agent === "claude" || agent === "codex" ? agent : null;
   const untrusted =
     engine.state !== "terminal" &&
-    agent !== null &&
-    agent !== "opencode" &&
+    trustAgent !== null &&
     trust !== null &&
     trust.folder !== null &&
-    !trust[agent].trusted;
+    !trust[trustAgent].trusted;
   const held = useMemo(() => new Set(queue.map((entry) => entry.id)), [queue]);
   // What was sent from here and is in the transcript now drops away.
   const landed = useCallback(
@@ -1530,7 +1542,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
           ) : (
             agent && (
               <span className={TITLE_MARK}>
-                <TerminalKindIcon kind={agent} className="size-3.5" />
+                <AgentMark kind={agent} className="size-3.5" />
               </span>
             )
           )}
@@ -1918,13 +1930,15 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                   <div className={asking.length ? "hidden" : "flex flex-col"}>
                     <MessageQueue
                       lead={
-                        (untrusted && agent) || outdated ? (
+                        (untrusted && trustAgent) || outdated ? (
                           <>
-                            {untrusted && agent && (
+                            {untrusted && trustAgent && (
                               <TrustNotice
-                                agent={agent}
+                                agent={trustAgent}
                                 trusting={trusting}
-                                onTrust={() => setTrustAsk({ agent, on: true })}
+                                onTrust={() =>
+                                  setTrustAsk({ agent: trustAgent, on: true })
+                                }
                               />
                             )}
                             {outdated && conversation?.agent && (

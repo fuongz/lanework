@@ -28,6 +28,11 @@ import {
   SelectValue,
 } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useClock } from "#/hooks/use-clock";
 import { useCopy } from "#/hooks/use-copy";
 import { useProjectKey } from "#/hooks/use-project-key";
@@ -42,6 +47,7 @@ import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
+import { useAntigravity, useAntigravityWatch } from "#/stores/antigravity";
 import { useBoard } from "#/stores/board";
 import { useHarness, useHarnessWatch } from "#/stores/harness";
 import {
@@ -73,7 +79,11 @@ import type {
 import type { HarnessAgent } from "../../../../shared/harness";
 import { LAST_HARNESS_MESSAGE } from "../../../../shared/harness-enabled";
 import { useHarnessInstancesCard } from "./harness-section.accounts";
-import { HarnessCard } from "./harness-section.card";
+import {
+  useAntigravityInstances,
+  useAntigravitySections,
+} from "./harness-section.antigravity";
+import { HarnessAccountsBody, HarnessHeader } from "./harness-section.card";
 import { HarnessList } from "./harness-section.list";
 import { useIsPreview } from "./harness-section.preview";
 import { usePullAllSection } from "./harness-section.pull";
@@ -125,6 +135,83 @@ const rowWords = (rows: SettingsRowSpec[]) =>
     .join(" ");
 
 /**
+ * A disabled control's reason, as a tooltip. A disabled element fires no
+ * hover or focus, so the reason hangs on a focusable span around it. With no
+ * reason the control stands alone.
+ */
+function ReasonTooltip({
+  reason,
+  testId,
+  className,
+  children,
+}: {
+  reason: string | null | undefined;
+  testId?: string;
+  /** The span's corner radius, so its focus ring follows the control's. */
+  className?: string;
+  children: ReactNode;
+}) {
+  if (!reason) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the disabled control inside cannot take focus, and the reason it is off must be reachable by keyboard.
+            tabIndex={0}
+            data-testid={testId}
+            className={cn(
+              "focus-visible:ring-ring/50 inline-flex outline-none focus-visible:ring-2",
+              className ?? "rounded-md",
+            )}
+          >
+            {children}
+          </span>
+        }
+      />
+      <TooltipContent>{reason}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * A harness's Enabled switch (FE-202). The last one on cannot be turned off;
+ * its reason shows in a {@link ReasonTooltip}.
+ */
+function HarnessEnabledSwitch({
+  kind,
+  on,
+  last,
+  disabled,
+  onChange,
+}: {
+  kind: HarnessAgent;
+  on: boolean;
+  last: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const control = (
+    <Switch
+      aria-label={`Enable ${HARNESS_NAMES[kind]}`}
+      data-testid={`harness-enabled-${kind}`}
+      checked={on}
+      disabled={last || disabled}
+      onCheckedChange={onChange}
+    />
+  );
+  return (
+    <ReasonTooltip
+      reason={last ? LAST_HARNESS_MESSAGE : null}
+      testId={`harness-enabled-reason-${kind}`}
+      className="rounded-full"
+    >
+      {control}
+    </ReasonTooltip>
+  );
+}
+
+/**
  * Settings › Agents › Harness: the coding agent CLIs Lanework runs.
  *
  * One card each, with its version and usage limits, its Lanework MCP entry
@@ -153,7 +240,9 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
   const [error, setError] = useState<string | null>(null);
   const now = useClock();
   const [copied, copy] = useCopy();
-  const pullSection = usePullAllSection(cli);
+  const pullSection = usePullAllSection(
+    cli === "antigravity" ? undefined : cli,
+  );
   // "Approve in Codex" opens Codex in the app's own terminal, in the project
   // last open, so its hook review is one keypress away rather than a trip to
   // another window. The approval itself is still Codex's (FE-29/D7).
@@ -210,6 +299,8 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
     claude: claudeView(claudeUsage),
     codex: codexView(codexQuota, now),
     opencode: opencodeView(opencodeUsage, now),
+    // Antigravity's quota comes from `agy usage` (BE-25, a later stream).
+    antigravity: null,
   };
   // The accounts, drawn in the CLI's card: only for a harness main has an
   // adapter for, so never OpenCode's (FE-195).
@@ -218,6 +309,12 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
     cli ? usage[cli] : null,
     now,
   );
+  // Antigravity's install and sign-in (BE-25): read while its page is open.
+  const antigravityInstances = useAntigravityInstances();
+  useAntigravityWatch(antigravityInstances.map((entry) => entry.id));
+  const antigravitySections = useAntigravitySections();
+  const agyMcp = useAntigravity((state) => state.mcp);
+  const setAgyMcp = useAntigravity((state) => state.setMcp);
 
   async function approveInCodex() {
     if (!project || !projectKey) return;
@@ -391,25 +488,29 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             : what;
 
   const switchFor = (agent: HookAgent, hook: AgentHookStatus | undefined) => (
-    <Switch
-      aria-label={`Save progress for the next agent — ${NAMES[agent]}`}
-      checked={hook?.installed ?? false}
-      disabled={
-        preview ||
-        !surface ||
-        busy ||
-        blocked ||
-        (!hook?.installed && !!hook?.settingsUnreadable)
-      }
-      title={preview ? PREVIEW_AGENT_SETUP_REFUSAL : undefined}
-      onCheckedChange={(checked) =>
-        surface &&
-        void run(
-          () => (checked ? surface.enable(agent) : surface.disable(agent)),
-          checked ? "Could not turn this on." : "Could not turn this off.",
-        )
-      }
-    />
+    <ReasonTooltip
+      reason={preview ? PREVIEW_AGENT_SETUP_REFUSAL : null}
+      className="rounded-full"
+    >
+      <Switch
+        aria-label={`Save progress for the next agent — ${NAMES[agent]}`}
+        checked={hook?.installed ?? false}
+        disabled={
+          preview ||
+          !surface ||
+          busy ||
+          blocked ||
+          (!hook?.installed && !!hook?.settingsUnreadable)
+        }
+        onCheckedChange={(checked) =>
+          surface &&
+          void run(
+            () => (checked ? surface.enable(agent) : surface.disable(agent)),
+            checked ? "Could not turn this on." : "Could not turn this off.",
+          )
+        }
+      />
+    </ReasonTooltip>
   );
 
   const removed = (hook: AgentHookStatus | undefined): SettingsRowSpec[] =>
@@ -523,16 +624,19 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
                 </Button>
               )}
               {attention && (
-                <Button
-                  size="lg"
-                  className={SETTINGS_BUTTON}
-                  variant="outline"
-                  disabled={preview}
-                  title={preview ? PREVIEW_AGENT_SETUP_REFUSAL : undefined}
-                  onClick={() => void loginMcp(agent)}
+                <ReasonTooltip
+                  reason={preview ? PREVIEW_AGENT_SETUP_REFUSAL : null}
                 >
-                  Log in
-                </Button>
+                  <Button
+                    size="lg"
+                    className={SETTINGS_BUTTON}
+                    variant="outline"
+                    disabled={preview}
+                    onClick={() => void loginMcp(agent)}
+                  >
+                    Log in
+                  </Button>
+                </ReasonTooltip>
               )}
             </>
           )}
@@ -559,27 +663,33 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       keywords:
         "mcp server lanework board tools claude codex opencode stdio local login sign in oauth authenticate token expired",
       control: (
-        <Switch
-          aria-label={`Lanework MCP — ${NAMES[agent]}`}
-          checked={!!entry?.installed && !!entry.ours}
-          title={preview ? PREVIEW_AGENT_SETUP_REFUSAL : undefined}
-          disabled={
-            preview ||
-            !mcpSurface ||
-            busy ||
-            !entry ||
-            entry.unreadable ||
-            (entry.installed && !entry.ours)
-          }
-          onCheckedChange={(checked) =>
-            mcpSurface &&
-            void runMcp(
-              () =>
-                checked ? mcpSurface.install(agent) : mcpSurface.remove(agent),
-              checked ? "Could not add it." : "Could not remove it.",
-            )
-          }
-        />
+        <ReasonTooltip
+          reason={preview ? PREVIEW_AGENT_SETUP_REFUSAL : null}
+          className="rounded-full"
+        >
+          <Switch
+            aria-label={`Lanework MCP — ${NAMES[agent]}`}
+            checked={!!entry?.installed && !!entry.ours}
+            disabled={
+              preview ||
+              !mcpSurface ||
+              busy ||
+              !entry ||
+              entry.unreadable ||
+              (entry.installed && !entry.ours)
+            }
+            onCheckedChange={(checked) =>
+              mcpSurface &&
+              void runMcp(
+                () =>
+                  checked
+                    ? mcpSurface.install(agent)
+                    : mcpSurface.remove(agent),
+                checked ? "Could not add it." : "Could not remove it.",
+              )
+            }
+          />
+        </ReasonTooltip>
       ),
     };
     // A cloud entry of ours signs in through the browser: its state and
@@ -620,21 +730,25 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       keywords:
         "lanework-kit lwk kit mcp fast project search files text code structural ast-grep ripgrep sessions find grep stdio claude codex opencode",
       control: (
-        <Switch
-          aria-label={`Lanework Kit — ${NAMES[agent]}`}
-          checked={on}
-          title={preview ? PREVIEW_AGENT_SETUP_REFUSAL : undefined}
-          disabled={
-            preview ||
-            !window.desktop?.agentSetup ||
-            busy ||
-            !entry ||
-            entry.unreadable ||
-            (entry.installed && !entry.ours) ||
-            (!on && !!refusal)
-          }
-          onCheckedChange={(checked) => void runKit(agent, checked)}
-        />
+        <ReasonTooltip
+          reason={preview ? PREVIEW_AGENT_SETUP_REFUSAL : null}
+          className="rounded-full"
+        >
+          <Switch
+            aria-label={`Lanework Kit — ${NAMES[agent]}`}
+            checked={on}
+            disabled={
+              preview ||
+              !window.desktop?.agentSetup ||
+              busy ||
+              !entry ||
+              entry.unreadable ||
+              (entry.installed && !entry.ours) ||
+              (!on && !!refusal)
+            }
+            onCheckedChange={(checked) => void runKit(agent, checked)}
+          />
+        </ReasonTooltip>
       ),
     };
   };
@@ -844,57 +958,89 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
   // Signed out without "Skip for now", a checkpoint has nowhere to land. The
   // switches go rather than sit disabled under a reason that reads like a
   // fault. The version and usage stay: they are local.
-  const cardSections: SettingsSectionSpec[] = CLIS.map(
-    ({ harness: kind, agent }) => {
-      const info = harness.find((entry) => entry.agent === kind);
-      const rows = handoff
-        ? [...mcpRows(agent), kitRow(agent), ...HOOK_ROWS[agent]]
-        : [];
-      const on = enabled[kind];
-      const last = on && enabledCount <= 1;
-      const enabledSwitch = (
-        <Switch
-          key="enabled"
-          aria-label={`Enable ${HARNESS_NAMES[kind]}`}
-          data-testid={`harness-enabled-${kind}`}
-          checked={on}
-          disabled={last || savingEnabled !== null}
-          title={last ? LAST_HARNESS_MESSAGE : undefined}
-          onCheckedChange={(checked) => void setEnabled(kind, checked)}
-        />
-      );
-      const enabledAlert = enabledError && savingEnabled === null && (
-        <p
-          key="enabled-alert"
-          role="alert"
-          className="text-destructive px-4 py-2 text-[13px]"
-        >
-          {enabledError}
-        </p>
-      );
-      return {
-        title: HARNESS_NAMES[kind],
-        hideTitle: true,
-        keywords: `${HARNESS_NAMES[kind]} ${kind} harness enabled enable disable turn off on cli version update latest installed ready usage limit plan 5h weekly account accounts instance instances add harness rename remove sign in again email org organization signed in ${info?.installMethod ?? ""} ${info?.path ?? ""} ${rowWords(rows)}`,
-        content: (
-          <HarnessCard
-            kind={kind}
-            info={harnessLoaded ? (info ?? null) : undefined}
-            usage={usage[kind]}
-            account={accounts[kind]}
-            now={now}
-            // Its switches are the page's "Lanework" section, below the card.
-            rows={[]}
-            profiles={kind === cli ? instanceCards.card : null}
-            enabled={enabled[kind]}
-            enabledSwitch={kind === cli ? enabledSwitch : undefined}
-            enabledAlert={kind === cli ? enabledAlert : undefined}
-            onUpdate={() => void updateHarness(kind)}
-          />
-        ),
-      };
+  const cardSections = CLIS.map(({ harness: kind, agent }) => {
+    const info = harness.find((entry) => entry.agent === kind);
+    const rows = handoff
+      ? [...mcpRows(agent), kitRow(agent), ...HOOK_ROWS[agent]]
+      : [];
+    const on = enabled[kind];
+    const last = on && enabledCount <= 1;
+    const enabledSwitch = (
+      <HarnessEnabledSwitch
+        key="enabled"
+        kind={kind}
+        on={on}
+        last={last}
+        disabled={savingEnabled !== null}
+        onChange={(checked) => void setEnabled(kind, checked)}
+      />
+    );
+    const enabledAlert = enabledError && savingEnabled === null && (
+      <p
+        key="enabled-alert"
+        role="alert"
+        className="text-destructive px-4 py-2 text-[13px]"
+      >
+        {enabledError}
+      </p>
+    );
+    return {
+      kind,
+      enabledSwitch,
+      enabledAlert,
+      keywords: `${HARNESS_NAMES[kind]} ${kind} harness enabled enable disable turn off on cli version update latest installed ready usage limit plan 5h weekly account accounts instance instances add harness rename remove sign in again email org organization signed in ${info?.installMethod ?? ""} ${info?.path ?? ""} ${rowWords(rows)}`,
+    };
+  });
+
+  /** One harness page's head and its Accounts group, the same for every CLI. */
+  function harnessPage(
+    kind: HarnessAgent,
+    parts: {
+      enabledSwitch: ReactNode;
+      enabledAlert: ReactNode;
+      keywords?: string;
     },
-  );
+    description: string,
+  ): { header: ReactNode; accounts: SettingsSectionSpec | null } {
+    const info = harness.find((entry) => entry.agent === kind);
+    const on = enabled[kind];
+    const installed = !!info && (info.version !== null || info.path !== null);
+    const profiles = instanceCards.card;
+    const hasAccounts =
+      on &&
+      installed &&
+      (!!profiles || !!accounts[kind]?.signedIn || !!usage[kind]);
+    return {
+      header: (
+        <HarnessHeader
+          kind={kind}
+          info={harnessLoaded ? (info ?? null) : undefined}
+          account={accounts[kind]}
+          accountCount={profiles?.count}
+          description={description}
+          enabled={on}
+          enabledSwitch={parts.enabledSwitch}
+          enabledAlert={parts.enabledAlert}
+          onUpdate={() => void updateHarness(kind)}
+        />
+      ),
+      accounts: hasAccounts
+        ? {
+            title: "Accounts",
+            keywords: parts.keywords,
+            content: (
+              <HarnessAccountsBody
+                kind={kind}
+                account={accounts[kind]}
+                usage={usage[kind]}
+                now={now}
+                profiles={profiles}
+              />
+            ),
+          }
+        : null,
+    };
+  }
 
   const sections: SettingsSectionSpec[] = [
     ...(preview
@@ -917,10 +1063,13 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
     {
       title: "Agents",
       hideTitle: true,
-      keywords: cardSections.map((card) => card.keywords ?? "").join(" "),
+      keywords: cardSections.map((card) => card.keywords).join(" "),
       content: (
         <HarnessList
-          rows={CLIS.map(({ harness: kind }) => ({
+          rows={[
+            ...CLIS.map(({ harness }) => harness),
+            "antigravity" as const,
+          ].map((kind) => ({
             kind,
             info: harnessLoaded
               ? (harness.find((entry) => entry.agent === kind) ?? null)
@@ -1035,9 +1184,122 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
   // One CLI's own page (FE-146): its card, what Lanework adds to it, its
   // models, then its sessions and its handoff's status. The list page keeps
   // a row per CLI, the update check and any problem.
+  if (cli === "antigravity") {
+    const on = enabled.antigravity;
+    const last = on && enabledCount <= 1;
+    // The card's own test for "Not installed".
+    const agyInfo = harness.find((entry) => entry.agent === "antigravity");
+    const agyMissing =
+      !!agyInfo && agyInfo.version === null && agyInfo.path === null;
+    const AGY_DESCRIPTION =
+      "Google's agent, run over ACP. Install it, sign each account in, and pick from the models it lists.";
+    const { header, accounts: accountsSection } = harnessPage(
+      "antigravity",
+      {
+        enabledSwitch: (
+          <HarnessEnabledSwitch
+            kind="antigravity"
+            on={on}
+            last={last}
+            disabled={savingEnabled !== null}
+            onChange={(checked) => void setEnabled("antigravity", checked)}
+          />
+        ),
+        enabledAlert: enabledError && savingEnabled === null && (
+          <p role="alert" className="text-destructive text-[13px]">
+            {enabledError}
+          </p>
+        ),
+        keywords:
+          "antigravity agy accounts account sign in sign out login google gemini enterprise api key vertex code browser add rename remove usage quota",
+      },
+      AGY_DESCRIPTION,
+    );
+    // agy has no config file and no hook: its servers ride on each session,
+    // so these switches are read by the engine when a chat starts.
+    const agyServerRow = (
+      key: "board" | "kit",
+      label: string,
+      description: string,
+      keywords: string,
+      byline?: ReactNode,
+    ): SettingsRowSpec => ({
+      label,
+      description: agyMcp ? description : "Checking…",
+      keywords,
+      byline,
+      control: (
+        <Switch
+          aria-label={`${label} — Antigravity`}
+          checked={agyMcp?.[key] ?? false}
+          disabled={!agyMcp}
+          onCheckedChange={(checked) => void setAgyMcp(key, checked)}
+        />
+      ),
+    });
+    const agyLanework: SettingsSectionSpec = {
+      title: "Lanework",
+      icon: <img src={logo} alt="" className="size-4 shrink-0 rounded-[4px]" />,
+      rows: [
+        agyServerRow(
+          "board",
+          "Lanework MCP",
+          "Gives Antigravity the board's tools, for your local projects. Applies to the next chat.",
+          "mcp server lanework board tools antigravity agy session",
+        ),
+        agyServerRow(
+          "kit",
+          "Lanework Kit",
+          "Search, code and session tools for Antigravity in its project: faster, with less output than the shell. Applies to the next chat.",
+          "lanework-kit lwk kit mcp search files text code structural sessions antigravity agy",
+          <PoweredBy />,
+        ),
+        chatManagementRow,
+      ],
+    };
+    const agyPage: (SettingsSectionSpec | null)[] = on
+      ? [
+          accountsSection,
+          ...antigravitySections,
+          agyLanework,
+          {
+            title: "Models",
+            keywords:
+              "models model picker favourite favorite star order reorder hide show slug id agy",
+            content: <HarnessModels agent="antigravity" />,
+          },
+          problemSection,
+        ]
+      : [
+          // Off because agy is missing: the install stays reachable.
+          ...(agyMissing ? antigravitySections : []),
+          problemSection,
+        ];
+    return (
+      <>
+        <SettingsPage
+          title={HARNESS_NAMES.antigravity}
+          header={header}
+          description={AGY_DESCRIPTION}
+          sections={agyPage.filter((section): section is SettingsSectionSpec =>
+            Boolean(section),
+          )}
+        />
+        {instanceCards.dialogs}
+      </>
+    );
+  }
+
   if (cli) {
     const at = CLIS.findIndex(({ harness: kind }) => kind === cli);
-    const card = cardSections[at];
+    const parts = cardSections[at];
+    const CLI_DESCRIPTION =
+      "Its version, usage and handoff, and the models the composer offers: star one to put it first, drag or step it to set the order.";
+    const { header, accounts: accountsSection } = harnessPage(
+      cli,
+      parts,
+      CLI_DESCRIPTION,
+    );
     // FE-161: bringing this CLI's sessions into Lanework sits with the rest
     // of what Lanework adds to it, not in a section of its own.
     const laneworkRows = [
@@ -1057,9 +1319,9 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
     // composer offers none of its models, so their rows would do nothing.
     const off = !enabled[cli];
     const page: (SettingsSectionSpec | null | undefined)[] = off
-      ? [card, problemSection]
+      ? [problemSection]
       : [
-          card,
+          accountsSection,
           laneworkRows.length
             ? {
                 title: "Lanework",
@@ -1085,7 +1347,8 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       <>
         <SettingsPage
           title={HARNESS_NAMES[cli]}
-          description="Its version, usage and handoff, and the models the composer offers: star one to put it first, drag or step it to set the order."
+          header={header}
+          description={CLI_DESCRIPTION}
           sections={page.filter((section): section is SettingsSectionSpec =>
             Boolean(section),
           )}
@@ -1100,30 +1363,36 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
   // The CLIs' update check, as the page's one action (FE-146): when it last
   // ran on hover, an error under the title.
   const checkButton = (
-    <Button
-      size="sm"
-      variant="outline"
-      title={
-        checkedAt
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={checking || !window.desktop?.harness}
+            aria-busy={checking}
+            onClick={() => void check()}
+            className="h-8 shrink-0 gap-1.5 rounded-lg px-3 text-[13px]"
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={checking ? Loading03Icon : RefreshIcon}
+          className={cn(
+            "size-3.5",
+            checking && "animate-spin motion-reduce:animate-none",
+          )}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        {checking ? "Checking…" : "Check for updates"}
+      </TooltipTrigger>
+      <TooltipContent>
+        {checkedAt
           ? `Last checked ${relativeTime(checkedAt, now)}`
-          : "Lanework also checks on its own"
-      }
-      disabled={checking || !window.desktop?.harness}
-      aria-busy={checking}
-      onClick={() => void check()}
-      className="h-8 shrink-0 gap-1.5 rounded-lg px-3 text-[13px]"
-    >
-      <HugeiconsIcon
-        icon={checking ? Loading03Icon : RefreshIcon}
-        className={cn(
-          "size-3.5",
-          checking && "animate-spin motion-reduce:animate-none",
-        )}
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-      {checking ? "Checking…" : "Check for updates"}
-    </Button>
+          : "Lanework also checks on its own"}
+      </TooltipContent>
+    </Tooltip>
   );
   if (harnessError)
     sections.push({

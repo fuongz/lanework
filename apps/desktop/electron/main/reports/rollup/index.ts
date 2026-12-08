@@ -15,6 +15,10 @@ import { appSources } from "./homes";
 import { appLinkedFolders, createProjectResolver } from "./projects";
 import { runScan } from "./scan";
 
+export {
+  type AntigravityTurnUsage,
+  recordAntigravityTurn,
+} from "./antigravity";
 export { onReportsChanged };
 
 /** Between background scans. */

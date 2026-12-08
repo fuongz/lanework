@@ -1,22 +1,26 @@
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import type { HarnessAgent } from "#/../shared/harness";
 import type { Project } from "#/../shared/projects";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
+import { HarnessStateBadge } from "#/components/shared/agents/harness-state-badge";
+import { RailHover } from "#/components/shared/navigation/rail-hover";
 import { WindowTitlebar } from "#/components/shared/navigation/window-titlebar";
-import { SettingsScope } from "#/components/shared/settings/settings-scope";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "#/components/ui/dropdown-menu";
+  MENU_OPTION,
+  SettingsScope,
+} from "#/components/shared/settings/settings-scope";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "#/components/ui/popover";
 import { settingsTitle } from "#/lib/settings-catalog";
 import { useBoard } from "#/stores/board";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 
 const PROJECT_PAGE = /^\/settings\/projects\/([^/]+)\/?$/;
 /** A CLI's own page under Harness (FE-146). */
@@ -29,6 +33,11 @@ const TITLE = "min-w-0 truncate text-[14px] leading-5 font-semibold";
 /**
  * The last crumb on a CLI's page (FE-161): its mark and name, a menu that
  * goes straight to another CLI's page.
+ *
+ * The menu is the project switcher's: a `PopoverContent variant="menu"` of
+ * option rows (`MENU_OPTION`) with the same rail hover, so both crumbs open
+ * the same surface. ↑ ↓ walk the rows, Enter picks, Esc closes and returns
+ * focus to the crumb.
  */
 function HarnessSwitcher({
   cli,
@@ -38,12 +47,21 @@ function HarnessSwitcher({
   heading: boolean;
 }) {
   const navigate = useNavigate();
+  const enabled = useEnabledHarnesses();
+  const [open, setOpen] = useState(false);
+  const current = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const Title = heading ? "h1" : "span";
+  const choose = (agent: HarnessAgent) => {
+    setOpen(false);
+    if (agent !== cli)
+      void navigate({ to: "/settings/harness/$cli", params: { cli: agent } });
+  };
   // The heading holds the button, never the other way round.
   return (
     <Title className="flex min-w-0">
-      <DropdownMenu>
-        <DropdownMenuTrigger
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
           render={
             <button
               type="button"
@@ -52,7 +70,7 @@ function HarnessSwitcher({
             />
           }
         >
-          <TerminalKindIcon kind={cli} className="size-4 shrink-0" />
+          <AgentMark kind={cli} className="size-4 shrink-0" />
           <span className={TITLE} aria-current="page">
             {HARNESS_NAMES[cli]}
           </span>
@@ -62,26 +80,67 @@ function HarnessSwitcher({
             strokeWidth={2}
             aria-hidden="true"
           />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-max min-w-44">
-          <DropdownMenuRadioGroup
-            value={cli}
-            onValueChange={(next) =>
-              void navigate({
-                to: "/settings/harness/$cli",
-                params: { cli: next as HarnessAgent },
-              })
-            }
-          >
-            {(Object.keys(HARNESS_NAMES) as HarnessAgent[]).map((agent) => (
-              <DropdownMenuRadioItem key={agent} value={agent}>
-                <TerminalKindIcon kind={agent} className="size-4 shrink-0" />
-                {HARNESS_NAMES[agent]}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </PopoverTrigger>
+        <PopoverContent
+          variant="menu"
+          align="start"
+          initialFocus={current}
+          className="min-w-52 p-1"
+        >
+          <RailHover>
+            <div
+              ref={list}
+              role="listbox"
+              aria-label="Harnesses"
+              className="flex flex-col gap-0.5"
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+                  return;
+                const rows = [
+                  ...(list.current?.querySelectorAll<HTMLButtonElement>(
+                    "[role=option]",
+                  ) ?? []),
+                ];
+                const at = rows.indexOf(
+                  document.activeElement as HTMLButtonElement,
+                );
+                if (at < 0) return;
+                event.preventDefault();
+                const next = at + (event.key === "ArrowDown" ? 1 : -1);
+                rows[(next + rows.length) % rows.length]?.focus();
+              }}
+            >
+              {(Object.keys(HARNESS_NAMES) as HarnessAgent[]).map((agent) => (
+                <button
+                  key={agent}
+                  ref={agent === cli ? current : undefined}
+                  type="button"
+                  role="option"
+                  aria-selected={agent === cli}
+                  onClick={() => choose(agent)}
+                  className={MENU_OPTION}
+                >
+                  <AgentMark
+                    kind={agent}
+                    muted={!enabled[agent]}
+                    className="size-4 shrink-0"
+                  />
+                  <span className="truncate">{HARNESS_NAMES[agent]}</span>
+                  <HarnessStateBadge on={enabled[agent]} />
+                  {agent === cli && (
+                    <HugeiconsIcon
+                      icon={Tick02Icon}
+                      className="ml-auto size-3.5 shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              ))}
+            </div>
+          </RailHover>
+        </PopoverContent>
+      </Popover>
     </Title>
   );
 }

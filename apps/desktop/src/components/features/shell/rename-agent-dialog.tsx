@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { AGENT_LABELS } from "#/../shared/conversation";
 import { AGENT_NAME_MAX, type AgentSession } from "#/../shared/terminal";
-import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,
@@ -88,7 +88,7 @@ function RenameForm({
         <DialogDescription>
           The name is kept in Lanework only.{" "}
           {session
-            ? `${TERMINAL_KIND_LABELS[session.agent]} keeps its own; leave this empty to use it again.`
+            ? `${AGENT_LABELS[session.agent]} keeps its own; leave this empty to use it again.`
             : null}
         </DialogDescription>
       </DialogHeader>

@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-const CLIS = ["claude", "codex", "opencode"];
+const CLIS = ["claude", "codex", "opencode", "antigravity"];
 
 /**
  * One CLI's page in Settings → Harness (FE-146). Drawn by the parent route

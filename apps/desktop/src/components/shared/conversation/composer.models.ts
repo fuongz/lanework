@@ -3,6 +3,7 @@ import {
   type AgentModel,
   allModels,
   onModelsChanged,
+  setAntigravityModels,
   setClaudeModels,
   setCodexModels,
   setOpenCodeModels,
@@ -14,7 +15,7 @@ import {
  */
 const ASK_AGAIN_MS = 10_000;
 /** When main was last asked for each CLI's list; 0 to ask on next use. */
-const asked = { claude: 0, codex: 0, opencode: 0 };
+const asked = { claude: 0, codex: 0, opencode: 0, antigravity: 0 };
 
 /** Ask main for `cli`'s list unless it was asked a moment ago. */
 function ask(
@@ -54,6 +55,21 @@ export function useModels(): readonly AgentModel[] {
       // None yet may be a service still starting: ask again next time.
       if (list.length === 0) asked.opencode = 0;
     });
+    // Antigravity's, `agy:`-prefixed (BE-25): not on `conversation`, which is
+    // not ours to widen, but on the harness surface. Empty until agy is
+    // installed and signed in, so none is offered.
+    ask(
+      "antigravity",
+      (
+        window.desktop?.harness as
+          | { antigravity?: { models?: () => Promise<AgentModel[]> } }
+          | undefined
+      )?.antigravity?.models,
+      (list) => {
+        setAntigravityModels(list);
+        if (list.length === 0) asked.antigravity = 0;
+      },
+    );
   }, []);
   return useSyncExternalStore(onModelsChanged, allModels);
 }

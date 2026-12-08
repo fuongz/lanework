@@ -5,15 +5,18 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { AGENT_LABELS } from "#/../shared/conversation";
 import type {
   OrchestrationRun,
   OrchestrationTask,
 } from "#/../shared/orchestration";
-import type {
-  AgentSession,
-  AgentSubagent,
-  TerminalSession,
+import {
+  type AgentSession,
+  type AgentSubagent,
+  isTerminalAgent,
+  type TerminalSession,
 } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { useStopBackgroundTask } from "#/components/shared/agents/background-tasks";
 import {
   backgroundCue,
@@ -28,8 +31,6 @@ import {
 } from "#/components/shared/agents/session-preview-card";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { useBackgroundTasks } from "#/components/shared/agents/use-background-tasks";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
-import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -37,6 +38,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
+import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOpenInTerminal } from "#/hooks/use-open-in-terminal";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
@@ -304,14 +306,30 @@ export function SessionRow({
   const stop = useAgentTerminals((state) => state.stop);
   const refreshChats = useChatEngines((state) => state.refresh);
   const openInTerminal = useOpenInTerminal(slug, project);
+  const closeTab = useCloseSessionTab(slug);
+  /**
+   * After an Archive or a Remove: its tab goes too, as Delete's does (left
+   * open, it showed a stale "Session"); else off the page it was on.
+   */
+  const leave = () => {
+    const tabbed = (useSessionTabs.getState().bySlug[slug] ?? []).includes(
+      session.id,
+    );
+    closeTab(session.id);
+    if (!tabbed && viewing === session.id)
+      void navigate({ to: "/w/$slug/issues", params: { slug } });
+  };
   // Its agent stopped on a question or a permission (FE-97).
   const awaiting = useAwaiting(
     (state) => awaitingKey(project, session.id) in state.byKey,
   );
 
   const agent = session.agents
-    ? session.agents.map((kind) => TERMINAL_KIND_LABELS[kind]).join(" then ")
-    : TERMINAL_KIND_LABELS[session.agent];
+    ? session.agents.map((kind) => AGENT_LABELS[kind]).join(" then ")
+    : AGENT_LABELS[session.agent];
+  // Antigravity runs only as a chat (BE-25): no tab, no transcript of its own
+  // to archive or delete.
+  const terminal = isTerminalAgent(session.agent);
   const subagents = session.subagents;
   // Working first, then newest (FE-33/D4): the ones still going are the
   // ones worth seeing above the fold.
@@ -402,12 +420,16 @@ export function SessionRow({
             })
         : undefined;
   /** A sub-agent opens read-only, in the main view (FE-35/D9). */
-  const view = (sub: AgentSubagent) =>
+  const view = (sub: AgentSubagent) => {
+    // Only a terminal agent's transcript lists sub-agents.
+    const of = session.agent;
+    if (!isTerminalAgent(of)) return;
     void navigate({
       to: "/w/$slug/agents/sub/$conversation/$sub",
       params: { slug, conversation: session.id, sub: sub.id },
-      search: { agent: session.agent },
+      search: { agent: of },
     });
+  };
   const viewed = (sub: AgentSubagent) =>
     viewing === session.id &&
     viewingSub === sub.id &&
@@ -502,26 +524,18 @@ export function SessionRow({
                 {isPinned ? "Unpin" : "Pin"}
               </ContextMenuItem>
               {/* Off while a tab runs it (FE-72/D5), as Delete is. OpenCode
-                keeps no archive (FE-104/D11). */}
-              {session.agent !== "opencode" && (
+                keeps no archive (FE-104/D11), nor does Antigravity. */}
+              {session.agent !== "opencode" && terminal && (
                 <ContextMenuItem
                   disabled={blocked}
                   onClick={() =>
                     releaseChat()
                       .then(() => archive(project, session))
-                      .then(
-                        () => {
-                          if (viewing === session.id)
-                            void navigate({
-                              to: "/w/$slug/issues",
-                              params: { slug },
-                            });
-                        },
-                        (error: unknown) =>
-                          onError(
-                            "Could not archive it",
-                            ipcMessage(error, "Could not archive it."),
-                          ),
+                      .then(leave, (error: unknown) =>
+                        onError(
+                          "Could not archive it",
+                          ipcMessage(error, "Could not archive it."),
+                        ),
                       )
                   }
                 >
@@ -531,19 +545,23 @@ export function SessionRow({
               <ContextMenuSeparator />
               {/* The chat's Terminal button, moved here: the same
                 conversation in a terminal, not while a turn runs (D3). */}
-              <ContextMenuItem
-                disabled={working && !tab}
-                onClick={() =>
-                  void openInTerminal(session).then(
-                    (error) =>
-                      error &&
-                      onError("Could not open it in a terminal", error),
-                  )
-                }
-              >
-                {tab ? "Show terminal" : "Open in terminal"}
-              </ContextMenuItem>
-              <ContextMenuSeparator />
+              {terminal && (
+                <>
+                  <ContextMenuItem
+                    disabled={working && !tab}
+                    onClick={() =>
+                      void openInTerminal(session).then(
+                        (error) =>
+                          error &&
+                          onError("Could not open it in a terminal", error),
+                      )
+                    }
+                  >
+                    {tab ? "Show terminal" : "Open in terminal"}
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                </>
+              )}
               {/* FE-126/D5: past the idle limit, until Stop or quit. */}
               {chat && (
                 <ContextMenuItem
@@ -564,22 +582,11 @@ export function SessionRow({
                 onClick={() =>
                   releaseChat()
                     .then(() => forget(project, session))
-                    .then(
-                      () => {
-                        if (viewing === session.id)
-                          void navigate({
-                            to: "/w/$slug/issues",
-                            params: { slug },
-                          });
-                      },
-                      (error: unknown) =>
-                        onError(
-                          "Could not remove it",
-                          ipcMessage(
-                            error,
-                            "Could not remove it from Lanework.",
-                          ),
-                        ),
+                    .then(leave, (error: unknown) =>
+                      onError(
+                        "Could not remove it",
+                        ipcMessage(error, "Could not remove it from Lanework."),
+                      ),
                     )
                 }
               >
@@ -588,13 +595,15 @@ export function SessionRow({
               {/* NOTE: Off while a tab runs it (FE-57/D4): the CLI would only
                 write the transcript again. Stop first. Main deletes
                 OpenCode's through its own CLI (FE-104). */}
-              <ContextMenuItem
-                variant="destructive"
-                disabled={blocked}
-                onClick={() => void releaseChat().then(onDelete)}
-              >
-                Delete transcript…
-              </ContextMenuItem>
+              {terminal && (
+                <ContextMenuItem
+                  variant="destructive"
+                  disabled={blocked}
+                  onClick={() => void releaseChat().then(onDelete)}
+                >
+                  Delete transcript…
+                </ContextMenuItem>
+              )}
             </ContextMenuContent>
           </ContextMenu>
         </SessionPreviewCard>
@@ -679,7 +688,7 @@ export function SessionRow({
             >
               <Branch />
               <span className="relative flex shrink-0">
-                <TerminalKindIcon
+                <AgentMark
                   kind={session.agent}
                   className="size-3 shrink-0 opacity-60"
                 />
@@ -718,12 +727,12 @@ export function SessionRow({
                 aria-current={seen ? "page" : undefined}
                 aria-busy={busy || undefined}
                 aria-label={`${task.title}, a worker of “${session.title}”: ${workerLabel(task)}`}
-                title={`${task.title}\n${TERMINAL_KIND_LABELS[task.agent]} worker, ${workerLabel(task).toLowerCase()}`}
+                title={`${task.title}\n${AGENT_LABELS[task.agent]} worker, ${workerLabel(task).toLowerCase()}`}
                 className={cn(row, SUB_ROW, BRANCH, seen && activeClass)}
               >
                 <Branch />
                 <span className="relative flex shrink-0">
-                  <TerminalKindIcon
+                  <AgentMark
                     kind={task.agent}
                     className="size-3 shrink-0 opacity-60"
                   />
@@ -769,14 +778,12 @@ export function SessionRow({
 function ThreadAgentIcons({ session }: { session: AgentSession }) {
   const agents = session.agents;
   if (!agents || agents.length < 2)
-    return (
-      <TerminalKindIcon kind={session.agent} className="size-3 shrink-0" />
-    );
+    return <AgentMark kind={session.agent} className="size-3 shrink-0" />;
   return (
     // Pulled a little toward the title: the row's gap is sized for one icon.
     <span className="-me-1 flex shrink-0 items-center" aria-hidden="true">
       {agents.map((kind, index) => (
-        <TerminalKindIcon
+        <AgentMark
           key={kind}
           kind={kind}
           className={cn("size-3 shrink-0", index > 0 && "-ms-0.5")}

@@ -3,8 +3,8 @@
 //
 // A conductor (FE-95) runs `lanework-control sessions.start …` from its
 // shell. Main starts a conversation in the project's checkout, on the
-// conductor's permission mode, on Claude, Codex or OpenCode (`agent`, by
-// default the conductor's own), and names it after the title. The session is
+// conductor's permission mode, on Claude, Codex, OpenCode or Antigravity
+// (`agent`, by default the conductor's own), and names it after the title. The session is
 // private to the conductor (FE-128): it carries `launchedBy`. The Agents rail
 // still lists it and the user can open it, but sees it read-only, unless the
 // conductor lets them work in it (`userAccess` on start, or `sessions.access`
@@ -39,6 +39,7 @@ import {
   parseExtraRounds,
 } from "./conductor-chains";
 import {
+  ANTIGRAVITY_MODEL_ID,
   EFFORTS,
   type Effort,
   OPENCODE_MODEL_ID,
@@ -46,6 +47,7 @@ import {
   type Permission,
   SUMMARY_MAX,
 } from "./conversation";
+import type { HarnessAgent } from "./harness";
 import {
   ControlInputError,
   contextPath,
@@ -77,9 +79,8 @@ import {
   AGENT_NAME_MAX,
   isAgentSessionId,
   isAgentSessionIdOf,
-  isTerminalAgent,
-  TERMINAL_AGENTS,
-  type TerminalAgent,
+  isSessionAgent,
+  SESSION_AGENTS,
 } from "./terminal";
 
 /**
@@ -195,7 +196,7 @@ export interface SessionInputs {
     /** A few words on what it is asked (BE-06): the chat's title for it. */
     summary?: string;
     /** The CLI it runs on. Absent: the conductor's own (Claude or Codex). */
-    agent?: TerminalAgent;
+    agent?: HarnessAgent;
     /**
      * Absent: the conductor's own model when it runs on the conductor's
      * agent, else that agent's default. With `agent: "opencode"` it is
@@ -281,7 +282,7 @@ export interface SessionInputs {
    */
   "memory.write": { notes: string; about?: typeof PROFILE_ABOUT };
   /** The catalog a proposal may name, narrowed by agent or id text. */
-  "models.list": { agent?: TerminalAgent; query?: string };
+  "models.list": { agent?: HarnessAgent; query?: string };
   /** Turns of the caller's own thread (BE-03); see {@link ThreadReadInput}. */
   "thread.read": ThreadReadInput;
   /** Whom the caller may message (PD-06). */
@@ -387,7 +388,7 @@ export type SessionStatus =
 export interface SessionSummary {
   sessionId: string;
   title: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   model: string;
   status: SessionStatus;
   /** The conductor hears when its current turn ends. */
@@ -426,7 +427,7 @@ const SESSION_STATUSES: readonly SessionStatus[] = [
 export interface ConductorLedgerEntry {
   sessionId: string;
   title: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   model: string;
   /** The board card it works on, when `sessions.start` named one. */
   taskId?: string;
@@ -458,7 +459,7 @@ export type RunEndStatus = (typeof RUN_END_STATUSES)[number];
 /** One worker of a remembered run. */
 export interface ConductorRunTask {
   title: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   model: string;
   /** The tier it ran on; null when the lead named the model itself. */
   tier: Tier | null;
@@ -489,7 +490,7 @@ export interface ConductorRunEntry {
 export interface ModelsListing {
   /** `conductor`: the conductor's own workers; `catalog`: every model. */
   source: "conductor" | "catalog";
-  models: Partial<Record<TerminalAgent, string | Record<string, string>>>;
+  models: Partial<Record<HarnessAgent, string | Record<string, string>>>;
   /** Whether a task may leave agent and model null to be picked by tier. */
   tiers: boolean;
   /**
@@ -502,7 +503,7 @@ export interface ModelsListing {
    * agent: one line each with its id, display name and its own quota.
    * Absent when there are none to list.
    */
-  instances?: Partial<Record<TerminalAgent, string[]>>;
+  instances?: Partial<Record<HarnessAgent, string[]>>;
   /**
    * The conductor's specialists (FE-223), by name: what each runs on, and
    * whether it asks the user before starting. Absent when it has none.
@@ -542,7 +543,7 @@ export function emptyConductorMemory(): ConductorMemory {
 export interface SessionStarted {
   sessionId: string;
   title: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   model: string;
   notifyOnComplete: boolean;
   userAccess: boolean;
@@ -609,7 +610,7 @@ export interface SessionResults {
     reachable: {
       to: string;
       name: string;
-      agent: TerminalAgent;
+      agent: HarnessAgent;
       /** Its conversation runs a turn now: a message waits for its end. */
       busy: boolean;
       /** The conductor whose conversation it is (FE-206). */
@@ -770,8 +771,8 @@ function fail(message: string): never {
 }
 
 /**
- * A session id any of the three CLIs writes: a UUID, or OpenCode's `ses_…`
- * (FE-128: a conductor may start OpenCode sessions).
+ * A session id any of the CLIs writes: a UUID (Antigravity's too), or
+ * OpenCode's `ses_…` (FE-128: a conductor may start OpenCode sessions).
  */
 function isSessionIdOfAny(value: unknown): value is string {
   return isAgentSessionId(value) || isAgentSessionIdOf("opencode", value);
@@ -853,19 +854,20 @@ function oneOf<T extends string>(
 }
 
 /** A model id of `agent`'s shape, or of a plain CLI's when it is absent. */
-function sessionModel(
-  value: unknown,
-  agent: TerminalAgent | undefined,
-): string {
-  const opencode = agent === "opencode";
-  if (
-    typeof value !== "string" ||
-    !(opencode ? OPENCODE_MODEL_ID : MODEL_ID_PATTERN).test(value)
-  )
+function sessionModel(value: unknown, agent: HarnessAgent | undefined): string {
+  const pattern =
+    agent === "opencode"
+      ? OPENCODE_MODEL_ID
+      : agent === "antigravity"
+        ? ANTIGRAVITY_MODEL_ID
+        : MODEL_ID_PATTERN;
+  if (typeof value !== "string" || !pattern.test(value))
     fail(
-      opencode
+      agent === "opencode"
         ? "model must be an OpenCode model id (provider/model); leave it out for OpenCode's default"
-        : "model must be a model id; leave it out for the conductor's",
+        : agent === "antigravity"
+          ? "model must be an Antigravity model id (agy:<id>); leave it out for Antigravity's default"
+          : "model must be a model id; leave it out for the conductor's",
     );
   return value;
 }
@@ -918,7 +920,7 @@ const SCHEMAS: {
         userAccess: flag(input.userAccess, "userAccess", false),
       };
       if (input.agent !== undefined)
-        out.agent = oneOf(input.agent, TERMINAL_AGENTS, "agent");
+        out.agent = oneOf(input.agent, SESSION_AGENTS, "agent");
       if (input.model !== undefined)
         out.model = sessionModel(input.model, out.agent);
       if (input.effort !== undefined)
@@ -1007,7 +1009,7 @@ const SCHEMAS: {
     parse: (input) => {
       const out: SessionInputs["models.list"] = {};
       if (input.agent !== undefined)
-        out.agent = oneOf(input.agent, TERMINAL_AGENTS, "agent");
+        out.agent = oneOf(input.agent, SESSION_AGENTS, "agent");
       if (input.query !== undefined) {
         if (typeof input.query !== "string" || input.query.length > 120)
           fail("query must be a string of at most 120 characters");
@@ -1320,7 +1322,7 @@ function ledgerEntry(value: unknown): ConductorLedgerEntry | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const entry = value as Record<string, unknown>;
   if (
-    !isTerminalAgent(entry.agent) ||
+    !isSessionAgent(entry.agent) ||
     !isAgentSessionIdOf(entry.agent, entry.sessionId) ||
     typeof entry.title !== "string" ||
     typeof entry.model !== "string" ||
@@ -1352,7 +1354,7 @@ function runTask(value: unknown): ConductorRunTask | null {
   const task = value as Record<string, unknown>;
   if (
     typeof task.title !== "string" ||
-    !isTerminalAgent(task.agent) ||
+    !isSessionAgent(task.agent) ||
     typeof task.model !== "string" ||
     !RUN_TASK_OUTCOMES.includes(task.outcome as RunTaskOutcome)
   )
@@ -1503,7 +1505,7 @@ export function parseSessionRequest(
 /** `--help`'s lines for the `sessions.*` actions. */
 export const SESSION_HELP: Record<SessionAction, string> = {
   "sessions.start": `  sessions.start {"title":"Short title","prompt":"Self-contained instructions",
-                  "agent":"${TERMINAL_AGENTS.join("|")}",
+                  "agent":"${SESSION_AGENTS.join("|")}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",
                   "tier":"${TIERS.join("|")}","reason":"Why it needs it",
                   "instance":"<instance id>",
@@ -1523,7 +1525,8 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             read-only question) or "heavy" (Opus). An Opus model or
             "tier":"heavy" needs "reason", one line on why. Otherwise
             "model" and "effort" default to yours on your agent, else that
-            agent's default (OpenCode's model is provider/model).
+            agent's default (OpenCode's model is provider/model,
+            Antigravity's agy:<id>).
             "instance" (an id from models.list's instances) runs it on that
             account of its agent; left out, the agent's default account.
             "specialist" (at most ${ROLE_NAME_MAX} characters; "role" is its
@@ -1587,7 +1590,7 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             with memory.write. Prefer it for one new fact.
             The project's Assistant only: with "about":"you", add it to
             what it remembers about the user instead (FE-218).`,
-  "models.list": `  models.list {"agent":"claude|codex|opencode","query":"sonnet"}
+  "models.list": `  models.list {"agent":"claude|codex|opencode|antigravity","query":"sonnet"}
             The models a proposal's tasks may name, grouped by agent
             (OpenCode's by provider: the id is provider/model). A
             conductor with its own workers gets those only, with their

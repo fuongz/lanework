@@ -25,6 +25,8 @@ import type {
   WorkerChoice,
 } from "../../../shared/orchestration";
 import {
+  ANTIGRAVITY_QUOTA_GROUPS,
+  type AntigravityQuotaGroup,
   FORECAST_AGENTS,
   FORECAST_WINDOWS,
   type ForecastAgent,
@@ -68,9 +70,24 @@ export function usageNow(): UsageHistory {
 const isForecastAgent = (agent: ConversationAgent): agent is ForecastAgent =>
   (FORECAST_AGENTS as readonly string[]).includes(agent);
 
+/** The quota group an Antigravity model id draws on (BE-25): Gemini, or Claude and GPT. */
+export function antigravityGroupOf(
+  model: string | null | undefined,
+): AntigravityQuotaGroup | null {
+  if (!model) return null;
+  const id = model.replace(/^agy:/, "").toLowerCase();
+  if (id.startsWith("gemini")) return "gemini";
+  if (/^(claude|gpt)/.test(id)) return "claude-gpt";
+  return null;
+}
+
 /**
  * An agent's usage windows from the newest sample of each one, or null when
  * its usage is not recorded (OpenCode, or no sample yet).
+ *
+ * Antigravity meters two groups apart. Given the `model` it runs, that
+ * model's group is read; without one (or one of unknown group) each window
+ * is the fuller of the two groups, so a near-limit group is never hidden.
  *
  * NOTE: A sample whose window reset since (`resetsAt` passed) says nothing
  * of the window now, so it is left out.
@@ -79,21 +96,33 @@ export function agentUsage(
   history: UsageHistory,
   agent: ConversationAgent,
   now: number,
+  model?: string | null,
 ): ChoiceUsage[] | null {
   if (!isForecastAgent(agent)) return null;
+  const groups: (AntigravityQuotaGroup | null)[] =
+    agent === "antigravity"
+      ? [antigravityGroupOf(model)].flatMap((group) =>
+          group ? [group] : [...ANTIGRAVITY_QUOTA_GROUPS],
+        )
+      : [null];
   const usage: ChoiceUsage[] = [];
   for (const window of FORECAST_WINDOWS) {
-    const samples = history[historyKey(agent, window)];
-    if (!samples?.length) continue;
-    const newest = samples.reduce((last, sample) =>
-      sample.at > last.at ? sample : last,
-    );
-    if (newest.resetsAt !== null && newest.resetsAt <= now) continue;
-    usage.push({
-      windowMinutes: WINDOW_MINUTES[window],
-      usedPercent: newest.usedPercent,
-      resetsAt: newest.resetsAt,
-    });
+    let fullest: ChoiceUsage | null = null;
+    for (const group of groups) {
+      const samples = history[historyKey(agent, window, null, group)];
+      if (!samples?.length) continue;
+      const newest = samples.reduce((last, sample) =>
+        sample.at > last.at ? sample : last,
+      );
+      if (newest.resetsAt !== null && newest.resetsAt <= now) continue;
+      if (!fullest || newest.usedPercent > fullest.usedPercent)
+        fullest = {
+          windowMinutes: WINDOW_MINUTES[window],
+          usedPercent: newest.usedPercent,
+          resetsAt: newest.resetsAt,
+        };
+    }
+    if (fullest) usage.push(fullest);
   }
   return usage.length ? usage : null;
 }
@@ -131,11 +160,15 @@ export function withQuota(
   history: UsageHistory,
   now: number,
 ): WorkerChoice[] {
-  const byAgent = new Map<ConversationAgent, ChoiceUsage[] | null>();
+  const byAgent = new Map<string, ChoiceUsage[] | null>();
   return choices.map((choice) => {
-    if (!byAgent.has(choice.agent))
-      byAgent.set(choice.agent, agentUsage(history, choice.agent, now));
-    const usage = byAgent.get(choice.agent) ?? null;
+    // Antigravity's quota is by the model's group, the others' by agent.
+    const group =
+      choice.agent === "antigravity" ? antigravityGroupOf(choice.model) : null;
+    const key = `${choice.agent}:${group ?? ""}`;
+    if (!byAgent.has(key))
+      byAgent.set(key, agentUsage(history, choice.agent, now, choice.model));
+    const usage = byAgent.get(key) ?? null;
     return { ...choice, usage, nearLimit: isNearLimit(usage) };
   });
 }

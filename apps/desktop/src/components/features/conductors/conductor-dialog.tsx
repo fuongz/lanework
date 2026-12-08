@@ -419,12 +419,15 @@ export function ConductorDialog({
               }}
             />
           ) : page === "connectors" ? (
-            <ConductorConnectors
-              project={project}
-              agent={draft.input.lead.agent}
-              connectors={draft.input.connectors}
-              onChange={updateConnectors}
-            />
+            // Antigravity has no connectors (and cannot lead a team yet).
+            draft.input.lead.agent === "antigravity" ? null : (
+              <ConductorConnectors
+                project={project}
+                agent={draft.input.lead.agent}
+                connectors={draft.input.connectors}
+                onChange={updateConnectors}
+              />
+            )
           ) : (
             <ConductorPage
               title={current.label}

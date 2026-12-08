@@ -7,9 +7,9 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useChatEngines } from "#/stores/chat-engines";
@@ -32,7 +32,7 @@ function SessionMark({
 }) {
   return (
     <span className="relative flex shrink-0">
-      <TerminalKindIcon kind={session.agent} className="size-4" />
+      <AgentMark kind={session.agent} className="size-4" />
       {activity !== "idle" && (
         <StatusPing tone={activity === "awaiting" ? "awaiting" : "working"} />
       )}

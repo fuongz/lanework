@@ -40,6 +40,8 @@ export const AGENT_CONFIG_PATHS = [
   "opencode.jsonc",
   ".cursor",
   ".gemini",
+  // Antigravity's workspace rules and workflows (BE-25). Not `.agents`.
+  ".agent",
   ".vscode",
   ".husky",
   ".envrc",

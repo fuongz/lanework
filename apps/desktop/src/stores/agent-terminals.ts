@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import { ipcMessage } from "#/lib/ipc-error";
 import { desktopSurface } from "#/server/desktop";
-import type {
-  AgentSession,
-  CardBrief,
-  TerminalAgent,
-  TerminalSession,
+import {
+  type AgentSession,
+  type CardBrief,
+  isTerminalAgent,
+  type TerminalAgent,
+  type TerminalSession,
 } from "../../shared/terminal";
 
 /**
@@ -156,9 +157,15 @@ export const useAgentTerminals = create<AgentTerminalsState>()((set, get) => {
       }
     },
 
-    resume: async (project, conversation) =>
-      (await get().liveTab(project, conversation)) ??
-      spawn(project, conversation.agent, conversation.id),
+    resume: async (project, conversation) => {
+      // Antigravity runs only as a chat (BE-25): never in a tab.
+      const agent = conversation.agent;
+      if (!isTerminalAgent(agent)) return null;
+      return (
+        (await get().liveTab(project, conversation)) ??
+        spawn(project, agent, conversation.id)
+      );
+    },
 
     liveTab: async (project, conversation) => {
       await get().refresh(project);

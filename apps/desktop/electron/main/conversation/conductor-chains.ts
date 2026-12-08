@@ -844,14 +844,19 @@ export class ChainRunner {
         return;
       }
     }
+    const roleAgent = role ? role.agent : null;
     // NOTE: FE-223: the user's Allow on the card in the chat, under every
     // permission mode (bypass too): no mode answers for paid credits.
-    if (role?.paid && chain.paidApproved !== `${chain.round}:${index}`) {
+    if (
+      role?.paid &&
+      roleAgent &&
+      chain.paidApproved !== `${chain.round}:${index}`
+    ) {
       chain.status = "waiting";
       chain.waiting = { reason: "paid-step", step: index };
       chain.paidStep = {
         specialist: role.role ?? step.role ?? "",
-        agent: role.agent,
+        agent: roleAgent,
         model: role.model,
       };
       this.host.emit({

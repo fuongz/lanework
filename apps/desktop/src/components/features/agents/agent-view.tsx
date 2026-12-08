@@ -109,7 +109,8 @@ export function AgentView() {
   const agent = session?.kind === "shell" ? null : (session?.kind ?? null);
   const conversation = session?.resume
     ? conversations.find(
-        (entry) => entry.id === session.resume && entry.agent === agent,
+        (entry): entry is AgentSession & { agent: TerminalAgent } =>
+          entry.id === session.resume && entry.agent === agent,
       )
     : undefined;
   // Thinking or working: a turn open in its transcript.

@@ -2,12 +2,13 @@
 // (`conversation.switchAgent`) are one conversation to the person. Nothing
 // here imports Electron or the conversation feature: the chains come in
 // through `RailThreads`, which the conversation view sets.
-import type { AgentSession, TerminalAgent } from "../../../shared/terminal";
+import type { HarnessAgent } from "../../../shared/harness";
+import type { AgentSession } from "../../../shared/terminal";
 
 /** One session of a thread, head first. */
 export interface RailThreadSession {
   conversation: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
 }
 
 /** What the rail needs to know of threads. */
@@ -21,7 +22,7 @@ export interface RailThreads {
 
 /** `{ agents }`: each agent of `chain` once, oldest first; none for one. */
 function agentsOf(chain: readonly RailThreadSession[]): {
-  agents?: TerminalAgent[];
+  agents?: HarnessAgent[];
 } {
   const agents = [...new Set(chain.map((session) => session.agent))];
   return agents.length > 1 ? { agents } : {};
@@ -49,7 +50,7 @@ function agentsOf(chain: readonly RailThreadSession[]): {
 export function foldThreads(
   listed: readonly AgentSession[],
   threads: RailThreads | null,
-  rowOf: (agent: TerminalAgent, id: string) => AgentSession | null,
+  rowOf: (agent: HarnessAgent, id: string) => AgentSession | null,
 ): AgentSession[] {
   if (!threads) return [...listed];
   const byId = new Map(listed.map((row) => [row.id, row]));

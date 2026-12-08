@@ -1,9 +1,9 @@
+import type { HarnessAgent } from "../../shared/harness";
 import type {
   AgentCard,
   AgentSubagent,
   BackgroundCount,
   SessionLauncher,
-  TerminalAgent,
 } from "../../shared/terminal";
 
 /**
@@ -21,7 +21,7 @@ export type SessionOrigin = "lanework" | "pulled";
  * An optional field left out keeps what the row has; `null` clears it.
  */
 export interface SessionUpsert {
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   /** The CLI's own id, of the shape `isAgentSessionIdOf` accepts. */
   id: string;
   /** The project whose rail lists it: the cloud id, or the slug. */
@@ -75,7 +75,7 @@ export interface SessionMarks {
 export interface StoredSession extends SessionMarks {
   /** `agent:id`. */
   key: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   id: string;
   /** Null for a stub no Pull has filled in yet. */
   project: string | null;

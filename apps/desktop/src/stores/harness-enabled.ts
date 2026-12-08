@@ -1,8 +1,7 @@
 import { create } from "zustand";
 import { findDesktopSurface } from "#/server/desktop";
-import type { HarnessAgent } from "../../shared/harness";
+import { HARNESS_AGENTS, type HarnessAgent } from "../../shared/harness";
 import type { DesktopHarnessEnabledApi } from "../../shared/harness-enabled";
-import { TERMINAL_AGENTS } from "../../shared/terminal";
 
 /**
  * Each harness's Enabled switch (FE-202), as main last reported it.
@@ -24,8 +23,11 @@ interface HarnessEnabledState {
   set: (agent: HarnessAgent, enabled: boolean) => Promise<void>;
 }
 
+// NOTE: every harness, Antigravity too (BE-25). One missing reads as
+// `undefined`, and a Switch first drawn with `checked={undefined}` stays
+// uncontrolled: it showed off for good, whatever main answered next.
 const ALL_ON = Object.fromEntries(
-  TERMINAL_AGENTS.map((agent) => [agent, true]),
+  HARNESS_AGENTS.map((agent) => [agent, true]),
 ) as Record<HarnessAgent, boolean>;
 
 function surface(): DesktopHarnessEnabledApi | undefined {

@@ -1,9 +1,9 @@
-// Which version of each agent CLI this machine runs, and where its binary
-// really lives. Asked of the user's own shell, like the terminal's probe.
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
+import { agyServeOf } from "../../../shared/antigravity-setup";
 import type { HarnessAgent } from "../../../shared/harness";
-import { commandPath, parseVersion } from "./rules";
+import { reportedAgy } from "../antigravity/installation";
+import { commandOf, commandPath, parseVersion } from "./rules";
 import { afterMarker, runInLoginShell, type ShellOptions } from "./shell";
 
 interface ProbeResult {
@@ -42,13 +42,13 @@ const mark = (agent: HarnessAgent, part: string) =>
  * - 15 s, not the terminal menu's 8. Right after login an interactive profile
  *   has taken 10 s on its first run, and nobody is waiting on this answer.
  */
-export async function probeAgent(
+async function probeShell(
   agent: HarnessAgent,
   options: ProbeOptions = {},
 ): Promise<ProbeResult> {
   if (process.platform === "win32")
     return { path: null, version: null, answered: true };
-  const command = options.command ?? agent;
+  const command = options.command ?? commandOf(agent);
   const [atPath, atVersion, atEnd] = ["path", "version", "end"].map((part) =>
     mark(agent, part),
   ) as [string, string, string];
@@ -78,4 +78,33 @@ export async function probeAgent(
   // where the binary lands, not from the PATH entry that links to it.
   const path = found ? await realpath(found).catch(() => found) : null;
   return { path, version: parseVersion(cut(versionPart, atEnd)), answered };
+}
+
+/**
+ * Antigravity from where `resolveAgyBinary` looks: `agy` on PATH, Google's
+ * install script's target, then Lanework's managed runtime (BE-25/D9). The
+ * first that serves wins; else the first that exists is reported, so the
+ * card can say why it is refused.
+ */
+async function probeAgy(options: ProbeOptions): Promise<ProbeResult> {
+  const viaShell = await probeShell("antigravity", options);
+  if (viaShell.version !== null && agyServeOf(viaShell.version) === "ok")
+    return viaShell;
+  // A test run pins the command; it never reaches for the real home.
+  if (options.command) return viaShell;
+  // The one detection every agy caller shares (`antigravity/installation.ts`).
+  const agy = await reportedAgy();
+  if (!agy) return viaShell;
+  const path = await realpath(agy.binary.path).catch(() => agy.binary.path);
+  return { path, version: agy.version, answered: true };
+}
+
+/** Ask the user's shell for one CLI (Antigravity also looks in its own tiers). */
+export function probeAgent(
+  agent: HarnessAgent,
+  options: ProbeOptions = {},
+): Promise<ProbeResult> {
+  return agent === "antigravity"
+    ? probeAgy(options)
+    : probeShell(agent, options);
 }

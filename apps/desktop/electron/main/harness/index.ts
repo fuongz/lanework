@@ -7,19 +7,21 @@
 import { homedir } from "node:os";
 import { app } from "electron";
 import {
-  belowMinimum,
   CLI_MINIMUMS,
+  HARNESS_AGENTS,
   type HarnessAgent,
   type HarnessInfo,
   harnessChannels,
   type InstallMethod,
+  isNewerVersion,
 } from "../../../shared/harness";
-import { TERMINAL_AGENTS } from "../../../shared/terminal";
+import { agyAccountLabel } from "../antigravity/login";
 import { getSetting, setSetting } from "../app-db/settings";
 import { broadcast, handle } from "../ipc";
 import { opencodeUsageNow } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
 import { harnessAccounts } from "./accounts";
+import { registerAntigravity } from "./antigravity-ipc";
 import {
   isHarnessEnabled,
   isHarnessTurnedOff,
@@ -28,10 +30,11 @@ import {
   registerHarnessEnabled,
 } from "./enabled";
 import { latestVersion } from "./latest";
-import { noteVersion } from "./minimums";
+import { noteVersion, outOfRange } from "./minimums";
 import { probeAgent } from "./probe";
 import {
   cleanVersion,
+  commandOf,
   failureMessage,
   installMethodOf,
   shQuote,
@@ -79,7 +82,7 @@ const METHODS: readonly InstallMethod[] = [
 type Entry = Omit<HarnessInfo, "minimum" | "belowMinimum">;
 
 const entries = new Map<HarnessAgent, Entry>(
-  TERMINAL_AGENTS.map((agent) => [
+  HARNESS_AGENTS.map((agent) => [
     agent,
     {
       agent,
@@ -103,7 +106,7 @@ const entries = new Map<HarnessAgent, Entry>(
  * stay, for Settings.
  */
 function list(): HarnessInfo[] {
-  return TERMINAL_AGENTS.map((agent) => {
+  return HARNESS_AGENTS.map((agent) => {
     const entry = entries.get(agent) as Entry;
     const enabled = isHarnessEnabled(agent);
     return {
@@ -111,7 +114,7 @@ function list(): HarnessInfo[] {
       latest: enabled ? entry.latest : null,
       update: { ...entry.update },
       minimum: CLI_MINIMUMS[agent].version,
-      belowMinimum: enabled && belowMinimum(agent, entry.version),
+      belowMinimum: enabled && outOfRange(agent, entry.version),
     };
   });
 }
@@ -140,7 +143,7 @@ function checkDismissed(raw: unknown): Dismissed {
   const saved = (raw as { dismissed?: Record<string, unknown> } | null)
     ?.dismissed;
   const dismissed: Dismissed["dismissed"] = {};
-  for (const agent of TERMINAL_AGENTS) {
+  for (const agent of HARNESS_AGENTS) {
     const version = cleanVersion(saved?.[agent]);
     if (version) dismissed[agent] = version;
   }
@@ -168,7 +171,7 @@ function saveDismissed(): void {
 
 /** The shell word that runs this CLI, or null when a test says it has none. */
 function commandFor(agent: HarnessAgent): string | null {
-  if (!testing()) return agent;
+  if (!testing()) return commandOf(agent);
   const bin = testEnv(agent, "BIN");
   return bin ? shQuote(bin) : null;
 }
@@ -177,7 +180,7 @@ async function probeOne(agent: HarnessAgent): Promise<void> {
   const entry = entries.get(agent) as Entry;
   const command = commandFor(agent);
   const found = command
-    ? await probeAgent(agent, { command })
+    ? await probeAgent(agent, testing() ? { command } : {})
     : { path: null, version: null, answered: true };
   // A shell that timed out has not said the CLI is gone. What the last probe
   // found stands until one answers.
@@ -208,20 +211,21 @@ async function probeOne(agent: HarnessAgent): Promise<void> {
   entry.updateCommand = updateCommandOf(agent, entry.installMethod, found.path);
 }
 
+/** The newest version the source names for what is installed; null if unknown. */
+async function lookupLatest(agent: HarnessAgent): Promise<string | null> {
+  const entry = entries.get(agent) as Entry;
+  if (entry.version === null) return null;
+  return testing()
+    ? cleanVersion(testEnv(agent, "LATEST"))
+    : latestVersion(agent, entry.installMethod, entry.path, entry.version);
+}
+
 async function checkOne(agent: HarnessAgent): Promise<void> {
   const entry = entries.get(agent) as Entry;
   await probeOne(agent);
-  entry.latest =
-    entry.version === null
-      ? null
-      : testing()
-        ? cleanVersion(testEnv(agent, "LATEST"))
-        : await latestVersion(
-            agent,
-            entry.installMethod,
-            entry.path,
-            entry.version,
-          );
+  // A finished update's note lasts until the next check.
+  if (entry.update.state === "done") entry.update = { state: "idle" };
+  entry.latest = await lookupLatest(agent);
   entry.checkedAt = new Date().toISOString();
 }
 
@@ -237,7 +241,7 @@ let checking: Promise<HarnessInfo[]> | null = null;
  */
 function check(): Promise<HarnessInfo[]> {
   checking ??= Promise.all(
-    TERMINAL_AGENTS.filter((agent) => !isHarnessTurnedOff(agent)).map(checkOne),
+    HARNESS_AGENTS.filter((agent) => !isHarnessTurnedOff(agent)).map(checkOne),
   )
     .then(changed)
     .finally(() => {
@@ -262,6 +266,7 @@ function update(agent: HarnessAgent): HarnessInfo[] {
   const command = entry.updateCommand;
   if (!command) throw new Error("The app cannot tell how to update this CLI.");
   entry.update = { state: "updating" };
+  const previous = entry.version;
   void (async () => {
     // A marker on stderr too: what the profile printed there before it is
     // not the update's failure.
@@ -271,7 +276,25 @@ function update(agent: HarnessAgent): HarnessInfo[] {
     );
     if (result.code === 0) {
       await probeOne(agent).catch(() => {});
-      entry.update = { state: "done", version: entry.version ?? "" };
+      // The CLI said "already latest" but the source still names a newer
+      // version (a stale manifest, a registry behind its CDN): trust the CLI
+      // until the next scheduled check, so the head, the card and the island
+      // agree.
+      if (previous !== null && entry.version === previous) {
+        const again = await lookupLatest(agent).catch(() => null);
+        entry.latest =
+          again !== null &&
+          entry.version &&
+          isNewerVersion(again, entry.version)
+            ? entry.version
+            : again;
+      }
+      entry.update = {
+        state: "done",
+        version: entry.version ?? "",
+        previous,
+        at: Date.now(),
+      };
     } else {
       const at = result.stderr.lastIndexOf(UPDATE_MARKER);
       const stderr =
@@ -323,7 +346,7 @@ async function signInInTerminal(): Promise<void> {
 // ── IPC ───────────────────────────────────────────────────────────────────
 
 function agentArg(value: unknown): HarnessAgent {
-  if (!(TERMINAL_AGENTS as readonly unknown[]).includes(value))
+  if (!(HARNESS_AGENTS as readonly unknown[]).includes(value))
     throw new Error("Unknown agent");
   return value as HarnessAgent;
 }
@@ -331,6 +354,7 @@ function agentArg(value: unknown): HarnessAgent {
 export function registerHarness(devUrl?: string): void {
   loadDismissed();
   registerHarnessEnabled(devUrl);
+  registerAntigravity(devUrl, () => void check().catch(() => {}));
   // A switch changed what the island may offer: tell it, and check again,
   // for a harness just turned on that a turned-off one never was. A probe's
   // own change lands inside the running check, which is shared.
@@ -342,8 +366,11 @@ export function registerHarness(devUrl?: string): void {
     if (args.length) throw new Error("accounts takes no arguments");
     // FE-197: each harness's default instance; another instance's account
     // is `instances:probe`'s.
-    return harnessAccounts(agentHomeDir(), async () =>
-      Boolean((await opencodeUsageNow())?.windows.length),
+    return harnessAccounts(
+      agentHomeDir(),
+      async () => Boolean((await opencodeUsageNow())?.windows.length),
+      undefined,
+      agyAccountLabel,
     );
   });
   handle(harnessChannels.list, devUrl, async (args) => {

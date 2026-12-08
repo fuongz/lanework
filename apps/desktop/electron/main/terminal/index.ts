@@ -14,6 +14,7 @@ import {
   utilityProcess,
 } from "electron";
 import type { HarnessInstance, InstanceSwitch } from "../../../shared/accounts";
+import type { HarnessAgent } from "../../../shared/harness";
 import {
   AGENT_SESSION_LIMIT,
   type AgentFacts,
@@ -36,14 +37,15 @@ import {
   isBoardId,
   isCardBrief,
   isManaged,
+  isSessionAgent,
   isTerminalAgent,
   isTerminalKind,
   type ListeningPort,
   type ReopenOffer,
   type ReopenTab,
+  SESSION_AGENTS,
   type SessionLauncher,
   type SubagentTranscript,
-  TERMINAL_AGENTS,
   TERMINAL_LIMITS,
   type TerminalAgent,
   type TerminalCommand,
@@ -69,6 +71,7 @@ import {
   registerTabInstanceReader,
   resolveInstance,
 } from "../accounts/instances";
+import { readAntigravityConversation } from "../conversation/antigravity-log";
 import { sharedContextUsageStore } from "../conversation/context-usage-store";
 import { worktreeDirectory } from "../git/worktree-ipc";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
@@ -435,7 +438,7 @@ async function readInto(
  */
 export async function registerAgentSession(
   projectKey: string,
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
   folder?: string | null,
   source?: string | null,
@@ -478,6 +481,11 @@ export async function registerAgentSession(
     // not when a transcript read first finds a title.
     touchRail(project);
   }
+  if (agent === "antigravity") {
+    // No watcher reads agy's history in: its title is its log's.
+    await settleAntigravitySession(project, id);
+    return;
+  }
   if (!where) return;
   watchProject(project, where);
   const read = sourceOf(agent, id, file);
@@ -489,11 +497,13 @@ export async function registerAgentSession(
  * which keeps none as a file, its id. Null without a transcript to read.
  */
 function sourceOf(
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
   file: string | null,
 ): IngestSource | null {
   if (agent === "opencode") return { agent: "opencode", id };
+  // Antigravity's row is written by its chat engine (`settleAntigravitySession`).
+  if (agent === "antigravity") return null;
   if (!file) return null;
   return agent === "claude"
     ? { agent: "claude", file }
@@ -540,6 +550,75 @@ export async function settleOpencodeSession(
   });
 }
 
+/** The most of a first prompt an Antigravity row is titled by. */
+const AGY_TITLE_MAX = 100;
+
+/**
+ * Write an Antigravity conversation's row from Lanework's own log of it, and
+ * tell the rail where it stands (BE-25).
+ *
+ * NOTE: agy keeps its history in a database Lanework does not read, so no
+ * Pull or transcript watcher ever reads one in; the chat engine says when a
+ * turn starts (`said` true) and when it ends (false), and the log gives the
+ * title (its first prompt) and when it was last written. Without `said` the
+ * row keeps its state: a row just registered. Only a row the store has in
+ * `project` is written. agy names no cards.
+ */
+export async function settleAntigravitySession(
+  project: string,
+  id: string,
+  said?: boolean,
+): Promise<void> {
+  if (!isAgentSessionIdOf("antigravity", id)) return;
+  const key = sessionKey("antigravity", id);
+  const sessions = sessionStore();
+  const row = sessions.getSession(key);
+  if (!row || row.project !== project) return;
+  // Said again while the turn runs (a retry): nothing changed.
+  if (row.working && said) return;
+  const working = said ?? row.working;
+  const folder =
+    row.folder ?? (await terminalFolder(project).catch(() => null));
+  const read = folder
+    ? await readAntigravityConversation(folder, id).catch(() => null)
+    : null;
+  const first = read?.turns.find((turn) => turn.role === "user");
+  const line =
+    first?.role === "user" ? first.text.replace(/\s+/g, " ").trim() : "";
+  const title = !line
+    ? row.cliTitle
+    : line.length > AGY_TITLE_MAX
+      ? `${line.slice(0, AGY_TITLE_MAX - 1)}…`
+      : line;
+  // A turn that starts is the newest write; one that ended, its end.
+  const last = read?.turns.at(-1);
+  const updatedAt = working
+    ? new Date().toISOString()
+    : !last
+      ? row.updatedAt
+      : last.role === "assistant"
+        ? (last.endedAt ?? last.at)
+        : last.at;
+  sessions.upsertSession({
+    agent: "antigravity",
+    id,
+    project,
+    cliTitle: title,
+    updatedAt,
+    working,
+  });
+  touchRail(project);
+  broadcast(terminalChannels.agentActivity, {
+    project,
+    agent: "antigravity",
+    id,
+    working,
+    card: null,
+    subagent: null,
+    at: Date.now(),
+  });
+}
+
 /**
  * Make a conversation main just started a conductor's own in `project`
  * (FE-95).
@@ -550,7 +629,7 @@ export async function settleOpencodeSession(
  */
 export async function bindConductorConversation(
   project: string,
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
   conductor: string,
 ): Promise<void> {
@@ -568,7 +647,7 @@ export async function bindConductorConversation(
  * @returns False when the store has no such session a conductor started.
  */
 export function setSessionUserAccess(
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
   userAccess: boolean,
 ): boolean {
@@ -592,7 +671,7 @@ function launcherOf(id: string): SessionLauncher | null {
   const starting = launching.get(id);
   if (starting) return starting;
   const sessions = sessionStore();
-  for (const agent of TERMINAL_AGENTS) {
+  for (const agent of SESSION_AGENTS) {
     if (!isAgentSessionIdOf(agent, id)) continue;
     const launchedBy = sessions.getSession(sessionKey(agent, id))?.launchedBy;
     if (launchedBy) return launchedBy;
@@ -699,7 +778,7 @@ export function managerOfConversation(
  */
 export async function conductorOfConversation(
   project: string,
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
 ): Promise<string | null> {
   return conductorIn(sessionStore(), sessionKey(agent, id), project);
@@ -712,7 +791,7 @@ export async function conductorOfConversation(
  *   store has no such conversation (`registerAgentSession` first).
  */
 export async function nameConversation(
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
   name: string,
 ): Promise<void> {
@@ -888,7 +967,7 @@ export function threadsChanged(project: string): void {
 }
 
 /** One stored row as the rail lists it; null when gone or archived. */
-function railRowOf(agent: TerminalAgent, id: string): AgentSession | null {
+function railRowOf(agent: HarnessAgent, id: string): AgentSession | null {
   const row = sessionStore().getSession(sessionKey(agent, id));
   if (!row || row.archivedAt !== null) return null;
   return {
@@ -915,7 +994,7 @@ function railRowOf(agent: TerminalAgent, id: string): AgentSession | null {
 export function conductorConversationOf(
   project: string,
   id: string,
-): { agent: TerminalAgent; id: string; title: string } | null {
+): { agent: HarnessAgent; id: string; title: string } | null {
   const row = storedRail(project).find((entry) => entry.conductor === id);
   return row ? { agent: row.agent, id: row.id, title: row.title } : null;
 }
@@ -925,7 +1004,7 @@ export function conductorConversationOf(
  * title; null when the store has no such conversation.
  */
 export function sessionTitleOf(id: string): string | null {
-  for (const agent of TERMINAL_AGENTS) {
+  for (const agent of SESSION_AGENTS) {
     const row = sessionStore().getSession(sessionKey(agent, id));
     if (row) return row.name || row.cliTitle || null;
   }
@@ -935,7 +1014,7 @@ export function sessionTitleOf(id: string): string | null {
 /** Every conductor's own conversation in `project` (PD-06), by conductor. */
 export function conductorConversationsIn(
   project: string,
-): { conductor: string; agent: TerminalAgent; id: string; title: string }[] {
+): { conductor: string; agent: HarnessAgent; id: string; title: string }[] {
   return storedRail(project).flatMap((entry) =>
     entry.conductor
       ? [
@@ -1099,10 +1178,11 @@ async function agentTerminals(project: string): Promise<TerminalSession[]> {
 /** Whether a live tab of `project` is running conversation `id`. */
 async function runningInTab(
   project: string,
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
 ): Promise<boolean> {
-  if (!host) return false;
+  // Antigravity runs only as a chat (BE-25): never in a tab.
+  if (!host || !isTerminalAgent(agent)) return false;
   const terminals = await request<TerminalSession[]>({ t: "list", project });
   return terminals.some(
     (entry) => entry.resume === id && entry.kind === agent && !entry.exit,
@@ -1121,14 +1201,14 @@ async function runningInTab(
  */
 function markable(args: unknown[]): {
   project: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   id: string;
   key: string;
 } {
   const project = key(args[0], "project");
   const agent = args[1];
   const id = args[2];
-  if (!isTerminalAgent(agent)) throw new Error("A valid agent is required");
+  if (!isSessionAgent(agent)) throw new Error("A valid agent is required");
   if (!isAgentSessionIdOf(agent, id))
     throw new Error("A valid conversation is required");
   const mark = sessionKey(agent, id);
@@ -2055,6 +2135,12 @@ export function registerTerminal(devUrl?: string): void {
       if (args.length !== 3)
         throw new Error("A project and a conversation are required");
       const { project, agent, id } = markable(args);
+      // NOTE: agy keeps its history in its own profile's database, which
+      // Lanework does not write (BE-25): Remove takes it off the rail.
+      if (!isTerminalAgent(agent))
+        throw new Error(
+          "An Antigravity chat cannot be deleted here. Remove it from Lanework instead.",
+        );
       if (await runningInTab(project, agent, id))
         throw new Error("Stop this conversation before deleting it.");
       const folder = await terminalFolder(project);
@@ -2168,6 +2254,9 @@ export function registerTerminal(devUrl?: string): void {
       if (args.length !== 3)
         throw new Error("A project and a conversation are required");
       const { project, agent, id } = markable(args);
+      // agy has no archive of its own to move it into (BE-25).
+      if (!isTerminalAgent(agent))
+        throw new Error("An Antigravity chat cannot be archived here.");
       if (await runningInTab(project, agent, id))
         throw new Error("Stop this conversation before archiving it.");
       const folder = await terminalFolder(project);

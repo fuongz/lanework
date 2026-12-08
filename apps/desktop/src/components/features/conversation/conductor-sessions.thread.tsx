@@ -12,10 +12,10 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { modelName, type ThreadPart } from "#/../shared/conversation";
 import type { AgentFacts } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { contextUse } from "#/components/shared/agents/conversation-facts.utils";
 import { ContextRing } from "#/components/shared/agents/facts";
 import { costText, tokenText } from "#/components/shared/agents/facts.utils";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   PreviewCard,
   PreviewCardContent,
@@ -32,6 +32,7 @@ const AGENT_NAMES: Record<ThreadPart["agent"], string> = {
   claude: "Claude",
   codex: "Codex",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 /**
@@ -81,7 +82,7 @@ export function ThreadRow({
           <span className="text-muted-foreground w-4 shrink-0 text-right text-[11px] tabular-nums">
             {index}
           </span>
-          <TerminalKindIcon kind={part.agent} className="size-3.5 shrink-0" />
+          <AgentMark kind={part.agent} className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate">
             {model ?? AGENT_NAMES[part.agent]}
           </span>
@@ -178,6 +179,8 @@ function ThreadPartCard({
       setFacts(null);
       return;
     }
+    // Antigravity has no terminal record to read (BE-25).
+    if (part.agent === "antigravity") return;
     void terminal
       .agentFacts(project, part.agent, part.conversation)
       .catch(() => null)
@@ -200,9 +203,7 @@ function ThreadPartCard({
         </p>
       </div>
       <ul className="flex flex-col gap-1.5">
-        <Line
-          icon={<TerminalKindIcon kind={part.agent} className="size-3.5" />}
-        >
+        <Line icon={<AgentMark kind={part.agent} className="size-3.5" />}>
           {AGENT_NAMES[part.agent]}
           {model && <span className="text-muted-foreground/70"> {model}</span>}
         </Line>

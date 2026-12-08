@@ -17,6 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { app } from "electron";
 import {
+  type AntigravityQuotaGroup,
   appendSample,
   type ForecastAgent,
   historyKey,
@@ -126,6 +127,9 @@ function scheduleWrite(): void {
  *
  * @param at When the provider took the reading, epoch ms; now by default.
  * @param instance The account it is of (FE-197); null for the default.
+ * @param group Antigravity's quota group (BE-25); null for the agents that
+ * meter no groups. It joins the key, so Claude's, Codex's and OpenCode's
+ * stored keys do not change and need no migration.
  */
 export function recordUsage(
   agent: ForecastAgent,
@@ -136,13 +140,14 @@ export function recordUsage(
   }[],
   at = Date.now(),
   instance: string | null = null,
+  group: AntigravityQuotaGroup | null = null,
 ): void {
   const all = current();
   let changed = false;
   for (const reading of windows) {
     const window = windowOfMinutes(reading.windowMinutes);
     if (!window) continue;
-    const key = historyKey(agent, window, instance);
+    const key = historyKey(agent, window, instance, group);
     const before = all[key] ?? [];
     const after = appendSample(
       before,
@@ -160,7 +165,25 @@ export function recordUsage(
     // The daily snapshot Reports reads (PD-13); it takes the clamped value
     // the history kept, and never throws.
     const kept = after.at(-1);
-    if (kept) recordQuotaDay(agent, instance, window, kept.usedPercent, at);
+    // Reports' quota rows name the group where an account's id would go.
+    if (kept)
+      recordQuotaDay(agent, group ?? instance, window, kept.usedPercent, at);
+  }
+  if (changed) scheduleWrite();
+}
+
+/**
+ * Forget an agent's recorded samples, every group and account: the user
+ * signed out of it, so what was read with that sign-in no longer holds.
+ */
+export function clearUsageHistory(agent: ForecastAgent): void {
+  const all = current();
+  let changed = false;
+  for (const key of Object.keys(all)) {
+    if (key.startsWith(`${agent}.`) || key.startsWith(`${agent}:`)) {
+      delete all[key];
+      changed = true;
+    }
   }
   if (changed) scheduleWrite();
 }

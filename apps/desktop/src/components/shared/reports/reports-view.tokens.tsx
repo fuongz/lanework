@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import type { ReportDay, TokenDayRow } from "#/../shared/reports";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { cn } from "#/lib/utils";
 import {
   AGENT_COLOR,
@@ -298,7 +298,7 @@ export function TokensSection({
                     <tr>
                       <th scope="rowgroup" className={cn(TD, "font-medium")}>
                         <span className="flex items-center gap-2">
-                          <TerminalKindIcon
+                          <AgentMark
                             kind={agent}
                             className="size-3.5 shrink-0"
                           />

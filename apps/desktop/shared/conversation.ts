@@ -15,13 +15,17 @@ import type { AgentCard, SessionLauncher } from "./terminal";
 
 // ─── Composer settings ──────────────────────────────────────────────────────
 
-/** The CLI a conversation runs on: Claude Code, Codex, or OpenCode (FE-104). */
-export type ConversationAgent = "claude" | "codex" | "opencode";
+/**
+ * The CLI a conversation runs on: Claude Code, Codex, OpenCode (FE-104) or
+ * Antigravity (BE-25).
+ */
+export type ConversationAgent = "claude" | "codex" | "opencode" | "antigravity";
 
 export const AGENT_LABELS: Record<ConversationAgent, string> = {
   claude: "Claude",
   codex: "Codex",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 /** A model the picker offers, newest first within a family. */
@@ -127,6 +131,25 @@ export const CODEX_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const OPENCODE_MODEL_ID =
   /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 
+/**
+ * What an Antigravity model id is: `agy:` and the id agy lists (BE-25/D22).
+ *
+ * The prefix is what routes it. agy also serves Claude and GPT models
+ * (`agy:claude-…`, `agy:gpt-…`), which must still run on agy, not on Claude
+ * Code or Codex. The part after the prefix is what agy is given.
+ */
+export const ANTIGRAVITY_MODEL_ID = /^agy:[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
+
+/** The prefix of an Antigravity model id. */
+export const ANTIGRAVITY_MODEL_PREFIX = "agy:";
+
+/** The id agy itself is given: `id` without its {@link ANTIGRAVITY_MODEL_PREFIX}. */
+export function antigravityModelName(id: string): string {
+  return id.startsWith(ANTIGRAVITY_MODEL_PREFIX)
+    ? id.slice(ANTIGRAVITY_MODEL_PREFIX.length)
+    : id;
+}
+
 /** Claude's models as this process knows them; see {@link CLAUDE_MODELS}. */
 let claudeList: readonly AgentModel[] = CLAUDE_MODELS;
 /**
@@ -138,18 +161,26 @@ let claudeList: readonly AgentModel[] = CLAUDE_MODELS;
 let codexList: readonly AgentModel[] = CODEX_MODELS;
 /** OpenCode's models as main last read them from its service. */
 let opencodeList: readonly AgentModel[] = OPENCODE_MODELS;
+/** Antigravity's models as main last read them from agy (BE-25). */
+let antigravityList: readonly AgentModel[] = [];
 /** The user's own models (FE-146), after their CLI's. */
 let customList: readonly AgentModel[] = [];
 let everyModel: readonly AgentModel[] = [
   ...claudeList,
   ...codexList,
   ...opencodeList,
+  ...antigravityList,
 ];
 const listeners = new Set<() => void>();
 
 /** One list again from the four, and every picker told. */
 function relist(): void {
-  const listed = [...claudeList, ...codexList, ...opencodeList];
+  const listed = [
+    ...claudeList,
+    ...codexList,
+    ...opencodeList,
+    ...antigravityList,
+  ];
   const ids = new Set(listed.map((entry) => entry.id));
   // A custom id its CLI has since listed is the CLI's, once.
   everyModel = [...listed, ...customList.filter((entry) => !ids.has(entry.id))];
@@ -161,6 +192,7 @@ export function isModelIdFor(agent: ConversationAgent, id: string): boolean {
   if (agent === "claude") return CLAUDE_MODEL_ID.test(id);
   if (agent === "codex")
     return CODEX_MODEL_ID.test(id) && !id.startsWith("claude-");
+  if (agent === "antigravity") return ANTIGRAVITY_MODEL_ID.test(id);
   return OPENCODE_MODEL_ID.test(id);
 }
 
@@ -187,7 +219,8 @@ export function setCustomModels(list: readonly CustomModel[]): void {
       !entry ||
       (entry.agent !== "claude" &&
         entry.agent !== "codex" &&
-        entry.agent !== "opencode") ||
+        entry.agent !== "opencode" &&
+        entry.agent !== "antigravity") ||
       typeof entry.id !== "string" ||
       !isModelIdFor(entry.agent, entry.id) ||
       next.some((kept) => kept.id === entry.id)
@@ -265,6 +298,22 @@ export function setOpenCodeModels(list: readonly AgentModel[]): void {
   relist();
 }
 
+/**
+ * Take `list` as Antigravity's models, the ones agy lists (BE-25).
+ *
+ * No fallback, like OpenCode's: an empty list means no agy model can be
+ * picked. Ids without the `agy:` prefix are dropped.
+ */
+export function setAntigravityModels(list: readonly AgentModel[]): void {
+  const next = list.filter(
+    (entry) =>
+      entry.agent === "antigravity" && ANTIGRAVITY_MODEL_ID.test(entry.id),
+  );
+  if (JSON.stringify(next) === JSON.stringify(antigravityList)) return;
+  antigravityList = next;
+  relist();
+}
+
 /** Told when one CLI's list changed, so the picker redraws. */
 export function onModelsChanged(listener: () => void): () => void {
   listeners.add(listener);
@@ -306,6 +355,12 @@ function defaultModel(agent: ConversationAgent): string {
         opencodeList[0]?.id ??
         ""
       );
+    case "antigravity":
+      return (
+        antigravityList.find((entry) => entry.preferred)?.id ??
+        antigravityList[0]?.id ??
+        ""
+      );
   }
 }
 
@@ -319,10 +374,12 @@ function isModel(value: unknown): value is string {
  * NOTE: A `provider/model` id is OpenCode's even before its list is read
  * (FE-105): Claude's and Codex's ids never hold a slash, and a reopened
  * OpenCode conversation must keep its model rather than fall to "No model".
+ * An `agy:` id is Antigravity's, whatever model follows the prefix (BE-25/D22).
  */
 export function agentOfModel(id: string | null): ConversationAgent {
   const listed = allModels().find((m) => m.id === id)?.agent;
   if (listed) return listed;
+  if (id?.startsWith(ANTIGRAVITY_MODEL_PREFIX)) return "antigravity";
   return id && OPENCODE_MODEL_ID.test(id) ? "opencode" : "claude";
 }
 
@@ -592,6 +649,11 @@ export interface TurnUsage {
   cacheHitPct: number | null;
   /** Output tokens over the turn's wall time; null when it cannot be told. */
   tokPerSec: number | null;
+  /**
+   * Antigravity only: what filled the context window when the turn ended,
+   * from agy's `usage_update` (`used`, and `size`: the model's window).
+   */
+  context?: { tokens: number; window: number | null };
 }
 
 /**

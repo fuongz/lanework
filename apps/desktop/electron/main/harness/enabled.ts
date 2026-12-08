@@ -6,7 +6,7 @@
 // conversation code reading the switch would otherwise pull in the update
 // checker. The probe there tells this file what is installed instead
 // ({@link noteInstalled}).
-import type { HarnessAgent } from "../../../shared/harness";
+import { HARNESS_AGENTS, type HarnessAgent } from "../../../shared/harness";
 import {
   checkHarnessesSetting,
   effectiveHarnesses,
@@ -16,7 +16,6 @@ import {
   harnessEnabledChannels,
   LAST_HARNESS_MESSAGE,
 } from "../../../shared/harness-enabled";
-import { TERMINAL_AGENTS } from "../../../shared/terminal";
 import { getSetting, setSetting } from "../app-db/settings";
 import { broadcast, handle } from "../ipc";
 import { arity, oneOf } from "../ipc-args";
@@ -54,7 +53,7 @@ export function isHarnessTurnedOff(agent: HarnessAgent): boolean {
 /** The enabled harnesses, in the app's order. */
 export function enabledHarnesses(): HarnessAgent[] {
   const map = enabledHarnessMap();
-  return TERMINAL_AGENTS.filter((agent) => map[agent]);
+  return HARNESS_AGENTS.filter((agent) => map[agent]);
 }
 
 /**
@@ -81,7 +80,7 @@ export function onHarnessesChanged(
 
 function tell(before: Record<HarnessAgent, boolean>): void {
   const after = enabledHarnessMap();
-  if (TERMINAL_AGENTS.every((agent) => before[agent] === after[agent])) return;
+  if (HARNESS_AGENTS.every((agent) => before[agent] === after[agent])) return;
   broadcast(harnessEnabledChannels.changed, after);
   for (const listener of listeners) {
     try {
@@ -98,7 +97,7 @@ const waiting = new Set<() => void>();
 /** Whether every harness's switch is settled: chosen, or probed. */
 function allKnown(): boolean {
   const chosen = setting().enabled ?? {};
-  return TERMINAL_AGENTS.every(
+  return HARNESS_AGENTS.every(
     (agent) => chosen[agent] !== undefined || installed[agent] !== undefined,
   );
 }
@@ -168,9 +167,6 @@ export function registerHarnessEnabled(devUrl?: string): void {
   handle(harnessEnabledChannels.set, devUrl, async (args) => {
     const [agent, on] = arity(args, 2, "set takes an agent and true or false");
     if (typeof on !== "boolean") throw new Error("set takes true or false");
-    return setHarnessEnabled(
-      oneOf(agent, TERMINAL_AGENTS, "Unknown agent"),
-      on,
-    );
+    return setHarnessEnabled(oneOf(agent, HARNESS_AGENTS, "Unknown agent"), on);
   });
 }

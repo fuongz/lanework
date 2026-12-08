@@ -14,6 +14,7 @@ import {
   type SetupScope,
 } from "#/../shared/agent-setup";
 import type { Project } from "#/../shared/projects";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import logo from "#/components/shared/common/lanework-logo.png";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
@@ -26,7 +27,6 @@ import {
   SETUP_CHANGED,
   useAgentSetup,
 } from "#/components/shared/settings/use-agent-setup";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import {
   AlertDialog,
@@ -401,7 +401,7 @@ function agentSections(
       return {
         title,
         // The CLI's own mark before its name, as the Harness list has it.
-        icon: <TerminalKindIcon kind={agent} className="size-4 shrink-0" />,
+        icon: <AgentMark kind={agent} className="size-4 shrink-0" />,
         keywords: [
           "mcp server",
           ...mine.map((server) => `${server.name} ${server.target ?? ""}`),

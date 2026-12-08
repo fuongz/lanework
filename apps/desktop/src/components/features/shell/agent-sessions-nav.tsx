@@ -6,10 +6,12 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
+import { AGENT_LABELS } from "#/../shared/conversation";
+import type { HarnessAgent } from "#/../shared/harness";
+import type { AgentSession } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import {
   AlertDialog,
@@ -51,10 +53,12 @@ import { useAgentRail } from "./agent-sessions-nav.sessions";
 import { RenameAgentDialog } from "./rename-agent-dialog";
 
 /** What would have found a deleted conversation again, per CLI. */
-const RESUME_COMMAND: Record<TerminalAgent, string> = {
+const RESUME_COMMAND: Record<HarnessAgent, string> = {
   claude: "claude --resume",
   codex: "codex resume",
   opencode: "opencode --session",
+  // Never asked: an Antigravity row offers no Delete (BE-25).
+  antigravity: "Antigravity",
 };
 
 /**
@@ -368,15 +372,12 @@ function AgentSessionsList({
                 aria-current={entry.current ? "page" : undefined}
                 aria-label={`Open “${entry.label}”`}
                 aria-busy={entry.working || undefined}
-                title={`${entry.label}\n${TERMINAL_KIND_LABELS[entry.agent]}, ${entry.working ? "starting" : "new"}`}
+                title={`${entry.label}\n${AGENT_LABELS[entry.agent]}, ${entry.working ? "starting" : "new"}`}
                 onClick={entry.open}
                 className={`${row} w-full text-left ${entry.current ? activeClass : ""}`}
               >
                 <span className="relative flex shrink-0">
-                  <TerminalKindIcon
-                    kind={entry.agent}
-                    className="size-3 shrink-0"
-                  />
+                  <AgentMark kind={entry.agent} className="size-3 shrink-0" />
                   {entry.working && <StatusPing tone="working" />}
                 </span>
                 <span
@@ -404,7 +405,7 @@ function AgentSessionsList({
                       }
                     >
                       <span className="relative flex shrink-0">
-                        <TerminalKindIcon
+                        <AgentMark
                           kind={entry.kind}
                           className="size-3 shrink-0"
                         />

@@ -5,7 +5,11 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
+import {
+  type AgentSession,
+  isTerminalAgent,
+  type TerminalAgent,
+} from "#/../shared/terminal";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
@@ -112,7 +116,11 @@ export function useAgentContribution(
   const candidates = useMemo(
     () =>
       (sessions ?? [])
-        .filter((session) => lastMoved(session) >= since)
+        // Antigravity's have no transcript to read edits from (BE-25).
+        .filter(
+          (session): session is AgentSession & { agent: TerminalAgent } =>
+            isTerminalAgent(session.agent) && lastMoved(session) >= since,
+        )
         .sort((a, b) => lastMoved(b) - lastMoved(a))
         .slice(0, MAX_SESSIONS),
     [sessions, since],
@@ -121,7 +129,10 @@ export function useAgentContribution(
 
   const [found, setFound] = useState<{
     key: string;
-    touches: Map<string, { session: AgentSession; lastAt: string }[]>;
+    touches: Map<
+      string,
+      { session: AgentSession & { agent: TerminalAgent }; lastAt: string }[]
+    >;
     partial: boolean;
   } | null>(null);
   const files = detail.files;
@@ -141,7 +152,7 @@ export function useAgentContribution(
     void (async () => {
       const touches = new Map<
         string,
-        { session: AgentSession; lastAt: string }[]
+        { session: AgentSession & { agent: TerminalAgent }; lastAt: string }[]
       >();
       let partial = false;
       for (let start = 0; start < candidates.length; start += BATCH) {

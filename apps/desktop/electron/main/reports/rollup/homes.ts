@@ -18,6 +18,8 @@ export interface Sources {
   homes: Home[];
   /** OpenCode's data folder, or null. */
   opencodeDir: string | null;
+  /** Antigravity's history roots (BE-25): `conversations/*.db` live under them. */
+  antigravityRoots?: string[];
 }
 
 /** One transcript file to look at. */
@@ -43,7 +45,12 @@ export async function appSources(): Promise<Sources> {
   for (const agent of ["claude", "codex"] as const)
     for (const instance of extraInstances(agent))
       homes.push({ agent, instance: instance.id, dir: instance.dir });
-  return { homes, opencodeDir: opencodeDataDirOf(home) };
+  const { antigravityHistoryRoots } = await import("./antigravity");
+  return {
+    homes,
+    opencodeDir: opencodeDataDirOf(home),
+    antigravityRoots: await antigravityHistoryRoots(home),
+  };
 }
 
 async function names(folder: string): Promise<string[]> {

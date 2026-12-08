@@ -17,10 +17,11 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { AgentSession, TerminalAgent } from "#/../shared/terminal";
+import type { ConversationAgent } from "#/../shared/conversation";
+import type { AgentSession } from "#/../shared/terminal";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { PanelPageHead } from "#/components/shared/common/panel-pages";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import {
   Tooltip,
   TooltipContent,
@@ -325,7 +326,7 @@ export function ConductorSessionsPanel({
 
 /** The conductor's own conversation, as the overview reads it. */
 export interface ConductorSelf {
-  agent: TerminalAgent;
+  agent: ConversationAgent;
   id: string;
   /** A turn of it runs now. */
   working: boolean;
@@ -543,10 +544,7 @@ function ChatsGroup({
               aria-current={session.id === current ? "page" : undefined}
               className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 min-w-0 items-center gap-2.5 px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
             >
-              <TerminalKindIcon
-                kind={session.agent}
-                className="size-4 shrink-0"
-              />
+              <AgentMark kind={session.agent} className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">
                 {session.title || "Untitled chat"}
               </span>

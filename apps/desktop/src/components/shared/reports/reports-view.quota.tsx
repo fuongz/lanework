@@ -5,7 +5,7 @@ import {
   reportDay,
   shiftDay,
 } from "#/../shared/reports";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   Tooltip,
   TooltipContent,
@@ -16,6 +16,7 @@ import { barTone, clamp, usageTone } from "#/lib/agent-usage";
 import { cn } from "#/lib/utils";
 import { useInstances, useInstancesWatch } from "#/stores/instances";
 import {
+  ANTIGRAVITY_QUOTA_GROUP_LABELS,
   historyKey,
   type UsageHistory,
   WINDOW_MINUTES,
@@ -37,6 +38,7 @@ import {
   formatDay,
   formatShortDay,
   type QuotaSeries,
+  quotaGroupOfInstance,
   quotaSeries,
   toCsv,
   WEEKLY_LOOKBACK_DAYS,
@@ -50,6 +52,12 @@ function useInstanceName() {
   useInstancesWatch();
   const list = useInstances((state) => state.list);
   return (series: Pick<QuotaSeries, "agent" | "instance">) => {
+    if (series.agent === "antigravity") {
+      // Its rows name the model group where an account's id would go.
+      const group = quotaGroupOfInstance(series.instance);
+      if (group)
+        return `${AGENT_NAMES.antigravity} ${ANTIGRAVITY_QUOTA_GROUP_LABELS[group]}`;
+    }
     if (series.instance === null || series.instance === series.agent)
       return AGENT_NAMES[series.agent];
     return (
@@ -229,9 +237,15 @@ function knownResetDays(
   entry: Pick<QuotaSeries, "agent" | "instance">,
   now: number,
 ): Set<ReportDay> {
-  if (entry.agent !== "claude" && entry.agent !== "codex") return new Set();
+  if (entry.agent === "opencode") return new Set();
+  const group =
+    entry.agent === "antigravity" ? quotaGroupOfInstance(entry.instance) : null;
   const latest =
-    history?.[historyKey(entry.agent, "weekly", entry.instance)]?.at(-1);
+    history?.[
+      group
+        ? historyKey(entry.agent, "weekly", null, group)
+        : historyKey(entry.agent, "weekly", entry.instance)
+    ]?.at(-1);
   if (!latest || latest.resetsAt === null) return new Set();
   const start = latest.resetsAt - WINDOW_MINUTES.weekly * 60_000;
   return start <= now ? new Set([reportDay(start)]) : new Set();
@@ -398,7 +412,7 @@ export function QuotaSection({
               <tr key={keyOf(entry)}>
                 <th scope="row" className={cn(TD, "font-normal")}>
                   <span className="flex min-w-0 items-center gap-2">
-                    <TerminalKindIcon
+                    <AgentMark
                       kind={entry.agent}
                       className="size-3.5 shrink-0"
                     />

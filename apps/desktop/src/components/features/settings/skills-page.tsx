@@ -11,6 +11,7 @@ import {
   parseSkillId,
   type SkillRoot,
 } from "#/../shared/agent-config";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { FilterMenu } from "#/components/shared/common/filter-menu";
 import type { MenuField } from "#/components/shared/common/filter-menu.utils";
 import {
@@ -26,7 +27,6 @@ import {
 } from "#/components/shared/settings/agent-config-editor";
 import { SettingsHeader } from "#/components/shared/settings/settings-header";
 import { SettingsScope } from "#/components/shared/settings/settings-scope";
-import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Button } from "#/components/ui/button";
 import {
   ContextMenu,
@@ -247,7 +247,7 @@ function GlobalSkills({ scope }: { scope: ReactNode }) {
                     fields={[CLI_FIELD]}
                     selected={() => picked || undefined}
                     glyph={(_field, option) => (
-                      <TerminalKindIcon
+                      <AgentMark
                         kind={option.value as ConfigFile["agent"]}
                         className="size-3.5 shrink-0"
                       />

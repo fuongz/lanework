@@ -1,11 +1,3 @@
-// Claude's, Codex's and OpenCode Go's usage limits for the footer (FE-41,
-// FE-53, FE-74, FE-104/D10):
-// the polling, its timers, and the IPC that reads and refreshes them.
-//
-// NOTE: Split out of `terminal/index.ts` (FE-82/D2). It needs to know which
-// projects the rail follows and which conversations Lanework's session store
-// lists for each (FE-112), which are that module's to answer, so
-// `registerUsage` is handed them rather than importing it.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,13 +16,23 @@ import {
   terminalChannels,
 } from "../../../shared/terminal";
 import {
+  ANTIGRAVITY_QUOTA_GROUPS,
+  type AntigravityQuotaGroup,
   type ForecastAgent,
   type ForecastWindow,
   type UsageHistory,
+  WINDOW_MINUTES,
   windowOfMinutes,
 } from "../../../shared/usage-forecast";
 import { envOf } from "../accounts/instances";
 import { codexHome } from "../agent-home";
+import { usableAgy } from "../antigravity/installation";
+import {
+  type AgyUsageResult,
+  clearUsageHome,
+  parseAgyUsage,
+  readAgyUsage,
+} from "../antigravity/usage-home";
 import { createAgentCli } from "../conversation/claude-cli";
 import type { UsageWindowReading } from "../conversation/usage-limits";
 import { isHarnessEnabled } from "../harness/enabled";
@@ -56,7 +58,11 @@ import {
 import { type CodexDirs, readCodexUsage } from "./codex-usage";
 import { opencodeDataDirOf } from "./opencode-sessions";
 import { createOpencodeUsage } from "./opencode-usage";
-import { recordUsage, usageHistoryNow } from "./usage-history";
+import {
+  clearUsageHistory,
+  recordUsage,
+  usageHistoryNow,
+} from "./usage-history";
 
 // ── OpenCode Go's limits (FE-104/D10) ────────────────────────────────────
 
@@ -205,8 +211,130 @@ function refreshCodexServer(maxAge: number): Promise<void> {
   return readCodexServer();
 }
 
+// ── Antigravity's quota (BE-25/D16) ──────────────────────────────────────
+
+/** Ask `agy usage` again in the background after this long. */
+const AGY_TTL_MS = 5 * 60_000;
+/** Opening the popover asks again only past this. */
+const AGY_FRESH_MS = 60_000;
+
+/** The last `agy usage` answer, and when it was asked (epoch ms). */
+let agyQuota: { result: AgyUsageResult; at: number } | null = null;
+let agyReading: Promise<void> | null = null;
+let agyTimer: NodeJS.Timeout | null = null;
+/**
+ * A test run's stand-in for `agy usage --json`: the file
+ * `LANEWORK_TEST_AGY_USAGE` names holds its output. Never the real agy, which
+ * is a real account.
+ */
+function agyUsageSeam(): AgyUsageResult | null {
+  const file = testEnv("LANEWORK_TEST_AGY_USAGE");
+  if (!file) return null;
+  try {
+    return (
+      parseAgyUsage(readFileSync(file, "utf8"), Date.now()) ?? {
+        ok: false,
+        reason: "failed",
+      }
+    );
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}
+
+/**
+ * Keep one answer's windows in the usage history, per quota group: the
+ * forecast, Reports' day rows and orchestration's worker choice all read it.
+ */
+function recordAgy(result: AgyUsageResult): void {
+  if (!result.ok) return;
+  for (const group of ANTIGRAVITY_QUOTA_GROUPS) {
+    const windows = result.windows.filter((entry) => entry.group === group);
+    if (windows.length === 0) continue;
+    recordUsage(
+      "antigravity",
+      windows.map((entry) => ({
+        usedPercent: entry.usedPercent,
+        windowMinutes: WINDOW_MINUTES[entry.window],
+        resetsAt: entry.resetsAt,
+      })),
+      result.at,
+      null,
+      group,
+    );
+  }
+}
+
+/** Ask `agy usage` for the quota, and tell the pages. Shares a read in flight. */
+function readAgy(): Promise<void> {
+  agyReading ??= (async () => {
+    try {
+      let result: AgyUsageResult | null = agyUsageSeam();
+      if (!result && !isTestRun() && !testAgentHome()) {
+        // The agy every caller shares: a version Lanework serves, or none.
+        const agy = await usableAgy();
+        result = agy
+          ? await readAgyUsage({
+              binary: agy.binary.path,
+              version: agy.version,
+            })
+          : { ok: false, reason: "failed" };
+      }
+      if (result) {
+        agyQuota = { result, at: Date.now() };
+        recordAgy(result);
+      }
+    } catch {
+      // The last answer stands; the next poll asks again.
+    }
+    notifyClaudeUsage();
+  })().finally(() => {
+    agyReading = null;
+  });
+  return agyReading;
+}
+
+/** Ask again when the last answer is older than `maxAge`. */
+function refreshAgy(maxAge: number): Promise<void> {
+  if (!isHarnessEnabled("antigravity")) return Promise.resolve();
+  if (agyQuota && Date.now() - agyQuota.at < maxAge) return Promise.resolve();
+  return readAgy();
+}
+
+/** Poll `agy usage` on launch and every five minutes. */
+function startAgyPoll(): void {
+  if (agyTimer) return;
+  void refreshAgy(AGY_TTL_MS);
+  agyTimer = setInterval(() => void refreshAgy(AGY_TTL_MS), AGY_TTL_MS);
+  agyTimer.unref();
+}
+
+/**
+ * Drop agy's token copy and what was read with it: the user signed out of
+ * Antigravity (BE-25/D16). The next read says it is signed out.
+ */
+export function clearAntigravityUsage(instanceId?: string): void {
+  clearUsageHome(instanceId);
+  agyQuota = null;
+  clearUsageHistory("antigravity");
+}
+
+/** Antigravity's quota windows now, by group; empty when none was read. */
+export function antigravityWindowsNow(): {
+  group: AntigravityQuotaGroup;
+  window: ForecastWindow;
+  usedPercent: number;
+  resetsAt: number | null;
+}[] {
+  return agyQuota?.result.ok ? agyQuota.result.windows : [];
+}
+
 /** The newest reading each agent recorded, epoch ms: a reading is recorded once. */
-const recordedAt: Record<ForecastAgent, number> = { claude: 0, codex: 0 };
+const recordedAt: Record<ForecastAgent, number> = {
+  claude: 0,
+  codex: 0,
+  antigravity: 0,
+};
 
 /**
  * Record a reading in the usage history, once.
@@ -559,9 +687,48 @@ export async function instanceUsage(
       });
       return quota ? windowsOf([quota.primary, quota.secondary]) : {};
     }
+    case "antigravity": {
+      // The default account shares the poll above (no second `agy usage`);
+      // another account runs `agy usage` under its own private home.
+      if (profile.isDefault) {
+        await refreshAgy(AGY_FRESH_MS);
+        return fullestWindows(antigravityWindowsNow());
+      }
+      const agy = await usableAgy();
+      if (!agy) return {};
+      const result = await readAgyUsage({
+        binary: agy.binary.path,
+        version: agy.version,
+        instanceId: profile.id,
+      });
+      return result.ok ? fullestWindows(result.windows) : {};
+    }
     default:
       return {};
   }
+}
+
+/**
+ * Antigravity's two quota groups folded into one account's two windows: the
+ * fuller group of each window, as the terminal bar's strip does.
+ */
+function fullestWindows(
+  windows: {
+    window: ForecastWindow;
+    usedPercent: number;
+    resetsAt: number | null;
+  }[],
+): WindowsRead {
+  const read: WindowsRead = {};
+  for (const entry of windows) {
+    const held = read[entry.window];
+    if (!held || entry.usedPercent > held.usedPercent)
+      read[entry.window] = {
+        usedPercent: entry.usedPercent,
+        resetsAt: entry.resetsAt,
+      };
+  }
+  return read;
 }
 
 /**
@@ -591,6 +758,15 @@ export async function usageWindowsOf(
         window ? [{ ...window, limited: maxed(window.usedPercent) }] : [],
       );
     }
+    case "antigravity": {
+      await refreshAgy(AGY_FRESH_MS);
+      return antigravityWindowsNow().map((window) => ({
+        usedPercent: window.usedPercent,
+        windowMinutes: window.window === "five-hour" ? 300 : 10080,
+        resetsAt: window.resetsAt,
+        limited: maxed(window.usedPercent),
+      }));
+    }
     case "opencode":
       return ((await opencodeUsageNow())?.windows ?? []).map((window) => ({
         usedPercent: window.usedPercent,
@@ -611,6 +787,7 @@ export function registerUsage(
 ): void {
   deps = listing;
   startClaudeUsagePoll();
+  startAgyPoll();
   // NOTE: By project alone (FE-41): the goals are those of the Codex
   // conversations Lanework lists for it (FE-112), and the quota is the
   // account's. A page names no file and no thread.

@@ -31,6 +31,7 @@ import type { AssistantProfile } from "./assistant-profile";
 import { type ConductorAvatar, parseConductorAvatar } from "./conductor-avatar";
 import type { ConductorMemory } from "./conductor-sessions";
 import {
+  ANTIGRAVITY_MODEL_ID,
   type ConversationAgent,
   EFFORTS,
   type Effort,
@@ -76,11 +77,19 @@ export const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
  */
 export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-/** The CLIs a run's lead (or a team lead's own model) may run on (FE-105/D5). */
-export const LEAD_AGENTS = ["claude", "codex"] as const;
+/**
+ * The CLIs a run's lead (or a team lead's own model) may run on (FE-105/D5).
+ * Antigravity may lead too (BE-25/D3); OpenCode may not.
+ */
+export const LEAD_AGENTS = ["claude", "codex", "antigravity"] as const;
 export type LeadAgent = (typeof LEAD_AGENTS)[number];
 /** The CLIs a worker may run on: a lead's, and OpenCode (FE-105/D5). */
-export const WORKER_AGENTS = ["claude", "codex", "opencode"] as const;
+export const WORKER_AGENTS = [
+  "claude",
+  "codex",
+  "opencode",
+  "antigravity",
+] as const;
 
 /** Whether `agent` may lead a run: OpenCode may only be a worker. */
 export function canLead(agent: ConversationAgent | null): agent is LeadAgent {
@@ -750,27 +759,27 @@ function requestId(value: unknown): string {
   return value;
 }
 
-/** A worker's CLI: Claude, Codex or OpenCode (FE-105). */
+/** A worker's CLI: Claude, Codex, OpenCode or Antigravity (FE-105, BE-25). */
 function agent(value: unknown, label = "agent"): ConversationAgent {
   if (!(WORKER_AGENTS as readonly unknown[]).includes(value))
-    fail(`${label} must be "claude", "codex" or "opencode"`);
+    fail(`${label} must be "claude", "codex", "opencode" or "antigravity"`);
   return value as ConversationAgent;
 }
 
-/** A lead's CLI: Claude or Codex, never OpenCode (FE-105/D5). */
+/** A lead's CLI: Claude, Codex or Antigravity, never OpenCode (FE-105/D5). */
 function leadAgent(value: unknown, label = "leadAgent"): LeadAgent {
   if (value === "opencode")
     fail(
-      `${label} cannot be "opencode": OpenCode runs only as a worker. Lead with Claude or Codex`,
+      `${label} cannot be "opencode": OpenCode runs only as a worker. Lead with Claude, Codex or Antigravity`,
     );
   if (!canLead(value as ConversationAgent))
-    fail(`${label} must be "claude" or "codex"`);
+    fail(`${label} must be "claude", "codex" or "antigravity"`);
   return value as LeadAgent;
 }
 
 /**
- * A model id: a plain name (Claude, Codex) or OpenCode's `provider/model`.
- * Given `on`, the id must have that CLI's shape.
+ * A model id: a plain name (Claude, Codex), OpenCode's `provider/model` or
+ * Antigravity's `agy:<id>`. Given `on`, the id must have that CLI's shape.
  */
 function model(
   value: unknown,
@@ -780,11 +789,22 @@ function model(
   if (typeof value !== "string") fail(`${label} must be a model id from list`);
   const plain = MODEL_ID_PATTERN.test(value);
   const opencode = OPENCODE_MODEL_ID.test(value);
-  if (on === "opencode" ? !opencode : on ? !plain : !plain && !opencode)
+  const antigravity = ANTIGRAVITY_MODEL_ID.test(value);
+  if (
+    on === "antigravity"
+      ? !antigravity
+      : on === "opencode"
+        ? !opencode
+        : on
+          ? !plain
+          : !plain && !opencode && !antigravity
+  )
     fail(
-      on === "opencode"
-        ? `${label} must be an OpenCode model id from list (provider/model)`
-        : `${label} must be a model id from list`,
+      on === "antigravity"
+        ? `${label} must be an Antigravity model id from list (agy:<id>)`
+        : on === "opencode"
+          ? `${label} must be an OpenCode model id from list (provider/model)`
+          : `${label} must be a model id from list`,
     );
   return value;
 }

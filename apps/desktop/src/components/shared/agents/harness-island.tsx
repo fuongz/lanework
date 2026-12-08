@@ -9,6 +9,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
 import { Button } from "#/components/ui/button";
+import { Antigravity } from "#/components/ui/svgs/antigravity";
 import { ClaudeAiIcon } from "#/components/ui/svgs/claudeAiIcon";
 import { CodexDark } from "#/components/ui/svgs/codexDark";
 import { OpencodeDark } from "#/components/ui/svgs/opencodeDark";
@@ -65,6 +66,8 @@ export function HarnessIcon({
     return <ClaudeAiIcon aria-hidden="true" className={className} />;
   if (agent === "opencode")
     return <OpencodeDark aria-hidden="true" className={className} />;
+  if (agent === "antigravity")
+    return <Antigravity aria-hidden="true" className={className} />;
   return <CodexDark aria-hidden="true" className={className} />;
 }
 
@@ -85,7 +88,7 @@ type Row = HarnessInfo & {
 };
 
 /**
- * The "done" keys (`agent@version`) whose two seconds have run, for this
+ * The "done" keys (`agent@version@finished-at`) whose two seconds have run, for this
  * window's whole life.
  *
  * NOTE: Not component state. The shell remounts on the way back from
@@ -107,7 +110,7 @@ function useRows(): Row[] {
   const doneKeys = list
     .map((info) =>
       info.update.state === "done"
-        ? `${info.agent}@${info.update.version}`
+        ? `${info.agent}@${info.update.version}@${info.update.at}`
         : null,
     )
     .filter((key): key is string => key !== null && !seenDone.has(key))
@@ -130,7 +133,7 @@ function useRows(): Row[] {
     if (update.state === "updating") rows.push({ ...info, shown: "updating" });
     else if (
       update.state === "done" &&
-      !seenDone.has(`${info.agent}@${update.version}`)
+      !seenDone.has(`${info.agent}@${update.version}@${update.at}`)
     )
       rows.push({ ...info, shown: "done" });
     else if (
@@ -168,7 +171,10 @@ function announce(row: Row | undefined): string {
     case "updating":
       return `Updating ${name}.`;
     case "done":
-      return `${name} updated to ${row.version ?? row.latest}.`;
+      return row.update.state === "done" &&
+        row.update.previous === row.update.version
+        ? `${name} is already on the latest version.`
+        : `${name} updated to ${row.version ?? row.latest}.`;
     case "failed":
       return `${name} update failed.`;
     case "outdated":
@@ -423,7 +429,7 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
               </span>
               <span className="truncate font-mono text-[11.5px] text-white/60 tabular-nums">
                 {row.shown === "done"
-                  ? `${row.version ?? row.latest} — up to date`
+                  ? `${row.version ?? row.latest}, up to date`
                   : row.shown === "outdated"
                     ? `${row.version} — needs ${row.minimum} or newer`
                     : `${row.version ?? "?"} → ${row.latest ?? "?"}`}
@@ -497,7 +503,10 @@ function RowAction({
             strokeWidth={2.4}
             aria-hidden="true"
           />
-          Updated
+          {row.update.state === "done" &&
+          row.update.previous === row.update.version
+            ? "Already latest"
+            : "Updated"}
         </span>
       );
     case "failed":

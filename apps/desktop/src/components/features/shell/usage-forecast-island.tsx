@@ -20,6 +20,11 @@ import {
 import { accountName } from "#/components/shared/accounts/instance-picker.utils";
 import { HarnessIcon } from "#/components/shared/agents/harness-island";
 import { Button } from "#/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useForecastTargets, useUsageHistory } from "#/hooks/use-usage-history";
 import {
   FORECAST_WINDOW_NAMES,
@@ -46,6 +51,8 @@ import {
   type HarnessInstance,
 } from "../../../../shared/accounts";
 import {
+  ANTIGRAVITY_QUOTA_GROUPS,
+  type AntigravityQuotaGroup,
   FORECAST_WINDOWS,
   type ForecastAgent,
   type ForecastWindow,
@@ -73,6 +80,11 @@ function saveQuiet(quiet: ForecastQuiet): void {
   } catch {
     // A full or blocked storage only means the island may ask again.
   }
+}
+
+/** The quota groups an agent meters apart: Antigravity's two, none for the rest. */
+function groupsOf(agent: ForecastAgent): (AntigravityQuotaGroup | null)[] {
+  return agent === "antigravity" ? [...ANTIGRAVITY_QUOTA_GROUPS] : [null];
 }
 
 /**
@@ -128,22 +140,23 @@ export function UsageForecastIsland() {
   // turned off (FE-202).
   const targets = useForecastTargets();
   for (const { agent, account } of targets)
-    for (const window of FORECAST_WINDOWS) {
-      const key = historyKey(agent, window, account?.id);
-      const samples = history?.[key] ?? [];
-      const fresh =
-        history && settings.enabled
-          ? forecastOf(samples, window, now, settings)
-          : null;
-      // No samples at all means the account changed and main forgot the
-      // last one's (FE-195): nothing of its warning is held over.
-      const keep =
-        history && settings.enabled && samples.length > 0
-          ? holdForecast(held.current[key] ?? null, fresh, now, window)
-          : null;
-      held.current[key] = keep;
-      forecasts[key] = keep?.forecast ?? null;
-    }
+    for (const group of groupsOf(agent))
+      for (const window of FORECAST_WINDOWS) {
+        const key = historyKey(agent, window, account?.id, group);
+        const samples = history?.[key] ?? [];
+        const fresh =
+          history && settings.enabled
+            ? forecastOf(samples, window, now, settings)
+            : null;
+        // No samples at all means the account changed and main forgot the
+        // last one's (FE-195): nothing of its warning is held over.
+        const keep =
+          history && settings.enabled && samples.length > 0
+            ? holdForecast(held.current[key] ?? null, fresh, now, window)
+            : null;
+        held.current[key] = keep;
+        forecasts[key] = keep?.forecast ?? null;
+      }
 
   // Drop dismissals whose forecast cleared, once there is a reading to judge
   // by: before the first one every forecast reads null.
@@ -162,28 +175,31 @@ export function UsageForecastIsland() {
   return (
     <>
       {targets.flatMap(({ agent, account }) =>
-        FORECAST_WINDOWS.map((window) => {
-          const key = historyKey(agent, window, account?.id);
-          const forecast = forecasts[key] ?? null;
-          const shown =
-            forecast && !isForecastQuiet(quiet, key, forecast, now)
-              ? forecast
-              : null;
-          return (
-            <ForecastContent
-              key={key}
-              agent={agent}
-              account={account}
-              window={window}
-              forecast={shown}
-              now={now}
-              onDismiss={(resetsAt) =>
-                update(dismissForecast(quiet, key, resetsAt))
-              }
-              onSnooze={() => update(snoozeForecast(quiet, key, Date.now()))}
-            />
-          );
-        }),
+        groupsOf(agent).flatMap((group) =>
+          FORECAST_WINDOWS.map((window) => {
+            const key = historyKey(agent, window, account?.id, group);
+            const forecast = forecasts[key] ?? null;
+            const shown =
+              forecast && !isForecastQuiet(quiet, key, forecast, now)
+                ? forecast
+                : null;
+            return (
+              <ForecastContent
+                key={key}
+                agent={agent}
+                account={account}
+                group={group}
+                window={window}
+                forecast={shown}
+                now={now}
+                onDismiss={(resetsAt) =>
+                  update(dismissForecast(quiet, key, resetsAt))
+                }
+                onSnooze={() => update(snoozeForecast(quiet, key, Date.now()))}
+              />
+            );
+          }),
+        ),
       )}
     </>
   );
@@ -193,6 +209,7 @@ export function UsageForecastIsland() {
 function ForecastContent({
   agent,
   account,
+  group,
   window,
   forecast,
   now,
@@ -202,6 +219,8 @@ function ForecastContent({
   agent: ForecastAgent;
   /** The account it is of; null for the default. */
   account: HarnessInstance | null;
+  /** Antigravity's quota group; null for the agents with one quota. */
+  group: AntigravityQuotaGroup | null;
   window: ForecastWindow;
   forecast: UsageForecast | null;
   now: number;
@@ -212,6 +231,7 @@ function ForecastContent({
     agent,
     window,
     account && !account.isDefault ? account.id : null,
+    group,
   );
   const showing = useIslandShowing(id);
   useIslandFoldOutside(id, { escapeAnywhere: true });
@@ -230,7 +250,7 @@ function ForecastContent({
   // Said once, when the forecast first appears.
   const present = forecast !== null;
   const said = forecast
-    ? `${headline(agent, account, window, forecast, now)}.`
+    ? `${headline(agent, account, window, forecast, now, group)}.`
     : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: speaks on appearance only, not on each new reading.
   useEffect(() => {
@@ -243,10 +263,10 @@ function ForecastContent({
           id,
           priority: ISLAND_PRIORITY.usageForecast,
           tone: "warning",
-          label: `${whose(agent, account)} ${FORECAST_WINDOW_NAMES[window]} usage forecast`,
+          label: `${whose(agent, account, group)} ${FORECAST_WINDOW_NAMES[window]} usage forecast`,
           swapKey: `${id}:${forecast.exhaustAt <= now ? "out" : "ahead"}`,
           history: {
-            title: headline(agent, account, window, forecast, now),
+            title: headline(agent, account, window, forecast, now, group),
             description: shortfallText(forecast, now),
             route: "/settings/usage",
             projectSlug: null,
@@ -255,6 +275,7 @@ function ForecastContent({
             "data-testid": "usage-forecast-island",
             "data-agent": agent,
             "data-window": window,
+            ...(group ? { "data-group": group } : {}),
           },
           pill: (context) => (
             <button
@@ -270,17 +291,22 @@ function ForecastContent({
                 strokeWidth={2.2}
                 aria-hidden="true"
               />
-              <span>{headline(agent, account, window, forecast, now)}</span>
+              <span>
+                {headline(agent, account, window, forecast, now, group)}
+              </span>
             </button>
           ),
           panel: (context) => (
             <Panel
               agent={agent}
               account={account}
+              group={group}
               window={window}
               forecast={forecast}
               now={now}
-              others={others.map((instance) => ({
+              // An account's quota is read per window, not per group, so
+              // Antigravity's panel lists no other accounts.
+              others={(group ? [] : others).map((instance) => ({
                 instance,
                 used: quotas[instance.id]?.windows[window]?.usedPercent ?? null,
               }))}
@@ -310,6 +336,7 @@ const PILL_BUTTON =
 function Panel({
   agent,
   account,
+  group,
   window,
   forecast,
   now,
@@ -320,6 +347,7 @@ function Panel({
 }: {
   agent: ForecastAgent;
   account: HarnessInstance | null;
+  group: AntigravityQuotaGroup | null;
   window: ForecastWindow;
   forecast: UsageForecast;
   now: number;
@@ -330,14 +358,14 @@ function Panel({
   onDismiss: () => void;
   onSnooze: () => void;
 }) {
-  const title = headline(agent, account, window, forecast, now);
+  const title = headline(agent, account, window, forecast, now, group);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening, not on each new reading.
   useEffect(() => {
     onOpen();
   }, []);
   return (
     <section
-      aria-label={`${whose(agent, account)} ${FORECAST_WINDOW_NAMES[window]} usage forecast`}
+      aria-label={`${whose(agent, account, group)} ${FORECAST_WINDOW_NAMES[window]} usage forecast`}
       className="flex w-[min(380px,calc(100vw-32px))] flex-col gap-3 p-4 pt-3.5"
     >
       <header className="flex items-start gap-2.5">
@@ -351,21 +379,27 @@ function Panel({
               ` This is the ${account && !account.isDefault ? account.label : "Default"} account's quota.`}
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Dismiss"
-          title="Not again until this window resets"
-          className="-mt-1 -mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
-          onClick={onDismiss}
-        >
-          <HugeiconsIcon
-            icon={MultiplicationSignIcon}
-            className="size-3.5"
-            strokeWidth={2}
-            aria-hidden="true"
-          />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Dismiss"
+                className="-mt-1 -mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
+                onClick={onDismiss}
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={MultiplicationSignIcon}
+              className="size-3.5"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          </TooltipTrigger>
+          <TooltipContent>Not again until this window resets</TooltipContent>
+        </Tooltip>
       </header>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">
         <dt className="text-white/60">Used</dt>

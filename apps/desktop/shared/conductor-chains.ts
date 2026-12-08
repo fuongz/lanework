@@ -18,7 +18,13 @@
 // NOTE: Shapes, limits and validators only. Imported by the CLI bundle, the
 // preload and the renderer, so no Node or Electron.
 
-import { EFFORTS, type Effort, OPENCODE_MODEL_ID } from "./conversation";
+import {
+  ANTIGRAVITY_MODEL_ID,
+  EFFORTS,
+  type Effort,
+  OPENCODE_MODEL_ID,
+} from "./conversation";
+import type { HarnessAgent } from "./harness";
 import {
   ControlInputError,
   controlConnectors,
@@ -30,11 +36,7 @@ import {
   MODEL_ID_PATTERN,
   PROMPT_MAX,
 } from "./orchestration";
-import {
-  AGENT_NAME_MAX,
-  TERMINAL_AGENTS,
-  type TerminalAgent,
-} from "./terminal";
+import { AGENT_NAME_MAX, SESSION_AGENTS } from "./terminal";
 
 /** The most steps one chain takes. */
 export const CHAIN_STEPS_MAX = 8;
@@ -151,7 +153,7 @@ export interface ChainStepInput {
    * on input; FE-223); never with `agent` or `model`.
    */
   role?: string;
-  agent?: TerminalAgent;
+  agent?: HarnessAgent;
   model?: string;
   effort?: Effort;
   /**
@@ -244,21 +246,25 @@ function chainStep(value: unknown, index: number): ChainStepInput {
   if (step.agent !== undefined) {
     if (
       typeof step.agent !== "string" ||
-      !(TERMINAL_AGENTS as readonly string[]).includes(step.agent)
+      !(SESSION_AGENTS as readonly string[]).includes(step.agent)
     )
-      fail(`${label}.agent must be one of ${TERMINAL_AGENTS.join(", ")}`);
-    out.agent = step.agent as TerminalAgent;
+      fail(`${label}.agent must be one of ${SESSION_AGENTS.join(", ")}`);
+    out.agent = step.agent as HarnessAgent;
   }
   if (step.model !== undefined) {
-    const opencode = out.agent === "opencode";
-    if (
-      typeof step.model !== "string" ||
-      !(opencode ? OPENCODE_MODEL_ID : MODEL_ID_PATTERN).test(step.model)
-    )
+    const pattern =
+      out.agent === "opencode"
+        ? OPENCODE_MODEL_ID
+        : out.agent === "antigravity"
+          ? ANTIGRAVITY_MODEL_ID
+          : MODEL_ID_PATTERN;
+    if (typeof step.model !== "string" || !pattern.test(step.model))
       fail(
-        opencode
+        out.agent === "opencode"
           ? `${label}.model must be an OpenCode model id (provider/model)`
-          : `${label}.model must be a model id; leave it out for the conductor's`,
+          : out.agent === "antigravity"
+            ? `${label}.model must be an Antigravity model id (agy:<id>)`
+            : `${label}.model must be a model id; leave it out for the conductor's`,
       );
     out.model = step.model;
   }
@@ -344,7 +350,7 @@ export function parseExtraRounds(value: unknown): { extraRounds?: number } {
 export const CHAIN_HELP = {
   "chain.start": `  chain.start {"title":"Fix and verify","steps":[{"title":"Fix","prompt":"...",
                "specialist":"producer"},{"title":"Review","prompt":"Review: {{previous}}",
-               "agent":"${TERMINAL_AGENTS.join("|")}","model":"<model id>",
+               "agent":"${SESSION_AGENTS.join("|")}","model":"<model id>",
                "effort":"${EFFORTS.join("|")}","instance":"<instance id>"}],"loop":{"from":0,"to":1,"maxRounds":${CHAIN_ROUNDS_MAX}},
                "check":"bun test","taskId":"FE-98"}
             Conductors only. Run 1-${CHAIN_STEPS_MAX} steps as your sessions, one
@@ -402,7 +408,7 @@ export const chainChannels = {
 export interface PaidSpecialist {
   /** Its name, as the conductor's worker stores it (`role`). */
   specialist: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   model: string;
 }
 

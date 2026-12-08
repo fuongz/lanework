@@ -1,6 +1,10 @@
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
-import type { AgentSession, TerminalSession } from "#/../shared/terminal";
+import {
+  type AgentSession,
+  isTerminalAgent,
+  type TerminalSession,
+} from "#/../shared/terminal";
 import { useChatAgent } from "#/components/shared/conversation/chat-agent";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { liveRun, useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
@@ -179,7 +183,11 @@ export function useAgentRail(
       !conductor || (known !== null && !known.has(conductor));
     return all.filter(
       (session) =>
-        agents.includes(session.agent) &&
+        // An Antigravity row is one Lanework ran (BE-25): agy is no terminal
+        // CLI the + menu lists, so it is not asked of `agents`.
+        (isTerminalAgent(session.agent)
+          ? agents.includes(session.agent)
+          : true) &&
         orphan(session.conductor) &&
         // One its conductor let go lives in that conductor's panel (FE-210).
         orphan(session.formerConductor) &&
@@ -280,7 +288,8 @@ export function useAgentRail(
   const hasRunning =
     pending.length > 0 || fresh.length > 0 || inRunning.length > 0;
   const visible =
-    agents.length > 0 && (hasRunning || idle.length > 0 || hasFolder);
+    (agents.length > 0 || sessions.length > 0) &&
+    (hasRunning || idle.length > 0 || hasFolder);
 
   const go = (next: TerminalSession | null) => {
     if (next)

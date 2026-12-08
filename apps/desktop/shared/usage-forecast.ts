@@ -9,11 +9,28 @@
  * The agents whose usage is forecast.
  *
  * OpenCode is left out: it reports no rate-limit windows of its own.
+ * Antigravity has two quota groups ({@link ANTIGRAVITY_QUOTA_GROUPS}), each
+ * with a five-hour and a weekly window (BE-25).
  * Everything below takes the agent as a plain key, so adding one is a change
  * to this list only.
  */
-export const FORECAST_AGENTS = ["claude", "codex"] as const;
+export const FORECAST_AGENTS = ["claude", "codex", "antigravity"] as const;
 export type ForecastAgent = (typeof FORECAST_AGENTS)[number];
+
+/**
+ * agy's two quota groups, each with its own five-hour and weekly window:
+ * the Gemini models, and the Claude and GPT models it serves.
+ */
+export const ANTIGRAVITY_QUOTA_GROUPS = ["gemini", "claude-gpt"] as const;
+export type AntigravityQuotaGroup = (typeof ANTIGRAVITY_QUOTA_GROUPS)[number];
+
+export const ANTIGRAVITY_QUOTA_GROUP_LABELS: Record<
+  AntigravityQuotaGroup,
+  string
+> = {
+  gemini: "Gemini",
+  "claude-gpt": "Claude and GPT",
+};
 
 /** The rate-limit windows a forecast covers. */
 export const FORECAST_WINDOWS = ["five-hour", "weekly"] as const;
@@ -59,21 +76,24 @@ export type UsageHistory = Record<string, UsageSample[]>;
 /**
  * The {@link UsageHistory} key of one agent's window: `claude:weekly` for
  * its default account, `claude@<id>:weekly` for another one (FE-197), whose
- * quota is its own.
+ * quota is its own. Antigravity adds its quota group after the agent:
+ * `antigravity.gemini:weekly`, `antigravity.claude-gpt@work:five-hour`.
  */
 export function historyKey(
   agent: ForecastAgent,
   window: ForecastWindow,
   instance?: string | null,
+  group?: AntigravityQuotaGroup | null,
 ): string {
+  const who = group ? `${agent}.${group}` : agent;
   return instance && instance !== agent
-    ? `${agent}@${instance}:${window}`
-    : `${agent}:${window}`;
+    ? `${who}@${instance}:${window}`
+    : `${who}:${window}`;
 }
 
 /** Whether `key` is one {@link historyKey} makes. */
 export function isHistoryKey(key: string): boolean {
-  return /^(claude|codex)(@[A-Za-z0-9._-]{1,200})?:(five-hour|weekly)$/.test(
+  return /^(claude|codex|antigravity\.(gemini|claude-gpt))(@[A-Za-z0-9._-]{1,200})?:(five-hour|weekly)$/.test(
     key,
   );
 }

@@ -12,9 +12,12 @@ import { agentKey } from "#/stores/agent-sessions";
  */
 export function useConversationFacts(
   project: string | null,
-  agent: TerminalAgent | null,
+  chatAgent: TerminalAgent | "antigravity" | null,
   id: string | null,
 ): AgentFacts | null {
+  // Antigravity has no terminal record to read (BE-25): its numbers are
+  // Lanework's own, from its conversation engine.
+  const agent = chatAgent === "antigravity" ? null : chatAgent;
   const facts = useAgentFacts((state) =>
     agent && id ? state.byKey[agentKey({ agent, id })]?.facts : undefined,
   );

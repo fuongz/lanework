@@ -128,6 +128,24 @@ async function claudeAccount(
 }
 
 /**
+ * Antigravity's signed-in label for its default instance (BE-25): the
+ * method it signed in with ("Google account", "Gemini API key"...), shown as
+ * the plan. No email: agy keeps the Google account to itself.
+ */
+async function antigravityAccount(
+  read: () => Promise<{ signedIn: boolean; label: string | null }>,
+): Promise<HarnessAccount> {
+  const status = await read().catch(() => ({ signedIn: false, label: null }));
+  return {
+    agent: "antigravity",
+    signedIn: status.signedIn,
+    email: null,
+    org: null,
+    plan: status.signedIn ? status.label : null,
+  };
+}
+
+/**
  * Every CLI's account.
  *
  * @param home The agents' home folder: the caller applies the test seam
@@ -135,15 +153,21 @@ async function claudeAccount(
  * @param opencodeGo Whether OpenCode reports Go limits for its account.
  * @param activeOf Claude's and Codex's instance to read; the defaults when
  *   left out.
+ * @param antigravity The default Antigravity instance's sign-in label.
  */
 export function harnessAccounts(
   home: string,
   opencodeGo: () => Promise<boolean> = async () => false,
   activeOf: ActiveProfileOf = () => null,
+  antigravity: () => Promise<{
+    signedIn: boolean;
+    label: string | null;
+  }> = async () => ({ signedIn: false, label: null }),
 ): Promise<HarnessAccount[]> {
   return Promise.all([
     claudeAccount(activeOf("claude")),
     codexAccount(home, activeOf("codex")),
     opencodeAccount(home, home === homedir(), opencodeGo),
+    antigravityAccount(antigravity),
   ]);
 }

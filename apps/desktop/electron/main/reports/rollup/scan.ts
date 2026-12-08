@@ -14,14 +14,16 @@ import {
   shiftDay,
 } from "../../../../shared/reports";
 import type { SqlDatabase } from "../../../local-store/driver";
+import { scanAntigravity } from "./antigravity";
 import { scanClaudeFile } from "./claude";
 import { scanCodexFile } from "./codex";
 import { type Candidate, candidates, look, type Sources } from "./homes";
-import type { Bucket } from "./ledger";
+import { takeBack } from "./ledger";
 import { scanOpencode } from "./opencode";
 import type { ProjectResolver } from "./projects";
 import {
   applyDeltas,
+  inTransaction,
   loadSources,
   loadState,
   prune,
@@ -45,6 +47,8 @@ export interface ScanResult {
   days: string[];
   /** Files read this scan. */
   read: number;
+  /** Antigravity rows and files whose shape was not understood (skipped). */
+  antigravitySkipped: number;
 }
 
 const yieldNow = () => new Promise<void>((done) => setImmediate(done));
@@ -61,29 +65,6 @@ function parseState(text: string | null): FileState | null {
   }
 }
 
-/** Run `body` as one transaction. */
-function inTransaction<T>(db: SqlDatabase, body: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const out = body();
-    db.exec("COMMIT");
-    return out;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-}
-
-/** The rows' increments that take an earlier read's contribution back out. */
-function takeBack(state: FileState): Map<string, Bucket> {
-  const out = new Map<string, Bucket>();
-  for (const [key, [input, output, cached, cost]] of Object.entries(
-    state.buckets,
-  ))
-    out.set(key, [-input, -output, -cached, cost === null ? null : -cost]);
-  return out;
-}
-
 /** A scan over `deps`. */
 export async function runScan(deps: ScanDeps): Promise<ScanResult> {
   const { db } = deps;
@@ -91,6 +72,7 @@ export async function runScan(deps: ScanDeps): Promise<ScanResult> {
   const cutoffDay = shiftDay(today, -REPORT_RETENTION_DAYS);
   const days = new Set<string>();
   let read = 0;
+  let antigravitySkipped = 0;
 
   await deps.projects.refresh();
   const sources = await deps.sources();
@@ -99,7 +81,8 @@ export async function runScan(deps: ScanDeps): Promise<ScanResult> {
   const cutoffMs = Date.now() - REPORT_RETENTION_DAYS * 86_400_000;
 
   for (const candidate of list) {
-    if (deps.stopped()) return { complete: false, days: [...days], read };
+    if (deps.stopped())
+      return { complete: false, days: [...days], read, antigravitySkipped };
     await yieldNow();
     const seen = await look(candidate.path);
     if (!seen || seen.mtime < cutoffMs) continue;
@@ -122,10 +105,35 @@ export async function runScan(deps: ScanDeps): Promise<ScanResult> {
       console.error("Reports: could not read OpenCode's database", error);
     }
   }
-  if (deps.stopped()) return { complete: false, days: [...days], read };
+  if (sources.antigravityRoots?.length && !deps.stopped()) {
+    try {
+      const agy = await scanAntigravity(
+        {
+          db,
+          roots: sources.antigravityRoots,
+          now: deps.now,
+          stopped: deps.stopped,
+          cutoffDay,
+          cutoffMs,
+        },
+        { project: (cwd) => deps.projects.of(cwd) },
+      );
+      read += agy.read;
+      antigravitySkipped = agy.skipped;
+      for (const day of agy.days) days.add(day);
+      if (agy.skipped > 0)
+        console.warn(
+          `Reports: skipped ${agy.skipped} Antigravity history rows or files it could not read`,
+        );
+    } catch (error) {
+      console.error("Reports: could not read Antigravity's history", error);
+    }
+  }
+  if (deps.stopped())
+    return { complete: false, days: [...days], read, antigravitySkipped };
 
   inTransaction(db, () => prune(db, today, REPORT_RETENTION_DAYS));
-  return { complete: true, days: [...days].sort(), read };
+  return { complete: true, days: [...days].sort(), read, antigravitySkipped };
 }
 
 async function scanFile(

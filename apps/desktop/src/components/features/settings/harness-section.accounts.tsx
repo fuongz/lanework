@@ -40,6 +40,11 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { Input } from "#/components/ui/input";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
+import {
   clamp,
   resetDuration,
   type UsageView,
@@ -49,6 +54,7 @@ import {
 } from "#/lib/agent-usage";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
+import { useAntigravity } from "#/stores/antigravity";
 import {
   instancesSurface,
   useHarnessInstances,
@@ -64,6 +70,7 @@ import {
   PROFILE_LABEL_MAX,
 } from "../../../../shared/accounts";
 import type { HarnessAgent } from "../../../../shared/harness";
+import { AntigravitySignInDialog } from "./harness-section.antigravity-signin";
 
 /**
  * Where docs/user/multiple-accounts.md is published: the repository's copy on
@@ -75,6 +82,7 @@ export const MULTIPLE_ACCOUNTS_DOC_URL =
 
 type Dialogs =
   | { kind: "add" }
+  | { kind: "sign-in"; instance: HarnessInstance }
   | { kind: "rename"; instance: HarnessInstance }
   | { kind: "remove"; instance: HarnessInstance };
 
@@ -82,7 +90,7 @@ type Dialogs =
 export interface HarnessInstancesCard {
   /** How many instances it has, its default included. */
   count: number;
-  /** "Add account", for the card's header. */
+  /** "Add account": the button in the footer tray under the accounts card. */
   action: ReactNode;
   /** One row per instance, then the problem, if any. */
   body: ReactNode;
@@ -93,7 +101,11 @@ export interface HarnessInstancesCard {
  * the list changes and again when the window refocuses (the user coming back
  * from signing in in Terminal).
  */
-export function useInstanceDetails(instances: readonly HarnessInstance[]) {
+export function useInstanceDetails(
+  instances: readonly HarnessInstance[],
+  /** Whether the default has a live usage view; without one it is read too. */
+  hasLive = true,
+) {
   const probe = useInstances((state) => state.probe);
   const readQuota = useInstances((state) => state.readQuota);
   const key = instances.map((entry) => entry.id).join(" ");
@@ -103,14 +115,15 @@ export function useInstanceDetails(instances: readonly HarnessInstance[]) {
     const read = () => {
       for (const entry of instances) {
         void probe(entry.id);
-        // The default's quota is the live view the terminal bar polls.
-        if (!entry.isDefault) void readQuota(entry.id);
+        // The default's quota is the live view the terminal bar polls, when
+        // its harness has one.
+        if (!entry.isDefault || !hasLive) void readQuota(entry.id);
       }
     };
     read();
     window.addEventListener("focus", read);
     return () => window.removeEventListener("focus", read);
-  }, [key, probe, readQuota]);
+  }, [key, probe, readQuota, hasLive]);
 }
 
 /**
@@ -146,7 +159,10 @@ export function useHarnessInstancesCard(
   // NOTE: each "Add account" click mounts a fresh dialog, so it opens empty
   // instead of showing the last name and error for a frame.
   const [addRound, setAddRound] = useState(0);
-  useInstanceDetails(instances);
+  useInstanceDetails(instances, usage !== null);
+  const agyPath = useAntigravity((state) => state.state?.path ?? null);
+  const agySignIns = useAntigravity((state) => state.signIns);
+  const agySignOut = useAntigravity((state) => state.signOut);
 
   if (!surface || !cli || instances.length === 0)
     return { card: null, dialogs: null };
@@ -177,13 +193,23 @@ export function useHarnessInstancesCard(
           who={labels[instance.id]}
           signingIn={signingIn.includes(instance.id)}
           limits={
-            instance.isDefault
-              ? usage
-                ? { kind: "live", view: usage }
-                : null
+            instance.isDefault && usage
+              ? { kind: "live", view: usage }
               : quotas[instance.id]
                 ? { kind: "read", quota: quotas[instance.id] as InstanceQuota }
-                : "reading"
+                : instance.isDefault
+                  ? null
+                  : "reading"
+          }
+          agy={
+            instance.harness === "antigravity"
+              ? {
+                  signedIn: !!agySignIns[instance.id]?.signedIn,
+                  installed: agyPath !== null,
+                  onSignIn: () => setDialog({ kind: "sign-in", instance }),
+                  onSignOut: () => void agySignOut(instance.id),
+                }
+              : undefined
           }
           now={now}
           busy={busy}
@@ -216,8 +242,8 @@ export function useHarnessInstancesCard(
     count: instances.length,
     action: (
       <Button
-        size="sm"
         variant="outline"
+        size="sm"
         disabled={busy}
         onClick={() => {
           setAddRound((round) => round + 1);
@@ -239,6 +265,7 @@ export function useHarnessInstancesCard(
   const close = () => setDialog(null);
   const renaming = dialog?.kind === "rename" ? dialog.instance : null;
   const removing = dialog?.kind === "remove" ? dialog.instance : null;
+  const signingInAgy = dialog?.kind === "sign-in" ? dialog.instance : null;
 
   const dialogs = (
     <>
@@ -249,6 +276,15 @@ export function useHarnessInstancesCard(
         taken={instances.map((entry) => entry.label.toLocaleLowerCase())}
         onClose={close}
       />
+
+      {signingInAgy && (
+        <AntigravitySignInDialog
+          key={signingInAgy.id}
+          instance={signingInAgy}
+          open
+          onClose={close}
+        />
+      )}
 
       <LabelDialog
         open={renaming !== null}
@@ -338,6 +374,7 @@ function InstanceRow({
   limits,
   now,
   busy,
+  agy,
   onSignIn,
   onRename,
   onRemove,
@@ -349,12 +386,21 @@ function InstanceRow({
   limits: Limits;
   now: number;
   busy: boolean;
+  /** Antigravity signs in in a dialog, from its row (BE-25). */
+  agy?: {
+    signedIn: boolean;
+    /** Whether an agy is there to sign in with. */
+    installed: boolean;
+    onSignIn: () => void;
+    onSignOut: () => void;
+  };
   onSignIn: () => void;
   onRename: () => void;
   onRemove: () => void;
 }) {
   const kind = instance.harness;
   const signedIn = !!who?.signedIn;
+  const hasMenu = !agy || agy.signedIn || !instance.isDefault;
   return (
     <div
       data-testid={`harness-instance-${instance.id}`}
@@ -371,43 +417,75 @@ function InstanceRow({
           <InstanceAccountLine kind={kind} who={who} signingIn={signingIn} />
         </div>
         <div className="flex shrink-0 items-center gap-2 self-center @2xl:order-last">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={`Actions for the ${accountName(instance)} account`}
-                  disabled={busy}
-                  className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] grid size-7 shrink-0 place-items-center rounded-md transition-colors"
-                >
-                  <HugeiconsIcon
-                    icon={MoreHorizontalIcon}
-                    className="size-4"
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                </button>
-              }
-            />
-            <DropdownMenuContent align="end" className="w-max min-w-36">
-              <DropdownMenuItem onClick={onSignIn}>
-                Sign in again
-              </DropdownMenuItem>
-              {/* The default is named after its harness and is its own
-                  home: neither renamed nor removed. */}
-              {!instance.isDefault && (
-                <>
-                  <DropdownMenuItem onClick={onRename}>
-                    Rename…
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onClick={onRemove}>
-                    Remove…
-                  </DropdownMenuItem>
-                </>
+          {agy && !agy.signedIn && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !agy.installed}
+                      onClick={agy.onSignIn}
+                    >
+                      Sign in
+                    </Button>
+                  </span>
+                }
+              />
+              {!agy.installed && (
+                <TooltipContent>Install Antigravity first.</TooltipContent>
               )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </Tooltip>
+          )}
+          {hasMenu && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={`Actions for the ${accountName(instance)} account`}
+                    disabled={busy}
+                    className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] grid size-7 shrink-0 place-items-center rounded-md transition-colors"
+                  >
+                    <HugeiconsIcon
+                      icon={MoreHorizontalIcon}
+                      className="size-4"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                  </button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-max min-w-36">
+                {agy ? (
+                  agy.signedIn && (
+                    <DropdownMenuItem onClick={agy.onSignOut}>
+                      Sign out
+                    </DropdownMenuItem>
+                  )
+                ) : (
+                  <DropdownMenuItem onClick={onSignIn}>
+                    Sign in again
+                  </DropdownMenuItem>
+                )}
+                {/* The default is named after its harness and is its own
+                  home: neither renamed nor removed. */}
+                {!instance.isDefault && (
+                  <>
+                    {agy?.signedIn && <DropdownMenuSeparator />}
+                    <DropdownMenuItem onClick={onRename}>
+                      Rename…
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onClick={onRemove}>
+                      Remove…
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
         {signedIn && (
           <div className="col-span-2 min-w-0 self-center @2xl:col-span-1">
@@ -556,47 +634,53 @@ function LimitBar({
     .filter(Boolean)
     .join(" ");
   return (
-    <section
-      aria-label={region}
-      title={title || undefined}
-      className="flex min-w-0 flex-col gap-1"
-    >
-      <div className="flex items-baseline justify-between gap-2 text-[12px] tabular-nums">
-        <span className="text-foreground/80 shrink-0">{label}</span>
-        <span
-          className={cn(
-            "truncate font-medium",
-            used !== null && usageTone(used).text,
-          )}
-        >
-          {left === null ? "—" : `${Math.round(left)}% left`}
-        </span>
-      </div>
-      <div
-        className="bg-foreground/10 h-1 overflow-hidden rounded-full"
-        role="progressbar"
-        aria-label={`${name} ${label.toLowerCase()} usage limit left`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={left === null ? undefined : Math.round(left)}
-      >
-        {left !== null && used !== null && (
-          <span
-            className={cn("block h-full rounded-full", usageTone(used).bar)}
-            style={{ width: `${left}%` }}
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <section
+            aria-label={region}
+            className="flex min-w-0 flex-col gap-1"
           />
-        )}
-      </div>
-      <span className="text-muted-foreground truncate text-[11px] leading-4 tabular-nums">
-        {used === null
-          ? "No usage data yet"
-          : reset === null
-            ? "Reset time unknown"
-            : reset === "now"
-              ? "Resets now"
-              : `Resets in ${reset}`}
-      </span>
-    </section>
+        }
+      >
+        <div className="flex items-baseline justify-between gap-2 text-[12px] tabular-nums">
+          <span className="text-foreground/80 shrink-0">{label}</span>
+          <span
+            className={cn(
+              "truncate font-medium",
+              used !== null && usageTone(used).text,
+            )}
+          >
+            {left === null ? "—" : `${Math.round(left)}% left`}
+          </span>
+        </div>
+        <div
+          className="bg-foreground/10 h-1 overflow-hidden rounded-full"
+          role="progressbar"
+          aria-label={`${name} ${label.toLowerCase()} usage limit left`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={left === null ? undefined : Math.round(left)}
+        >
+          {left !== null && used !== null && (
+            <span
+              className={cn("block h-full rounded-full", usageTone(used).bar)}
+              style={{ width: `${left}%` }}
+            />
+          )}
+        </div>
+        <span className="text-muted-foreground truncate text-[11px] leading-4 tabular-nums">
+          {used === null
+            ? "No usage data yet"
+            : reset === null
+              ? "Reset time unknown"
+              : reset === "now"
+                ? "Resets now"
+                : `Resets in ${reset}`}
+        </span>
+      </TooltipTrigger>
+      {title && <TooltipContent>{title}</TooltipContent>}
+    </Tooltip>
   );
 }
 

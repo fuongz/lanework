@@ -76,9 +76,16 @@ export function SettingsPage({
   scope,
   actions,
   notice,
+  header,
 }: {
   title: string;
   description: string;
+  /**
+   * Replaces the title row, the description and the notice with a page's own
+   * head (a harness's logo, name and switch). `title` stays for the document
+   * and search; pass the same words the head shows.
+   */
+  header?: ReactNode;
   /**
    * A line under the description about the whole page, not one of its
    * settings (Harness's last checkpoint). Never hidden by a search.
@@ -118,26 +125,32 @@ export function SettingsPage({
   return (
     <div className={cn("flex flex-col", compact ? "gap-1" : "gap-2.5")}>
       {scope && <div className="mb-5">{scope}</div>}
-      <SettingsHeading
-        title={title}
-        description={description}
-        notice={notice}
-        actions={actions}
-        compact={compact}
-      />
+      {header ?? (
+        <SettingsHeading
+          title={title}
+          description={description}
+          notice={notice}
+          actions={actions}
+          compact={compact}
+        />
+      )}
 
       {visible.length === 0 ? (
-        <Empty className="mt-6">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <HugeiconsIcon icon={Search01Icon} strokeWidth={1.8} />
-            </EmptyMedia>
-            <EmptyTitle>No matches</EmptyTitle>
-            <EmptyDescription>
-              Nothing on this page matches “{query.trim()}”.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        // A page with its own head and nothing under it (a harness turned off)
+        // is not a failed search.
+        header && !query.trim() ? null : (
+          <Empty className="mt-6">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <HugeiconsIcon icon={Search01Icon} strokeWidth={1.8} />
+              </EmptyMedia>
+              <EmptyTitle>No matches</EmptyTitle>
+              <EmptyDescription>
+                Nothing on this page matches “{query.trim()}”.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )
       ) : (
         visible.map((section) => (
           <section

@@ -14,13 +14,16 @@ import {
   RUN_TASK_OUTCOMES,
   type SessionInputs,
 } from "../../../shared/conductor-sessions";
-import type { AgentModel } from "../../../shared/conversation";
+import type {
+  AgentModel,
+  ConversationAgent,
+} from "../../../shared/conversation";
 import {
   type RunInstance,
   type TeamLead,
   workerModels,
 } from "../../../shared/orchestration";
-import type { TerminalAgent } from "../../../shared/terminal";
+import { SESSION_AGENTS } from "../../../shared/terminal";
 import { instanceQuotaLines } from "../orchestration/quota";
 
 /** The outcomes worth saying: interrupted and unreviewed say nothing. */
@@ -54,7 +57,7 @@ export function runHistory(
 
 /** `ids` as one string, or OpenCode's as `{ provider: "model, model" }`. */
 function group(
-  agent: TerminalAgent,
+  agent: ConversationAgent,
   ids: readonly string[],
 ): string | Record<string, string> {
   if (agent !== "opencode") return ids.join(", ");
@@ -85,11 +88,11 @@ export function modelsListing(options: {
   /** Every harness instance with its own quota (FE-197/D7). */
   instances?: readonly RunInstance[];
   /** Whether a harness is enabled (FE-202); absent, every one is. */
-  enabled?: (agent: TerminalAgent) => boolean;
+  enabled?: (agent: ConversationAgent) => boolean;
 }): ModelsListing {
   const { input, lead } = options;
   const own = !!lead?.workers.length;
-  const entries: { agent: TerminalAgent; id: string; shown: string }[] = own
+  const entries: { agent: ConversationAgent; id: string; shown: string }[] = own
     ? workerModels(lead?.workers ?? []).map((worker) => ({
         agent: worker.agent,
         id: worker.model,
@@ -112,7 +115,7 @@ export function modelsListing(options: {
       (!query || entry.id.toLowerCase().includes(query)),
   );
   const models: ModelsListing["models"] = {};
-  for (const agent of ["claude", "codex", "opencode"] as const) {
+  for (const agent of SESSION_AGENTS) {
     const ids = picked
       .filter((entry) => entry.agent === agent)
       .map((entry) => entry.shown);
@@ -125,7 +128,7 @@ export function modelsListing(options: {
   };
   const history = runHistory(options.runs);
   if (history) listing.history = history;
-  const instances: Partial<Record<TerminalAgent, string[]>> = {};
+  const instances: NonNullable<ModelsListing["instances"]> = {};
   for (const instance of options.instances ?? []) {
     if (!on(instance.agent)) continue;
     if (input.agent && instance.agent !== input.agent) continue;

@@ -11,7 +11,55 @@ import { afterMarker, runInLoginShell, type ShellOptions } from "./shell";
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
 
+/** Google's auto-updater: one small manifest per platform target. */
+const AGY_MANIFEST_BASE =
+  "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
+
+/** The manifest target for this machine, or null for one Google skips. */
+function agyTarget(): string | null {
+  const os =
+    process.platform === "darwin"
+      ? "darwin"
+      : process.platform === "linux"
+        ? "linux"
+        : null;
+  const cpu =
+    process.arch === "arm64"
+      ? "arm64"
+      : process.arch === "x64"
+        ? "amd64"
+        : null;
+  return os && cpu ? `${os}_${cpu}` : null;
+}
+
+/**
+ * agy's newest version, from the manifest `agy update` itself asks.
+ *
+ * NOTE: Read only: the version string is the one field taken. The archive
+ * URL and its hash in the body are never fetched or followed.
+ */
+async function fromAgyManifest(options: LatestOptions): Promise<string | null> {
+  const target = agyTarget();
+  if (!target) return null;
+  try {
+    const response = await fetch(
+      `${options.agyManifest ?? AGY_MANIFEST_BASE}/${target}.json`,
+      {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),
+      },
+    );
+    if (!response.ok) return null;
+    const body = (await response.json()) as { version?: unknown } | null;
+    return cleanVersion(body?.version);
+  } catch {
+    return null;
+  }
+}
+
 interface LatestOptions extends Partial<ShellOptions> {
+  /** agy's manifest base. A spec points it somewhere unreachable. */
+  agyManifest?: string;
   /** The npm registry. A spec points it somewhere unreachable. */
   registry?: string;
 }
@@ -86,6 +134,7 @@ export async function latestVersion(
   options: LatestOptions = {},
 ): Promise<string | null> {
   if (process.platform === "win32") return null;
+  if (agent === "antigravity") return fromAgyManifest(options);
   try {
     switch (method) {
       case "brew-cask":

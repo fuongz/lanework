@@ -3,8 +3,7 @@
 // picker, no new session, and Lanework stops writing its entries into that
 // CLI's config. Its past sessions stay listed and readable (D2).
 import type { LaneworkMcpAgent } from "./auth";
-import type { HarnessAgent } from "./harness";
-import { TERMINAL_AGENTS } from "./terminal";
+import { HARNESS_AGENTS, type HarnessAgent } from "./harness";
 
 /**
  * The `harnesses` row of the app database's settings.
@@ -30,7 +29,7 @@ export function checkHarnessesSetting(raw: unknown): HarnessesSetting {
       : undefined;
   if (!saved || typeof saved !== "object") return {};
   const enabled: Partial<Record<HarnessAgent, boolean>> = {};
-  for (const agent of TERMINAL_AGENTS) {
+  for (const agent of HARNESS_AGENTS) {
     const value = (saved as Record<string, unknown>)[agent];
     if (typeof value === "boolean") enabled[agent] = value;
   }
@@ -51,7 +50,7 @@ export function effectiveHarnesses(
   installed: Partial<Record<HarnessAgent, boolean>>,
 ): Record<HarnessAgent, boolean> {
   return Object.fromEntries(
-    TERMINAL_AGENTS.map((agent) => [
+    HARNESS_AGENTS.map((agent) => [
       agent,
       setting.enabled?.[agent] ?? installed[agent] ?? true,
     ]),
@@ -70,7 +69,9 @@ export function harnessDisabledMessage(agent: HarnessAgent): string {
       ? "Claude Code"
       : agent === "codex"
         ? "Codex"
-        : "OpenCode";
+        : agent === "opencode"
+          ? "OpenCode"
+          : "Antigravity";
   return `${name} is turned off in Settings › Harness. Turn it on to start a new session with it.`;
 }
 

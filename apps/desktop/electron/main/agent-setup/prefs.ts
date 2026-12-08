@@ -53,7 +53,16 @@ type Prefs = {
    * through the app (FE-153/D1): off unless the user turned it on.
    */
   chatManagement?: boolean;
+  /**
+   * Which Lanework servers an Antigravity session is handed. agy keeps no
+   * config entry of its own: its servers ride on each ACP `session/new`, so
+   * the engine reads this at launch. Absent means on.
+   */
+  antigravityMcp?: Partial<AntigravityMcpPrefs>;
 };
+
+/** The servers an agy session may get; the control server is never a choice. */
+export type AntigravityMcpPrefs = { board: boolean; kit: boolean };
 
 const prefsPath = () => join(appHomeDir(), "agent-setup.json");
 
@@ -79,9 +88,17 @@ async function readPrefs(): Promise<Prefs> {
       if (agent in TOOLSET_DEFAULTS && typeof value === "boolean")
         kitMcp[agent as LaneworkMcpAgent] = value;
   const chatManagement = (raw as { chatManagement?: unknown }).chatManagement;
+  const storedAgy = (raw as { antigravityMcp?: unknown }).antigravityMcp;
+  const antigravityMcp: Partial<AntigravityMcpPrefs> = {};
+  if (storedAgy && typeof storedAgy === "object")
+    for (const key of ["board", "kit"] as const) {
+      const value = (storedAgy as Record<string, unknown>)[key];
+      if (typeof value === "boolean") antigravityMcp[key] = value;
+    }
   return {
     mcpToolset,
     kitMcp,
+    antigravityMcp,
     ...(typeof chatManagement === "boolean" ? { chatManagement } : {}),
   };
 }
@@ -170,4 +187,22 @@ export async function chatManagementPref(): Promise<boolean> {
 export async function setChatManagementPref(on: boolean): Promise<void> {
   const prefs = await readPrefs();
   await writePrefs({ ...prefs, chatManagement: on });
+}
+
+/** Which Lanework servers an Antigravity session gets; both on by default. */
+export async function antigravityMcpPref(): Promise<AntigravityMcpPrefs> {
+  const stored = (await readPrefs()).antigravityMcp;
+  return { board: stored?.board ?? true, kit: stored?.kit ?? true };
+}
+
+/** Remember one of Antigravity's Lanework servers on or off. */
+export async function setAntigravityMcpPref(
+  key: keyof AntigravityMcpPrefs,
+  on: boolean,
+): Promise<void> {
+  const prefs = await readPrefs();
+  await writePrefs({
+    ...prefs,
+    antigravityMcp: { ...prefs.antigravityMcp, [key]: on },
+  });
 }

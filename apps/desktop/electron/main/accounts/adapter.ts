@@ -16,6 +16,11 @@ export interface LoginCommand {
 
 export interface AccountAdapter {
   harness: AccountHarness;
+  /**
+   * Clean up what the harness keeps outside the instance folder once the
+   * instance is removed (agy's private profile, BE-25). Never the default's.
+   */
+  onRemove?(instance: { id: string; isDefault: boolean }): Promise<void>;
   /** The harness's own home: the default instance, never moved or rewritten. */
   defaultDir(home: string): string;
   /** The variables that point the CLI at an instance's folder. */

@@ -1,5 +1,6 @@
 import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
+import type { HarnessAgent } from "../../shared/harness";
 import { LEAD_REF_PATTERN } from "../../shared/orchestration";
 import {
   ROUTINE_RUNS_KEPT,
@@ -13,9 +14,8 @@ import {
   type AgentSession,
   type AgentSubagent,
   isAgentSessionIdOf,
-  isTerminalAgent,
+  isSessionAgent,
   type SessionLauncher,
-  type TerminalAgent,
 } from "../../shared/terminal";
 import {
   openDatabase,
@@ -46,27 +46,31 @@ export interface OpenOptions {
   busyTimeoutMs?: number;
 }
 
-/** A conversation's key: `agent:id`, as the rail and the marks name it. */
-export function sessionKey(agent: TerminalAgent, id: string): string {
+/**
+ * A conversation's key: `agent:id`, as the rail and the marks name it.
+ * Antigravity's (BE-25) is `antigravity:<uuid>`: a new prefix, so no key
+ * stored before it changes meaning.
+ */
+export function sessionKey(agent: HarnessAgent, id: string): string {
   return `${agent}:${id}`;
 }
 
 /** The agent and id in `key`, or null when it is not one of ours. */
 export function parseSessionKey(
   key: string,
-): { agent: TerminalAgent; id: string } | null {
+): { agent: HarnessAgent; id: string } | null {
   const at = key.indexOf(":");
   if (at < 0) return null;
   const agent = key.slice(0, at);
   const id = key.slice(at + 1);
-  return isTerminalAgent(agent) && isAgentSessionIdOf(agent, id)
+  return isSessionAgent(agent) && isAgentSessionIdOf(agent, id)
     ? { agent, id }
     : null;
 }
 
 interface SessionRow {
   key: string;
-  agent: TerminalAgent;
+  agent: HarnessAgent;
   cli_id: string;
   project: string | null;
   folder: string | null;
@@ -466,7 +470,7 @@ function withFields(row: CliRow, fields: SessionFields): CliRow {
 
 /** A row nothing has been said about yet but who it is. */
 function blankRow(
-  agent: TerminalAgent,
+  agent: HarnessAgent,
   id: string,
   origin: SessionOrigin,
   now: string,
@@ -692,7 +696,7 @@ export class SessionStore {
    *   project.
    */
   upsertSession(input: SessionUpsert): void {
-    if (!isTerminalAgent(input.agent)) invalid("an agent is required");
+    if (!isSessionAgent(input.agent)) invalid("an agent is required");
     if (!isAgentSessionIdOf(input.agent, input.id))
       invalid("a conversation id is required");
     if (!input.project) invalid("a project is required");

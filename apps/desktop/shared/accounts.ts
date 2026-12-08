@@ -26,6 +26,7 @@ export const HARNESS_NAMES: Record<AccountHarness, string> = {
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 /** The id of a harness's default instance (its own home): its name. */
@@ -255,4 +256,44 @@ export interface DesktopInstancesApi {
   /** Remember `id` as its harness's pick for new conversations. */
   setLastPicked: (ref: InstanceRef) => Promise<InstancesList>;
   onChanged: (listener: (list: InstancesList) => void) => () => void;
+}
+
+// ─── Antigravity sign-in (BE-25) ────────────────────────────────────────────
+
+/**
+ * How an Antigravity instance signs in (BE-25/D6): a Google account, Gemini
+ * Enterprise, a Gemini API key, or Agent Platform (Vertex).
+ *
+ * The browser ones (`google`, `enterprise`) run `agy acp --login`; the other
+ * two hand a key to agy as `GEMINI_API_KEY` / `GOOGLE_API_KEY`.
+ */
+export const ANTIGRAVITY_AUTH_METHODS = [
+  "google",
+  "enterprise",
+  "api-key",
+  "vertex",
+] as const;
+export type AntigravityAuthMethod = (typeof ANTIGRAVITY_AUTH_METHODS)[number];
+
+export const ANTIGRAVITY_AUTH_LABELS: Record<AntigravityAuthMethod, string> = {
+  google: "Google account",
+  enterprise: "Gemini Enterprise",
+  "api-key": "Gemini API key",
+  vertex: "Agent Platform (Vertex)",
+};
+
+/** Whether `method` signs in through the browser rather than with a key. */
+export function antigravityAuthUsesBrowser(
+  method: AntigravityAuthMethod,
+): boolean {
+  return method === "google" || method === "enterprise";
+}
+
+export function isAntigravityAuthMethod(
+  value: unknown,
+): value is AntigravityAuthMethod {
+  return (
+    typeof value === "string" &&
+    (ANTIGRAVITY_AUTH_METHODS as readonly string[]).includes(value)
+  );
 }

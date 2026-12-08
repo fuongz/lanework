@@ -59,6 +59,20 @@ const CONNECTORS: ToolParam = {
     "The connectors (MCP servers) of yours this session may use, by name. Left out, it gets none: name only those its task needs",
 };
 
+// BE-25: Antigravity runs sessions, chain steps and workers, and leads
+// conductors, but the contract's enums stop at OpenCode. Literals: the app's
+// `SESSION_AGENTS`, `WORKER_AGENTS` and `LEAD_AGENTS`.
+const AGENTS = ["claude", "codex", "opencode", "antigravity"];
+const AGENT: ToolParam = { type: "string", enum: AGENTS };
+const SESSION_AGENT: ToolParam = {
+  ...AGENT,
+  description: "The CLI it runs on (Antigravity's models are agy:<id>)",
+};
+const LEAD_AGENT: ToolParam = {
+  type: "string",
+  enum: ["claude", "codex", "antigravity"],
+};
+
 const ABOUT_YOU: ToolParam = {
   type: "string",
   enum: ["you"],
@@ -81,6 +95,7 @@ const OVERLAY: Record<
   // BE-15: with no model named, the tier picks a Claude session's model.
   sessions_start: {
     properties: {
+      agent: SESSION_AGENT,
       instance: SESSION_INSTANCE,
       specialist: SPECIALIST,
       connectors: CONNECTORS,
@@ -101,15 +116,21 @@ const OVERLAY: Record<
   chain_start: {
     items: {
       steps: {
+        agent: {
+          ...AGENT,
+          description:
+            "The CLI it runs on, without a role (Antigravity's models are agy:<id>)",
+        },
         instance: SESSION_INSTANCE,
         specialist: SPECIALIST,
         connectors: CONNECTORS,
       },
     },
   },
-  run_delegate: { properties: { instance: INSTANCE } },
+  conductors_create: { properties: { agent: LEAD_AGENT } },
+  run_delegate: { properties: { agent: AGENT, instance: INSTANCE } },
   run_retry: {
-    properties: { instance: INSTANCE },
+    properties: { agent: AGENT, instance: INSTANCE },
     describe:
       "instance (optional) moves it to another account of its agent the same way.",
   },
@@ -156,6 +177,9 @@ const OVERLAY: Record<
       "The project's Assistant only: with about \"you\", rewrite the whole of what it remembers about the user instead, as short ## sections in the user's language.",
   },
   models_list: {
+    properties: {
+      agent: { ...AGENT, description: "Only this agent's models" },
+    },
     describe:
       "instances lists, per agent, every account a task may run on (its instance id and display name) with that account's own quota.",
   },

@@ -89,6 +89,7 @@ import {
   type SessionTokens,
   type Suggestion,
   type SwitchAgentRequest,
+  setAntigravityModels,
   setClaudeModels,
   setCodexModels,
   setCustomModels,
@@ -122,6 +123,7 @@ import {
   isAgentSessionId,
   isAgentSessionIdOf,
   isCardRef,
+  type SessionLauncher,
 } from "../../../shared/terminal";
 import { controlCliPath } from "../../control/install";
 import { sessionKey } from "../../session-store";
@@ -135,11 +137,17 @@ import {
   registerInstanceSwitcher,
 } from "../accounts/instances";
 import { instanceQuota } from "../accounts/quota";
+import { agyCli } from "../antigravity/installation";
+import {
+  AGY_DEFAULT_INSTANCE_ID,
+  hasProfile as hasAgyProfile,
+} from "../antigravity/paths";
 import { settingSlot } from "../app-db/settings";
 import { AssistantProfileStore } from "../assistant/profile";
 import { assistantPolicyOf } from "../autonomy/service";
 import { activeClaude } from "../connectors/active-claude";
 import { connectorInventory } from "../connectors/inventory";
+import { setAntigravityModelSource } from "../harness/antigravity-ipc";
 import { assertHarnessEnabled, isHarnessEnabled } from "../harness/enabled";
 import { belowMinimumNow } from "../harness/minimums";
 import { broadcast, handle, hearInMain, sendTo, windowContents } from "../ipc";
@@ -190,6 +198,7 @@ import {
   setChainSteps,
   setRailThreads,
   setSessionUserAccess,
+  settleAntigravitySession,
   settleOpencodeSession,
   threadsChanged,
 } from "../terminal";
@@ -205,6 +214,15 @@ import { onCodexReset, usageWindowsOf } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
 import { markTurnCut } from "../transcripts/activity";
 import { claudeSessionTokens } from "../transcripts/tokens";
+import { probeAntigravityOptions } from "./antigravity-engine";
+import {
+  isAntigravityConversation,
+  readAntigravityConversation,
+} from "./antigravity-log";
+import {
+  createAntigravityModels,
+  keptAntigravityModels,
+} from "./antigravity-models";
 import { awaitingNotice, createAwaitingLedger } from "./awaiting";
 import { markCardRun } from "./card-runs";
 import { createAgentCli, createClaudeCli } from "./claude-cli";
@@ -1348,6 +1366,32 @@ async function folderOf(project: string): Promise<string> {
   return folder;
 }
 
+/** The tokens an Antigravity conversation's logged turns used, or null. */
+async function antigravityTokens(
+  folder: string,
+  conversation: string,
+): Promise<SessionTokens | null> {
+  const read = await readAntigravityConversation(folder, conversation).catch(
+    () => null,
+  );
+  const sum = { input: 0, output: 0, cacheRead: 0, turns: 0 };
+  for (const turn of read?.turns ?? []) {
+    if (turn.role !== "assistant" || !turn.usage) continue;
+    sum.input += turn.usage.input;
+    sum.output += turn.usage.output;
+    sum.cacheRead += turn.usage.cached;
+    sum.turns += 1;
+  }
+  if (!sum.turns) return null;
+  return {
+    input: sum.input,
+    output: sum.output,
+    cacheRead: sum.cacheRead,
+    cacheWrite: null,
+    subagents: false,
+  };
+}
+
 /**
  * The tokens a thread's sessions used (FE-226), from each one's transcript.
  *
@@ -1357,6 +1401,9 @@ async function folderOf(project: string): Promise<string> {
  * - Codex and OpenCode: the totals their own records keep, as the agent
  *   view reads them; neither says what it wrote to the cache. Codex's input
  *   counts its cached part, which is taken out here.
+ *
+ * - Antigravity: the turns Lanework's own log kept (BE-25); agy's input
+ *   leaves out its cache reads already.
  *
  * A session whose numbers cannot be read adds nothing.
  *
@@ -1375,6 +1422,8 @@ async function threadTokens(
         conversation,
       ).catch(() => null);
       if (read) part = { ...read.usage, subagents: read.subagents };
+    } else if (agent === "antigravity") {
+      part = await antigravityTokens(folder, conversation);
     } else {
       const facts = await readAgentFacts(
         agentHome(),
@@ -1413,7 +1462,8 @@ async function threadTokens(
  * Which CLI wrote conversation `id` of `folder`.
  *
  * OpenCode's when it is a `ses_` id OpenCode's database has for that folder;
- * else Claude's when its file is in Claude's folder for it, Codex's when a
+ * else Claude's when its file is in Claude's folder for it, Antigravity's
+ * when Lanework's own log of it names that folder (BE-25), Codex's when a
  * rollout of that folder has the id.
  *
  * @returns null when no CLI has written it down.
@@ -1429,6 +1479,8 @@ async function agentOf(
   if (!isAgentSessionId(id)) return null;
   const file = transcriptPath(agentHome(), folder, id);
   if ((await stat(file).catch(() => null))?.isFile()) return "claude";
+  if (await isAntigravityConversation(folder, id).catch(() => false))
+    return "antigravity";
   if (await codexRolloutPath(agentHome(), folder, id).catch(() => null))
     return "codex";
   return null;
@@ -1441,6 +1493,8 @@ async function readAny(folder: string, id: string): Promise<Conversation> {
       return readOpenCodeConversation(opencodeData(), folder, id);
     case "codex":
       return readCodexConversation(agentHome(), folder, id);
+    case "antigravity":
+      return readAntigravityConversation(folder, id);
     default:
       return readConversation(agentHome(), folder, id);
   }
@@ -1665,13 +1719,42 @@ export function registerConversation(
     )
       await opencodeModels(true);
   };
+  // BE-25: Antigravity's models are its sessions' config options, kept
+  // between runs. A throwaway session asks for them only when none are kept,
+  // and only once agy has a profile here: signed in, or used before. The
+  // binary is `agyCli`'s, the one resolver Settings and sign-in use too
+  // (LANEWORK_AGY_BIN pins it in a test run, and only then is it asked there).
+  const antigravityCli = agyCli;
+  const antigravityList = createAntigravityModels({
+    cache: settingSlot("antigravity-models", keptAntigravityModels, []),
+    probe: async () =>
+      (!testing || Boolean(process.env.LANEWORK_AGY_BIN)) && hasAgyProfile()
+        ? probeAntigravityOptions({
+            cli: antigravityCli,
+            instance: AGY_DEFAULT_INSTANCE_ID,
+          })
+        : [],
+    onChange: setAntigravityModels,
+  });
+  setAntigravityModels(antigravityList.now());
+  const antigravityModels = async (fresh = false): Promise<AgentModel[]> => {
+    const models = await antigravityList.read(fresh);
+    setAntigravityModels(models);
+    return models;
+  };
+  // BE-25: Settings → Harness → Antigravity lists the same models.
+  setAntigravityModelSource(() => antigravityModels());
   // NOTE: A stored OpenCode model is only known once its list is. A missing
-  // or slow OpenCode does not hold the first read up for long.
+  // or slow OpenCode (or agy) does not hold the first read up for long.
   const ready = Promise.all([
     claudeModels(),
     codexModels(),
     Promise.race([
       opencodeModels(),
+      new Promise((resolve) => setTimeout(resolve, 5_000)),
+    ]),
+    Promise.race([
+      antigravityModels(),
       new Promise((resolve) => setTimeout(resolve, 5_000)),
     ]),
   ]);
@@ -1913,6 +1996,14 @@ export function registerConversation(
       void settleOpencodeSession(event.project, event.conversation).catch(
         () => undefined,
       );
+    // agy's row is the engine's to write (BE-25): no watcher reads agy's
+    // history, so the rail hears a turn start and end from here.
+    if (event.type === "state" && event.engine.state !== "starting")
+      void settleAntigravitySession(
+        event.project,
+        event.conversation,
+        event.engine.state === "running",
+      ).catch(() => undefined);
     // Read once the event's other listeners ran: orchestration learns a new
     // Codex worker's id from this same event (FE-100/O1).
     queueMicrotask(() => {
@@ -2099,6 +2190,10 @@ export function registerConversation(
     codexCli: createAgentCli("codex", () =>
       testing ? process.env.LANEWORK_CODEX_BIN : undefined,
     ),
+    // BE-25: agy's sign-in method is Settings → Agents' (W2); absent, the
+    // engine signs in with a Google account.
+    antigravityCli,
+    antigravityModels: (options) => antigravityList.learn(options),
     emit: tell,
     // FE-126: Settings → Power saver.
     idleLimit: idleLimitMs,
@@ -2174,6 +2269,12 @@ export function registerConversation(
   registerInstanceSwitcher("chat", async (target, instance) => {
     if (target.kind !== "chat" || target.harness === "opencode")
       throw new Error("Only a Claude or Codex chat runs on an instance.");
+    // NOTE: agy keeps a session in its instance's own profile (BE-25): on
+    // another instance it would not find it to resume.
+    if (target.harness === "antigravity")
+      throw new Error(
+        "An Antigravity chat stays on the account it started on.",
+      );
     await engines.setInstance(
       target.project,
       target.conversation,
@@ -2186,7 +2287,9 @@ export function registerConversation(
   // FE-197: an account removed with chats on it moves them to the default;
   // each restarts there and resumes before its next turn.
   onInstanceRemoval(async (instance, fallback) => {
-    if (instance.harness === "opencode") return;
+    // NOTE: An Antigravity chat cannot move (see above): it stays put.
+    if (instance.harness === "opencode" || instance.harness === "antigravity")
+      return;
     const agent = instance.harness;
     for (const live of engines.liveOn(agent, instance.id))
       await engines.setInstance(
@@ -2197,6 +2300,25 @@ export function registerConversation(
       );
   });
 
+  /**
+   * `registerAgentSession`, then for agy (BE-25) the turn its engine runs
+   * now: a session it started said "running" before its row was there.
+   */
+  const registerStarted = async (
+    project: string,
+    agent: ConversationAgent,
+    id: string,
+    folder: string,
+    launchedBy?: SessionLauncher | null,
+  ): Promise<void> => {
+    await registerAgentSession(project, agent, id, folder, null, launchedBy);
+    if (agent === "antigravity")
+      await settleAntigravitySession(
+        project,
+        id,
+        engines.pending(project, id)?.working ?? false,
+      );
+  };
   sessions = new ConductorSessions({
     engines: () => engines,
     folderOf,
@@ -2208,8 +2330,7 @@ export function registerConversation(
     storedSettings: (conversation) => store.of(conversation),
     conductorOf: conductorOfThread,
     name: nameConversation,
-    register: (project, agent, id, folder, launchedBy) =>
-      registerAgentSession(project, agent, id, folder, null, launchedBy),
+    register: registerStarted,
     launching: (id, launchedBy) =>
       launchedBy ? noteLaunching(id, launchedBy) : doneLaunching(id),
     setUserAccess: setSessionUserAccess,
@@ -2287,6 +2408,7 @@ export function registerConversation(
       if (agent === "codex") await codexModels();
       else if (agent === "opencode")
         await (model ? knowModel(model) : opencodeModels());
+      else if (agent === "antigravity") await antigravityModels();
     },
   });
   const conductors = sessions;
@@ -2740,6 +2862,8 @@ export function registerConversation(
     const readConnectors = async () => {
       const folder = await terminalFolder(project);
       if (!folder) return [];
+      // NOTE: agy's own servers are not inventoried: it has no list.
+      if (agent === "antigravity") return [];
       const { where, account } = activeClaude();
       const inventory = await connectorInventory(folder, agent, where, account);
       return enabledConnectorNames(inventory, agent, lead);
@@ -3663,8 +3787,9 @@ export function registerConversation(
           };
       }
     }
-    // OpenCode's running turn, newer than its database (FE-104).
-    if (agent === "opencode" && pending?.working)
+    // OpenCode's running turn, newer than its database (FE-104); agy's,
+    // whose log has its assistant turns only once they end (BE-25).
+    if ((agent === "opencode" || agent === "antigravity") && pending?.working)
       return {
         ...read,
         turns: withLive(read.turns, pending.turns),
@@ -3963,6 +4088,13 @@ export function registerConversation(
           pending?.working ? withLive(read.turns, pending.turns) : read.turns,
         );
       }
+      case "antigravity": {
+        // Lanework's own log, as `read` does (BE-25).
+        const read = await readAntigravityConversation(folder, conversation);
+        return factsOf(
+          pending?.working ? withLive(read.turns, pending.turns) : read.turns,
+        );
+      }
       case "codex":
         return codexFacts(agentHome(), folder, conversation);
       default:
@@ -4069,6 +4201,13 @@ export function registerConversation(
             folder,
             conversation,
           );
+          return latestReadyProposal(
+            pending?.working ? withLive(read.turns, pending.turns) : read.turns,
+            leads,
+          );
+        }
+        case "antigravity": {
+          const read = await readAntigravityConversation(folder, conversation);
           return latestReadyProposal(
             pending?.working ? withLive(read.turns, pending.turns) : read.turns,
             leads,
@@ -4200,7 +4339,7 @@ export function registerConversation(
           };
     named?.(started.conversation);
     // FE-112: listed without a Pull, once its first prompt is read in.
-    await registerAgentSession(
+    await registerStarted(
       request.project,
       agent,
       started.conversation,
@@ -4239,8 +4378,14 @@ export function registerConversation(
     built: ReturnType<typeof buildHandoff>;
     forked: NonNullable<ConversationHandoff["forked"]>;
   } | null> {
-    // FE-168/D2: an older CLI than Lanework's floor gets a fresh session.
-    if (target === "opencode" || belowMinimumNow(target)) return null;
+    // FE-168/D2: an older CLI than Lanework's floor gets a fresh session;
+    // so do OpenCode and agy, which Lanework cannot fork (BE-25).
+    if (
+      target === "opencode" ||
+      target === "antigravity" ||
+      belowMinimumNow(target)
+    )
+      return null;
     const chain = source.thread.chain;
     let at = -1;
     for (let index = chain.length - 1; index >= 0; index--) {
@@ -4379,7 +4524,7 @@ export function registerConversation(
     else {
       const read = await readAny(folder, newest);
       turns =
-        from === "opencode" && pending?.working
+        (from === "opencode" || from === "antigravity") && pending?.working
           ? withLive(read.turns, pending.turns)
           : read.turns;
       truncated = read.truncated;
@@ -4773,7 +4918,7 @@ export function registerConversation(
     // A conversation stays on the CLI that wrote it.
     if (agentOfModel(request.settings.model) !== agent)
       throw new Error(
-        `Pick ${agent === "opencode" ? "an" : "a"} ${AGENT_LABELS[agent]} model for this conversation.`,
+        `Pick ${agent === "opencode" || agent === "antigravity" ? "an" : "a"} ${AGENT_LABELS[agent]} model for this conversation.`,
       );
     // FE-112: one Lanework resumes is one it lists. A row the store has is
     // left as it is.
@@ -4929,9 +5074,9 @@ export function registerConversation(
     const { project, conversation } = await nativeOf(args);
     const folder = await folderOf(project);
     const agent = await agentOf(folder, conversation);
-    if (agent === "codex" || agent === "opencode")
+    if (agent === "codex" || agent === "opencode" || agent === "antigravity")
       throw new Error(
-        `${agent === "opencode" ? "An" : "A"} ${AGENT_LABELS[agent]} conversation cannot be forked here yet.`,
+        `${agent === "codex" ? "A" : "An"} ${AGENT_LABELS[agent]} conversation cannot be forked here yet.`,
       );
     const [fork, settings] = await Promise.all([
       forkConversation(agentHome(), folder, conversation),
