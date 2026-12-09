@@ -3175,13 +3175,6 @@ export function registerConversation(
         })),
       );
     },
-    // PD-12: the project Assistant's own conversation, as `asks`. A lead
-    // that cannot be read throws, so the process keeps the CLI's window.
-    assistant: async (target, agent) => {
-      const id = await ownConductorOf(target, agent);
-      if (!id) return false;
-      return isAssistantLead(await teamLeadOf(target.project, id));
-    },
     // A run worker: the project's cached connectors, Lanework's left out.
     all: async (project, agent) => {
       const folder = await terminalFolder(project).catch(() => null);

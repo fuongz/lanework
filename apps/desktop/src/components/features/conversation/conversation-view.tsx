@@ -122,8 +122,8 @@ import {
   withLiveContext,
 } from "#/stores/conductor-context";
 import {
+  CONTEXT_COST_THRESHOLD,
   costNoticeDue,
-  costNoticeThreshold,
   HANDOFF_NUDGE_THRESHOLD,
   MODEL_SWITCH_THRESHOLD,
   useContextCost,
@@ -1150,9 +1150,9 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     onError: setActionError,
   });
   const contextTokens = facts?.context?.tokens ?? null;
-  // FE-227: a conductor's notice from 150k, with PD-12's nudge; the
-  // Assistant's from 200k.
-  const costFrom = conductor ? costNoticeThreshold(conductor) : null;
+  // FE-227: a conductor's notice (the Assistant's too) from 150k, with
+  // PD-12's nudge.
+  const costFrom = conductor ? CONTEXT_COST_THRESHOLD : null;
   const costNote =
     costFrom !== null && contextTokens !== null && contextTokens >= costFrom
       ? contextCostNote(

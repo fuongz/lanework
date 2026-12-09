@@ -5,16 +5,17 @@ import { create } from "zustand";
 // switch) the next reply writes all of it again.
 
 /**
- * From this many context tokens on, the Assistant's chat says what it costs.
- * A conductor's says it from {@link HANDOFF_NUDGE_THRESHOLD} (FE-227): it
- * compacts at about 167k, so a 200k notice would never show.
+ * From this many context tokens on, a conductor's chat (the Assistant's too)
+ * says what it costs (FE-227). Both compact at about 167k (a 200k window, less
+ * the CLI's 33k buffer), so the notice has to show before that.
  */
-export const CONTEXT_COST_THRESHOLD = 200_000;
+export const CONTEXT_COST_THRESHOLD = 150_000;
 /**
  * From this many context tokens on, a conductor's context popover nudges it to
- * hand work off (PD-12): below the 200k window its process compacts at.
+ * hand work off (PD-12): below the 200k window its process compacts at. The
+ * same size as the cost notice's.
  */
-export const HANDOFF_NUDGE_THRESHOLD = 150_000;
+export const HANDOFF_NUDGE_THRESHOLD = CONTEXT_COST_THRESHOLD;
 /** A dismissed notice comes back once the context grew this much more. */
 export const CONTEXT_COST_STEP = 100_000;
 /** Above this many context tokens, switching a conductor's model asks first. */
@@ -53,15 +54,6 @@ export const useContextCost = create<ContextCostState>((set, get) => ({
     return true;
   },
 }));
-
-/**
- * The context size a chat's cost notice starts at (FE-227): a conductor's at
- * {@link HANDOFF_NUDGE_THRESHOLD}, the Assistant's (and any other) at
- * {@link CONTEXT_COST_THRESHOLD}.
- */
-export function costNoticeThreshold(lead: { assistant?: boolean }): number {
-  return lead.assistant ? CONTEXT_COST_THRESHOLD : HANDOFF_NUDGE_THRESHOLD;
-}
 
 /**
  * Whether the notice shows at `tokens`, given when it was last dismissed,

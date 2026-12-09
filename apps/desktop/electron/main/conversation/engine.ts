@@ -781,9 +781,11 @@ class Engine implements ConversationEngine {
     // FE-179: the denied tools are the conductor's own process only; never
     // its sessions' or workers'.
     // FE-206: the Assistant's policy, its own process only.
-    // PD-12: a conductor's own process compacts at CONDUCTOR_COMPACT_WINDOW;
-    // the Assistant, sessions and workers keep the CLI's window.
-    const [connectors, denied, asks, early] = await Promise.all([
+    // PD-12: a conductor's own process, the Assistant's too (2026-12-08),
+    // compacts at CONDUCTOR_COMPACT_WINDOW; sessions and workers keep the
+    // CLI's window.
+    const early = compactsEarly(target, asConductor);
+    const [connectors, denied, asks] = await Promise.all([
       connectorPlan(target, "claude", {
         conductor: asConductor,
         inherited,
@@ -791,7 +793,6 @@ class Engine implements ConversationEngine {
       }),
       conductorToolDeny(target, "claude", asConductor),
       assistantAsks(target, "claude", asConductor),
-      compactsEarly(target, "claude", asConductor),
     ]);
     this.asks = asks;
     // BE-21: `asks` is read for the project Assistant's own process alone
@@ -1775,9 +1776,12 @@ const CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 const COMPACT_WINDOW_ENV = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
 
 /**
- * A conductor's auto-compact window (PD-12): every call re-reads the whole
- * history, so a smaller one caps what each costs. Its memory, ledger and the
- * board carry what a compaction drops.
+ * A conductor's auto-compact window (PD-12), the project Assistant's too
+ * (2026-12-08): every call re-reads the whole history, so a smaller one caps
+ * what each costs. Left at the CLI's window the Assistant compacted at about
+ * 367k and cost about $56/day at list rates; named-lead conductors at 200k cut
+ * mean context by 44% (.agents/research/2026-12-08-cache-efficiency.md). Its
+ * memory, ledger and the board carry what a compaction drops.
  */
 const CONDUCTOR_COMPACT_WINDOW = "200k";
 

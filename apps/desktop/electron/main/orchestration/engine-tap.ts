@@ -220,7 +220,7 @@ export interface ConnectorPlan {
 export type ConnectorRule = LeadConnectors | LegacyLeadConnectors;
 
 /**
- * The agents whose conductor policy (FE-179/FE-206/PD-12) is read at process
+ * The agents whose conductor policy (FE-179/FE-206) is read at process
  * start: Claude, Codex and Antigravity (BE-25). OpenCode keeps no policy.
  */
 export type PolicyAgent = "claude" | "codex" | "antigravity";
@@ -266,14 +266,6 @@ export interface ConnectorSource {
     target: EngineTarget,
     agent: PolicyAgent,
   ) => AssistantAskPlan | null | Promise<AssistantAskPlan | null>;
-  /**
-   * Whether `target` is the project Assistant's own conversation (PD-12);
-   * false for any other process, a session it started included.
-   */
-  assistant?: (
-    target: EngineTarget,
-    agent: PolicyAgent,
-  ) => boolean | Promise<boolean>;
   /**
    * Whether `target` is a session a conductor (or the Assistant) started
    * with `sessions.start` (FE-227/D3). An in-memory lookup.
@@ -432,24 +424,22 @@ export async function assistantAsks(
 }
 
 /**
- * Whether `target`'s process compacts early (PD-12): a conductor's own
- * process only, never the Assistant's, a run worker's or a session's. Read
- * once at process start, as {@link conductorToolDeny} is.
+ * Whether `target`'s process compacts early (PD-12, widened to the Assistant
+ * on 2026-12-08): a conductor's own process, the project Assistant's included,
+ * never a run worker's or a session's. Evidence: the Assistant still compacted
+ * at about 367k and cost about $56/day at list rates, while named-lead
+ * conductors at 200k cut mean context by 44%
+ * (.agents/research/2026-12-08-cache-efficiency.md).
  *
- * NOTE: A source that is missing or throws answers false: the process keeps
- * the CLI's own window, as it always did.
+ * NOTE: The caller lets the user's own CLAUDE_CODE_AUTO_COMPACT_WINDOW win.
  */
-export async function compactsEarly(
+export function compactsEarly(
   target: EngineTarget,
-  agent: PolicyAgent,
   conductor: boolean,
-): Promise<boolean> {
+): boolean {
   if (!conductor) return false;
-  const assistant = connectorSource?.assistant;
-  if (!assistant) return false;
   try {
-    if (tap.worker?.(target) === true) return false;
-    return !(await assistant(target, agent));
+    return tap.worker?.(target) !== true;
   } catch {
     return false;
   }
