@@ -339,7 +339,7 @@ export function repairPrompt(
 // ─── A conductor's own conversation (FE-95) ─────────────────────────────────
 
 /** Bumped when the rules below change, so a live conversation gets them again. */
-const CONDUCTOR_PROMPT_VERSION = 10;
+const CONDUCTOR_PROMPT_VERSION = 11;
 
 /**
  * How the lead asks the user a question (BE-27): the ask tool of its own
@@ -372,6 +372,44 @@ function fingerprint(value: string): string {
 const CONTEXT_PART = 7;
 
 /**
+ * The parts of a conductor its rules are written from.
+ *
+ * NOTE: Not the conductor whole: a new icon, avatar, effort, account,
+ * permission or judge setting, or a role's own instructions (the specialist
+ * reads those, not the conductor), changes no word of the rules, and a
+ * fingerprint that moved with them sent ~12k tokens again for nothing
+ * (INF-07). A new field of {@link TeamLead} the rules read belongs here.
+ */
+function ruleInputs(lead: TeamLead): unknown {
+  const {
+    icon: _icon,
+    avatar: _avatar,
+    instance: _instance,
+    permission: _permission,
+    jev: _jev,
+    appearance: _appearance,
+    source: _source,
+    contextFiles: _contextFiles,
+    lead: own,
+    workers,
+    ...rest
+  } = lead;
+  return {
+    ...rest,
+    // Its agent and model: the rules name its tools, not its effort.
+    lead: { agent: own.agent, model: own.model },
+    workers: workers.map((worker) => ({
+      agent: worker.agent,
+      model: worker.model,
+      tier: worker.tier,
+      role: worker.role,
+      effort: worker.effort,
+      paid: worker.paid,
+    })),
+  };
+}
+
+/**
  * What the conductor is told about itself, in two halves (FE-178): the rules
  * proper (the conductor but its context files, the checkout, the catalog,
  * the rules' version), then its context files. A changed first half sends
@@ -391,9 +429,11 @@ export function conductorContext(
   const rules = fingerprint(
     JSON.stringify([
       CONDUCTOR_PROMPT_VERSION,
-      { ...lead, source: undefined, contextFiles: undefined },
+      ruleInputs(lead),
       cwd,
-      catalog(lead),
+      // The one thing the rules read of the model catalog: the app's list
+      // moves as Codex and OpenCode models load, and must not resend them.
+      catalogHas(lead, "opencode"),
       // A folder linked or unlinked since is news to the conductor (FE-132).
       others,
       // FE-206: only the Assistant's carries its policy, so no other
@@ -639,7 +679,7 @@ function conductorRules(
     connectorsBlock(connectors),
     specialistsBlock(lead),
     toolPolicyBlock(lead),
-    `<conversation_rules>\nDelegate reads that return large output (transcripts, logs, reports, whole folders, images) to a session or sub-agent and keep only its summary. When a stretch of work is done and this conversation has grown long, suggest the user run Wrap up and start a fresh conversation. ${askRule(leadAgent)}\n</conversation_rules>`,
+    `<conversation_rules>\nDelegate reads that return large output (transcripts, logs, reports, whole folders, images) to a session or sub-agent and keep only its summary. View a screenshot or other image through the lanework-kit \`read_image\` tool (or \`lwk image <path>\` from your shell), not a plain Read: a full-size PNG costs about 4.4k tokens. When a stretch of work is done and this conversation has grown long, suggest the user run Wrap up and start a fresh conversation. ${askRule(leadAgent)}\n</conversation_rules>`,
     // Its context files stand for every answer, not only for a proposal.
     contextBlock(lead, leadAgent),
     userNotesBlock(lead),
@@ -893,6 +933,55 @@ export function lastConductorContext(
     if (envelope) return envelope.context;
   }
   return before;
+}
+
+/** Whether a conductor turn carried the whole rules, not a reminder. */
+function carriesRules(text: string): boolean {
+  if (!readConductorEnvelope(text)) return false;
+  // Only what Lanework wrote: the user's request may quote any tag.
+  const body = text.slice(0, text.lastIndexOf("<user_request>\n"));
+  return body.includes("<delegation_rules>");
+}
+
+/**
+ * Whether the conversation was compacted after the newest turn that carried
+ * its whole rules (the rules live in a user turn, so the CLI may have
+ * summarised them away). Its next conductor turn then sends them again; that
+ * turn is newer than the compaction, so it is once, however many compactions
+ * came in a row.
+ *
+ * @param before The answer for the turns before `turns` (a window), taken
+ *   when none of `turns` settles it.
+ */
+export function compactedSinceRules(
+  turns: readonly Turn[],
+  before = false,
+): boolean {
+  for (let index = turns.length - 1; index >= 0; index--) {
+    const turn = turns[index];
+    if (turn?.role === "compaction") return true;
+    if (turn?.role === "user" && carriesRules(turn.text)) return false;
+  }
+  return before;
+}
+
+/**
+ * The context of the newest conductor turn among `sent`, the messages the
+ * page sent that the transcript does not hold yet, or null for none.
+ *
+ * NOTE: Such a turn is newer than anything {@link lastConductorContext}
+ * reads. Without it, a second message sent before the first landed (or
+ * queued behind a running turn) read the chat as one that never had its
+ * rules and sent them again.
+ */
+export function pendingConductorContext(
+  sent: readonly { text: string }[],
+): string | null {
+  for (let index = sent.length - 1; index >= 0; index--) {
+    const envelope = readConductorEnvelope(sent[index]?.text ?? "");
+    if (envelope) return envelope.context;
+  }
+  return null;
 }
 
 // ─── A conductor's conversation: settings and connectors ───────────────────

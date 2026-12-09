@@ -914,6 +914,11 @@ export interface ConversationSummary {
    * a conductor's next turn sends its rules again only when it changed.
    */
   conductorContext: string | null;
+  /**
+   * Whether a compaction came after its newest turn that carried the whole
+   * conductor rules: its next turn sends them again.
+   */
+  compactedSinceRules: boolean;
   /** The model its last answer came from, or null. */
   model: string | null;
   /** The proposals planned before the window, oldest first (FE-134). */

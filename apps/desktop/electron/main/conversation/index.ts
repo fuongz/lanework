@@ -25,6 +25,7 @@ import {
   chainChannels,
 } from "../../../shared/conductor-chains";
 import {
+  compactedSinceRules,
   conductorSettings,
   conductorTurn,
   DEFAULT_MAX_WORKERS,
@@ -1288,7 +1289,13 @@ function summaryOf(
     if (earlierProposals.size > EARLIER_PROPOSALS_MAX)
       earlierProposals.delete(earlierProposals.keys().next().value as string);
   }
-  return { conductorContext, model, proposals, anchor };
+  return {
+    conductorContext,
+    compactedSinceRules: compactedSinceRules(turns),
+    model,
+    proposals,
+    anchor,
+  };
 }
 
 /**

@@ -22,6 +22,7 @@ import type {
   Turn,
 } from "../../../shared/conversation";
 import { latestReadyProposal } from "../../../shared/orchestration-proposals";
+import { quoteReply } from "../../../shared/quote-reply";
 import { assistantBridge, onConversationEvent } from "../conversation";
 import { isWorkerConversation } from "../orchestration";
 import {
@@ -52,7 +53,7 @@ const sending = new Set<string>();
 const keyOf = (project: string, conversation: string) =>
   `${project}\0${conversation}`;
 
-function cut(text: string, max: number): string {
+function cut(text: string, max = Infinity): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
@@ -169,7 +170,9 @@ async function turnEnded(
   const read = await assistantBridge()
     .read(project, head)
     .catch(() => null);
-  const reply = read ? cut(replyOf(read.turns), REPLY_MAX) : "";
+  const reply = read
+    ? cut(quoteReply(replyOf(read.turns), "thread_read", REPLY_MAX))
+    : "";
   const proposed = read ? latestReadyProposal(read.turns) !== null : false;
   const name = conductor.title || conductor.conductor;
   note(

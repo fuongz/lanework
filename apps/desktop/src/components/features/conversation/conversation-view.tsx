@@ -104,10 +104,12 @@ import { appearanceOf, bubbleStyle } from "#/lib/assistant-appearance";
 import { firstLine } from "#/lib/conversation-format";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
+  compactedSinceRules,
   conductorTurn,
   lastConductorContext,
   lastContextFiles,
   visibleText as orchestrationText,
+  pendingConductorContext,
   readConductorEnvelope,
   readEnvelope,
 } from "#/lib/orchestration-prompt";
@@ -1066,11 +1068,22 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
               live,
               agent,
               roots.primary,
-              // Main's answer when the window holds no conductor turn.
-              lastConductorContext(
-                turns,
-                conversation?.summary?.conductorContext ?? null,
-              ),
+              // A message sent from here that the transcript does not hold
+              // yet comes first: it carries the context the chat is on, so
+              // a second one never sends the rules again (INF-07). Then
+              // main's answer when the window holds no conductor turn.
+              pendingConductorContext(sent) ??
+                // A compaction since the rules went in may have summarised
+                // them away: no context sends them again, once.
+                (compactedSinceRules(
+                  turns,
+                  conversation?.summary?.compactedSinceRules ?? false,
+                )
+                  ? null
+                  : lastConductorContext(
+                      turns,
+                      conversation?.summary?.conductorContext ?? null,
+                    )),
               memory,
               roots.others,
               connectors,

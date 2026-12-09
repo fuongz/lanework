@@ -123,6 +123,7 @@ import {
   type TeamLeadWorker,
   type Tier,
 } from "../../../shared/orchestration";
+import { quoteReply } from "../../../shared/quote-reply";
 import type { SessionLauncher } from "../../../shared/terminal";
 import { redact } from "../../hook/redact";
 import type { AssistantProfileStore } from "../assistant/profile";
@@ -511,8 +512,6 @@ const TOKENS_MAX = 512;
 const REQUESTS_MAX = 200;
 /** The most permission requests remembered as told, over every session. */
 const TOLD_MAX = 500;
-/** The most of a session's last reply a report carries. */
-const REPORT_REPLY_MAX = 3000;
 /** A saved watch or report older than this is dropped at startup. */
 const OWED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** How often the jobs a report said still run are counted again (BE-11). */
@@ -2704,7 +2703,7 @@ Read what each asks with sessions_read (or ${cli} sessions.read), then answer it
       const { launch, error, cut: wasCut, jobsDone } = report;
       const turns = turnsEach[at] ?? [];
       const last = [...turns].reverse().find((turn) => replyOf(turn));
-      const reply = last ? cut(replyOf(last), REPORT_REPLY_MAX, true) : "";
+      const reply = last ? quoteReply(replyOf(last), "sessions_read") : "";
       const jobs = jobsEach[at] ?? 0;
       // BE-11: what it left running is awaited, and reported once it ends.
       const jobsBefore = launch.jobs ?? null;

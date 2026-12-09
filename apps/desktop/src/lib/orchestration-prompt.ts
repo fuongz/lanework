@@ -66,6 +66,7 @@ import {
 // conductor's first turn the same way when the Assistant starts it; the
 // page's callers keep importing them from here.
 export {
+  compactedSinceRules,
   conductorContext,
   conductorTurn,
   DEFAULT_MAX_WORKERS,
@@ -73,6 +74,7 @@ export {
   lastConductorContext,
   lastContextFiles,
   parseHandoff,
+  pendingConductorContext,
   planningPrompt,
   proposalId,
   repairPrompt,
