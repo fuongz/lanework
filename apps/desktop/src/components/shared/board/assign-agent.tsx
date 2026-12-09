@@ -770,6 +770,48 @@ function LevelItems({
   );
 }
 
+/** One thing to hand a card to: an agent, or one instance of a harness. */
+export interface AgentChoice {
+  key: string;
+  agent: TerminalAgent;
+  name: string;
+  /** Set when the harness has several; picking it makes it the last picked. */
+  instanceId?: string;
+}
+
+/**
+ * What a card can be handed to, as plain data: the agents this machine has,
+ * a harness with more than one instance (FE-197) split into one per instance.
+ * For a surface that draws its own rows, as the palette's actions list does.
+ */
+export function useAgentChoices(agents: TerminalAgent[]): AgentChoice[] {
+  useInstancesWatch();
+  const list = useInstances((state) => state.list);
+  return agents.flatMap<AgentChoice>((agent) => {
+    const instances = instancesOf(list, agent);
+    if (instances.length < 2)
+      return [{ key: agent, agent, name: TERMINAL_KIND_LABELS[agent] }];
+    return instances.map((instance) => ({
+      key: instance.id,
+      agent,
+      name: instance.displayName,
+      instanceId: instance.id,
+    }));
+  });
+}
+
+/** Hand the card to a choice: its instance is made the last picked first. */
+export async function pickAgentChoice(
+  choice: AgentChoice,
+  onPick: (agent: TerminalAgent) => void,
+) {
+  if (choice.instanceId)
+    await instancesSurface()
+      ?.setLastPicked({ id: choice.instanceId })
+      .catch(() => undefined);
+  onPick(choice.agent);
+}
+
 /**
  * One item per agent this machine has, or a line saying there are none.
  *

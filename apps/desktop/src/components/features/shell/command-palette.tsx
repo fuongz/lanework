@@ -3,18 +3,15 @@ import {
   Grid2X2Icon,
   InboxIcon,
   ListViewIcon,
-  Search01Icon,
+  Menu01Icon,
   Settings01Icon,
   Sun01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate, useParams } from "@tanstack/react-router";
-import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type BoardCard, matchesSearch } from "#/../shared/projects";
 import { listedProjects } from "#/components/shared/auth/local-mode.utils";
-import { StatusIcon } from "#/components/shared/board/glyphs";
-import { RAIL_SPRING } from "#/components/shared/navigation/rail-hover.constants";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import {
   Empty,
@@ -23,32 +20,32 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { Kbd, KbdGroup } from "#/components/ui/kbd";
-import { columnOf } from "#/lib/board-view";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "#/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useBoard } from "#/stores/board";
 import { useCommandPalette } from "#/stores/command-palette";
 import { useOpenProject } from "#/stores/last-route";
 import { usePreferences } from "#/stores/preferences";
+import { type ActionsLevel, CardActionsView } from "./command-palette.actions";
+import {
+  BAR_SURFACE,
+  type Command,
+  EnterPill,
+  PaletteBar,
+  PaletteInput,
+  PaletteList,
+} from "./command-palette.parts";
 
 /** The palette's sections, in the order they are drawn. */
 const GROUPS = ["Issues", "This project", "Projects", "App"] as const;
-type Group = (typeof GROUPS)[number];
-
-interface Command {
-  id: string;
-  label: string;
-  /** The section it is listed under. */
-  group: Group;
-  /** A line under the label: what it does or where it goes. */
-  detail?: string;
-  /** A card's task id, on the right of its row. */
-  hint?: string;
-  /** Its keyboard shortcut, one key per entry, drawn as keycaps. */
-  keys?: string[];
-  icon?: typeof Sun01Icon;
-  /** Drawn instead of `icon` when a card's own lane glyph is the right cue. */
-  lane?: string;
-  run: () => void;
-}
 
 /** How long typing has to pause before the service is asked (FE-18/D4). */
 const SEARCH_DEBOUNCE_MS = 250;
@@ -104,7 +101,32 @@ export function CommandPalette() {
       clearTimeout(timer);
     };
   }, [isOpen, searching, trimmed, projectId]);
-  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  /**
+   * A card's actions pushed over the results (→, or a right click): its card
+   * and the levels on top of each other. The root's query and highlight stay
+   * in `query` and `at` meanwhile, so going back restores them.
+   */
+  const [sub, setSub] = useState<{
+    card: BoardCard;
+    /**
+     * Where the row's card came from: the board's loaded cards, or only a
+     * search the service answered. Only the first can be judged by the board.
+     */
+    origin: "loaded" | "remote";
+    levels: ActionsLevel[];
+  } | null>(null);
+  /** Cards that were deleted while the palette was open: no longer listed. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  // A route change is the palette's job done (an agent was handed a card, a
+  // card was opened): it closes itself, so a dialog it raised can finish first.
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new path closes it
+  useEffect(() => {
+    if (useCommandPalette.getState().isOpen) close();
+  }, [pathname]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -123,7 +145,8 @@ export function CommandPalette() {
     if (isOpen) {
       setQuery("");
       setAt(0);
-    }
+    } else setSub(null);
+    setGone(new Set());
   }, [isOpen]);
 
   const commands = useMemo<Command[]>(() => {
@@ -157,6 +180,7 @@ export function CommandPalette() {
           group: "This project",
           detail: "Write a new card",
           keys: ["⌘", "N"],
+          verb: "Run",
           icon: Add01Icon,
           // The composer, not the issues list: a one-line add field is not a
           // place to write an issue.
@@ -180,6 +204,7 @@ export function CommandPalette() {
         label: theme === "dark" ? "Switch to light" : "Switch to dark",
         group: "App",
         detail: "Change the theme of the app",
+        verb: "Run",
         icon: Sun01Icon,
         run: () => setTheme(theme === "dark" ? "light" : "dark"),
       },
@@ -205,7 +230,7 @@ export function CommandPalette() {
           ...loaded.filter((card) => matchesSearch(card, trimmed)),
         ]
       : loaded;
-    const seen = new Set<string>();
+    const seen = new Set<string>(gone);
     return hits
       .filter((card) => !seen.has(card.id) && seen.add(card.id))
       .slice(0, searching ? 20 : undefined)
@@ -215,6 +240,7 @@ export function CommandPalette() {
         group: "Issues" as const,
         hint: card.taskId ?? undefined,
         lane: card.columnKey,
+        card,
         run: () => {
           void navigate({
             to: "/w/$slug/issues/$taskId",
@@ -222,7 +248,7 @@ export function CommandPalette() {
           });
         },
       }));
-  }, [answered, navigate, searching, slug, trimmed, view]);
+  }, [answered, gone, navigate, searching, slug, trimmed, view]);
   // Loaded cards only: the service was asked for this query and could not say.
   const offline = searching && answered !== null && answered.cards === null;
 
@@ -267,50 +293,87 @@ export function CommandPalette() {
     matches.filter((command) => command.group === group),
   );
   const cursor = Math.min(at, Math.max(0, ordered.length - 1));
-  const activeId = ordered[cursor]?.id;
-
-  // One highlight that slides to the active row, by pointer or by ↑ ↓, as
-  // the rail's hover does. It jumps into place when the palette opens.
-  const [box, setBox] = useState<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } | null>(null);
-  const placed = useRef(false);
-  const reduced = useReducedMotion();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new result list moves the active row, so it is measured again
-  useLayoutEffect(() => {
-    if (!isOpen) {
-      placed.current = false;
-      setBox(null);
-      return;
-    }
-    const row = activeId ? document.getElementById(activeId) : null;
-    if (!row) return setBox(null);
-    // ↑ ↓ past the visible rows scroll the list along.
-    row.scrollIntoView({ block: "nearest" });
-    // The list is the rows' offset parent: fieldsets are not positioned.
-    setBox({
-      x: row.offsetLeft,
-      y: row.offsetTop,
-      width: row.offsetWidth,
-      height: row.offsetHeight,
-    });
-  }, [isOpen, activeId, ordered.length]);
-  const jump = reduced || !placed.current;
-  useEffect(() => {
-    if (box) placed.current = true;
-  }, [box]);
-
+  const active = ordered[cursor];
   const pick = (command: Command | undefined) => {
     if (!command) return;
     close();
     command.run();
   };
+  const openActions = (card: BoardCard) => {
+    // The row the actions are of is the highlighted one, so that going back
+    // (or the card going away) leaves the highlight at its place.
+    const row = ordered.findIndex((command) => command.card?.id === card.id);
+    if (row >= 0) setAt(row);
+    setSub({
+      card,
+      origin: view?.cards.some((entry) => entry.id === card.id)
+        ? "loaded"
+        : "remote",
+      levels: [{ kind: "actions", query: "", at: 0 }],
+    });
+  };
+  /**
+   * The card is gone: back to the results, which no longer list it, so the
+   * row that took its place (the one before it, if it was last) is the
+   * highlight and the root query is as it was left.
+   */
+  const vanish = (cardId: string) => {
+    setGone((current) => new Set(current).add(cardId));
+    setSub(null);
+    inputRef.current?.focus();
+  };
+  // The board's word, for a card the board loaded: the feed's tombstone takes
+  // it off `view.cards`, whoever deleted it. A saved copy (stale) is not the
+  // board's word, and a card found only through search was never in there to
+  // be missed, so neither counts.
+  const absent =
+    sub?.origin === "loaded" &&
+    view !== null &&
+    !view.stale &&
+    !view.cards.some((card) => card.id === sub.card.id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the card going away pops
+  useEffect(() => {
+    if (absent && sub) vanish(sub.card.id);
+  }, [absent]);
+  const top = sub?.levels.at(-1);
+  /** The card as the board has it now, so a status move shows at once. */
+  const subCard = sub
+    ? (view?.cards.find((card) => card.id === sub.card.id) ?? sub.card)
+    : null;
+  const patchTop = (patch: Partial<Pick<ActionsLevel, "query" | "at">>) =>
+    setSub(
+      (current) =>
+        current && {
+          ...current,
+          levels: current.levels.map((level, index, all) =>
+            index === all.length - 1 ? { ...level, ...patch } : level,
+          ),
+        },
+    );
+  /** Back one level; from the card's actions, back to the results. */
+  const back = () => {
+    setSub((current) =>
+      current && current.levels.length > 1
+        ? { ...current, levels: current.levels.slice(0, -1) }
+        : null,
+    );
+    inputRef.current?.focus();
+  };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(next) => !next && close()}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(next, details) => {
+        if (next) return;
+        // Esc goes up a level first; the palette closes from the results.
+        if (sub && details.reason === "escape-key") {
+          details.cancel();
+          back();
+          return;
+        }
+        close();
+      }}
+    >
       <DialogContent
         showCloseButton={false}
         // A frosted page behind it rather than a dark one: the palette is a
@@ -319,167 +382,213 @@ export function CommandPalette() {
         className="top-[14%] max-w-xl translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 shadow-[0_24px_60px_-16px_rgb(0_0_0/0.22)] sm:max-w-xl"
       >
         <DialogTitle className="sr-only">Search and commands</DialogTitle>
-        <div className="flex h-12 items-center gap-2.5 px-4">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            className="text-muted-foreground size-4 shrink-0"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          <input
-            // A palette that opens without the caret in its field needs a
-            // second keystroke to do the one thing it exists for.
-            autoFocus
-            aria-label="Search and commands"
-            aria-controls="command-palette-list"
-            aria-activedescendant={ordered[cursor]?.id}
-            placeholder="Search cards, projects and commands…"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setAt(0);
+        {sub && subCard && top ? (
+          <CardActionsView
+            key={sub.card.id}
+            card={subCard}
+            top={top}
+            depth={sub.levels.length}
+            onLevel={patchTop}
+            onPush={(kind) =>
+              setSub(
+                (current) =>
+                  current && {
+                    ...current,
+                    levels: [...current.levels, { kind, query: "", at: 0 }],
+                  },
+              )
+            }
+            onBack={back}
+            onClose={close}
+            onGone={() => vanish(sub.card.id)}
+            onOpen={() => {
+              close();
+              void navigate({
+                to: "/w/$slug/issues/$taskId",
+                params: {
+                  slug: slug ?? "",
+                  taskId: subCard.taskId ?? subCard.id,
+                },
+              });
             }}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setAt((value) => Math.min(value + 1, ordered.length - 1));
-              } else if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setAt((value) => Math.max(value - 1, 0));
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                pick(ordered[cursor]);
+            inputRef={inputRef}
+          />
+        ) : (
+          <>
+            <PaletteInput
+              inputRef={inputRef}
+              aria-label="Search and commands"
+              aria-controls="command-palette-list"
+              aria-activedescendant={ordered[cursor]?.id}
+              placeholder="Search cards, projects and commands…"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setAt(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setAt((value) => Math.min(value + 1, ordered.length - 1));
+                } else if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setAt((value) => Math.max(value - 1, 0));
+                } else if (
+                  event.key === "ArrowRight" &&
+                  active?.card &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.nativeEvent.isComposing &&
+                  // Only at the end of the query with nothing selected:
+                  // anywhere else → is the caret's.
+                  event.currentTarget.selectionStart ===
+                    event.currentTarget.value.length &&
+                  event.currentTarget.selectionEnd ===
+                    event.currentTarget.value.length
+                ) {
+                  event.preventDefault();
+                  openActions(active.card);
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  pick(ordered[cursor]);
+                }
+              }}
+              // The key that opens it, and closes it again.
+              trailing={
+                <KbdGroup aria-label="Command K" className="shrink-0">
+                  <Kbd>⌘</Kbd>
+                  <Kbd>K</Kbd>
+                </KbdGroup>
               }
-            }}
-            className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[14px] outline-none"
-          />
-          {/* The key that opens it, and closes it again. */}
-          <KbdGroup aria-label="Command K" className="shrink-0">
-            <Kbd>⌘</Kbd>
-            <Kbd>K</Kbd>
-          </KbdGroup>
-        </div>
-        <div
-          id="command-palette-list"
-          ref={listRef}
-          role="listbox"
-          aria-label="Results"
-          className="relative flex max-h-[min(26rem,60vh)] flex-col overflow-y-auto px-2 pb-2"
-        >
-          {box && (
-            <motion.div
-              aria-hidden="true"
-              className="bg-rail-active pointer-events-none absolute top-0 left-0 rounded-lg"
-              initial={false}
-              animate={box}
-              transition={jump ? { duration: 0 } : RAIL_SPRING}
             />
-          )}
-          {offline && (
-            <p className="text-muted-foreground px-2.5 pt-1 pb-1.5 text-[11px]">
-              Showing loaded cards only
-            </p>
-          )}
-          {ordered.length === 0 && (
-            <Empty className="py-6">
-              <EmptyHeader>
-                <EmptyTitle>No matches</EmptyTitle>
-                <EmptyDescription>
-                  Nothing matches “{query.trim()}”.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
-          {GROUPS.map((group) => {
-            const rows = ordered.filter((command) => command.group === group);
-            if (rows.length === 0) return null;
-            return (
-              <fieldset
-                key={group}
-                aria-label={group}
-                className="m-0 min-w-0 border-0 p-0"
-              >
-                <div className="text-muted-foreground px-2.5 pt-2.5 pb-1 text-[12px] font-medium">
-                  {group}
-                </div>
-                {rows.map((command) => {
-                  const index = ordered.indexOf(command);
-                  return (
-                    <button
-                      key={command.id}
-                      id={command.id}
-                      type="button"
-                      role="option"
-                      aria-selected={index === cursor}
-                      onMouseEnter={() => setAt(index)}
-                      onClick={() => pick(command)}
-                      className="relative flex w-full min-w-0 items-start gap-3 rounded-lg px-2.5 py-2 text-left"
+            <div className="relative">
+              <PaletteList
+                rows={ordered}
+                groups={GROUPS}
+                cursor={cursor}
+                label="Results"
+                onHover={setAt}
+                onPick={pick}
+                onContext={(row) => {
+                  if (row.card) openActions(row.card);
+                }}
+                notice={
+                  offline && (
+                    <p className="text-muted-foreground px-2.5 pt-1 pb-1.5 text-[11px]">
+                      Showing loaded cards only
+                    </p>
+                  )
+                }
+                empty={
+                  <Empty className="py-6">
+                    <EmptyHeader>
+                      <EmptyTitle>No matches</EmptyTitle>
+                      <EmptyDescription>
+                        Nothing matches “{query.trim()}”.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                }
+              />
+              <PaletteBar
+                left={<ShortcutsButton inputRef={inputRef} />}
+                right={
+                  active && (
+                    <EnterPill
+                      label={active.verb ?? "Open"}
+                      onClick={() => pick(active)}
                     >
-                      {/* The first line's middle: a 20px line, a 16px mark. */}
-                      <span className="flex h-5 shrink-0 items-center">
-                        {command.lane ? (
-                          <StatusIcon
-                            column={columnOf(view?.columns ?? [], command.lane)}
+                      {active.card && (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="bg-border h-4 w-px"
                           />
-                        ) : (
-                          command.icon && (
-                            <HugeiconsIcon
-                              icon={command.icon}
-                              className="text-muted-foreground size-4"
-                              strokeWidth={1.5}
-                              aria-hidden="true"
-                            />
-                          )
-                        )}
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-[13.5px] leading-5">
-                          {command.label}
-                        </span>
-                        {command.detail && (
-                          <span className="text-muted-foreground truncate text-[12px] leading-4">
-                            {command.detail}
-                          </span>
-                        )}
-                      </span>
-                      {command.hint && (
-                        <span className="text-muted-foreground shrink-0 font-mono text-[11.5px] leading-5">
-                          {command.hint}
-                        </span>
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() =>
+                              active.card && openActions(active.card)
+                            }
+                            className="hover:bg-foreground/5 flex h-7 cursor-default items-center gap-2 rounded-full px-2.5 text-[13px] outline-none"
+                          >
+                            Actions
+                            <Kbd className="h-5 rounded-md">→</Kbd>
+                          </button>
+                        </>
                       )}
-                      {command.keys && (
-                        // The first line's middle, as the mark on the left.
-                        <KbdGroup className="h-5 shrink-0">
-                          {command.keys.map((key) => (
-                            <Kbd key={key}>{key}</Kbd>
-                          ))}
-                        </KbdGroup>
-                      )}
-                    </button>
-                  );
-                })}
-              </fieldset>
-            );
-          })}
-        </div>
-        <div className="border-border bg-muted/40 text-muted-foreground flex h-10 items-center gap-4 border-t px-4 text-[12px]">
-          <span className="flex items-center gap-1.5">
-            <KbdGroup>
-              <Kbd>↑</Kbd>
-              <Kbd>↓</Kbd>
-            </KbdGroup>
-            Navigate
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Kbd>Enter</Kbd>
-            Select
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Kbd>Esc</Kbd>
-            Close
-          </span>
-        </div>
+                    </EnterPill>
+                  )
+                }
+              />
+            </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
 }
+
+/** The round button on the left of the results: the keys, in a popover. */
+function ShortcutsButton({
+  inputRef,
+}: {
+  /** Where focus goes back to when the popover closes. */
+  inputRef: RefObject<HTMLInputElement | null>;
+}) {
+  return (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              aria-label="Shortcuts"
+              className={`${BAR_SURFACE} text-muted-foreground hover:text-foreground pointer-events-auto flex size-9 shrink-0 cursor-default items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
+            />
+          }
+        >
+          <HugeiconsIcon
+            icon={Menu01Icon}
+            className="size-4"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </TooltipTrigger>
+        <TooltipContent side="top">Shortcuts</TooltipContent>
+      </Tooltip>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={10}
+        finalFocus={inputRef}
+        className="w-56 gap-2 p-3"
+      >
+        <div className="text-muted-foreground text-[12px] font-medium">
+          Shortcuts
+        </div>
+        <ul className="flex flex-col gap-1.5 text-[13px]">
+          {SHORTCUTS.map(({ keys, label }) => (
+            <li key={label} className="flex items-center justify-between">
+              {label}
+              <KbdGroup>
+                {keys.map((key) => (
+                  <Kbd key={key}>{key}</Kbd>
+                ))}
+              </KbdGroup>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** What the Shortcuts popover lists. */
+const SHORTCUTS = [
+  { keys: ["↑", "↓"], label: "Navigate" },
+  { keys: ["↵"], label: "Open" },
+  { keys: ["→"], label: "Actions" },
+  { keys: ["Esc"], label: "Close" },
+];
