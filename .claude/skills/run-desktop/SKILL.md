@@ -67,7 +67,7 @@ What setup does (skip with `--no-setup`):
 | `size <w> <h>` | resize the window, to check a narrow layout |
 | `press <key>` | e.g. `ControlOrMeta+n` |
 | `wait <ms>` | `gh` reads take seconds; wait before `shot` |
-| `shot <name>` | screenshot to `--shots` (default `/tmp/run-desktop`). Read the PNG |
+| `shot <name>` | screenshot to `--shots` (default `.agents/scratch/shots`, git-ignored). View it with lanework-kit `read_image` (it reads only inside the repo), not a plain Read |
 | `text [after]` | window text, from the last match of `after` (1500 chars) |
 | `eval <js>` / `url` / `errors` | page JS, current URL, page errors so far |
 | `home` | the temp app home, and whether its `git/` folder exists |

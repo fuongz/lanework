@@ -33,7 +33,8 @@ const flag = (name, fallback) => {
 };
 const folder = resolve(flag("folder", ROOT));
 const ghMode = flag("gh", "real"); // real | missing | loggedout | offline
-const shots = flag("shots", "/tmp/run-desktop");
+// Inside the repo (git-ignored): lanework-kit read_image reads only there.
+const shots = flag("shots", join(ROOT, ".agents/scratch/shots"));
 const setup = !argv.includes("--no-setup");
 
 if (!existsSync(join(DESKTOP, "dist"))) {

@@ -26,6 +26,7 @@ short hint to search with it. How it is wired:
 | A past chat (Claude Code, Codex, OpenCode) by what was said in it | `search_chats` / `lwk chats grep` |
 | Past chats by agent, date, title or first prompt | `list_chats` / `lwk chats ls` |
 | One chat summed up: turns, tool calls and their durations, tokens | `read_chat` / `lwk chats show` |
+| A screenshot or other PNG/JPEG, at a fraction of the tokens | `read_image` / `lwk image` |
 
 For one known file or a one-off `grep` in a small folder, the harness's own
 tools are just as good. An empty answer is complete: do not search again with
@@ -44,6 +45,7 @@ tools are just as good. An empty answer is complete: do not search again with
 | `read_chat` | `lwk chats show <id> [path]` | `id`, `agent?`, `path?`, `limit?` |
 | `archive_chats` | `lwk chats archive [id…]` | `ids?` and/or the `list_chats` filters, `confirm?`, `path?`, `limit?` |
 | `restore_chats` | `lwk chats restore [id…]` | as `archive_chats` |
+| `read_image` | `lwk image <path> [--out file]` | `path`, `max_edge?` |
 
 `path` is a folder, or one file for `search_text` and `search_structural`
 (`folder` is its older name). `limit` counts files. The contract (names,
@@ -56,6 +58,16 @@ app side is FE-153). `search_sessions` and `lwk sessions` are gone with no
 alias: use `search_chats` and `lwk chats grep`, whose results name each chat
 by `agent` and `id`. (`search_sessions` had moved here from the `lanework`
 board server in FE-152.) The app's own UI still says "Sessions".
+
+`read_image` came in with lwk 0.5.0 (contract 2.1.0). It scales a PNG or
+JPEG down to at most 1024 px on its long edge (never up) and re-encodes it,
+JPEG unless it has transparency. The MCP tool answers with the picture and
+one line of sizes; `lwk image` writes the copy to `--out` or a temp file and
+prints its path. The original is never written. A 2240×1520 screenshot drops
+from 287 KB (about 4.5k image tokens) to 1024×695 and 70 KB (about 0.95k).
+Conductors are told to view screenshots this way instead of a plain Read.
+Like every tool it reads only inside the project, so save screenshots there
+(e.g. under the git-ignored `.agents/scratch/`), not in `/tmp`.
 
 ## Archiving and restoring chats
 
