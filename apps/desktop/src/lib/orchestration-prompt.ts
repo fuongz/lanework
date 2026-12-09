@@ -188,10 +188,15 @@ export function visibleTurns(turns: Turn[]): Turn[] {
   const next = turns.flatMap((turn): Turn[] => {
     if (turn.role === "user") {
       const text = visibleText(turn.text);
+      // A turn that was only main's note to the lead shows as no message.
+      // Antigravity logs such a note already stripped (empty text), as no
+      // one can send an empty turn without an attachment (FE-229).
+      if (!text.trim() && !turn.attachments.length) {
+        changed = true;
+        return [];
+      }
       if (text === turn.text) return [turn];
       changed = true;
-      // A turn that was only main's note to the lead shows as no message.
-      if (!text && !turn.attachments.length) return [];
       return [{ ...turn, text }];
     }
     if (
