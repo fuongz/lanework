@@ -29,11 +29,13 @@
 
 import { PROFILE_ABOUT } from "./assistant-profile";
 import {
+  type CacheTtl,
   CHAIN_HELP,
   type ChainStartInput,
   type ChainView,
   type DesktopChainsApi,
   type PaidSpecialist,
+  parseCacheTtl,
   parseChainId,
   parseChainStart,
   parseExtraRounds,
@@ -141,6 +143,7 @@ export const SESSIONS_ENV = {
 export const SESSIONS_TAG = "lanework_sessions";
 
 export {
+  type CacheTtl,
   CHAIN_CHECK_MAX,
   CHAIN_ROUNDS_MAX,
   CHAIN_STEPS_MAX,
@@ -248,6 +251,11 @@ export interface SessionInputs {
      * permissions too.
      */
     userAccess: boolean;
+    /**
+     * Default absent (5m): `"1h"` keeps the session's prompt cache for an
+     * hour, for one that waits more than 5 minutes between turns (BE-26).
+     */
+    cacheTtl?: CacheTtl;
   };
   "sessions.list": Record<string, never>;
   "sessions.read": { sessionId: string; limit: number; maxChars: number };
@@ -547,6 +555,8 @@ export interface SessionStarted {
   model: string;
   notifyOnComplete: boolean;
   userAccess: boolean;
+  /** The cache TTL it was started with; absent: 5m. */
+  cacheTtl?: CacheTtl;
 }
 
 /**
@@ -906,6 +916,7 @@ const SCHEMAS: {
       "connectors",
       "notifyOnComplete",
       "userAccess",
+      "cacheTtl",
       "summary",
     ],
     parse: (input) => {
@@ -941,6 +952,8 @@ const SCHEMAS: {
       }
       if (input.connectors !== undefined)
         out.connectors = controlConnectors(input.connectors);
+      if (input.cacheTtl !== undefined)
+        out.cacheTtl = parseCacheTtl(input.cacheTtl);
       return out;
     },
   },
@@ -1511,7 +1524,7 @@ export const SESSION_HELP: Record<SessionAction, string> = {
                   "instance":"<instance id>",
                   "specialist":"producer","taskId":"FE-98","connectors":["slack"],
                   "notifyOnComplete":true,"userAccess":false,
-                  "summary":"A few words"}
+                  "cacheTtl":"1h","summary":"A few words"}
             Conductors only. Start a separate session in this project's
             checkout and submit the prompt as its first turn. It runs on
             your permission mode, under the title, and is yours: the user
@@ -1539,7 +1552,10 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             in Lanework (you cannot), and you hear which. "taskId" names the
             board card it works on. "connectors" names the connectors (MCP
             servers) of yours it may use; left out, it gets none, so name
-            only those its task needs. Unless notifyOnComplete is false,
+            only those its task needs. Pass "cacheTtl":"1h" when the
+            session will wait more than 5 minutes between turns (long
+            builds or tests, waiting on the user or a review); leave it
+            out otherwise. Unless notifyOnComplete is false,
             Lanework tells you once its turn ends: review it then and
             report to the user. Returns as soon as the session started,
             with its sessionId. At most

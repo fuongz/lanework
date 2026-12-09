@@ -799,6 +799,12 @@ export interface AgentFacts {
    */
   tokens: { input: number; output: number; cached: number } | null;
   /**
+   * The prompt-cache TTL (BE-26): `transcript` when read from the cache
+   * writes in the transcript, `launch` when it is what a conductor started
+   * the session with. Null when not known; absent on older builds.
+   */
+  cacheTtl?: { value: "5m" | "1h"; source: "transcript" | "launch" } | null;
+  /**
    * What its newest turn sent the model, in tokens, and the model's window.
    *
    * The window only when the CLI records it: Codex does, Claude does not

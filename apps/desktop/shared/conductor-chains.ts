@@ -143,6 +143,28 @@ export interface ChainView {
   check: ChainCheckResult | null;
 }
 
+/**
+ * How long a session's prompt cache lives (BE-26): `"5m"` is the default,
+ * `"1h"` for a session that waits longer than 5 minutes between turns.
+ */
+export type CacheTtl = "5m" | "1h";
+
+export const CACHE_TTLS: readonly CacheTtl[] = ["5m", "1h"];
+
+/**
+ * Check a `cacheTtl`: `"5m"` or `"1h"`; anything else fails.
+ *
+ * @throws {ControlInputError} On any other value.
+ */
+export function parseCacheTtl(value: unknown, label = "cacheTtl"): CacheTtl {
+  if (
+    typeof value !== "string" ||
+    !(CACHE_TTLS as readonly string[]).includes(value)
+  )
+    throw new ControlInputError(`${label} must be "5m" or "1h"`);
+  return value as CacheTtl;
+}
+
 /** One step as `chain.start` takes it. */
 export interface ChainStepInput {
   title: string;
@@ -166,6 +188,8 @@ export interface ChainStepInput {
    * `sessions.start`. Absent: none.
    */
   connectors?: string[];
+  /** As on `sessions.start`: `"1h"` for a step that waits long between turns. Absent: 5m. */
+  cacheTtl?: CacheTtl;
 }
 
 /** The steps `from`..`to` (0-based, inclusive) run again until the check passes. */
@@ -225,6 +249,7 @@ function chainStep(value: unknown, index: number): ChainStepInput {
       "effort",
       "instance",
       "connectors",
+      "cacheTtl",
     ],
     label,
   );
@@ -274,6 +299,8 @@ function chainStep(value: unknown, index: number): ChainStepInput {
     out.instance = controlInstance(step.instance, `${label}.instance`);
   if (step.connectors !== undefined)
     out.connectors = controlConnectors(step.connectors, `${label}.connectors`);
+  if (step.cacheTtl !== undefined)
+    out.cacheTtl = parseCacheTtl(step.cacheTtl, `${label}.cacheTtl`);
   return out;
 }
 

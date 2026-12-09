@@ -59,6 +59,14 @@ const CONNECTORS: ToolParam = {
     "The connectors (MCP servers) of yours this session may use, by name. Left out, it gets none: name only those its task needs",
 };
 
+// BE-26: a session's prompt-cache TTL; 5m unless the user may work in it.
+const CACHE_TTL: ToolParam = {
+  type: "string",
+  enum: ["5m", "1h"],
+  description:
+    'Pass "1h" when the session will wait more than 5 minutes between turns (long builds or tests, waiting on the user or a review); left out, it is 5m, or 1h when the user has access',
+};
+
 // BE-25: Antigravity runs sessions, chain steps and workers, and leads
 // conductors, but the contract's enums stop at OpenCode. Literals: the app's
 // `SESSION_AGENTS`, `WORKER_AGENTS` and `LEAD_AGENTS`.
@@ -99,6 +107,7 @@ const OVERLAY: Record<
       instance: SESSION_INSTANCE,
       specialist: SPECIALIST,
       connectors: CONNECTORS,
+      cacheTtl: CACHE_TTL,
       tier: {
         type: "string",
         enum: ["light", "standard", "heavy"],
@@ -124,6 +133,7 @@ const OVERLAY: Record<
         instance: SESSION_INSTANCE,
         specialist: SPECIALIST,
         connectors: CONNECTORS,
+        cacheTtl: CACHE_TTL,
       },
     },
   },

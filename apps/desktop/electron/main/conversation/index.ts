@@ -3169,6 +3169,22 @@ export function registerConversation(
       const conversation = target.conversation ?? target.named?.() ?? null;
       return Boolean(conversation && launcherOfConversation(conversation));
     },
+    // BE-26: the cache TTL its start named, and whether the user has access
+    // now (read at each process start, so a later grant counts next time).
+    launchTtl: async (target) => {
+      const conversation = target.conversation ?? target.named?.() ?? null;
+      const launcher = conversation
+        ? launcherOfConversation(conversation)
+        : null;
+      if (!conversation || !launcher) return null;
+      const cacheTtl = await sessions
+        ?.cacheTtlOf(target.project, conversation)
+        .catch(() => undefined);
+      return {
+        ...(cacheTtl ? { cacheTtl } : {}),
+        userAccess: launcher.userAccess,
+      };
+    },
     // FE-179: only the conductor's own conversation: a session it started
     // (`launchedBy`) is how it does what the policy denies it.
     denied: async (target, agent) => {

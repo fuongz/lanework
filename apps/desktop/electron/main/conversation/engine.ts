@@ -806,7 +806,7 @@ class Engine implements ConversationEngine {
       env[COMPACT_WINDOW_ENV] = CONDUCTOR_COMPACT_WINDOW;
     // FE-227/D3: a session a conductor started writes 5-minute cache; the
     // user's own value, even empty, still wins.
-    const ttl = sessionCacheTtl(target, asConductor);
+    const ttl = await sessionCacheTtl(target, asConductor);
     if (ttl && !Object.hasOwn(env, CACHE_TTL_ENV)) env[CACHE_TTL_ENV] = ttl;
     // BE-18: a worker's process asks the board for its lean role: the local
     // shim by its env, the cloud by a header on the user's own entry.

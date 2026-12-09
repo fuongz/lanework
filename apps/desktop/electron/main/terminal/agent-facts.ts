@@ -373,6 +373,19 @@ interface Usage {
 }
 
 /**
+ * The cache TTL an answer's cache writes name: `1h` when any went to the
+ * 1-hour cache, else `5m` when any went to the 5-minute one. A missing field
+ * is not a 0: null when neither is written (BE-26).
+ */
+function ttlOf(creation: unknown): "5m" | "1h" | null {
+  if (!creation || typeof creation !== "object") return null;
+  const writes = creation as Record<string, unknown>;
+  if (count(writes.ephemeral_1h_input_tokens) > 0) return "1h";
+  if (count(writes.ephemeral_5m_input_tokens) > 0) return "5m";
+  return null;
+}
+
+/**
  * A positive number, or null.
  *
  * A 0 means "none written" here, and is never shown (FE-38/D1).
@@ -387,7 +400,12 @@ interface ClaudeNotes {
   /** The newest attachment that names the model the CLI started on. */
   attached: Hit<string> | null;
   /** The newest answer's input, and the part of it read from the cache. */
-  context: Hit<{ tokens: number; cached: number | null }> | null;
+  context: Hit<{
+    tokens: number;
+    cached: number | null;
+    /** The TTL its cache writes name (BE-26); null when it wrote none. */
+    ttl: "5m" | "1h" | null;
+  }> | null;
   recap: Hit<NonNullable<AgentFacts["recap"]>> | null;
   /** The answers newer than `cost`, by message id. */
   since: Map<string, Hit<Usage>>;
@@ -473,6 +491,7 @@ const claudeFold = (full: boolean): Fold<ClaudeNotes> => ({
               // Only when the CLI wrote the cache's share: a missing field
               // is not a 0.
               cached: known(usage.cache_read_input_tokens) ? cached : null,
+              ttl: ttlOf(usage.cache_creation),
             },
             at,
           };
@@ -619,6 +638,9 @@ async function claudeFacts(
     costUSD: some(count(saved?.totalCostUSD)),
     stale: saved !== null && since.size > 0,
     tokens,
+    cacheTtl: context?.ttl
+      ? { value: context.ttl, source: "transcript" }
+      : null,
     context:
       context === null
         ? null

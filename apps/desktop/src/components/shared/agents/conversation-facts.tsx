@@ -19,6 +19,7 @@ import type { AgentFacts } from "#/../shared/terminal";
 import {
   antigravityLimits,
   type ContextPart,
+  cacheTtlRow,
   contextFigure,
   contextParts,
   exact,
@@ -82,6 +83,24 @@ const PART_TONE: Record<ContextPart["key"], string> = {
   used: "bg-tone-blue",
   free: "bg-foreground/10",
 };
+
+/** The prompt cache's lifetime, with where it came from on hover. */
+function CacheTtlRow({ facts }: { facts: AgentFacts }) {
+  const ttl = cacheTtlRow(facts);
+  if (!ttl) return null;
+  return (
+    <ContextRow
+      icon={Timer02Icon}
+      label="Cache TTL"
+      value={
+        <Tooltip>
+          <TooltipTrigger render={<span />}>{ttl.value}</TooltipTrigger>
+          <TooltipContent>{ttl.hint}</TooltipContent>
+        </Tooltip>
+      }
+    />
+  );
+}
 
 /**
  * One row of the context popover's table: its icon, label and value. A
@@ -333,6 +352,7 @@ function TurnCard({ facts }: { facts: AgentFacts }) {
         {cached !== null && (
           <ContextRow icon={FlashIcon} label="Cached" value={exact(cached)} />
         )}
+        <CacheTtlRow facts={facts} />
         {fresh !== null && (
           <ContextRow
             icon={PlusSignIcon}
@@ -674,6 +694,7 @@ function BreakdownCard({
             value={exact(turn.cached)}
           />
         )}
+        <CacheTtlRow facts={facts} />
         {turn?.fresh != null && (
           <ContextRow
             icon={PlusSignIcon}

@@ -271,6 +271,23 @@ export interface ConnectorSource {
    * with `sessions.start` (FE-227/D3). An in-memory lookup.
    */
   launched?: (target: EngineTarget) => boolean;
+  /**
+   * What the cache-TTL rule reads of a session a conductor (or the
+   * Assistant) started (BE-26): the `cacheTtl` its start named, and whether
+   * the user has access to it now. Null for any other process. Read at each
+   * process start, so access granted later counts from the next one (D11).
+   */
+  launchTtl?: (
+    target: EngineTarget,
+  ) => LaunchTtl | null | Promise<LaunchTtl | null>;
+}
+
+/** What {@link ConnectorSource.launchTtl} answers. */
+export interface LaunchTtl {
+  /** The `cacheTtl` the start named; absent when it named none. */
+  cacheTtl?: "5m" | "1h";
+  /** The user may work in the session. */
+  userAccess: boolean;
 }
 
 let connectorSource: ConnectorSource | undefined;
@@ -446,22 +463,28 @@ export function compactsEarly(
 }
 
 /**
- * The prompt-cache TTL `target`'s process starts with (FE-227/D3): `5m` for
- * a session a conductor or the Assistant started, which is reaped after 5
- * idle minutes anyway; null for every other process, a conductor's and the
- * Assistant's own included, which keep the CLI's (1h on a subscription).
+ * The prompt-cache TTL `target`'s process starts with (FE-227/D3, BE-26).
+ * A session a conductor or the Assistant started takes the `cacheTtl` its
+ * start named; else `1h` when the user has access to it (they may leave it
+ * idle for long), else `5m`, which suits a session reaped after 5 idle
+ * minutes. Null for every other process, a conductor's, the Assistant's and
+ * a run worker's included, which keep the CLI's (1h on a subscription).
  *
  * NOTE: A source that is missing or throws answers null: the process keeps
- * the CLI's TTL, as it always did.
+ * the CLI's TTL, as it always did. Chain steps have no "waits for review"
+ * state, so they follow the same rule.
  */
-export function sessionCacheTtl(
+export async function sessionCacheTtl(
   target: EngineTarget,
   conductor: boolean,
-): "5m" | null {
+): Promise<"5m" | "1h" | null> {
   if (conductor) return null;
   try {
     if (tap.worker?.(target) === true) return null;
-    return connectorSource?.launched?.(target) === true ? "5m" : null;
+    if (connectorSource?.launched?.(target) !== true) return null;
+    const launch = await connectorSource.launchTtl?.(target);
+    if (!launch) return "5m";
+    return launch.cacheTtl ?? (launch.userAccess ? "1h" : "5m");
   } catch {
     return null;
   }

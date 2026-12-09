@@ -66,6 +66,7 @@ import {
 } from "../../../shared/accounts";
 import type { ChainEvent } from "../../../shared/conductor-chains";
 import {
+  type CacheTtl,
   MEMORY_SUMMARY_MAX,
   type PaidStartAnswer,
   type PaidStartInfo,
@@ -405,6 +406,8 @@ interface Launch {
    * conductor's whole rule, as it started with.
    */
   connectors?: string[];
+  /** The cache TTL `sessions.start` named (BE-26). Absent: 5m or 1h by access. */
+  cacheTtl?: CacheTtl;
   createdAt: number;
   /**
    * Its turn the conductor waits to hear about (FE-133), kept so a restart
@@ -670,6 +673,8 @@ function outgoing(text: string, settings: ComposerSettings): Outgoing {
 
 export class ConductorSessions {
   private launches: Launch[] | null = null;
+  /** The cache TTL of a Claude session whose first process is starting. */
+  private readonly startingTtl = new Map<string, CacheTtl>();
   private loading: Promise<Launch[]> | null = null;
   private saving: Promise<void> = Promise.resolve();
   /** Token hash → the process it was minted for. */
@@ -1553,6 +1558,7 @@ export class ConductorSessions {
       ...(role?.role ? { role: role.role } : {}),
       ...(chainId ? { chainId } : {}),
       connectors,
+      ...(input.cacheTtl ? { cacheTtl: input.cacheTtl } : {}),
       createdAt: Date.now(),
     };
     const launcher: SessionLauncher = {
@@ -1576,6 +1582,8 @@ export class ConductorSessions {
     } else {
       launch = { ...fields, session: randomUUID() };
       this.deps.launching?.(launch.session, launcher);
+      if (input.cacheTtl)
+        this.startingTtl.set(keyOf(project, launch.session), input.cacheTtl);
       // Watched before it starts: its turn may end before start answers.
       if (input.notifyOnComplete) this.arm(launch, false);
       this.running.add(keyOf(project, launch.session));
@@ -1594,6 +1602,9 @@ export class ConductorSessions {
         this.deps.launching?.(launch.session, null);
         await this.note(launch, "failed", "");
         throw error;
+      } finally {
+        // NOTE: The saved launch answers from `remember` on.
+        this.startingTtl.delete(keyOf(project, launch.session));
       }
     }
     const { session } = launch;
@@ -1617,6 +1628,7 @@ export class ConductorSessions {
       model,
       notifyOnComplete: input.notifyOnComplete,
       userAccess: input.userAccess,
+      ...(input.cacheTtl ? { cacheTtl: input.cacheTtl } : {}),
     };
   }
 
@@ -1665,6 +1677,7 @@ export class ConductorSessions {
       model,
       notifyOnComplete: input.notifyOnComplete,
       userAccess: input.userAccess,
+      ...(input.cacheTtl ? { cacheTtl: input.cacheTtl } : {}),
       message: `Not started: specialist "${specialist}" asks the user before starting, since it spends paid credits. It waits on their approval in Lanework, on a card in this chat, and you cannot approve it. Tell the user it waits on them, then go on with other work: Lanework tells you once they allow or deny it. Do not call sessions_start for it again.`,
     };
   }
@@ -2403,6 +2416,21 @@ export class ConductorSessions {
     return this.known(project, session)?.connectors;
   }
 
+  /**
+   * The cache TTL session `session` was started with (BE-26); undefined when
+   * none was named. Known from before its first process starts, which the
+   * saved launch is not yet.
+   */
+  async cacheTtlOf(
+    project: string,
+    session: string,
+  ): Promise<CacheTtl | undefined> {
+    const starting = this.startingTtl.get(keyOf(project, session));
+    if (starting) return starting;
+    await this.all();
+    return this.known(project, session)?.cacheTtl;
+  }
+
   private known(project: string, session: string): Launch | undefined {
     return this.launches?.find(
       (launch) => launch.project === project && launch.session === session,
@@ -2751,6 +2779,12 @@ Review the result (sessions_read, or ${cli} sessions.read, for more), then tell 
                   )
                 )
                   delete entry.connectors;
+                if (
+                  entry.cacheTtl !== undefined &&
+                  entry.cacheTtl !== "5m" &&
+                  entry.cacheTtl !== "1h"
+                )
+                  delete entry.cacheTtl;
                 return entry.project === undefined &&
                   typeof workspace === "string"
                   ? { ...entry, project: workspace }

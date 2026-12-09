@@ -24,6 +24,24 @@ export const exact = (value: number) => value.toLocaleString("en-US");
 export const STALE_NOTE =
   "As Claude last saved it: it saves when it is left or quit, so the turns since are not counted yet.";
 
+/**
+ * The prompt-cache lifetime a Claude chat shows (BE-26): its value, and
+ * where it was learned. Nothing for other agents or an unknown TTL.
+ */
+export function cacheTtlRow(
+  facts: AgentFacts,
+): { value: string; hint: string } | null {
+  if (facts.agent !== "claude" || !facts.cacheTtl) return null;
+  const { value, source } = facts.cacheTtl;
+  return {
+    value: value === "1h" ? "1 hour" : "5 minutes",
+    hint:
+      source === "transcript"
+        ? "From the last cache write"
+        : "Set when the session started",
+  };
+}
+
 /** The context's window and how full it is: Claude's guessed from its model. */
 export function contextUse(
   facts: AgentFacts,
