@@ -14,6 +14,11 @@ import {
   utilityProcess,
 } from "electron";
 import type { HarnessInstance, InstanceSwitch } from "../../../shared/accounts";
+import {
+  imageAttachmentsTitle,
+  mentionsAsNames,
+  withoutAttachmentPlaceholders,
+} from "../../../shared/conversation";
 import type { HarnessAgent } from "../../../shared/harness";
 import {
   AGENT_SESSION_LIMIT,
@@ -597,14 +602,29 @@ export async function settleAntigravitySession(
   const read = folder
     ? await readAntigravityConversation(folder, id).catch(() => null)
     : null;
-  const first = read?.turns.find((turn) => turn.role === "user");
-  const line =
-    first?.role === "user" ? first.text.replace(/\s+/g, " ").trim() : "";
-  const title = !line
+  let line = "";
+  let imageFallback = "";
+  for (const turn of read?.turns ?? []) {
+    if (turn.role !== "user") continue;
+    const cleaned = withoutAttachmentPlaceholders(
+      mentionsAsNames(turn.text),
+      turn.attachments,
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned) {
+      line = cleaned;
+      break;
+    }
+    if (!imageFallback && turn.attachments.length)
+      imageFallback = imageAttachmentsTitle(turn.attachments.length);
+  }
+  const raw = line || imageFallback;
+  const title = !raw
     ? row.cliTitle
-    : line.length > AGY_TITLE_MAX
-      ? `${line.slice(0, AGY_TITLE_MAX - 1)}…`
-      : line;
+    : raw.length > AGY_TITLE_MAX
+      ? `${raw.slice(0, AGY_TITLE_MAX - 1)}…`
+      : raw;
   // NOTE: Read again after the log's: a state change told while it was read
   // (the turn ended) must not be overwritten with the row as it was.
   const working = said ?? sessions.getSession(key)?.working ?? row.working;

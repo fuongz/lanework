@@ -28,12 +28,14 @@ import {
   type ConversationAgent,
   DEFAULT_SETTINGS,
   type EngineRetry,
+  imageAttachmentsTitle,
   mentionsAsNames,
   type OutgoingAttachment,
   type PermissionAnswer,
   type QueuedMessage,
   settingsFor,
   type UserTurn,
+  withoutAttachmentPlaceholders,
 } from "#/../shared/conversation";
 import { canLead, type TeamLead } from "#/../shared/orchestration";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
@@ -1396,13 +1398,22 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
 
   // ─── Drawing ──────────────────────────────────────────────────────────────
   const firstPrompt = shown.find((turn) => turn.role === "user");
+  const promptTitle =
+    firstPrompt?.role === "user"
+      ? firstLine(
+          mentionsAsNames(
+            withoutAttachmentPlaceholders(
+              firstPrompt.text,
+              firstPrompt.attachments,
+            ),
+          ),
+        ) || imageAttachmentsTitle(firstPrompt.attachments.length)
+      : "";
   const title =
     asWorker?.task.title ||
     conductor?.name ||
     listed?.title ||
-    (firstPrompt?.role === "user"
-      ? firstLine(mentionsAsNames(firstPrompt.text))
-      : "") ||
+    promptTitle ||
     `${label} conversation`;
 
   // What the user last sent, from the turns as drawn: a note Lanework sends

@@ -2697,6 +2697,50 @@ export function mentionsAsNames(text: string): string {
   });
 }
 
+/** `[name]`, never a markdown link's text: what the composer places for a chip. */
+const ATTACHMENT_CHIP = /\[([^\]\n]{1,200})\](?!\()/g;
+const IMAGE_CHIP_NAME = /\.(?:png|jpe?g|gif|webp)$/i;
+
+/**
+ * `text` without the `[name]` placeholders the composer placed for
+ * `attachments`, for a rail or header title. Any other `[…]` stays as written.
+ */
+export function withoutAttachmentPlaceholders(
+  text: string,
+  attachments: readonly Pick<Attachment, "name" | "mediaType">[],
+): string {
+  if (!attachments.length) return text;
+  const used = new Set<number>();
+  const take = (
+    match: (file: Pick<Attachment, "name" | "mediaType">) => boolean,
+  ) => {
+    const index = attachments.findIndex(
+      (file, at) => !used.has(at) && match(file),
+    );
+    if (index === -1) return false;
+    used.add(index);
+    return true;
+  };
+  return text
+    .replace(ATTACHMENT_CHIP, (whole, name: string) => {
+      if (take((file) => file.name === name)) return "";
+      if (
+        IMAGE_CHIP_NAME.test(name) &&
+        take((file) => file.mediaType.startsWith("image/"))
+      )
+        return "";
+      return whole;
+    })
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+/** A title of last resort when a prompt holds only images ("Image", "2 images"). */
+export function imageAttachmentsTitle(count: number): string {
+  if (count <= 0) return "";
+  return count === 1 ? "Image" : `${count} images`;
+}
+
 // ─── A follow-up's title (BE-06) ────────────────────────────────────────────
 //
 // A conductor's `sessions_start`/`sessions_send` and a run lead's
