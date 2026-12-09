@@ -1318,6 +1318,8 @@ export const terminalChannels = {
   refreshClaudeUsage: "terminal:refresh-claude-usage",
   /** Ask Codex for the account's limits and resets now. */
   refreshCodexUsage: "terminal:refresh-codex-usage",
+  /** Ask Antigravity (`agy usage`) for the account's quota now. */
+  refreshAntigravityUsage: "terminal:refresh-antigravity-usage",
   /** Spend one of Codex's banked resets. */
   consumeCodexReset: "terminal:consume-codex-reset",
   /** Main → renderer: a View-menu command. */
@@ -1698,6 +1700,16 @@ export interface DesktopTerminalApi {
    * @param force Asks even when the last answer is under a minute old.
    */
   refreshCodexUsage: (force: boolean) => Promise<void>;
+  /**
+   * Asks `agy usage` for Antigravity's quota windows.
+   *
+   * Called when the popover opens and from its ⟳. Resolves with the epoch ms
+   * of the newest successful reading (or null when unavailable); read the
+   * windows with `usageHistory`.
+   *
+   * @param force Asks even when the last answer is under a minute old.
+   */
+  refreshAntigravityUsage: (force: boolean) => Promise<number | null>;
   /**
    * Spends the banked reset `creditId`.
    *

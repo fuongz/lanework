@@ -46,6 +46,7 @@ import {
   type ComposerSettings,
   type ConversationEvent,
   checkSettings,
+  type Effort,
   type EngineState,
   type PermissionAnswer,
   type PermissionRequest,
@@ -98,7 +99,13 @@ import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
 import { isInside, unwrapShell } from "../permissions/matcher";
 import { recordAntigravityTurn } from "../reports/rollup";
 import { appendAntigravityTurn, openAntigravityLog } from "./antigravity-log";
-import { modelOption } from "./antigravity-models";
+import {
+  type AntigravityOptionsProbe,
+  effortsOf,
+  effortWithin,
+  modelOption,
+  thoughtOption,
+} from "./antigravity-models";
 import {
   type AgyToolState,
   agySubject,
@@ -272,7 +279,7 @@ export async function probeAntigravityOptions(deps: {
   instance: string;
   auth?: AgyAuth;
   spawn?: AntigravityEngineDeps["spawn"];
-}): Promise<ConfigOption[]> {
+}): Promise<AntigravityOptionsProbe> {
   const cli = await deps.cli();
   const folder = await mkdtemp(join(tmpdir(), "lanework-agy-"));
   let launched: Launched | null = null;
@@ -292,7 +299,30 @@ export async function probeAntigravityOptions(deps: {
       mcpServers: [],
     });
     sessionId = setup.sessionId;
-    return setup.configOptions;
+    const effortsByModel: Record<string, Effort[]> = {};
+    const modelOpt = modelOption(setup.configOptions);
+    const initialEfforts = effortsOf(setup.configOptions);
+    if (modelOpt?.currentValue && initialEfforts.length)
+      effortsByModel[modelOpt.currentValue] = initialEfforts;
+    // Probe each model's `thought_level` in the same throwaway session (no
+    // prompt sent) so models with `xhigh` (Neon/Hydrogen) are known right away.
+    if (modelOpt && thoughtOption(setup.configOptions)) {
+      for (const entry of modelOpt.values) {
+        if (entry.value === modelOpt.currentValue) continue;
+        try {
+          const switched = await launched.client.setConfigOption(
+            sessionId,
+            modelOpt.id,
+            entry.value,
+          );
+          const levels = effortsOf(switched.configOptions);
+          if (levels.length) effortsByModel[entry.value] = levels;
+        } catch {
+          // One model failing to switch does not spoil the list.
+        }
+      }
+    }
+    return { options: setup.configOptions, effortsByModel };
   } finally {
     await launched?.client.close().catch(() => {});
     if (launched && sessionId)
@@ -746,6 +776,22 @@ export class AntigravityEngine implements ConversationEngine {
     );
     if (setup.configOptions.length) this.takeOptions(setup.configOptions);
     else if (option) option.currentValue = want;
+  }
+
+  /** Put the session on `settings`' thinking level, when agy offers it. */
+  private async applyEffort(settings: ComposerSettings): Promise<void> {
+    const client = this.client;
+    const session = this.conversation;
+    if (!client || !session) return;
+    const option = thoughtOption(this.options);
+    if (!option) return;
+    const levels = effortsOf(this.options);
+    if (!levels.length) return;
+    const want = effortWithin(levels, settings.effort);
+    if (option.currentValue === want) return;
+    const setup = await client.setConfigOption(session, option.id, want);
+    if (setup.configOptions.length) this.takeOptions(setup.configOptions);
+    else option.currentValue = want;
   }
 
   /** The process ended: whatever it ran is over. */
@@ -1423,6 +1469,7 @@ export class AntigravityEngine implements ConversationEngine {
         return;
       }
       await this.applyModel(settings);
+      await this.applyEffort(settings);
       this.applied = settings;
       if (this.conversation) this.deps.remember(this.conversation, settings);
       this.send(out);

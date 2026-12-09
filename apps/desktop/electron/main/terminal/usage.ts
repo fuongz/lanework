@@ -843,6 +843,19 @@ export function registerUsage(
         : refreshCodexServer(CODEX_SERVER_FRESH_MS));
     },
   );
+  // NOTE: A boolean alone, matching `refreshCodexUsage`. Returns the epoch ms
+  // of the newest successful `agy usage` reading (or null).
+  handle(
+    terminalChannels.refreshAntigravityUsage,
+    devUrl,
+    async (args): Promise<number | null> => {
+      if (args.length !== 1 || typeof args[0] !== "boolean")
+        throw new Error("A boolean is required");
+      if (!isHarnessEnabled("antigravity")) return null;
+      await (args[0] ? readAgy() : refreshAgy(AGY_FRESH_MS));
+      return agyQuota?.result.ok ? agyQuota.at : null;
+    },
+  );
   // NOTE: Spends a banked reset (FE-74): not undoable, and only ever the id
   // of one Codex listed. The page asks after the user confirms.
   handle(

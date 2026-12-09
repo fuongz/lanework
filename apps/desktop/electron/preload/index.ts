@@ -1116,6 +1116,8 @@ function createTerminal(): DesktopTerminalApi {
       ipcRenderer.invoke(terminalChannels.refreshClaudeUsage),
     refreshCodexUsage: (force) =>
       ipcRenderer.invoke(terminalChannels.refreshCodexUsage, force),
+    refreshAntigravityUsage: (force) =>
+      ipcRenderer.invoke(terminalChannels.refreshAntigravityUsage, force),
     consumeCodexReset: (creditId) =>
       ipcRenderer.invoke(terminalChannels.consumeCodexReset, creditId),
     agentFacts: (project, agent, id) =>

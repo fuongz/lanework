@@ -16,7 +16,7 @@
   <a href="./docs/development.md">Develop</a>
 </p>
 
-Lanework runs the coding agents already on your machine, Claude Code, Codex and OpenCode, in one app, and keeps their work on a board. Every task is a card: decisions you approve, then checks that prove the work. Agents pick cards up, leave a checkpoint after each turn, and another agent can carry on where the last one stopped.
+Lanework runs the coding agents already on your machine, Claude Code, Codex, OpenCode and Antigravity, in one app, and keeps their work on a board. Every task is a card: decisions you approve, then checks that prove the work. Agents pick cards up, leave a checkpoint after each turn, and another agent can carry on where the last one stopped.
 
 ## What you get
 

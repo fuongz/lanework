@@ -45,6 +45,7 @@ import {
   usageTone,
 } from "#/lib/agent-usage";
 import { cn } from "#/lib/utils";
+import { findDesktopSurface } from "#/server/desktop";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
@@ -721,13 +722,29 @@ function groupsOf(history: UsageHistory | null, now: number): GroupUsage[] {
 /**
  * Antigravity's usage on the right of the terminal bar: the fuller 5-hour
  * window of its two groups, and in the popover both groups with both
- * windows. Main reads `agy usage` every few minutes; there is no refresh
- * here, and nothing shows until a first reading (signed out, or older than
- * the CLI's usage report).
+ * windows. Main reads `agy usage` every few minutes, on opening the popover
+ * past a minute, and on ⟳. Nothing shows until a first reading (signed out,
+ * or older than the CLI's usage report).
  */
 function AntigravityUsage() {
-  const { history, now: readAt } = useUsageHistory(true);
+  const { history, now: readAt, reload } = useUsageHistory(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
   const now = useClock();
+  const refresh = async (force: boolean) => {
+    const surface = findDesktopSurface("terminal");
+    if (!surface?.refreshAntigravityUsage) return;
+    setRefreshing(true);
+    try {
+      const at = await surface.refreshAntigravityUsage(force);
+      if (at !== null) setRefreshedAt(at);
+      await reload();
+    } catch {
+      // Keep the last snapshot.
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const groups = groupsOf(history, now);
   const session = groups
     .flatMap((entry) => (entry.fiveHour ? [entry.fiveHour] : []))
@@ -736,7 +753,9 @@ function AntigravityUsage() {
         !fullest || window.usedPercent > fullest.usedPercent ? window : fullest,
       null,
     );
-  const newest = Math.max(0, ...groups.map((entry) => entry.at ?? 0)) || null;
+  const newest =
+    Math.max(0, refreshedAt ?? 0, ...groups.map((entry) => entry.at ?? 0)) ||
+    null;
   if (!history || (!session && !groups.some((entry) => entry.weekly)))
     return null;
   const left =
@@ -759,7 +778,11 @@ function AntigravityUsage() {
     )
     .join("; ");
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (open) void refresh(false);
+      }}
+    >
       <PopoverTrigger
         render={<button type="button" />}
         data-testid="antigravity-quota"
@@ -792,7 +815,29 @@ function AntigravityUsage() {
           <span className="bg-muted grid size-8 shrink-0 place-items-center rounded-lg">
             <AgentMark kind="antigravity" className="size-4" />
           </span>
-          <h2 className="text-[13px] leading-4 font-medium">Antigravity</h2>
+          <h2 className="min-w-0 flex-1 text-[13px] leading-4 font-medium">
+            Antigravity
+          </h2>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground shrink-0"
+            aria-label="Refresh Antigravity usage"
+            title="Refresh Antigravity usage"
+            data-testid="antigravity-usage-refresh"
+            aria-busy={refreshing}
+            disabled={refreshing}
+            onClick={() => void refresh(true)}
+          >
+            <HugeiconsIcon
+              icon={Refresh01Icon}
+              className={cn(
+                "size-3",
+                refreshing && "animate-spin motion-reduce:animate-none",
+              )}
+              strokeWidth={2}
+            />
+          </Button>
         </div>
         {groups.map((entry) => (
           <div
