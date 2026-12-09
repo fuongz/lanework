@@ -16,7 +16,8 @@ export type Inline =
   | { kind: "strong"; text: string }
   | { kind: "em"; text: string }
   | LinkSpan
-  | ImageSpan;
+  | ImageSpan
+  | { kind: "break" };
 
 /**
  * `[text](href)`, or `[[name]]` (`wiki`), read only when asked for.
@@ -49,6 +50,12 @@ interface MarkdownOptions {
    * body keeps every link as written.
    */
   links?: boolean;
+  /**
+   * Keeps a single newline inside a paragraph as a line break, where
+   * CommonMark folds it into a space. For text whose writer means its line
+   * ends (Antigravity's replies); fences, tables and lists are unchanged.
+   */
+  breaks?: boolean;
 }
 
 export type Block =
@@ -189,7 +196,14 @@ export function parseMarkdown(
 
   const flush = () => {
     if (!paragraph.length) return;
-    blocks.push({ kind: "paragraph", spans: read(paragraph.join(" ")) });
+    blocks.push({
+      kind: "paragraph",
+      spans: options.breaks
+        ? paragraph.flatMap((line, at): Inline[] =>
+            at ? [{ kind: "break" }, ...read(line)] : read(line),
+          )
+        : read(paragraph.join(" ")),
+    });
     paragraph = [];
   };
 

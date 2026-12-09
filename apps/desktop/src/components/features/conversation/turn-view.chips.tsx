@@ -10,7 +10,7 @@ import {
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { Attachment, Suggestion } from "#/../shared/conversation";
 import {
   ConductorNames,
@@ -18,6 +18,7 @@ import {
 } from "#/components/features/conversation/turn-view.context";
 import {
   FileOpenerContext,
+  ImageSourceContext,
   ImageViewerContext,
 } from "#/components/shared/common/markdown-body.context";
 import { AttachmentPreview } from "#/components/shared/conversation/composer.attachments";
@@ -202,11 +203,33 @@ export interface Placed {
 export function PlacedChip({ file }: { file: Placed }) {
   const sent = sentAttachment(file.name, file.size);
   const size = file.size ?? sent?.size;
-  const preview = file.image ? sent?.preview : undefined;
   const openFile = useContext(FileOpenerContext);
   const viewImage = useContext(ImageViewerContext);
+  const source = useContext(ImageSourceContext);
   const [showing, setShowing] = useState(false);
   const path = file.path;
+  // After a reload the composer's preview is gone: an image with a path is
+  // read back through main (which keeps to the conversation's own images),
+  // and stays a name chip when the file is not there any more.
+  const [read, setRead] = useState<string | undefined>(() => {
+    const cached = path && source ? source.cached(path) : undefined;
+    return cached?.found ? cached.url : undefined;
+  });
+  const lazy = file.image && !sent?.preview && !read && source ? path : null;
+  useEffect(() => {
+    if (!lazy || !source) return;
+    let live = true;
+    source
+      .read(lazy)
+      .then((found) => {
+        if (live && found.found) setRead(found.url);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [lazy, source]);
+  const preview = file.image ? (sent?.preview ?? read) : undefined;
   const click = preview
     ? () => setShowing(true)
     : path && file.image && viewImage

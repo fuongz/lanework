@@ -1259,7 +1259,13 @@ export class OpenCodeEngine implements ConversationEngine {
     const user: UserTurn = {
       role: "user",
       id: out.id,
-      text: out.text,
+      // A hidden note has no composer text: it is in `content`, which the
+      // chat hides (`visibleTurns`), as Claude's transcript keeps it.
+      text:
+        out.text ||
+        out.content
+          .flatMap((block) => (block.type === "text" ? [block.text] : []))
+          .join("\n\n"),
       attachments: [],
       at: new Date().toISOString(),
     };

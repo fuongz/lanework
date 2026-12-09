@@ -31,7 +31,7 @@
 import { realpathSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { basename, extname, isAbsolute, join } from "node:path";
 import type { AssistantAskPlan } from "../../../shared/assistant";
 import {
   CREATE_CONDUCTOR_HINT,
@@ -40,6 +40,7 @@ import {
 import {
   type AskQuestion,
   type AssistantTurn,
+  type Attachment,
   agentOfModel,
   antigravityModelName,
   type ComposerSettings,
@@ -318,9 +319,7 @@ function promptOf(
   images: boolean,
 ): AcpContent[] {
   const out: AcpContent[] = [];
-  const text = content
-    .flatMap((block) => (block.type === "text" ? [block.text] : []))
-    .join("\n\n");
+  const text = textOf(content);
   if (text) out.push({ type: "text", text });
   if (images)
     for (const block of content)
@@ -332,6 +331,72 @@ function promptOf(
         });
   if (!out.length) out.push({ type: "text", text: " " });
   return out;
+}
+
+/** The media type of each image extension an attachment may have. */
+const IMAGE_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+
+/** The text blocks of `content`, joined as {@link promptOf} sends them. */
+function textOf(content: readonly ContentBlock[]): string {
+  return content
+    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+    .join("\n\n");
+}
+
+/**
+ * The images a user turn carries, as metadata only (never base64, which the
+ * log would keep): the composer's attachments that became image blocks, in
+ * order, with each block's size; an image block no attachment names is
+ * `Image #n`. A file that is not an image goes as an `@path` mention in the
+ * text, which the chat draws already.
+ */
+function attachmentsOf(out: Outgoing): Attachment[] {
+  const sizes = out.content.flatMap((block) =>
+    block.type === "image"
+      ? [
+          {
+            mediaType: block.source.media_type,
+            size: Math.floor((block.source.data.length * 3) / 4),
+          },
+        ]
+      : [],
+  );
+  const files: Attachment[] = [];
+  for (const attachment of out.attachments) {
+    const type =
+      attachment.kind === "path"
+        ? IMAGE_BY_EXT[extname(attachment.path).toLowerCase()]
+        : attachment.mediaType;
+    if (!type) continue;
+    const named: Attachment =
+      attachment.kind === "data"
+        ? { name: attachment.name, mediaType: type, path: null }
+        : {
+            name: basename(attachment.path),
+            mediaType: type,
+            path: attachment.path,
+          };
+    const block = sizes[files.length];
+    files.push({
+      ...named,
+      mediaType: block?.mediaType ?? named.mediaType,
+      ...(block ? { size: block.size } : {}),
+    });
+  }
+  for (const block of sizes.slice(files.length))
+    files.push({
+      name: `Image #${files.length + 1}`,
+      mediaType: block.mediaType,
+      path: null,
+      size: block.size,
+    });
+  return files;
 }
 
 /** One piece of the running assistant turn, in the order it came. */
@@ -1142,11 +1207,19 @@ export class AntigravityEngine implements ConversationEngine {
     const session = this.conversation;
     if (!client || !session) throw new Error("Antigravity is not running.");
     const images = this.init ? promptCapabilities(this.init).image : false;
+    const attachments = attachmentsOf(out);
+    if (!images && attachments.length)
+      console.warn(
+        `[antigravity] agy takes no images: dropped ${attachments.length} from the prompt`,
+      );
     const user: UserTurn = {
-      role: "user",
       id: out.id,
-      text: out.text,
-      attachments: [],
+      role: "user",
+      // A hidden note (`<lanework_sessions>`) has no composer text: its text
+      // is in `content`. Logged whole, as Claude's transcript keeps it; the
+      // chat hides it (`visibleTurns`).
+      text: out.text || textOf(out.content),
+      attachments,
       at: new Date().toISOString(),
     };
     this.live.push(user);
@@ -1268,11 +1341,14 @@ export class AntigravityEngine implements ConversationEngine {
       }),
     );
     this.tellOutcome(failed);
+    const stopped = this.stopping;
     this.endTurn();
     this.stopping = false;
     this.emit({ type: "moved" });
     this.emitState();
-    if (!exited) this.pump();
+    // FE-229/D3: a stopped turn (even when agy had to be ended) lets what was
+    // queued go; an agy that died on its own keeps it paused for a send.
+    if (!exited || stopped) this.pump();
   }
 
   /**
@@ -1350,6 +1426,9 @@ export class AntigravityEngine implements ConversationEngine {
       this.applied = settings;
       if (this.conversation) this.deps.remember(this.conversation, settings);
       this.send(out);
+      // FE-229/D5: the log has the prompt once written: the rail row takes
+      // its title then (`tell` settles agy's row on `moved`).
+      void this.logged.then(() => this.emit({ type: "moved" }));
       this.emitState();
       // Sent while this one was getting ready: it steers it once it begins.
       this.pump();
@@ -1381,8 +1460,9 @@ export class AntigravityEngine implements ConversationEngine {
    * not come in time ends agy.
    */
   async stop(): Promise<void> {
-    // What waits stays, paused (FE-67/D5): Resume or the next send lets it go.
-    if (this.held.length) this.held.paused = true;
+    // FE-229/D3: unlike Claude and Codex, what waits is NOT paused here: it
+    // goes once the stop lands and the turn has ended (`finish` pumps). While
+    // `stopping`, `drain` leaves it held.
     const client = this.client;
     const session = this.conversation;
     if (!this.busy) {

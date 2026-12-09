@@ -553,6 +553,9 @@ export async function settleOpencodeSession(
 /** The most of a first prompt an Antigravity row is titled by. */
 const AGY_TITLE_MAX = 100;
 
+/** How often a running agy turn's row is written again (well under `STALE_MS`). */
+const AGY_ALIVE_MS = 60_000;
+
 /**
  * Write an Antigravity conversation's row from Lanework's own log of it, and
  * tell the rail where it stands (BE-25).
@@ -574,9 +577,21 @@ export async function settleAntigravitySession(
   const sessions = sessionStore();
   const row = sessions.getSession(key);
   if (!row || row.project !== project) return;
-  // Said again while the turn runs (a retry): nothing changed.
-  if (row.working && said) return;
-  const working = said ?? row.working;
+  // Said again while the turn runs (a retry, or its updates): the row stays
+  // working. FE-229/D5: its `updatedAt` is refreshed now and then, or
+  // `railOf` would age the dot out after `STALE_MS` of a long turn.
+  if (row.working && said) {
+    if (Date.now() - Date.parse(row.updatedAt) > AGY_ALIVE_MS)
+      sessions.upsertSession({
+        agent: "antigravity",
+        id,
+        project,
+        cliTitle: row.cliTitle,
+        updatedAt: new Date().toISOString(),
+        working: true,
+      });
+    return;
+  }
   const folder =
     row.folder ?? (await terminalFolder(project).catch(() => null));
   const read = folder
@@ -590,6 +605,9 @@ export async function settleAntigravitySession(
     : line.length > AGY_TITLE_MAX
       ? `${line.slice(0, AGY_TITLE_MAX - 1)}…`
       : line;
+  // NOTE: Read again after the log's: a state change told while it was read
+  // (the turn ended) must not be overwritten with the row as it was.
+  const working = said ?? sessions.getSession(key)?.working ?? row.working;
   // A turn that starts is the newest write; one that ended, its end.
   const last = read?.turns.at(-1);
   const updatedAt = working

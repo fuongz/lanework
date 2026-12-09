@@ -655,6 +655,7 @@ function AssistantView({
                   source={entry.text}
                   link={turn.open ? liveChatLink : chatLink}
                   variant="chat"
+                  breaks={handlers.kind === "antigravity"}
                   empty=""
                 />
               </Bubble>
@@ -682,6 +683,7 @@ function AssistantView({
               source={block.text}
               link={turn.open ? liveChatLink : chatLink}
               variant="chat"
+              breaks={handlers.kind === "antigravity"}
               empty=""
             />
           );

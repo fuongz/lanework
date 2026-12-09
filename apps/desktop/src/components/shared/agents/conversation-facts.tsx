@@ -2,6 +2,7 @@ import {
   AiChipIcon,
   ArrowDataTransferVerticalIcon,
   ArrowRight01Icon,
+  Clock01Icon,
   Coins01Icon,
   DashboardSpeed02Icon,
   DashedLineCircleIcon,
@@ -16,6 +17,7 @@ import { type ReactNode, useState } from "react";
 import { type ContextSource, sourceTotals } from "#/../shared/context-usage";
 import type { AgentFacts } from "#/../shared/terminal";
 import {
+  antigravityLimits,
   type ContextPart,
   contextFigure,
   contextParts,
@@ -41,7 +43,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useClock } from "#/hooks/use-clock";
 import { useContextUsage } from "#/hooks/use-context-usage";
+import { useUsageHistory } from "#/hooks/use-usage-history";
+import { resetDuration, usageTone } from "#/lib/agent-usage";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import type { UsageSnapshot } from "#/stores/context-usage";
@@ -175,6 +180,77 @@ function ContextFrame({
 }
 
 /**
+ * An Antigravity chat's Limits (FE-229/D6): both windows of the quota group
+ * its model draws on, under the Context rows, each as room left and when it
+ * resets. Nothing is drawn until `agy usage` has been read or when the
+ * model's group is unknown, so it never shows zeros. The numbers are the
+ * usage strip's own samples; this adds no read of its own.
+ */
+function AntigravityLimits({ model }: { model: string | null }) {
+  const { history } = useUsageHistory(true);
+  const now = useClock();
+  const limits = antigravityLimits(history, model, now);
+  if (limits.length === 0) return null;
+  return (
+    <section
+      aria-label="Limits"
+      data-testid="context-limits"
+      className="flex flex-col border-t pt-2"
+    >
+      <h3 className="text-muted-foreground px-0.5 text-xs">Limits</h3>
+      <dl className="flex flex-col">
+        {limits.map((limit) => {
+          const reset =
+            limit.resetsAt === null
+              ? null
+              : resetDuration(limit.resetsAt - now);
+          const row = (
+            <ContextRow
+              icon={Clock01Icon}
+              label={limit.label}
+              value={
+                <>
+                  <span
+                    className={cn(
+                      "font-medium",
+                      usageTone(100 - limit.left).text,
+                    )}
+                  >
+                    {`${Math.round(limit.left)}% left`}
+                  </span>
+                  {reset !== null && (
+                    <span className="text-muted-foreground ms-2">
+                      {reset === "now" ? "resets now" : `resets in ${reset}`}
+                    </span>
+                  )}
+                </>
+              }
+            />
+          );
+          return (
+            <div
+              key={limit.window}
+              data-testid={`context-limit-${limit.window}`}
+            >
+              {limit.resetsAt === null ? (
+                row
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger render={<div />}>{row}</TooltipTrigger>
+                  <TooltipContent>
+                    {`Resets ${new Date(limit.resetsAt).toLocaleString()}`}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+/**
  * The composer's context, as a small chart card.
  *
  * Its share of the window and the count, one segmented bar with its legend,
@@ -265,6 +341,9 @@ function TurnCard({ facts }: { facts: AgentFacts }) {
           />
         )}
       </dl>
+      {facts.agent === "antigravity" && (
+        <AntigravityLimits model={facts.model} />
+      )}
       {facts.stale && (
         <p className="text-muted-foreground text-xs text-pretty">
           {STALE_NOTE}

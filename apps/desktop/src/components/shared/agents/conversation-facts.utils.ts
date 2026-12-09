@@ -9,6 +9,11 @@ import {
 } from "#/../shared/context-usage";
 import type { Turn } from "#/../shared/conversation";
 import type { AgentFacts } from "#/../shared/terminal";
+import {
+  type AntigravityQuotaGroup,
+  historyKey,
+  type UsageHistory,
+} from "#/../shared/usage-forecast";
 import type { UsageSnapshot } from "#/stores/context-usage";
 import type { Fact } from "./facts";
 import { claudeWindow, tokenText } from "./facts.utils";
@@ -309,4 +314,64 @@ export function antigravityFacts(
     };
   }
   return null;
+}
+
+/**
+ * The quota group an Antigravity model draws on: Gemini for `gemini-*`,
+ * Claude and GPT for `claude-*` and `gpt-*`. The same test main applies to
+ * `agy usage`'s group names (`quotaGroupOf`, `usage-home.ts`), run on the
+ * model id with or without its `agy:` prefix. Null for any other id.
+ */
+export function antigravityModelGroup(
+  model: string | null,
+): AntigravityQuotaGroup | null {
+  if (!model) return null;
+  const id = model.replace(/^agy:/, "");
+  if (/gemini/i.test(id)) return "gemini";
+  if (/claude|gpt/i.test(id)) return "claude-gpt";
+  return null;
+}
+
+/** One quota window of the model's group, as the Limits rows draw it. */
+export interface AntigravityLimit {
+  window: "five-hour" | "weekly";
+  label: string;
+  /** 0..100, never negative. */
+  left: number;
+  /** Epoch ms; null when agy did not say. */
+  resetsAt: number | null;
+}
+
+/**
+ * The Limits of an Antigravity chat's model: both windows of its quota
+ * group, from the newest recorded `agy usage` sample of each.
+ *
+ * A window that reset since its sample says nothing of now and is left out.
+ * Empty when the readings are not loaded or the model's group is unknown, so
+ * the popover hides the section rather than show zeros.
+ */
+export function antigravityLimits(
+  history: UsageHistory | null,
+  model: string | null,
+  now: number,
+): AntigravityLimit[] {
+  const group = antigravityModelGroup(model);
+  if (!history || !group) return [];
+  const out: AntigravityLimit[] = [];
+  for (const [window, label] of [
+    ["five-hour", "5h"],
+    ["weekly", "Weekly"],
+  ] as const) {
+    const sample =
+      history[historyKey("antigravity", window, null, group)]?.at(-1);
+    if (!sample || (sample.resetsAt !== null && sample.resetsAt <= now))
+      continue;
+    out.push({
+      window,
+      label,
+      left: Math.max(0, Math.min(100, 100 - sample.usedPercent)),
+      resetsAt: sample.resetsAt,
+    });
+  }
+  return out;
 }

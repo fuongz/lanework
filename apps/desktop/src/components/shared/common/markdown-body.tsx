@@ -463,6 +463,7 @@ function Spans({ spans }: { spans: Inline[] }) {
         const key = `${span.kind}-${index}`;
         if (span.kind === "link")
           return <Fragment key={key}>{link ? link(span) : span.raw}</Fragment>;
+        if (span.kind === "break") return <br key={key} />;
         if (span.kind === "image")
           return <InlineImage key={key} span={span} chat={chat} />;
         if (span.kind === "code") {
@@ -545,10 +546,13 @@ export function MarkdownBody({
   link,
   empty = "No description.",
   variant = "default",
+  breaks = false,
 }: {
   source: string;
   link?: LinkRenderer;
   empty?: string;
+  /** Keeps single newlines in a paragraph as line breaks (agy's replies). */
+  breaks?: boolean;
   /** `chat` for the conversation view; unset for every other reader. */
   variant?: MarkdownVariant;
 }) {
@@ -570,7 +574,7 @@ export function MarkdownBody({
               : "font-content flex flex-col gap-3 text-[13px] leading-relaxed [font-weight:var(--content-font-weight)]"
           }
         >
-          {parseMarkdown(source, { links: link !== undefined }).map(
+          {parseMarkdown(source, { links: link !== undefined, breaks }).map(
             (block, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the block's identity.
               <BlockView key={`${block.kind}-${index}`} block={block} />

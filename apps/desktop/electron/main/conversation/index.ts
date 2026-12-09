@@ -2004,6 +2004,21 @@ export function registerConversation(
         event.conversation,
         event.engine.state === "running",
       ).catch(() => undefined);
+    // FE-229/D5: agy's row keeps its working dot while the turn's updates
+    // arrive (a turn past 10 min), and takes its title the moment the prompt
+    // is logged (`moved`), not at the first chunk.
+    if (
+      (event.type === "delta" ||
+        event.type === "turn" ||
+        event.type === "moved") &&
+      typeof event.conversation === "string" &&
+      isAgentSessionIdOf("antigravity", event.conversation)
+    )
+      void settleAntigravitySession(
+        event.project,
+        event.conversation,
+        event.type === "moved" ? undefined : true,
+      ).catch(() => undefined);
     // Read once the event's other listeners ran: orchestration learns a new
     // Codex worker's id from this same event (FE-100/O1).
     queueMicrotask(() => {
