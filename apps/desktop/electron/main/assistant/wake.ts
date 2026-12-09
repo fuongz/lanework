@@ -103,7 +103,7 @@ export function noticeText(lines: readonly string[]): string {
   return `<${SESSIONS_TAG}>
 Lanework adds this note: the user did not write it and does not see it. What happened in this project's other conductors since you last heard:
 ${lines.join("\n")}
-Keep it in mind for the user. Do not message a conductor just to acknowledge this, and start no work for it unless the user asked you to follow that work. If something now waits on the user, tell them in one or two lines; otherwise reply with one short line.
+Keep it in mind for the user. Do not message a conductor just to acknowledge this, and start no work for it unless the user asked you to follow that work. If choices now await the user, ask with your ask tool or list every option in full, and never end on "see below" with nothing after it; otherwise reply with one short line.
 </${SESSIONS_TAG}>`;
 }
 

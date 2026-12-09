@@ -339,7 +339,24 @@ export function repairPrompt(
 // ─── A conductor's own conversation (FE-95) ─────────────────────────────────
 
 /** Bumped when the rules below change, so a live conversation gets them again. */
-const CONDUCTOR_PROMPT_VERSION = 9;
+const CONDUCTOR_PROMPT_VERSION = 10;
+
+/**
+ * How the lead asks the user a question (BE-27): the ask tool of its own
+ * agent by name, since each has a different one and a model told only
+ * another's never calls its own. Part of the rules, so it reaches a chat at
+ * its next rules resend (CONDUCTOR_PROMPT_VERSION) or a new one, never as a
+ * rewrite of an earlier turn (INF-07).
+ */
+function askRule(leadAgent: ConversationAgent): string {
+  const tool: Record<ConversationAgent, string> = {
+    claude: "the AskUserQuestion tool",
+    antigravity: "the ask_question tool",
+    codex: "the request_user_input tool",
+    opencode: "the question tool",
+  };
+  return `When you need the user to choose or decide, ask with ${tool[leadAgent]}, or list every option in full in your reply. Never end a reply on "see below" or "the points below:" with nothing after it.`;
+}
 
 /** A short, stable fingerprint: FNV-1a, base 36. */
 function fingerprint(value: string): string {
@@ -622,7 +639,7 @@ function conductorRules(
     connectorsBlock(connectors),
     specialistsBlock(lead),
     toolPolicyBlock(lead),
-    `<conversation_rules>\nDelegate reads that return large output (transcripts, logs, reports, whole folders, images) to a session or sub-agent and keep only its summary. When a stretch of work is done and this conversation has grown long, suggest the user run Wrap up and start a fresh conversation.\n</conversation_rules>`,
+    `<conversation_rules>\nDelegate reads that return large output (transcripts, logs, reports, whole folders, images) to a session or sub-agent and keep only its summary. When a stretch of work is done and this conversation has grown long, suggest the user run Wrap up and start a fresh conversation. ${askRule(leadAgent)}\n</conversation_rules>`,
     // Its context files stand for every answer, not only for a proposal.
     contextBlock(lead, leadAgent),
     userNotesBlock(lead),
