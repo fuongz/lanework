@@ -95,6 +95,7 @@ import { onQuit } from "../quit";
 import {
   allCodexRollouts,
   claudeTranscriptOf,
+  healStuckBackground,
   type IngestSource,
   pullIntoStore,
 } from "../sessions";
@@ -368,6 +369,12 @@ export function sessionStore(): SessionStore {
   const opened = openSessionStore({ path: sessionStorePath() });
   importLegacyMarksOnce(opened, legacyMarksFile());
   store = opened;
+  // Rows left counting a background task their transcript never ended.
+  void healStuckBackground(opened)
+    .then((projects) => {
+      for (const project of projects) touchRail(project);
+    })
+    .catch(() => undefined);
   return opened;
 }
 

@@ -655,6 +655,48 @@ export class SessionStore {
     };
   }
 
+  /**
+   * The Claude rows still counting a background task whose transcript has
+   * sat still since before `before` (epoch ms): nothing will write them again.
+   */
+  stuckBackground(
+    before: number,
+  ): { key: string; project: string; folder: string; file: string }[] {
+    return this.#all<{
+      key: string;
+      project: string;
+      folder: string;
+      source_path: string;
+    }>(
+      `SELECT key, project, folder, source_path FROM agent_session
+        WHERE bg_running > 0 AND agent = 'claude' AND source_mtime < ?
+          AND project IS NOT NULL AND folder IS NOT NULL
+          AND source_path IS NOT NULL`,
+      before,
+    ).map((row) => ({
+      key: row.key,
+      project: row.project,
+      folder: row.folder,
+      file: row.source_path,
+    }));
+  }
+
+  /**
+   * Stop counting background tasks on `keys` (their tasks read as lost).
+   *
+   * @returns How many rows changed.
+   */
+  clearBackground(keys: readonly string[]): number {
+    if (keys.length === 0) return 0;
+    return this.#write(() =>
+      this.#run(
+        `UPDATE agent_session SET bg_running = 0
+          WHERE bg_running > 0 AND key IN (SELECT value FROM json_each(?))`,
+        JSON.stringify(keys),
+      ),
+    );
+  }
+
   /** How far `key`'s transcript has been read; null when there is no row. */
   getIngestState<T = unknown>(key: string): IngestState<T> | null {
     const row = this.#row(key);

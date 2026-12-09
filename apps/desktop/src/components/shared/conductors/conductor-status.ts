@@ -261,19 +261,21 @@ export function useConductorStatuses(
     // speaks for them, as their own rows would (ConductorSessions).
     let launchedWaiting = false;
     let launchedWorking = 0;
+    // Background tasks a launched session's finished turn left running: not
+    // a turn working, so they read as running, never as working.
+    let launchedBackground = 0;
     for (const entry of sessions ?? []) {
       if (entry.launchedBy?.conductor !== conductor.id) continue;
       if (awaiting[awaitingKey(project, entry.id)]) launchedWaiting = true;
-      else if (
-        (live[agentKey(entry)] ?? entry.working) ||
-        // A finished turn that left a background task running is not done.
-        (entry.agent === "claude" && entry.background.running > 0)
-      )
-        launchedWorking += 1;
+      else if (live[agentKey(entry)] ?? entry.working) launchedWorking += 1;
+      else if (entry.agent === "claude")
+        launchedBackground += entry.background.running;
     }
-    // Its background tasks still running; only Claude counts them (FE-42/D1).
+    // Its own background tasks still running, and those of the sessions it
+    // started; only Claude counts them (FE-42/D1).
     const background =
-      session?.agent === "claude" ? session.background.running : 0;
+      (session?.agent === "claude" ? session.background.running : 0) +
+      launchedBackground;
     if (asking || proposing || paused || scope || launchedWaiting)
       out[conductor.id] = {
         state: "needs-you",
@@ -301,7 +303,7 @@ export function useConductorStatuses(
     else if (background > 0)
       out[conductor.id] = {
         state: "running",
-        reason: `${background} background job${background === 1 ? "" : "s"} running`,
+        reason: `${background} background job${background === 1 ? "" : "s"}`,
         conversation,
       };
     else out[conductor.id] = { ...IDLE, conversation };

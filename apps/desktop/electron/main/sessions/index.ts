@@ -1,6 +1,7 @@
 // Reading the CLIs' conversations into Lanework's session store (FE-112): a
 // Pull of a folder in a worker thread, and one conversation on a settled
 // write. The store itself is `../../session-store/`.
+export { healStuckBackground } from "./heal";
 export {
   allCodexRollouts,
   type ClaudeIngestState,

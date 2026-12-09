@@ -432,6 +432,14 @@ function visit(parsed: Parsed, line: Line) {
     }
     return;
   }
+  // NOTE: A CLI that exits right after a task ends writes its notification
+  // only as a queued operation, never as the user or attachment line it
+  // would have become. `notify` is idempotent per task, so the same notice
+  // read again later as a user line counts once.
+  if (line.type === "queue-operation") {
+    if (typeof line.content === "string") notify(parsed, line.content, at);
+    return;
+  }
   if (line.type === "attachment") {
     const prompt = record(line.attachment)?.prompt;
     if (typeof prompt === "string") notify(parsed, prompt, at);

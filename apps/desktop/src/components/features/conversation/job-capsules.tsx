@@ -198,7 +198,7 @@ function Capsule({
   ended = "Completed",
 }: {
   title: string;
-  meta: string;
+  meta: ReactNode;
   /** Beside the count: what the rows add up to, such as their tokens. */
   aside?: ReactNode;
   rows: CapsuleRow[];
@@ -373,9 +373,12 @@ export function JobCapsules({
 
   const going = subagents.filter((entry) => entry.working).length;
   const runningJobs = jobs.filter((task) => task.status === "running").length;
-  const busy = launched.filter(
-    (entry) => entry.activity !== "idle" || entry.background > 0,
-  ).length;
+  // A session whose turn ended but left jobs going is background, not working.
+  const busy = launched.filter((entry) => entry.activity !== "idle").length;
+  const backgroundJobs = launched.reduce(
+    (sum, entry) => sum + (entry.activity === "idle" ? entry.background : 0),
+    0,
+  );
   const launchedTokens = launched.reduce<SessionTokens | null>(
     (sum, entry) => addTokens(sum, factsById[entry.session.id]?.tokens ?? null),
     null,
@@ -386,9 +389,18 @@ export function JobCapsules({
         <Capsule
           title="Sessions"
           meta={
-            busy > 0
-              ? `${busy} of ${launched.length} working`
-              : `${launched.length} session${launched.length === 1 ? "" : "s"}`
+            busy > 0 || backgroundJobs > 0 ? (
+              <>
+                {busy > 0 && `${busy} of ${launched.length} working`}
+                {busy > 0 && backgroundJobs > 0 && (
+                  <span className="mx-1">and</span>
+                )}
+                {backgroundJobs > 0 &&
+                  `${backgroundJobs} background job${backgroundJobs === 1 ? "" : "s"}`}
+              </>
+            ) : (
+              `${launched.length} session${launched.length === 1 ? "" : "s"}`
+            )
           }
           aside={
             launchedTokens && (
