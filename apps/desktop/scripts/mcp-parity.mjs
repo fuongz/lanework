@@ -226,7 +226,7 @@ async function scenario(server) {
       },
     ],
   });
-  const card = created.item.taskId ?? created.item.id;
+  const card = created.card.taskId ?? created.card.id;
   await call("list_reviews", { board_id: boardId });
   const toggled = await call("toggle_item", {
     board_id: boardId,
@@ -242,7 +242,7 @@ async function scenario(server) {
     );
   // Not every decision ticked: lifecycle_status lists the card as waiting.
   const before = await call("lifecycle_status", { board_id: boardId });
-  if (!before.waiting.some((entry) => entry.id === created.item.id))
+  if (!before.waiting.some((entry) => entry.id === created.card.id))
     problem("lifecycle_status: the card is not waiting before review_card");
   const reviewed = await call("review_card", {
     board_id: boardId,
@@ -272,15 +272,15 @@ async function scenario(server) {
   if (got.dispatch === null)
     problem("get_review: no dispatch for a card with streams");
   const during = await call("lifecycle_status", { board_id: boardId });
-  if (!during.inFlight.some((entry) => entry.id === created.item.id))
+  if (!during.inFlight.some((entry) => entry.id === created.card.id))
     problem("lifecycle_status: the card is not in flight after set_status");
   // Into a review lane: no `retro` offline (no move history to read).
   await call("set_status", { board_id: boardId, card, status: "review" });
   const after = await call("lifecycle_status", { board_id: boardId });
-  if (!after.review.some((entry) => entry.id === created.item.id))
+  if (!after.review.some((entry) => entry.id === created.card.id))
     problem("lifecycle_status: the card is not in review after set_status");
   const deleted = await call("delete_review", { board_id: boardId, card });
-  if (deleted.archived !== created.item.id)
+  if (deleted.archived !== created.card.id)
     problem(`delete_review: archived ${deleted.archived}, not the card`);
 
   for (const tool of BOARD_TOOLS)

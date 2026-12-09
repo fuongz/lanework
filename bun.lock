@@ -11,7 +11,7 @@
     },
     "apps/desktop": {
       "name": "@lanework/desktop",
-      "version": "0.21.1",
+      "version": "0.24.0",
       "dependencies": {
         "electron-updater": "^6.8.11",
       },
@@ -28,7 +28,7 @@
         "@fontsource-variable/inter": "^5.3.0",
         "@hugeicons/core-free-icons": "^4.3.0",
         "@hugeicons/react": "^1.1.10",
-        "@lanework/contracts": "0.7.0",
+        "@lanework/contracts": "0.8.0",
         "@lezer/highlight": "^1.2.3",
         "@lydell/node-pty": "1.2.0-beta.15",
         "@parcel/watcher": "2.6.0",
@@ -289,7 +289,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@lanework/contracts": ["@lanework/contracts@0.7.0", "", {}, "sha512-0g36ZqJnbkBx1a2iideczTjNB4TzDfrDrgpTxSZtX+HSHNw4Fj7yrkOhsRW455E/2daUAtH4fNEv7aYelqweLQ=="],
+    "@lanework/contracts": ["@lanework/contracts@0.8.0", "", {}, "sha512-azeJegzLC3iImnxq7nWveUTKb0nA7jER/AZxm3lJOCAkcMFBk1nI0GNv1oEVIWqWM5Wk1Eh/jtTiRw7Qsn5y8w=="],
 
     "@lanework/desktop": ["@lanework/desktop@workspace:apps/desktop"],
 

@@ -36,6 +36,7 @@ import {
   type BoardColumn,
   type BoardToolName,
   type BoardToolOutputs,
+  type CardAck,
   type CardDetail,
   type CardRef,
   type ChecklistItem,
@@ -190,6 +191,23 @@ function ref(card: {
   return { id: card.id, taskId: card.taskId, title: card.title };
 }
 
+function cardAck(card: {
+  id: string;
+  taskId: string | null;
+  title: string;
+  columnKey: string;
+  revision: number;
+  checklistProgress: { done: number; total: number };
+}): CardAck {
+  return {
+    ...ref(card),
+    columnKey: card.columnKey,
+    revision: card.revision,
+    done: card.checklistProgress.done,
+    total: card.checklistProgress.total,
+  };
+}
+
 // ── The tools ───────────────────────────────────────────────────────────────
 
 const RUNS: { [Name in BoardToolName]: Run<Name> } = {
@@ -338,7 +356,7 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
       tags: args.tags as string[] | undefined,
       type: str(args.type) as CardDetail["type"] | undefined,
     });
-    return { item };
+    return { card: cardAck(item) };
   },
   update_review(args, { store }) {
     const board = boardOf(store, args.board_id);
@@ -384,7 +402,7 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
       },
       { project: board.id, ifRevision: current.revision },
     );
-    return { item };
+    return { card: cardAck(item) };
   },
   toggle_item(args, { store }) {
     const board = boardOf(store, args.board_id);
@@ -408,13 +426,7 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
     const open = openDecisions(item.checklist);
     return {
       checklistItem: changed,
-      card: {
-        ...ref(item),
-        columnKey: item.columnKey,
-        revision: item.revision,
-        done: item.checklistProgress.done,
-        total: item.checklistProgress.total,
-      },
+      card: cardAck(item),
       ready: open.length === 0,
       ...(open.length === 0 ? {} : { open }),
     };
@@ -468,7 +480,7 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
       ...(open.length === 0
         ? { next: readyNext(board.config.columns, item.columnKey) }
         : { open }),
-      item,
+      card: cardAck(item),
     };
   },
   set_status(args, { store }) {
@@ -479,7 +491,7 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
     // OFFLINE: no `retro`. The cloud reads send-backs, a person's notes and
     // verify items that failed before passing from the card's history; the
     // store keeps none, and an empty retro is never sent.
-    return { item };
+    return { card: cardAck(item) };
   },
   delete_review(args, { store }) {
     const board = boardOf(store, args.board_id);

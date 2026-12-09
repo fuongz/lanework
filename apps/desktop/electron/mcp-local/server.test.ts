@@ -223,9 +223,9 @@ describe("offline MCP session", () => {
       ],
     });
     assert.equal(created.isError, false, JSON.stringify(created.body));
-    assert.equal(created.body.item.taskId, "FE-01");
+    assert.equal(created.body.card.taskId, "FE-01");
     // New cards start in the start lane, as on the cloud.
-    assert.equal(created.body.item.columnKey, "todo");
+    assert.equal(created.body.card.columnKey, "todo");
 
     const toggled = mcp.call("toggle_item", {
       board_id: boardId,
@@ -251,7 +251,7 @@ describe("offline MCP session", () => {
       card: "FE-01",
       status: "processing",
     });
-    assert.equal(moved.body.item.columnKey, "processing");
+    assert.equal(moved.body.card.columnKey, "processing");
     assert.equal(moved.body.retro, undefined);
 
     const got = mcp.call("get_review", { board_id: boardId, card: "fe-01" });
@@ -275,8 +275,15 @@ describe("offline MCP session", () => {
       card: "FE-01",
       picks: [{ key: "D2", checked: true, note: "B instead" }],
     });
+    assert.equal(second.body.card.taskId, "FE-01");
+    assert.equal(second.body.card.done, 2);
+    assert.equal(second.body.card.total, 3);
+    const refreshed = mcp.call("get_review", {
+      board_id: boardId,
+      card: "FE-01",
+    });
     const byKey = Object.fromEntries(
-      second.body.item.checklist.map((item: { key: string }) => [
+      refreshed.body.item.checklist.map((item: { key: string }) => [
         item.key,
         item,
       ]),
@@ -319,7 +326,7 @@ describe("offline MCP session", () => {
       category: "backend",
       checklist: [{ section: "decisions", text: "Approve" }],
     });
-    assert.equal(waiting.body.item.taskId, "BE-01");
+    assert.equal(waiting.body.card.taskId, "BE-01");
     const life = mcp.call("lifecycle_status", { board_id: boardId });
     assert.deepEqual(
       life.body.inFlight.map((card: { taskId: string }) => card.taskId),
@@ -367,7 +374,7 @@ describe("offline MCP session", () => {
       card: "BE-01",
     });
     assert.equal(archived.isError, false);
-    assert.equal(archived.body.archived, waiting.body.item.id);
+    assert.equal(archived.body.archived, waiting.body.card.id);
     assert.equal(typeof archived.body.seq, "number");
     assert.equal(
       mcp.call("get_review", { board_id: boardId, card: "BE-01" }).isError,
@@ -479,7 +486,7 @@ describe("built server.cjs over stdio", () => {
         tags: ["e2e"],
         checklist: [{ section: "decisions", text: "Go" }],
       });
-      assert.equal(created.item.taskId, "FE-01");
+      assert.equal(created.card.taskId, "FE-01");
       await call("toggle_item", {
         board_id: board.board_id,
         card: "FE-01",
