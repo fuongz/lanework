@@ -11,6 +11,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   Fragment,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -1168,16 +1169,17 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   // FE-227: a conductor's notice (the Assistant's too) from 150k, with
   // PD-12's nudge.
   const costFrom = conductor ? CONTEXT_COST_THRESHOLD : null;
-  const costNote =
+  const freshTokens =
     costFrom !== null && contextTokens !== null && contextTokens >= costFrom
-      ? contextCostNote(
+      ? freshContextEstimate(
+          turns,
+          Boolean(conversation?.truncated) || earlier > 0,
           contextTokens,
-          freshContextEstimate(
-            turns,
-            Boolean(conversation?.truncated) || earlier > 0,
-            contextTokens,
-          ),
         )
+      : null;
+  const costNote =
+    contextTokens !== null && freshTokens !== null
+      ? contextCostNote(contextTokens, freshTokens)
       : null;
   // PD-12: the popover nudges a conductor to hand work off before its
   // process compacts; past FE-178's threshold the cost note follows it.
@@ -1456,6 +1458,50 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   // Docked, the Sessions panel takes its width from the header and the chat
   // rather than covering them (FE-128).
   const dockedPx = project && sessionsPanel.open ? sessionsPanel.width : 0;
+
+  // Notices stacked in the composer's ear above any queued messages.
+  const leadRows: { key: string; node: ReactNode }[] = [];
+  if (untrusted && trustAgent)
+    leadRows.push({
+      key: "trust",
+      node: (
+        <TrustNotice
+          agent={trustAgent}
+          trusting={trusting}
+          onTrust={() => setTrustAsk({ agent: trustAgent, on: true })}
+        />
+      ),
+    });
+  if (outdated && conversation?.agent)
+    leadRows.push({
+      key: "outdated",
+      node: <OutdatedNotice agent={conversation.agent} />,
+    });
+  if (
+    conversation &&
+    turns.length > 0 &&
+    costNote &&
+    contextTokens !== null &&
+    freshTokens !== null &&
+    !readOnly &&
+    !working &&
+    !stream &&
+    waiting.length === 0 &&
+    costNoticeDue(contextTokens, dismissedAt, costFrom ?? undefined)
+  )
+    leadRows.push({
+      key: "cost",
+      node: (
+        <ContextCostNotice
+          tokens={contextTokens}
+          fresh={freshTokens}
+          note={costNote}
+          busy={wrap.busy}
+          onWrap={wrap.start}
+          onDismiss={() => dismissCost(id, contextTokens)}
+        />
+      ),
+    });
 
   return (
     <TooltipProvider delay={200}>
@@ -1749,26 +1795,6 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                                 forking={forking}
                               />
                             )}
-                            {costNote &&
-                              contextTokens !== null &&
-                              !readOnly &&
-                              !working &&
-                              !stream &&
-                              waiting.length === 0 &&
-                              costNoticeDue(
-                                contextTokens,
-                                dismissedAt,
-                                costFrom ?? undefined,
-                              ) && (
-                                <ContextCostNotice
-                                  note={costNote}
-                                  busy={wrap.busy}
-                                  onWrap={wrap.start}
-                                  onDismiss={() =>
-                                    dismissCost(id, contextTokens)
-                                  }
-                                />
-                              )}
                             {waiting.map((entry) => (
                               <UserBubble
                                 key={entry.key}
@@ -1954,28 +1980,20 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                   <div className={asking.length ? "hidden" : "flex flex-col"}>
                     <MessageQueue
                       lead={
-                        (untrusted && trustAgent) || outdated ? (
-                          <>
-                            {untrusted && trustAgent && (
-                              <TrustNotice
-                                agent={trustAgent}
-                                trusting={trusting}
-                                onTrust={() =>
-                                  setTrustAsk({ agent: trustAgent, on: true })
-                                }
-                              />
-                            )}
-                            {outdated && conversation?.agent && (
-                              <div
-                                className={
-                                  untrusted ? "border-border/60 border-t" : ""
-                                }
-                              >
-                                <OutdatedNotice agent={conversation.agent} />
-                              </div>
-                            )}
-                          </>
-                        ) : undefined
+                        leadRows.length > 0
+                          ? leadRows.map((row, index) =>
+                              index === 0 ? (
+                                <Fragment key={row.key}>{row.node}</Fragment>
+                              ) : (
+                                <div
+                                  key={row.key}
+                                  className="border-border/60 border-t"
+                                >
+                                  {row.node}
+                                </div>
+                              ),
+                            )
+                          : undefined
                       }
                       queue={queue}
                       paused={paused}

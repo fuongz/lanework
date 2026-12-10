@@ -78,8 +78,13 @@ const CHAIN_REASON: Record<
   rounds: "It used all its rounds.",
 };
 
+/** An attention item that asks for a call above the prompt (FE-232/D1). */
+type PromptAsk = AttentionItem & {
+  payload: Exclude<AttentionPayload, { kind: "notification" }>;
+};
+
 /** The line under an item's title: what it is about. */
-function detailOf(payload: AttentionPayload): string {
+function detailOf(payload: PromptAsk["payload"]): string {
   switch (payload.kind) {
     case "permission":
       return payload.summary;
@@ -95,8 +100,6 @@ function detailOf(payload: AttentionPayload): string {
       return `${payload.repo} #${payload.number}`;
     case "session_waiting":
       return payload.question ?? "A session waits for your reply.";
-    case "notification":
-      return payload.about;
   }
 }
 
@@ -203,7 +206,10 @@ export function AssistantAttention({
   const items = useMemo(
     () =>
       all?.filter(
-        (item) =>
+        (item): item is PromptAsk =>
+          // FE-232/D1: Inbox notifications stay in Needs you, Inbox and the
+          // island, never as cards above the prompt.
+          item.payload.kind !== "notification" &&
           !(
             except &&
             (item.payload.kind === "permission" ||
@@ -335,7 +341,7 @@ function AttentionList({
   project,
   slug,
 }: {
-  items: AttentionItem[];
+  items: PromptAsk[];
   /** How many more wait beyond `items`; 0 for none. */
   more: number;
   onMore: () => void;
@@ -379,7 +385,7 @@ function AttentionCard({
   slug,
   now,
 }: {
-  item: AttentionItem;
+  item: PromptAsk;
   project: string;
   slug: string;
   now: number;
@@ -568,35 +574,6 @@ function AttentionCard({
         </Button>
       );
       break;
-    case "notification": {
-      const route = payload.route;
-      actions = (
-        <>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void answer("deny")}
-          >
-            Dismiss
-          </Button>
-          {route && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                void answer("approve");
-                void navigate({ to: route });
-              }}
-            >
-              Open
-            </Button>
-          )}
-        </>
-      );
-      break;
-    }
   }
 
   const age = shortAge(new Date(item.createdAt).toISOString(), now);

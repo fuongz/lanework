@@ -331,65 +331,85 @@ function HandoffDialog({
   );
 }
 
+/** Short ear summary for {@link ContextCostNotice} (FE-232/D7). */
+function contextCostShort(tokens: number, fresh: number): string {
+  const ratio = fresh > 0 ? Math.round(tokens / fresh) : 0;
+  return ratio >= 2
+    ? `Context ~${tokenText(tokens)} tokens, a fresh start ~${ratio}× cheaper`
+    : `Context ~${tokenText(tokens)} tokens, a fresh start ~${tokenText(fresh)}`;
+}
+
 /**
- * The context cost notice (FE-178): one quiet line under the last reply of
- * a conductor's long conversation, with Wrap up and start fresh, dismissed
+ * The context cost notice (FE-178, FE-232/D4): one row in the composer's ear
+ * on a conductor's long conversation, with Wrap up and start fresh, dismissed
  * for this conversation until it grows another step.
  */
 export function ContextCostNotice({
+  tokens,
+  fresh,
   note,
   busy,
   onWrap,
   onDismiss,
 }: {
+  tokens: number;
+  fresh: number;
   note: string;
   busy: boolean;
   onWrap: () => void;
   onDismiss: () => void;
 }) {
-  // A tinted alert: its icon, the note, then Wrap up and the close.
+  const short = contextCostShort(tokens, fresh);
   return (
-    <div
-      role="status"
-      className="bg-tone-amber/10 text-foreground/80 flex min-w-0 items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-xs leading-relaxed"
-    >
+    <div role="status" className="flex h-6 min-w-0 items-center gap-2">
       <HugeiconsIcon
         icon={InformationCircleIcon}
-        className="text-tone-amber mt-px size-4 shrink-0"
+        className="text-tone-amber size-3.5 shrink-0"
         strokeWidth={1.8}
         aria-hidden="true"
       />
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <p className="text-pretty">{note}</p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onWrap}
-          className="text-foreground -ms-1 flex h-6 items-center rounded-md px-1 font-medium underline-offset-2 hover:underline disabled:pointer-events-none disabled:opacity-50"
-        >
-          {busy ? "Wrapping up…" : "Wrap up and start fresh"}
-        </button>
-      </div>
       <Tooltip>
         <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={onDismiss}
-              className="text-foreground/60 hover:bg-foreground/[0.06] hover:text-foreground -me-1 grid size-6 shrink-0 place-items-center rounded-md transition-colors"
-            />
-          }
+          render={<span className="text-muted-foreground min-w-0 truncate" />}
         >
-          <HugeiconsIcon
-            icon={Cancel01Icon}
-            className="size-3.5"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
+          {short}
         </TooltipTrigger>
-        <TooltipContent>Dismiss</TooltipContent>
+        <TooltipContent className="text-pretty">{note}</TooltipContent>
       </Tooltip>
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={onWrap}
+          className="text-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/[0.08] px-1.5"
+        >
+          {busy ? "Wrapping up…" : "Wrap up and start fresh"}
+        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Dismiss"
+                onClick={onDismiss}
+                className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.08] -me-0.5"
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={Cancel01Icon}
+              className="size-3"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          </TooltipTrigger>
+          <TooltipContent>Dismiss</TooltipContent>
+        </Tooltip>
+      </div>
     </div>
   );
 }
