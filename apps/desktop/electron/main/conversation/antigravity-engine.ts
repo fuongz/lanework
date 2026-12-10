@@ -194,6 +194,15 @@ const NO_BROWSER = /^No browser is available here/;
 /** Lanework's own MCP servers, for reading agy's tool titles. */
 const OWN_SERVERS = ["lanework", CONTROL_SERVER, KIT_SERVER];
 
+/**
+ * Where agy compacts its context (BE-30): agy's own setting, read at start.
+ * `200K` is PD-12's conductor window, the one a conductor's Claude process
+ * keeps; left unset, agy uses the server's default, which on a 1M window is
+ * so high that a chat reached 612k without compacting once.
+ */
+const COMPACT_OVERRIDE_ENV = "AGY_CLI_AUTO_COMPACT_OVERRIDE";
+const CONDUCTOR_COMPACT_WINDOW = "200K";
+
 /** The words for a sign-in agy refused. */
 const SIGN_IN =
   "Antigravity is not signed in. Sign in under Settings → Agents, then send again.";
@@ -668,6 +677,11 @@ export class AntigravityEngine implements ConversationEngine {
     const asAssistant = asConductor && this.asks !== null;
     const role = controlRoleOf(asConductor, asRoutine, asAssistant);
     if (role) env[CONTROL_ROLE_ENV] = role;
+    // BE-30: an agy conductor, the Assistant's own chat included, compacts at
+    // the same 200k a Claude one does; a session, a worker or a routine keeps
+    // agy's own default (PD-12). The user's own value, even empty, wins.
+    if (asConductor && !Object.hasOwn(env, COMPACT_OVERRIDE_ENV))
+      env[COMPACT_OVERRIDE_ENV] = CONDUCTOR_COMPACT_WINDOW;
     this.controlAllowed = control
       ? acpControlAllowed(
           asConductor,
