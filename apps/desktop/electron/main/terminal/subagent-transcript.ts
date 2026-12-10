@@ -31,10 +31,10 @@ import {
 } from "./agent-sessions";
 import { workflowRunEnded } from "./background-tasks";
 import { opencodeModelName } from "./opencode-details";
-import { opencodeFillContent } from "./opencode-sessions";
 import {
   type OpencodeSchema,
   opencodeDataDirOf,
+  opencodeFillContent,
   opencodePromptText,
   opencodeSessionIn,
   opencodeSubagentTitle,
@@ -781,7 +781,9 @@ function opencodeRows(
       rows: opencodeFillContent(
         db,
         sub,
-        db.prepare(`${select} ORDER BY seq`).all(sub) as unknown as OpencodeRow[],
+        db
+          .prepare(`${select} ORDER BY seq`)
+          .all(sub) as unknown as OpencodeRow[],
       ),
       truncated: false,
     };
