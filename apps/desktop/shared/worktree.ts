@@ -554,6 +554,15 @@ export const LAUNCHABLE =
   /\.(app|command|tool|terminal|workflow|action|scpt|applescript|sh|bash|zsh|fish|py|rb|pl|jar|exe|bat|cmd|ps1|msi|pkg|mpkg|dmg|webloc|inetloc|url|desktop)\/?$/i;
 
 /**
+ * Whether "Open in Default App" may be offered for `path`: a file, not a
+ * folder (a trailing `/`) and not one {@link LAUNCHABLE} names. The Files
+ * tree's menu and a file badge's Cmd/Ctrl-click share it.
+ */
+export function opensByDefault(path: string): boolean {
+  return !path.endsWith("/") && !LAUNCHABLE.test(path);
+}
+
+/**
  * The extensions "Open in Default App" hands to the system (FE-77, D8).
  *
  * An allowlist, not a denylist: a denylist misses whatever it did not think

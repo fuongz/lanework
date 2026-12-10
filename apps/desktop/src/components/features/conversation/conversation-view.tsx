@@ -82,6 +82,7 @@ import {
   type Mentionable,
   type Unqueued,
 } from "#/components/shared/conversation/composer";
+import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
 import {
   type TrustAsk,
@@ -175,7 +176,6 @@ import {
   useWrapUp,
 } from "./conversation-view.wrap";
 import { freshContextEstimate } from "./conversation-view.wrap.utils";
-import { FileOpenerProvider } from "./file-opener";
 import { JobCapsules } from "./job-capsules";
 import { MessageQueue } from "./message-queue";
 import { SelectionActions } from "./selection-actions";

@@ -24,6 +24,7 @@ import {
   modelLabel,
 } from "#/components/shared/agents/facts.utils";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
+import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
 import {
   WINDOW_TITLE,
   WindowTitlebar,
@@ -332,124 +333,131 @@ function SubagentPage({
   }
 
   return (
-    <section
-      aria-label={`Sub-agent — ${title}`}
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+    // Its file badges open and reveal as the chat's do.
+    <FileOpenerProvider
+      slug={slug}
+      project={project}
+      conversation={conversation}
     >
-      {/* In the window's title bar, as the agent's own view is: the bar
-          drags the window and clears its controls. */}
-      <WindowTitlebar>
-        {parent && (
-          <>
-            {/* Back, its conversation's title only in the tooltip, as a
-                worker's (the sub-agent's own name has the bar). */}
-            <button
-              type="button"
-              onClick={openParent}
-              aria-label={`Back to its conversation, “${parent.title}”, in ${label}`}
-              title={`Back to “${parent.title}”`}
-              className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[13px] transition-colors"
-            >
-              <HugeiconsIcon
-                icon={ArrowLeft01Icon}
-                className="size-3.5 shrink-0"
-                strokeWidth={2}
+      <section
+        aria-label={`Sub-agent — ${title}`}
+        className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+      >
+        {/* In the window's title bar, as the agent's own view is: the bar
+            drags the window and clears its controls. */}
+        <WindowTitlebar>
+          {parent && (
+            <>
+              {/* Back, its conversation's title only in the tooltip, as a
+                  worker's (the sub-agent's own name has the bar). */}
+              <button
+                type="button"
+                onClick={openParent}
+                aria-label={`Back to its conversation, “${parent.title}”, in ${label}`}
+                title={`Back to “${parent.title}”`}
+                className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[13px] transition-colors"
+              >
+                <HugeiconsIcon
+                  icon={ArrowLeft01Icon}
+                  className="size-3.5 shrink-0"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                Back
+              </button>
+              <span
                 aria-hidden="true"
+                className="bg-border h-3.5 w-px shrink-0"
               />
-              Back
-            </button>
-            <span
-              aria-hidden="true"
-              className="bg-border h-3.5 w-px shrink-0"
-            />
-          </>
-        )}
-        {working ? (
-          <span role="img" aria-label="Working" className="flex shrink-0">
-            <WorkingMark />
-          </span>
-        ) : (
-          <TerminalKindIcon kind={agent} className="size-[13px] shrink-0" />
-        )}
-        <h1
-          className={`${WINDOW_TITLE} ${working ? "text-shimmer" : ""}`}
-          title={title}
-        >
-          {title}
-        </h1>
-      </WindowTitlebar>
-      {transcript && <Facts facts={facts} data-testid="subagent-meta" />}
+            </>
+          )}
+          {working ? (
+            <span role="img" aria-label="Working" className="flex shrink-0">
+              <WorkingMark />
+            </span>
+          ) : (
+            <TerminalKindIcon kind={agent} className="size-[13px] shrink-0" />
+          )}
+          <h1
+            className={`${WINDOW_TITLE} ${working ? "text-shimmer" : ""}`}
+            title={title}
+          >
+            {title}
+          </h1>
+        </WindowTitlebar>
+        {transcript && <Facts facts={facts} data-testid="subagent-meta" />}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {!transcript ? (
-          error && (
-            <Empty className="py-16">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {!transcript ? (
+            error && (
+              <Empty className="py-16">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+                  </EmptyMedia>
+                  <EmptyTitle>Could not open this sub-agent</EmptyTitle>
+                  <EmptyDescription>{error}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )
+          ) : (
+            // Full width, as the issue page's body is.
+            <div className="flex w-full min-w-0 flex-col gap-6 px-6 py-5">
+              {transcript.truncated && (
+                <Alert>
                   <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
-                </EmptyMedia>
-                <EmptyTitle>Could not open this sub-agent</EmptyTitle>
-                <EmptyDescription>{error}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )
-        ) : (
-          // Full width, as the issue page's body is.
-          <div className="flex w-full min-w-0 flex-col gap-6 px-6 py-5">
-            {transcript.truncated && (
-              <Alert>
-                <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
-                <AlertDescription>
-                  Transcript cut: it is longer than one read takes, so the tool
-                  calls in the middle of it are missing.
-                </AlertDescription>
-              </Alert>
-            )}
-
-            <Fold
-              label="Prompt"
-              open={promptOpen}
-              onToggle={() => setPromptOpen((value) => !value)}
-            >
-              {transcript.prompt ? (
-                <MarkdownBody source={transcript.prompt} />
-              ) : (
-                <Empty className="items-start p-0 text-left">
-                  <EmptyHeader className="items-start">
-                    <EmptyDescription className="text-xs">
-                      {agent === "codex"
-                        ? "Codex keeps the task it gave this thread encrypted."
-                        : "Its prompt is not in its transcript."}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+                  <AlertDescription>
+                    Transcript cut: it is longer than one read takes, so the
+                    tool calls in the middle of it are missing.
+                  </AlertDescription>
+                </Alert>
               )}
-            </Fold>
 
-            <Steps transcript={transcript} />
+              <Fold
+                label="Prompt"
+                open={promptOpen}
+                onToggle={() => setPromptOpen((value) => !value)}
+              >
+                {transcript.prompt ? (
+                  <MarkdownBody source={transcript.prompt} />
+                ) : (
+                  <Empty className="items-start p-0 text-left">
+                    <EmptyHeader className="items-start">
+                      <EmptyDescription className="text-xs">
+                        {agent === "codex"
+                          ? "Codex keeps the task it gave this thread encrypted."
+                          : "Its prompt is not in its transcript."}
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+              </Fold>
 
-            <Fold
-              label="Report"
-              open={reportOpen}
-              onToggle={() => setReportOpen((value) => !value)}
-            >
-              {transcript.report ? (
-                <MarkdownBody source={transcript.report} />
-              ) : (
-                <Empty className="items-start p-0 text-left">
-                  <EmptyHeader className="items-start">
-                    <EmptyDescription className="text-xs">
-                      {working
-                        ? "Still working. Its report shows here once it hands it back."
-                        : "It ended without a report."}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </Fold>
-          </div>
-        )}
-      </div>
-    </section>
+              <Steps transcript={transcript} />
+
+              <Fold
+                label="Report"
+                open={reportOpen}
+                onToggle={() => setReportOpen((value) => !value)}
+              >
+                {transcript.report ? (
+                  <MarkdownBody source={transcript.report} />
+                ) : (
+                  <Empty className="items-start p-0 text-left">
+                    <EmptyHeader className="items-start">
+                      <EmptyDescription className="text-xs">
+                        {working
+                          ? "Still working. Its report shows here once it hands it back."
+                          : "It ended without a report."}
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+              </Fold>
+            </div>
+          )}
+        </div>
+      </section>
+    </FileOpenerProvider>
   );
 }

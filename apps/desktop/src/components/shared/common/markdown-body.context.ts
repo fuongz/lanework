@@ -19,12 +19,16 @@ export const FileOpenerContext = createContext<FileOpener | null>(null);
 export const ImageViewerContext = createContext<FileOpener | null>(null);
 
 /**
- * A file badge's context menu, after "Open in Files": Finder, then its paths,
- * the Files tree's menu without "Open in Default App". The chat alone
+ * A file badge's context menu, after "Open in Files": Finder, the default
+ * app, then its paths, the Files tree's menu without its edits. The chat alone
  * provides one, as with {@link FileOpenerContext}.
+ *
+ * `openDefault` is also the badge's Cmd/Ctrl-click. A target the default app
+ * must not run (a folder, a script: `opensByDefault`) is revealed in Finder.
  */
 export interface FileActions {
   reveal: (path: string) => void;
+  openDefault: (path: string) => void;
   copyPath: (path: string) => void;
   copyRelativePath: (path: string) => void;
 }

@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
+import { opensByDefault } from "#/../shared/worktree";
 import {
   type FileActions,
   FileActionsContext,
@@ -32,8 +33,9 @@ const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
  * - An image drawn in place (a reply's `![alt](path)`, a generated image)
  *   is read through main the same way (`ImageSourceContext`), and kept for
  *   the conversation, so a re-render draws it at once.
- * - A badge's context menu (`FileActionsContext`) reveals the file in Finder
- *   or copies its path, found the same way. One not found in the repository
+ * - A badge's context menu (`FileActionsContext`) reveals the file in Finder,
+ *   opens it in its default app (also the badge's Cmd/Ctrl-click) or copies
+ *   its path, found the same way. One not found in the repository
  *   has no Finder to show; its path is copied as written.
  * - The lightbox stays for what the repository does not hold. An image pasted
  *   into this conversation lives outside the folder, and Files cannot open
@@ -118,12 +120,25 @@ export function FileOpenerProvider({
       void text
         .then((value) => navigator.clipboard.writeText(value))
         .catch((error: unknown) => console.warn(error));
+    const reveal = async (path: string) => {
+      const found = await find(path);
+      if (!found) throw new Error(`${path} is not in this project.`);
+      await window.desktop?.worktree.reveal(slug, found);
+    };
     return {
       reveal: (path) =>
+        void reveal(path).catch((e: unknown) => console.warn(e)),
+      // The Files tree's "Open in Default App", with the same refusals; what
+      // it must not run, or main refuses (an execute bit), shows in Finder.
+      openDefault: (path) =>
         void find(path)
-          .then((found) => {
-            if (!found) throw new Error(`${path} is not in this project.`);
-            return window.desktop?.worktree.reveal(slug, found);
+          .then(async (found) => {
+            const surface = window.desktop?.worktree;
+            if (!found || !surface || !opensByDefault(found))
+              return reveal(path);
+            await surface
+              .openDefault(slug, found)
+              .catch(() => surface.reveal(slug, found));
           })
           .catch((error: unknown) => console.warn(error)),
       copyRelativePath: (path) =>

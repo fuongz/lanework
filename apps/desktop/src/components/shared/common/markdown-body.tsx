@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
+import { opensByDefault } from "#/../shared/worktree";
 import {
   FileActionsContext,
   FileOpenerContext,
@@ -349,7 +350,8 @@ export function FileBadge({
   );
   // In the chat, the badge opens the file in Repository › Files; an image's
   // opens the lightbox instead on Cmd/Ctrl-click, or from its context menu.
-  // Right-click offers the same, then Finder and its paths.
+  // Any other file's Cmd/Ctrl-click opens it in its default app (Finder when
+  // that would run it). Right-click offers the same, then Finder and its paths.
   if (open) {
     const image = view && IMAGE_PATH.test(path) ? view : null;
     const button = (
@@ -358,9 +360,11 @@ export function FileBadge({
         data-file={path}
         data-bubble-ink="chip"
         title={`Open ${path}`}
-        onClick={(event) =>
-          image && (event.metaKey || event.ctrlKey) ? image(path) : open(path)
-        }
+        onClick={(event) => {
+          if (!(event.metaKey || event.ctrlKey)) return open(path);
+          if (image) return image(path);
+          return actions ? actions.openDefault(path) : open(path);
+        }}
         className={`${badgeClass(chat)} hover:bg-foreground/[0.12] focus-visible:ring-ring/40 cursor-pointer items-start gap-[0.3em] text-left transition-colors outline-none focus-visible:ring-2`}
       >
         {body}
@@ -383,6 +387,12 @@ export function FileBadge({
               <ContextMenuSeparator />
               <ContextMenuItem onClick={() => actions.reveal(path)}>
                 Reveal in Finder
+              </ContextMenuItem>
+              <ContextMenuItem
+                disabled={!opensByDefault(path)}
+                onClick={() => actions.openDefault(path)}
+              >
+                Open in Default App
               </ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem onClick={() => actions.copyPath(path)}>

@@ -88,7 +88,7 @@ import {
 import { useTerminal } from "#/stores/terminal";
 import {
   type FileListing,
-  LAUNCHABLE,
+  opensByDefault,
   type WorktreeFile,
   type WorktreeFileStatus,
 } from "../../../../shared/worktree";
@@ -1251,9 +1251,7 @@ function RowMenu({
       <ContextMenuItem
         // Opening an app or a script runs it; main refuses those too. A
         // folder is refused as well (files only): Reveal in Finder opens it.
-        disabled={
-          !surface || !slug || path.endsWith("/") || LAUNCHABLE.test(path)
-        }
+        disabled={!surface || !slug || !opensByDefault(path)}
         onClick={() =>
           slug &&
           surface &&
