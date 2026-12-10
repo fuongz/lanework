@@ -482,6 +482,13 @@ const selected = (option: PermissionOption | null): PermissionOutcome =>
 /** Whether agy's words for a failure name a usage limit or a 429. */
 const THROTTLED = /\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit/i;
 
+/**
+ * agy reports an exhausted account as an ordinary assistant message that
+ * ends the turn cleanly ("⚠ Individual quota reached. ... Resets in
+ * 3h28m26s."), not as an error: read it as one.
+ */
+const QUOTA_NOTICE = /^\s*⚠?\s*Individual quota reached\b/i;
+
 /** One Antigravity conversation's `agy acp`, and the turn it runs. */
 export class AntigravityEngine implements ConversationEngine {
   readonly agent = "antigravity" as const;
@@ -1425,7 +1432,28 @@ export class AntigravityEngine implements ConversationEngine {
     else if (result?.stopReason === "max_tokens")
       this.failure = "The turn ended at the model's output limit.";
     if (this.prompts > 0) return;
-    void this.finish(Boolean(error) || result?.stopReason === "refusal");
+    const notice = !error && !this.stopping ? this.quotaNotice() : null;
+    if (notice) this.failure = notice;
+    void this.finish(
+      Boolean(error) || result?.stopReason === "refusal" || Boolean(notice),
+    );
+  }
+
+  /**
+   * agy's quota notice, when the turn said nothing else: only text, and
+   * that text is the notice (see `QUOTA_NOTICE`).
+   */
+  private quotaNotice(): string | null {
+    const blocks = this.live.flatMap((turn) =>
+      turn.role === "assistant" ? turn.blocks : [],
+    );
+    if (!blocks.length || blocks.some((block) => block.type !== "text"))
+      return null;
+    const text = blocks
+      .map((block) => (block.type === "text" ? block.text : ""))
+      .join("")
+      .trim();
+    return QUOTA_NOTICE.test(text) ? text.slice(0, 300) : null;
   }
 
   /** `turnUsage` as the chat's numbers for one turn. */
