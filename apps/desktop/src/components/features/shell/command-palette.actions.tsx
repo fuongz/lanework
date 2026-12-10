@@ -269,7 +269,7 @@ export function CardActionsView({
           }
         }}
       />
-      <div className="relative">
+      <div className="relative min-w-0">
         <PaletteList
           // A pushed level puts its highlight in place at once.
           key={`${top.kind}:${depth}`}

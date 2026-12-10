@@ -379,7 +379,10 @@ export function CommandPalette() {
         // A frosted page behind it rather than a dark one: the palette is a
         // quick look, not a modal task.
         overlayClassName="bg-background/45 supports-backdrop-filter:backdrop-blur-[3px]"
-        className="top-[14%] max-w-xl translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 shadow-[0_24px_60px_-16px_rgb(0_0_0/0.22)] sm:max-w-xl"
+        // The popup is a grid: its one column must be `minmax(0, 1fr)`, or a
+        // title that cannot wrap widens the track past the popup and the
+        // clipped surface scrolls sideways to the highlighted row.
+        className="top-[14%] max-w-xl translate-y-0 grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0 shadow-[0_24px_60px_-16px_rgb(0_0_0/0.22)] sm:max-w-xl"
       >
         <DialogTitle className="sr-only">Search and commands</DialogTitle>
         {sub && subCard && top ? (
@@ -463,7 +466,7 @@ export function CommandPalette() {
                 </KbdGroup>
               }
             />
-            <div className="relative">
+            <div className="relative min-w-0">
               <PaletteList
                 rows={ordered}
                 groups={GROUPS}
