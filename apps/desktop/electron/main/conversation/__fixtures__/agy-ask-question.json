@@ -1,0 +1,137 @@
+{
+  "_note": "BE-29 W0b. Real ACP frames from a live capture (agy 1.5.27, isolated /tmp profile, Google AI Pro), sanitised: session and tool-call ids are placeholders, no token or account detail. agy sent NO session/request_permission in any case. The ask_question tool_call arrives, the session/prompt turn ends with end_turn while the call is still pending, and the answer is the NEXT session/prompt.",
+  "requestPermission": null,
+  "singleQuestion": {
+    "frames": [
+      {
+        "dir": "out",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "<SESSION>",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Use your ask_question tool to ask me ONE multiple-choice question ..."
+            }
+          ]
+        }
+      },
+      {
+        "dir": "in",
+        "method": "session/update",
+        "params": {
+          "sessionId": "<SESSION>",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_<digits>",
+            "name": "ask_question",
+            "args": {
+              "questions": [
+                {
+                  "is_multi_select": false,
+                  "options": ["(Recommended) Blue", "Green", "Red"],
+                  "question": "What is your favourite colour?"
+                }
+              ]
+            },
+            "status": "in_progress",
+            "kind": "other",
+            "title": "Run ask_question",
+            "rawInput": {
+              "questions": [
+                {
+                  "is_multi_select": false,
+                  "options": ["(Recommended) Blue", "Green", "Red"],
+                  "question": "What is your favourite colour?"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "dir": "in",
+        "method": "session/update",
+        "note": "same toolCallId, sessionUpdate tool_call_update, status \"pending\", same name/args/kind/title/rawInput"
+      },
+      {
+        "dir": "in",
+        "id": "<prompt id>",
+        "result": { "stopReason": "end_turn" },
+        "note": "the turn ENDS here, the call is still pending, no request_permission"
+      },
+      {
+        "dir": "out",
+        "method": "session/prompt",
+        "note": "~15 s later, the answer",
+        "params": {
+          "sessionId": "<SESSION>",
+          "prompt": [{ "type": "text", "text": "1: (Recommended) Blue" }]
+        }
+      },
+      {
+        "dir": "in",
+        "method": "session/update",
+        "note": "tool_call_update status in_progress, then status completed (same toolCallId), within 5 ms of the answer prompt"
+      },
+      {
+        "dir": "in",
+        "id": "<answer prompt id>",
+        "result": { "stopReason": "end_turn" }
+      }
+    ],
+    "agySaidNext": "Got it — Blue."
+  },
+  "multiQuestion": {
+    "toolCall": {
+      "sessionUpdate": "tool_call",
+      "name": "ask_question",
+      "status": "pending",
+      "kind": "other",
+      "title": "Run ask_question",
+      "rawInput": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": ["Blue", "Green", "Red"],
+            "question": "What is your favourite primary colour?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Warm tones (red, orange, yellow)",
+              "Cool tones (blue, green, purple)",
+              "Neutral tones (black, white, grey)"
+            ],
+            "question": "Which colour palettes do you enjoy?"
+          }
+        ]
+      },
+      "note": "args equals rawInput; the first frame had status pending here, in_progress in the single case; stopReason end_turn followed at once"
+    },
+    "answerPrompt": "1: Blue\n2: Warm tones (red, orange, yellow)",
+    "agySaidNext": "Got it—thanks for answering! Your favourite primary colour is **Blue**, and you enjoy **Warm tones (red, orange, yellow)**."
+  },
+  "cancelAfterEndTurn": {
+    "out": {
+      "method": "session/cancel",
+      "params": { "sessionId": "<SESSION>" },
+      "note": "notification, sent after the turn had already ended"
+    },
+    "in": [
+      {
+        "method": "session/update",
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_<digits>",
+          "name": "ask_question",
+          "status": "failed",
+          "title": "Run ask_question",
+          "note": "first a bare frame, then one with args/rawInput"
+        }
+      }
+    ],
+    "agySaidNext": "nothing about the question; a stray line about its shell cwd being reset",
+    "noPromptResponse": "no session/prompt result followed: the turn had ended before"
+  }
+}

@@ -483,6 +483,15 @@ export function useConversation(
               : previous,
           );
           if (event.engine.state !== "running") read();
+          // NOTE: The clear above is wrong for an agy question: it outlives
+          // its turn (the turn ends with `end_turn` while `ask_question` is
+          // still open, BE-29), so ask main what it still waits on. For Claude
+          // and Codex that is [] and the read changes nothing.
+          if (
+            event.engine.state !== "running" &&
+            event.engine.state !== "starting"
+          )
+            readPermissions();
           break;
         case "moved":
           read();

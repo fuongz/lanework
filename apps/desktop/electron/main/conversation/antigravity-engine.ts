@@ -107,7 +107,10 @@ import {
   thoughtOption,
 } from "./antigravity-models";
 import {
+  type AgyAskedQuestion,
   type AgyToolState,
+  agyAnswerText,
+  agyQuestionsOf,
   agySubject,
   agyToolCall,
   askSummary,
@@ -446,6 +449,8 @@ interface Waiting {
   /** A question's answers' options, by their label. */
   labels: Map<string, string> | null;
   question: string | null;
+  /** BE-29: agy's own `ask_question`; answered by the next prompt. */
+  agy?: { call: string; questions: AgyAskedQuestion[] };
 }
 
 /** The option of `kinds`' first kind that agy offered, or null. */
@@ -513,6 +518,8 @@ export class AntigravityEngine implements ConversationEngine {
   /** The turn is being closed: nothing steers into it any more. */
   private ending = false;
   private waiting = new Map<string, Waiting>();
+  /** `ask_question` calls whose card was shown: never shown twice. */
+  private askedCalls = new Set<string>();
   /** agy replays a loaded session as updates: none of it is a new turn. */
   private replaying = false;
   /** The running work's turns, as its updates draw them. */
@@ -817,7 +824,15 @@ export class AntigravityEngine implements ConversationEngine {
   // ── Updates ──
 
   private onUpdate(session: string, update: SessionUpdate): void {
-    if (session !== this.conversation || this.replaying || !this.busy) return;
+    if (session !== this.conversation || this.replaying) return;
+    // BE-29: an `ask_question` that ended (answered elsewhere, or failed by a
+    // cancel) closes its card, running turn or not.
+    if (
+      update.kind === "tool_call_update" &&
+      (update.call.status === "completed" || update.call.status === "failed")
+    )
+      this.closeAgyAsk(update.call.toolCallId);
+    if (!this.busy) return;
     switch (update.kind) {
       case "usage_update":
         // `used` is the context in use, `size` the model's window (ACP).
@@ -854,6 +869,7 @@ export class AntigravityEngine implements ConversationEngine {
           turn.parts.push({ type: "tool", id: call.toolCallId });
         this.tellWrites(call);
         this.draw(turn);
+        this.askAgy(call);
         this.began();
         return;
       }
@@ -1029,6 +1045,55 @@ export class AntigravityEngine implements ConversationEngine {
     return this.ask(key, call, options, false, rulesMay ? subject : null);
   }
 
+  /**
+   * BE-29: agy's `ask_question` call as a card. agy sends no permission
+   * request for it and ends the turn with the call still open, so the card
+   * outlives the turn; its answer is the next prompt (see {@link answer}).
+   */
+  private askAgy(call: AgyToolState): void {
+    const questions = agyQuestionsOf(call);
+    if (
+      !questions ||
+      call.status === "completed" ||
+      call.status === "failed" ||
+      this.askedCalls.has(call.toolCallId)
+    )
+      return;
+    this.askedCalls.add(call.toolCallId);
+    const key = `agy-q-${call.toolCallId}`;
+    const shown = questions.slice(0, 8);
+    const permission: PermissionRequest = {
+      id: key,
+      tool: "AskUserQuestion",
+      summary: shown[0]?.question.slice(0, 300) ?? "Choose an option.",
+      input: "",
+      suggestMode: null,
+      questions: shown.map((asked) => ({
+        question: asked.question.slice(0, 1000),
+        header: "",
+        options: asked.options
+          .slice(0, 12)
+          .map((label) => ({ label: label.slice(0, 200), description: "" })),
+        multiSelect: asked.multiSelect,
+      })),
+    };
+    this.waiting.set(key, {
+      resolve: () => {},
+      options: [],
+      labels: null,
+      question: null,
+      agy: { call: call.toolCallId, questions: shown },
+    });
+    this.permissions.set(key, permission);
+    this.emit({ type: "permission", request: permission });
+  }
+
+  /** Close the card of `call`, when it has one. */
+  private closeAgyAsk(call: string): void {
+    for (const [key, entry] of this.waiting)
+      if (entry.agy?.call === call) this.settle(key);
+  }
+
   /** Show a card for `call`, the project's rules asked first; wait for it. */
   private ask(
     key: string,
@@ -1116,6 +1181,10 @@ export class AntigravityEngine implements ConversationEngine {
   answer(id: string, answer: PermissionAnswer): void {
     const entry = this.waiting.get(id);
     if (!entry) throw new Error("That request was already answered.");
+    if (entry.agy) {
+      this.answerAgy(id, entry.agy, answer);
+      return;
+    }
     let outcome: PermissionOutcome;
     if (answer.behavior !== "allow")
       outcome = selected(
@@ -1139,6 +1208,50 @@ export class AntigravityEngine implements ConversationEngine {
     this.settle(id);
   }
 
+  /**
+   * BE-29: an `ask_question` card answered. The picked (or typed) text goes
+   * as the next prompt through the normal path, so the chat, the turn and
+   * its working state are those of a typed message. Dismissed, or nothing
+   * answered, sends no prompt and never "continue": while no turn runs, the
+   * call is cancelled so a later typed message is not taken as its answer.
+   */
+  private answerAgy(
+    id: string,
+    asked: NonNullable<Waiting["agy"]>,
+    answer: PermissionAnswer,
+  ): void {
+    const text =
+      answer.behavior === "allow"
+        ? agyAnswerText(asked.questions, answer.answers)
+        : null;
+    if (text === null) {
+      this.settle(id);
+      const client = this.client;
+      const session = this.conversation;
+      if (!this.busy && client && session)
+        try {
+          client.cancel(session);
+        } catch {
+          // agy is gone: nothing is left to cancel.
+        }
+      return;
+    }
+    const settings = this.applied;
+    if (!settings) throw new Error("Antigravity is not ready for an answer.");
+    this.settle(id);
+    const out: Outgoing = {
+      id: `agy-a-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      text,
+      attachments: [],
+      content: [{ type: "text", text }],
+      settings,
+    };
+    this.accept(out).catch((error: Error) => {
+      this.error = error.message.slice(0, 300);
+      this.emitState();
+    });
+  }
+
   /** Close the card of a request answered here. */
   private settle(key: string): void {
     if (!this.permissions.has(key) && !this.waiting.has(key)) return;
@@ -1148,12 +1261,15 @@ export class AntigravityEngine implements ConversationEngine {
   }
 
   /** Answer every open ask `cancelled`, as ACP asks before a cancel. */
-  private refuseAll(): void {
+  private refuseAll(keepQuestions = false): void {
     for (const [key, entry] of [...this.waiting]) {
+      // BE-29: agy ends its turn with the question open: it stays.
+      if (keepQuestions && entry.agy) continue;
       entry.resolve({ outcome: "cancelled" });
       this.settle(key);
     }
-    for (const key of [...this.permissions.keys()]) this.settle(key);
+    for (const key of [...this.permissions.keys()])
+      if (!(keepQuestions && this.waiting.get(key)?.agy)) this.settle(key);
   }
 
   // ── Turns ──
@@ -1269,6 +1385,9 @@ export class AntigravityEngine implements ConversationEngine {
       at: new Date().toISOString(),
     };
     this.live.push(user);
+    // BE-29: any prompt answers an open `ask_question`: its card is done.
+    for (const [key, entry] of [...this.waiting])
+      if (entry.agy) this.settle(key);
     // Its answer is a turn of its own.
     this.current = null;
     this.log(user);
@@ -1338,7 +1457,7 @@ export class AntigravityEngine implements ConversationEngine {
     this.ending = true;
     if (this.stopTimer) clearTimeout(this.stopTimer);
     this.stopTimer = null;
-    this.refuseAll();
+    this.refuseAll(!exited && !this.stopping);
     const now = Date.now();
     const assistants = this.live.filter(
       (turn): turn is AssistantTurn => turn.role === "assistant",

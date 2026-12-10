@@ -326,6 +326,62 @@ export function isAgyQuestion(call: ToolCallFields): boolean {
   return call.toolCallId.startsWith("interaction_");
 }
 
+/** One question of agy's `ask_question` tool, as its `rawInput` has it. */
+export interface AgyAskedQuestion {
+  question: string;
+  options: string[];
+  multiSelect: boolean;
+}
+
+/**
+ * The questions of an `ask_question` tool call (BE-29), or null when `call`
+ * is not one. agy sends no permission request for it: the call arrives as a
+ * `tool_call` with `rawInput.questions`, the turn ends, and the answer is the
+ * next prompt. Options are plain labels (no ids), a "(Recommended) " prefix
+ * kept as agy wrote it.
+ */
+export function agyQuestionsOf(
+  call: ToolCallFields,
+): AgyAskedQuestion[] | null {
+  if (!/ask_question/.test(call.title ?? "")) return null;
+  const list = record(call.rawInput).questions;
+  if (!Array.isArray(list) || !list.length) return null;
+  const out: AgyAskedQuestion[] = [];
+  for (const entry of list) {
+    const item = record(entry);
+    const question = str(item.question);
+    if (!question) continue;
+    out.push({
+      question,
+      options: (Array.isArray(item.options) ? item.options : []).flatMap(
+        (option) =>
+          typeof option === "string" && option.trim() ? [option] : [],
+      ),
+      multiSelect: item.is_multi_select === true,
+    });
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * The prompt text that answers `questions`: one `<n>: <answer>` line per
+ * question, a multi-select's picks joined by ", " (as the card gives them).
+ * A question without an answer is left out, its number kept so the others
+ * still line up: agy counts its responses by question, and a "(no answer)"
+ * line could be read as an answer. Null when none was answered.
+ */
+export function agyAnswerText(
+  questions: readonly AgyAskedQuestion[],
+  answers: Record<string, string> | undefined,
+): string | null {
+  const lines: string[] = [];
+  questions.forEach((asked, index) => {
+    const given = (answers?.[asked.question] ?? "").trim();
+    if (given) lines.push(`${index + 1}: ${given}`);
+  });
+  return lines.length ? lines.join("\n") : null;
+}
+
 /** What a call does, in one line, for a permission card. */
 export function askSummary(call: ToolCallFields, folder: string): string {
   const command = commandOf(call);
