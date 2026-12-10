@@ -896,7 +896,17 @@ export const useFiles = create<FilesStore>((set, get) => {
     openFile: (path, pin = false, line) => {
       const slug = get().slug;
       if (!slug) return;
-      set({ revealAt: line ? { path, line } : null });
+      // The tree echoes the new active file back as a plain `openFile(path)`
+      // once its selection follows; that must not drop a line still waiting
+      // for the editor (FE-230).
+      const pending = get().revealAt;
+      set({
+        revealAt: line
+          ? { path, line }
+          : pending?.path === path
+            ? pending
+            : null,
+      });
       const { tabs } = get();
       const existing = tabs.find((tab) => tab.path === path);
       if (existing) {

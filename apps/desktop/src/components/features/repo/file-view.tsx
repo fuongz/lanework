@@ -8,8 +8,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
-import { lazy, type ReactNode, Suspense, useState } from "react";
-import { MarkdownBody } from "#/components/shared/common/markdown-body";
+import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
+import { isOpenableUrl } from "#/../shared/conversation";
+import {
+  type LinkRenderer,
+  MarkdownBody,
+} from "#/components/shared/common/markdown-body";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { DocumentSkeleton } from "#/components/shared/loading/skeletons";
 import { RepoMessage } from "#/components/shared/repo/repo-empty";
@@ -21,7 +25,10 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { fileSize } from "#/lib/file-size";
+import { resolveRepoLink } from "#/lib/repo-link";
+import { desktopSurface } from "#/server/desktop";
 import { isMarkdown, useFiles } from "#/stores/files";
+import { notify } from "#/stores/notify";
 import type {
   WorktreeFile,
   WorktreeFileStatus,
@@ -265,6 +272,109 @@ function ImageBody({
   );
 }
 
+/**
+ * A link in the open Markdown file that names a file in the repository.
+ *
+ * Whether the target exists is asked when it is pressed, not while the page is
+ * drawn: a missing file turns the link muted and says so in a toast.
+ */
+function FileLink({
+  text,
+  path,
+  line,
+}: {
+  text: string;
+  path: string;
+  line?: number;
+}) {
+  const [missing, setMissing] = useState(false);
+
+  const open = async () => {
+    const { slug, folder, views, openFile } = useFiles.getState();
+    if (!slug) return;
+    const known = views[path];
+    if (known && known.kind !== "missing") {
+      openFile(path, true, line);
+      return;
+    }
+    try {
+      const view = await desktopSurface("worktree").view(slug, path, folder);
+      if (view.kind === "missing") {
+        setMissing(true);
+        notify("error", "File not found", { description: path });
+        return;
+      }
+    } catch {
+      // A read that failed is the viewer's to report once the file opens.
+    }
+    openFile(path, true, line);
+  };
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            onClick={() => void open()}
+            className={cn(
+              "cursor-pointer text-left underline underline-offset-2",
+              missing
+                ? "text-muted-foreground decoration-muted-foreground/50 decoration-dotted"
+                : "text-accent-brand decoration-accent-brand/40 hover:decoration-accent-brand",
+            )}
+          />
+        }
+      >
+        {text}
+      </TooltipTrigger>
+      <TooltipContent>
+        {missing ? `${path} was not found` : `Open ${path}`}
+        {line ? `, line ${line}` : ""}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The links of the Markdown file open at `from`. */
+function useFileLinks(from: string): LinkRenderer {
+  return useMemo<LinkRenderer>(
+    () => (span) => {
+      const target = resolveRepoLink(span.href, from);
+      if (target.kind === "web") {
+        if (!isOpenableUrl(target.url)) return span.text;
+        return (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={() =>
+                    void window.desktop?.conversation
+                      .openLink(target.url)
+                      .catch(() => {
+                        // Main refused the address; there is nothing to open.
+                      })
+                  }
+                  className="text-accent-brand decoration-accent-brand/40 hover:decoration-accent-brand cursor-pointer text-left underline underline-offset-2"
+                />
+              }
+            >
+              {span.text}
+            </TooltipTrigger>
+            <TooltipContent>{target.url}</TooltipContent>
+          </Tooltip>
+        );
+      }
+      if (target.kind === "plain") return span.text;
+      return (
+        <FileLink text={span.text} path={target.path} line={target.line} />
+      );
+    },
+    [from],
+  );
+}
+
 export function FileView({
   slug,
   changes,
@@ -286,6 +396,8 @@ export function FileView({
   const bufferText = useFiles((state) =>
     active ? state.buffers[active]?.text : undefined,
   );
+
+  const link = useFileLinks(active ?? "");
 
   if (!active)
     return (
@@ -333,6 +445,7 @@ export function FileView({
         <div className="mx-auto max-w-3xl px-8 py-6">
           <MarkdownBody
             source={bufferText ?? view.text}
+            link={link}
             empty="This file is empty."
           />
         </div>

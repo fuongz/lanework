@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
@@ -668,7 +669,15 @@ function BlockView({ block }: { block: Block }) {
       </p>
     );
   }
-  if (block.kind === "code") return <CodeBlock text={block.text} />;
+  if (block.kind === "code")
+    return block.lang === "mermaid" ? (
+      <MermaidBlock
+        source={block.text}
+        fallback={<CodeBlock text={block.text} />}
+      />
+    ) : (
+      <CodeBlock text={block.text} />
+    );
   if (block.kind === "list") return <ListView list={block} chat={chat} />;
   if (block.kind === "quote")
     return (
@@ -807,6 +816,154 @@ function CodeBlock({ text }: { text: string }) {
           aria-hidden="true"
         />
       </button>
+    </div>
+  );
+}
+
+/** Whether the app is in dark mode: the `.dark` class `use-theme` toggles. */
+function useDark(): boolean {
+  const [dark, setDark] = useState(() =>
+    document.documentElement.classList.contains("dark"),
+  );
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new MutationObserver(() =>
+      setDark(root.classList.contains("dark")),
+    );
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
+  return dark;
+}
+
+let counter = 0;
+/** Mermaid keeps one global config, so a render waits for the one before it. */
+let queue: Promise<unknown> = Promise.resolve();
+
+type Drawn = { svg: SVGElement } | { error: string };
+
+/**
+ * Draw `source` as an SVG. The package is its own chunk, fetched here the
+ * first time a diagram is on screen.
+ */
+function draw(source: string, dark: boolean): Promise<Drawn> {
+  const run = async (): Promise<Drawn> => {
+    const id = `lw-mermaid-${++counter}`;
+    try {
+      const { default: mermaid } = await import("mermaid");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark ? "dark" : "default",
+        suppressErrorRendering: true,
+      });
+      const { svg } = await mermaid.render(id, source);
+      // Parsed, never written as markup: the output is already sanitized by
+      // mermaid's strict level, and a node is adopted rather than injected.
+      const parsed = new DOMParser().parseFromString(svg, "text/html");
+      const node = parsed.querySelector("svg");
+      if (!node) return { error: "The diagram produced no image" };
+      return { svg: document.importNode(node, true) };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // The parser's message runs to a caret diagram; keep its first line
+      // and its last (what it expected), which read as one sentence.
+      const lines = message.trim().split("\n");
+      const first = lines[0] ?? "";
+      const last = lines.length > 1 ? (lines[lines.length - 1] ?? "") : "";
+      return { error: `${first} ${last}`.trim() || "Invalid diagram" };
+    } finally {
+      // A failed render can leave its scratch node in the body.
+      document.getElementById(id)?.remove();
+      document.getElementById(`d${id}`)?.remove();
+    }
+  };
+  const next = queue.then(run, run);
+  queue = next;
+  return next;
+}
+
+/**
+ * A fenced ```mermaid block as a diagram.
+ *
+ * It shows `fallback` (the plain code block) while the package loads, and for
+ * a diagram that does not parse, with the parser's first line under it. The
+ * theme follows the app's, and a switch redraws it.
+ */
+export function MermaidBlock({
+  source,
+  fallback,
+}: {
+  source: string;
+  fallback: ReactNode;
+}) {
+  const dark = useDark();
+  const host = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<"loading" | "ready" | { error: string }>(
+    "loading",
+  );
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void draw(source, dark).then((drawn) => {
+      if (!live) return;
+      if ("error" in drawn) {
+        setState({ error: drawn.error });
+        return;
+      }
+      host.current?.replaceChildren(drawn.svg);
+      setState("ready");
+    });
+    return () => {
+      live = false;
+    };
+  }, [source, dark]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1200);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  if (typeof state === "object")
+    return (
+      <div className="min-w-0 space-y-1.5">
+        {fallback}
+        <p className="text-muted-foreground truncate text-xs">{state.error}</p>
+      </div>
+    );
+
+  return (
+    <div className="group/code relative min-w-0">
+      {state === "loading" && fallback}
+      <div
+        ref={host}
+        hidden={state !== "ready"}
+        className="bg-foreground/[0.04] flex justify-center overflow-x-auto rounded-lg p-3 [&_svg]:h-auto [&_svg]:max-w-full"
+      />
+      {state === "ready" && (
+        <button
+          type="button"
+          aria-label={copied ? "Copied diagram source" : "Copy diagram source"}
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(source)
+              .then(() => setCopied(true))
+              .catch(() => {
+                // A refused clipboard write should not claim it was copied.
+              });
+          }}
+          className="bg-background/90 hover:bg-background text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-md opacity-0 shadow-sm transition-opacity group-hover/code:opacity-100 group-focus-within/code:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
+        >
+          <HugeiconsIcon
+            icon={copied ? Tick02Icon : Copy01Icon}
+            className="size-4"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </button>
+      )}
     </div>
   );
 }

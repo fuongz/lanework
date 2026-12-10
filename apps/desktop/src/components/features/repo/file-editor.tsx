@@ -468,19 +468,26 @@ export function FileEditor({
     [path, text, editKey, revision],
   );
 
-  // A ⌘⇧F result asked for a line (FE-149): scroll there and put the caret
-  // on it, once. A frame later, so CodeView has laid out the text it just got.
+  // A ⌘⇧F result or a Markdown link asked for a line (FE-149, FE-230): scroll
+  // there and put the caret on it, once. CodeView needs a few frames to lay out
+  // the text it just got, so the request waits for the editor, then clears.
   useEffect(() => {
     if (!revealAt || revealAt.path !== path) return;
-    const frame = requestAnimationFrame(() => {
+    let frame = 0;
+    let tries = 0;
+    const attempt = () => {
       const line = revealAt.line;
+      const editor = view.current?.getEditor(path);
+      if (!editor && tries++ < 30) {
+        frame = requestAnimationFrame(attempt);
+        return;
+      }
       view.current?.scrollTo({
         type: "line",
         id: path,
         lineNumber: line,
         align: "center",
       });
-      const editor = view.current?.getEditor(path);
       if (editor) editor.focus({ lineNumber: line, preventScroll: true });
       else
         view.current?.setSelectedLines({
@@ -488,7 +495,8 @@ export function FileEditor({
           range: { start: line, end: line },
         });
       clearReveal();
-    });
+    };
+    frame = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(frame);
   }, [revealAt, path, clearReveal]);
 
