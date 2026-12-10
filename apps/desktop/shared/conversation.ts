@@ -1704,6 +1704,8 @@ export const PREVIEW_HOSTS: ReadonlySet<string> = new Set([
   "github.com",
   "www.github.com",
   "gist.github.com",
+  "x.com",
+  "claude.dev",
 ]);
 
 /**
