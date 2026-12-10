@@ -7,7 +7,7 @@
 // why this exists rather than a library.
 //
 // It covers what these cards contain: headings, paragraphs, lists, fenced
-// code, quotes and tables. Anything it does not know stays literal text, the
+// code, quotes, tables and thematic breaks. Anything it does not know stays literal text, the
 // right failure for a document nobody can re-edit from here.
 
 export type Inline =
@@ -64,7 +64,8 @@ export type Block =
   | ListBlock
   | { kind: "quote"; spans: Inline[] }
   | { kind: "code"; text: string; lang: string | null }
-  | { kind: "table"; header: string[]; rows: string[][] };
+  | { kind: "table"; header: string[]; rows: string[][] }
+  | { kind: "rule" };
 
 /**
  * A list. `start` is the first item's number, so a list written `3.`, `4.`
@@ -89,6 +90,13 @@ const TASK_ITEM = /^\[([ xX])\]\s+(.*)$/;
 
 /** A list item line: indent, marker (`-`, `*`, `+`, `1.`, `1)`), text. */
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+
+/**
+ * A thematic break: up to three spaces of indent, three or more of one of
+ * `-`, `*`, `_` (spaces or tabs between them), nothing else. Checked before
+ * LIST_ITEM, which also matches `- - -` and `* * *`.
+ */
+const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
 /** Columns of leading whitespace, a tab counting as four. */
 const indentOf = (line: string): number => {
@@ -185,6 +193,22 @@ const cells = (row: string): string[] =>
     .split("|")
     .map((cell) => cell.trim());
 
+/**
+ * Whether the lines between two `---` are YAML mappings: empty, a `key:` or
+ * `key: value` at column 0, or an indented continuation of the key above. The
+ * first non-empty line must be a key, and at least one key must exist.
+ */
+function isFrontMatter(body: string[]): boolean {
+  const key = /^[\w.-]+:(?:\s.*)?$/;
+  let keys = 0;
+  for (const line of body) {
+    if (!line.trim()) continue;
+    if (key.test(line)) keys++;
+    else if (!(keys > 0 && /^[ \t]+\S/.test(line))) return false;
+  }
+  return keys > 0;
+}
+
 export function parseMarkdown(
   source: string,
   options: MarkdownOptions = {},
@@ -207,7 +231,24 @@ export function parseMarkdown(
     paragraph = [];
   };
 
-  for (let i = 0; i < lines.length; i++) {
+  // YAML front matter: `---` on line 1, a closing `---` later, and between
+  // them only mapping lines. Shown as a code block. Anything else between two
+  // rules is ordinary Markdown, so a message that merely opens with a rule
+  // stays prose.
+  let start = 0;
+  if (lines[0]?.trimEnd() === "---") {
+    const end = lines.findIndex((l, at) => at > 0 && l.trimEnd() === "---");
+    if (end > 0 && isFrontMatter(lines.slice(1, end))) {
+      blocks.push({
+        kind: "code",
+        text: lines.slice(1, end).join("\n"),
+        lang: "yaml",
+      });
+      start = end + 1;
+    }
+  }
+
+  for (let i = start; i < lines.length; i++) {
     const line = lines[i];
 
     // A fence as CommonMark has it: no backtick after the opening run (so
@@ -250,6 +291,12 @@ export function parseMarkdown(
         rows.push(cells(lines[i++].trim()));
       i--;
       blocks.push({ kind: "table", header, rows });
+      continue;
+    }
+
+    if (THEMATIC_BREAK.test(line)) {
+      flush();
+      blocks.push({ kind: "rule" });
       continue;
     }
 
@@ -311,6 +358,7 @@ function readList(
   let i = from;
   for (; i < lines.length; i++) {
     const line = lines[i];
+    if (THEMATIC_BREAK.test(line)) break;
     const item = LIST_ITEM.exec(line);
     if (item) {
       const indent = indentOf(item[1]);

@@ -678,6 +678,8 @@ function BlockView({ block }: { block: Block }) {
     ) : (
       <CodeBlock text={block.text} />
     );
+  if (block.kind === "rule")
+    return <hr className="border-border my-1 border-t" />;
   if (block.kind === "list") return <ListView list={block} chat={chat} />;
   if (block.kind === "quote")
     return (
