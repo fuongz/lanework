@@ -20,6 +20,7 @@ Start with the row that fits you. Every page is short and links onward.
 - [Lanework Kit](architecture/lanework-kit.md): code search for agents, on `lwk`.
 - [Dictation](architecture/dictation.md): speech to text in the composer.
 - [Handoff](architecture/handoff.md): continuing a chat on another agent, and the context it carries.
+- [Adding an AI provider](architecture/adding-a-provider.md): integrating a new harness end-to-end, using Antigravity (`agy`) as the reference.
 
 ## Standards
 
