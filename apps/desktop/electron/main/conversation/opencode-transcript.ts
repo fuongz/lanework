@@ -467,9 +467,38 @@ export async function readOpenCodeConversation(
       created: unknown;
       data: unknown;
     }[];
-    return { session, total: num(total?.n), rows };
+    // NOTE: OpenCode 2.4 keeps a step's content in `session_part`, leaving
+    // `session_message.data.content` empty. Older databases have no such
+    // table, or no rows in it: the message's own content stays then.
+    let parts: { message: unknown; data: unknown }[] = [];
+    try {
+      parts = db
+        .prepare(
+          `SELECT message_id AS message, data FROM session_part
+            WHERE session_id = ? AND message_id IN (
+              SELECT id FROM session_message
+               WHERE session_id = ? ORDER BY seq DESC LIMIT ?)
+            ORDER BY message_id, ordinal`,
+        )
+        .all(id, id, MESSAGES_MAX) as unknown as typeof parts;
+    } catch {
+      parts = [];
+    }
+    return { session, total: num(total?.n), rows, parts };
   });
   if (!read) throw new Error("That conversation has no transcript.");
+  const stored = new Map<string, Json[]>();
+  for (const row of read.parts) {
+    if (typeof row.message !== "string") continue;
+    try {
+      const part = record(JSON.parse(String(row.data)));
+      const list = stored.get(row.message) ?? [];
+      list.push(part);
+      stored.set(row.message, list);
+    } catch {
+      // A part that is not JSON is skipped.
+    }
+  }
   const messages: OpenCodeMessage[] = [];
   for (const row of read.rows) {
     if (typeof row.id !== "string" || typeof row.type !== "string") continue;
@@ -479,6 +508,9 @@ export async function readOpenCodeConversation(
     } catch {
       continue;
     }
+    const kept = stored.get(row.id);
+    if (kept && !(Array.isArray(data.content) && data.content.length))
+      data.content = kept;
     messages.push({
       id: row.id,
       type: row.type,

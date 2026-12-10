@@ -86,6 +86,78 @@ function schemaOf(db: DatabaseSync): OpencodeSchema | null {
 }
 
 /**
+ * The tool and text parts of every assistant step, one row each: `session_id`,
+ * `time_created`, `value` (the part's JSON).
+ *
+ * NOTE: OpenCode 2.4 keeps a step's parts in `session_part` and leaves
+ * `session_message.data.content` empty; older 2.x keeps them inline. Both are
+ * read, so neither version loses its rows.
+ */
+export function opencodePartsSql(db: DatabaseSync): string {
+  const inline = `SELECT m.session_id AS session_id, m.time_created AS time_created,
+                         c.value AS value
+                    FROM session_message m, json_each(m.data, '$.content') c
+                   WHERE m.type = 'assistant'`;
+  const stored = db
+    .prepare(
+      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'session_part'",
+    )
+    .get();
+  if (!stored) return inline;
+  return `${inline}
+          UNION ALL
+          SELECT p.session_id, p.time_created, p.data FROM session_part p
+           WHERE NOT EXISTS (
+             SELECT 1 FROM session_message x
+              WHERE x.id = p.message_id
+                AND json_array_length(x.data, '$.content') > 0)`;
+}
+
+/**
+ * Give each assistant row of `rows` the parts `session_part` holds for it,
+ * when its own `content` is empty (see {@link opencodePartsSql}).
+ */
+export function opencodeFillContent<
+  T extends { id?: unknown; type: unknown; data: unknown },
+>(db: DatabaseSync, session: string, rows: T[]): T[] {
+  let parts: { message: unknown; data: unknown }[] = [];
+  try {
+    parts = db
+      .prepare(
+        `SELECT message_id AS message, data FROM session_part
+          WHERE session_id = ? ORDER BY message_id, ordinal`,
+      )
+      .all(session) as unknown as typeof parts;
+  } catch {
+    return rows;
+  }
+  if (!parts.length) return rows;
+  const by = new Map<string, unknown[]>();
+  for (const part of parts) {
+    if (typeof part.message !== "string") continue;
+    try {
+      const list = by.get(part.message) ?? [];
+      list.push(JSON.parse(String(part.data)));
+      by.set(part.message, list);
+    } catch {
+      // A part that is not JSON is skipped.
+    }
+  }
+  return rows.map((row) => {
+    if (row.type !== "assistant" || typeof row.id !== "string") return row;
+    const kept = by.get(row.id);
+    if (!kept) return row;
+    try {
+      const data = JSON.parse(String(row.data)) as Record<string, unknown>;
+      if (Array.isArray(data.content) && data.content.length) return row;
+      return { ...row, data: JSON.stringify({ ...data, content: kept }) };
+    } catch {
+      return row;
+    }
+  });
+}
+
+/**
  * Run `read` against `dataDir`'s database, opened read-only.
  *
  * The answer is `fallback`, never thrown, for a database that is missing,

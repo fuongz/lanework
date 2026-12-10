@@ -781,11 +781,30 @@ function opencodeV2Messages(
 ): OpencodeMessage[] {
   const rows = db
     .prepare(
-      `SELECT type, data FROM session_message
+      `SELECT id, type, data FROM session_message
         WHERE session_id = ? AND type IN ('user', 'assistant')
         ORDER BY seq`,
     )
-    .all(sessionId) as { type: unknown; data: unknown }[];
+    .all(sessionId) as { id: unknown; type: unknown; data: unknown }[];
+  // OpenCode 2.4 leaves a step's `content` empty and keeps its parts in
+  // `session_part`.
+  const stored = new Map<string, unknown[]>();
+  try {
+    const parts = db
+      .prepare(
+        `SELECT message_id AS message, data FROM session_part
+          WHERE session_id = ? ORDER BY message_id, ordinal`,
+      )
+      .all(sessionId) as { message: unknown; data: unknown }[];
+    for (const part of parts) {
+      if (typeof part.message !== "string") continue;
+      const list = stored.get(part.message) ?? [];
+      list.push(parseData(part.data));
+      stored.set(part.message, list);
+    }
+  } catch {
+    // No `session_part` (older 2.x): the content stays inline.
+  }
   const messages: OpencodeMessage[] = [];
   for (const row of rows) {
     const data = parseData(row.data);
@@ -799,7 +818,11 @@ function opencodeV2Messages(
       texts: [],
       tools: [],
     };
-    for (const raw of Array.isArray(data.content) ? data.content : []) {
+    const content =
+      Array.isArray(data.content) && data.content.length
+        ? data.content
+        : ((typeof row.id === "string" ? stored.get(row.id) : null) ?? []);
+    for (const raw of content) {
       const block = asObject(raw);
       if (block.type === "text" && typeof block.text === "string")
         message.texts.push(block.text);

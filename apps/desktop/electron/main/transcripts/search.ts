@@ -752,6 +752,16 @@ async function searchOpencode(
             ORDER BY seq LIMIT ${OPENCODE_ROWS}`,
         ),
       });
+    // OpenCode 2.4 keeps a step's text and tools here, not in its message.
+    if (tables.has("session_v2") && tables.has("session_part"))
+      sources.push({
+        table: "session_v2",
+        rows: db.prepare(
+          `SELECT 0 AS seq, data FROM session_part
+            WHERE session_id = ?1 AND ${test}
+            ORDER BY time_created LIMIT ${OPENCODE_ROWS}`,
+        ),
+      });
     if (tables.has("session") && tables.has("part"))
       sources.push({
         table: "session",

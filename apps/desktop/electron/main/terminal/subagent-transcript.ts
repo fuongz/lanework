@@ -31,6 +31,7 @@ import {
 } from "./agent-sessions";
 import { workflowRunEnded } from "./background-tasks";
 import { opencodeModelName } from "./opencode-details";
+import { opencodeFillContent } from "./opencode-sessions";
 import {
   type OpencodeSchema,
   opencodeDataDirOf,
@@ -755,6 +756,7 @@ function opencodeStepSummary(
 
 /** A `session_message` row, as the transcript reads it. */
 interface OpencodeRow {
+  id?: unknown;
   type: unknown;
   data: unknown;
 }
@@ -764,7 +766,7 @@ function opencodeRows(
   db: DatabaseSync,
   sub: string,
 ): { rows: OpencodeRow[]; truncated: boolean } {
-  const select = `SELECT type, data FROM session_message
+  const select = `SELECT id, type, data FROM session_message
                    WHERE session_id = ? AND type IN ('user', 'assistant')`;
   const total = (
     db
@@ -776,9 +778,11 @@ function opencodeRows(
   )?.n;
   if (typeof total !== "number" || total <= OPENCODE_ROWS_MAX)
     return {
-      rows: db
-        .prepare(`${select} ORDER BY seq`)
-        .all(sub) as unknown as OpencodeRow[],
+      rows: opencodeFillContent(
+        db,
+        sub,
+        db.prepare(`${select} ORDER BY seq`).all(sub) as unknown as OpencodeRow[],
+      ),
       truncated: false,
     };
   const head = db
@@ -792,7 +796,10 @@ function opencodeRows(
         OPENCODE_ROWS_MAX - OPENCODE_HEAD_ROWS,
       ) as unknown as OpencodeRow[]
   ).reverse();
-  return { rows: [...head, ...tail], truncated: true };
+  return {
+    rows: opencodeFillContent(db, sub, [...head, ...tail]),
+    truncated: true,
+  };
 }
 
 /** Whether `sub` was spawned, at any depth, by `conversation`. */

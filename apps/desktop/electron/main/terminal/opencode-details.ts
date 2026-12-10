@@ -14,6 +14,7 @@ import {
 import {
   num,
   opencodeChildren,
+  opencodePartsSql,
   opencodeSessionIn,
   withOpencodeDb,
 } from "./opencode-sessions";
@@ -221,16 +222,15 @@ export async function opencodeEdits(
       const rows = db
         .prepare(
           `SELECT m.session_id AS session, m.time_created AS at,
-                  json_extract(c.value, '$.name') AS name,
-                  json_extract(c.value, '$.state.status') AS status,
-                  json_extract(c.value, '$.state.input') AS input,
-                  json_extract(c.value, '$.state.metadata') AS metadata,
-                  json_extract(c.value, '$.state.time.end') AS ended
-             FROM session_message m, json_each(m.data, '$.content') c
+                  json_extract(m.value, '$.name') AS name,
+                  json_extract(m.value, '$.state.status') AS status,
+                  json_extract(m.value, '$.state.input') AS input,
+                  json_extract(m.value, '$.state.metadata') AS metadata,
+                  json_extract(m.value, '$.state.time.end') AS ended
+             FROM (${opencodePartsSql(db)}) m
             WHERE m.session_id IN (${sessions.map(() => "?").join(", ")})
-              AND m.type = 'assistant'
-              AND json_extract(c.value, '$.type') = 'tool'
-              AND json_extract(c.value, '$.name') IN
+              AND json_extract(m.value, '$.type') = 'tool'
+              AND json_extract(m.value, '$.name') IN
                   ('edit', 'write', 'multiedit', 'apply_patch', 'patch')
             ORDER BY m.time_created DESC
             LIMIT ?`,
@@ -406,14 +406,15 @@ export function opencodeShellCalls(
     if (!schema.v2 || !opencodeSessionIn(db, schema, folder, id)) return [];
     const rows = db
       .prepare(
-        `SELECT json_extract(c.value, '$.state.input') AS input,
-                json_extract(c.value, '$.state.output') AS output,
-                json_extract(c.value, '$.state.metadata') AS metadata
-           FROM session_message m, json_each(m.data, '$.content') c
-          WHERE m.session_id = ? AND m.type = 'assistant'
-            AND json_extract(c.value, '$.type') = 'tool'
-            AND json_extract(c.value, '$.name') = 'bash'
-            AND json_extract(c.value, '$.state.status') = 'completed'
+        `SELECT json_extract(m.value, '$.state.input') AS input,
+                json_extract(m.value, '$.state.output') AS output,
+                json_extract(m.value, '$.state.metadata') AS metadata,
+                json_extract(m.value, '$.state.content') AS content
+           FROM (${opencodePartsSql(db)}) m
+          WHERE m.session_id = ?
+            AND json_extract(m.value, '$.type') = 'tool'
+            AND json_extract(m.value, '$.name') IN ('bash', 'shell')
+            AND json_extract(m.value, '$.state.status') = 'completed'
           ORDER BY m.time_created DESC
           LIMIT ?`,
       )
@@ -421,6 +422,7 @@ export function opencodeShellCalls(
       input: unknown;
       output: unknown;
       metadata: unknown;
+      content: unknown;
     }[];
     const out: string[] = [];
     for (const row of rows.reverse()) {
@@ -439,7 +441,7 @@ export function opencodeShellCalls(
             ? row.output
             : typeof meta.output === "string"
               ? meta.output
-              : "";
+              : shownText(row.content);
         if (text) out.push(text);
       } catch {
         // Not JSON we know: skip the call.
@@ -447,4 +449,19 @@ export function opencodeShellCalls(
     }
     return out;
   });
+}
+
+/** The text parts of a 2.4 tool result (`state.content`), joined. */
+function shownText(content: unknown): string {
+  try {
+    const list = JSON.parse(String(content ?? "[]")) as unknown;
+    if (!Array.isArray(list)) return "";
+    return list
+      .map((part: { type?: unknown; text?: unknown }) =>
+        part?.type === "text" && typeof part.text === "string" ? part.text : "",
+      )
+      .join("\n");
+  } catch {
+    return "";
+  }
 }
