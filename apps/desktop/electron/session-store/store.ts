@@ -17,11 +17,8 @@ import {
   isSessionAgent,
   type SessionLauncher,
 } from "../../shared/terminal";
-import {
-  openDatabase,
-  type SqlDatabase,
-  type SqlValue,
-} from "../local-store/driver";
+import { SqlStore } from "../local-store/db";
+import { openDatabase, type SqlDatabase } from "../local-store/driver";
 import { sessionStorePath } from "../main/paths";
 import { migrate } from "./schema";
 import {
@@ -511,25 +508,13 @@ function blankRow(
  * NOTE: Every write of more than one statement runs under `BEGIN IMMEDIATE`,
  * for the reason the local board's do (`local-store/store.ts`).
  */
-export class SessionStore {
-  readonly path: string;
-  #db: SqlDatabase | null;
-  #depth = 0;
-
+export class SessionStore extends SqlStore {
   constructor(db: SqlDatabase, path: string) {
-    this.#db = db;
-    this.path = path;
+    super(db, path);
   }
 
-  get db(): SqlDatabase {
-    if (!this.#db)
-      throw new SessionStoreError("closed", "session store is closed");
-    return this.#db;
-  }
-
-  close(): void {
-    this.#db?.close();
-    this.#db = null;
+  protected closedError(): Error {
+    return new SessionStoreError("closed", "session store is closed");
   }
 
   /**
@@ -537,53 +522,22 @@ export class SessionStore {
    * none does.
    */
   transaction<T>(fn: () => T): T {
-    return this.#write(fn);
-  }
-
-  // ── Plumbing ──────────────────────────────────────────────────────────────
-
-  #get<T>(sql: string, ...params: SqlValue[]): T | undefined {
-    return this.db.prepare(sql).get(...params) as T | undefined;
-  }
-
-  #all<T>(sql: string, ...params: SqlValue[]): T[] {
-    return this.db.prepare(sql).all(...params) as T[];
-  }
-
-  #run(sql: string, ...params: SqlValue[]): number {
-    return Number(this.db.prepare(sql).run(...params).changes);
-  }
-
-  /** Run `fn` as one write; a write inside a write joins the outer one. */
-  #write<T>(fn: () => T): T {
-    if (this.#depth > 0) return fn();
-    this.db.exec("BEGIN IMMEDIATE");
-    this.#depth += 1;
-    try {
-      const result = fn();
-      this.db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    } finally {
-      this.#depth -= 1;
-    }
+    return this.write(fn);
   }
 
   #row(key: string): SessionRow | undefined {
-    return this.#get<SessionRow>(
+    return this.get<SessionRow>(
       "SELECT * FROM agent_session WHERE key = ?",
       key,
     );
   }
 
   #put(row: CliRow): void {
-    this.#run(UPSERT_SQL, ...CLI_COLUMNS.map((column) => row[column]));
+    this.run(UPSERT_SQL, ...CLI_COLUMNS.map((column) => row[column]));
   }
 
   #subagents(key: string): AgentSubagent[] {
-    return this.#all<SubagentRow>(
+    return this.all<SubagentRow>(
       "SELECT * FROM agent_subagent WHERE session_key = ? ORDER BY updated_at DESC, sub_id",
       key,
     ).map(toSubagent);
@@ -603,7 +557,7 @@ export class SessionStore {
    * {@link AgentSession}: `title` is the Lanework name, else the CLI's.
    */
   listRail(project: string, limit = AGENT_SESSION_LIMIT): AgentSession[] {
-    const rows = this.#all<RailRow>(
+    const rows = this.all<RailRow>(
       RAIL_SQL,
       project,
       project,
@@ -611,7 +565,7 @@ export class SessionStore {
     );
     if (!rows.length) return [];
     const subagents = new Map<string, AgentSubagent[]>();
-    for (const row of this.#all<SubagentRow>(
+    for (const row of this.all<SubagentRow>(
       `SELECT * FROM agent_subagent
         WHERE session_key IN (SELECT value FROM json_each(?))
         ORDER BY session_key, updated_at DESC, sub_id`,
@@ -632,7 +586,7 @@ export class SessionStore {
 
   hasSession(key: string): boolean {
     return (
-      this.#get("SELECT 1 AS found FROM agent_session WHERE key = ?", key) !==
+      this.get("SELECT 1 AS found FROM agent_session WHERE key = ?", key) !==
       undefined
     );
   }
@@ -643,7 +597,7 @@ export class SessionStore {
    * (FE-115).
    */
   activityCounts(): { working: number; background: number } {
-    const row = this.#get<{
+    const row = this.get<{
       working: number | null;
       background: number | null;
     }>(
@@ -662,7 +616,7 @@ export class SessionStore {
   stuckBackground(
     before: number,
   ): { key: string; project: string; folder: string; file: string }[] {
-    return this.#all<{
+    return this.all<{
       key: string;
       project: string;
       folder: string;
@@ -688,8 +642,8 @@ export class SessionStore {
    */
   clearBackground(keys: readonly string[]): number {
     if (keys.length === 0) return 0;
-    return this.#write(() =>
-      this.#run(
+    return this.write(() =>
+      this.run(
         `UPDATE agent_session SET bg_running = 0
           WHERE bg_running > 0 AND key IN (SELECT value FROM json_each(?))`,
         JSON.stringify(keys),
@@ -743,7 +697,7 @@ export class SessionStore {
       invalid("a conversation id is required");
     if (!input.project) invalid("a project is required");
     const key = sessionKey(input.agent, input.id);
-    this.#write(() => {
+    this.write(() => {
       const now = this.#now();
       const current = this.#row(key);
       const base =
@@ -764,7 +718,7 @@ export class SessionStore {
    * @returns False when there is no such row.
    */
   saveIngest(key: string, save: IngestSave): boolean {
-    return this.#write(() => {
+    return this.write(() => {
       const current = this.#row(key);
       if (!current) return false;
       const next = withFields(current, save.fields ?? {});
@@ -784,11 +738,11 @@ export class SessionStore {
    * @returns False when there is no such row.
    */
   setSubagents(key: string, list: readonly AgentSubagent[]): boolean {
-    return this.#write(() => {
+    return this.write(() => {
       if (!this.hasSession(key)) return false;
-      this.#run("DELETE FROM agent_subagent WHERE session_key = ?", key);
+      this.run("DELETE FROM agent_subagent WHERE session_key = ?", key);
       for (const sub of list)
-        this.#run(
+        this.run(
           `INSERT INTO agent_subagent (session_key, sub_id, title, type, updated_at, working)
             VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_key, sub_id) DO UPDATE SET
@@ -814,7 +768,7 @@ export class SessionStore {
    * @returns False when there was no such row.
    */
   removeSession(key: string): boolean {
-    return this.#run("DELETE FROM agent_session WHERE key = ?", key) > 0;
+    return this.run("DELETE FROM agent_session WHERE key = ?", key) > 0;
   }
 
   // ── Marks ─────────────────────────────────────────────────────────────────
@@ -829,7 +783,7 @@ export class SessionStore {
    */
   setName(key: string, name: string | null): boolean {
     return (
-      this.#run(
+      this.run(
         "UPDATE agent_session SET name = ? WHERE key = ?",
         name || null,
         key,
@@ -848,7 +802,7 @@ export class SessionStore {
    */
   setPinned(key: string, pinned: boolean, at = Date.now()): boolean {
     return (
-      this.#run(
+      this.run(
         pinned
           ? "UPDATE agent_session SET pinned_at = COALESCE(pinned_at, ?) WHERE key = ?"
           : "UPDATE agent_session SET pinned_at = NULL WHERE key = ?",
@@ -875,26 +829,26 @@ export class SessionStore {
       (!LEAD_REF_PATTERN.test(conductor.id) || !conductor.project)
     )
       invalid("a valid conductor is required");
-    return this.#write(() => {
+    return this.write(() => {
       if (!this.hasSession(key)) return false;
       // A conversation let go keeps who it was the conductor's (FE-210):
       // the conductor's panel still lists it.
       if (conductor)
-        this.#run(
+        this.run(
           "UPDATE agent_session SET former_conductor_id = conductor_id, former_conductor_project = conductor_project, conductor_id = NULL, conductor_project = NULL WHERE conductor_id = ? AND conductor_project = ? AND key <> ?",
           conductor.id,
           conductor.project,
           key,
         );
       if (conductor)
-        this.#run(
+        this.run(
           "UPDATE agent_session SET conductor_id = ?, conductor_project = ?, former_conductor_id = NULL, former_conductor_project = NULL WHERE key = ?",
           conductor.id,
           conductor.project,
           key,
         );
       else
-        this.#run(
+        this.run(
           "UPDATE agent_session SET former_conductor_id = COALESCE(conductor_id, former_conductor_id), former_conductor_project = COALESCE(conductor_project, former_conductor_project), conductor_id = NULL, conductor_project = NULL WHERE key = ?",
           key,
         );
@@ -917,7 +871,7 @@ export class SessionStore {
     )
       invalid("a valid conductor is required");
     return (
-      this.#run(
+      this.run(
         "UPDATE agent_session SET launched_by_conductor = ?, launched_by_project = ?, launched_user_access = ? WHERE key = ?",
         launchedBy?.conductor ?? null,
         launchedBy?.project ?? null,
@@ -936,7 +890,7 @@ export class SessionStore {
    */
   setUserAccess(key: string, userAccess: boolean): boolean {
     return (
-      this.#run(
+      this.run(
         "UPDATE agent_session SET launched_user_access = ? WHERE key = ? AND launched_by_conductor IS NOT NULL",
         userAccess ? 1 : 0,
         key,
@@ -957,8 +911,8 @@ export class SessionStore {
    */
   moveProject(from: string, to: string): number {
     if (!from || !to || from === to) return 0;
-    return this.#write(() => {
-      this.#run(
+    return this.write(() => {
+      this.run(
         `UPDATE agent_session SET conductor_project = ?
           WHERE conductor_project = ?
             AND NOT EXISTS (
@@ -970,17 +924,17 @@ export class SessionStore {
         from,
         to,
       );
-      this.#run(
+      this.run(
         "UPDATE agent_session SET launched_by_project = ? WHERE launched_by_project = ?",
         to,
         from,
       );
-      this.#run(
+      this.run(
         "UPDATE agent_session SET former_conductor_project = ? WHERE former_conductor_project = ?",
         to,
         from,
       );
-      return this.#run(
+      return this.run(
         "UPDATE agent_session SET project = ? WHERE project = ?",
         to,
         from,
@@ -999,7 +953,7 @@ export class SessionStore {
    */
   setArchived(key: string, archived: boolean, at = this.#now()): boolean {
     return (
-      this.#run(
+      this.run(
         archived
           ? "UPDATE agent_session SET archived_at = COALESCE(archived_at, ?), pinned_at = NULL WHERE key = ?"
           : "UPDATE agent_session SET archived_at = NULL WHERE key = ?",
@@ -1012,7 +966,7 @@ export class SessionStore {
 
   /** A project's routines, by name. */
   listRoutines(project: string): Routine[] {
-    return this.#all<RoutineRow>(
+    return this.all<RoutineRow>(
       "SELECT * FROM routine WHERE project = ? ORDER BY name COLLATE NOCASE, id",
       project,
     ).map(toRoutine);
@@ -1020,18 +974,18 @@ export class SessionStore {
 
   /** Every routine, for the scheduler. */
   allRoutines(): Routine[] {
-    return this.#all<RoutineRow>("SELECT * FROM routine").map(toRoutine);
+    return this.all<RoutineRow>("SELECT * FROM routine").map(toRoutine);
   }
 
   getRoutine(id: string): Routine | null {
-    const row = this.#get<RoutineRow>("SELECT * FROM routine WHERE id = ?", id);
+    const row = this.get<RoutineRow>("SELECT * FROM routine WHERE id = ?", id);
     return row ? toRoutine(row) : null;
   }
 
   /** Insert `routine`, or replace the row with its id. */
   saveRoutine(routine: Routine): void {
-    this.#write(() => {
-      this.#run(
+    this.write(() => {
+      this.run(
         `INSERT INTO routine (id, project, name, prompt, agent, settings,
            workspace, schedule, timezone, grace_minutes, timeout_minutes,
            enabled, next_run_at, created_at, updated_at, conductor)
@@ -1068,7 +1022,7 @@ export class SessionStore {
   /** Set only the next slot, leaving `updated_at` alone. */
   setRoutineNextRun(id: string, nextRunAt: string | null): boolean {
     return (
-      this.#run(
+      this.run(
         "UPDATE routine SET next_run_at = ? WHERE id = ?",
         nextRunAt,
         id,
@@ -1078,12 +1032,12 @@ export class SessionStore {
 
   /** Delete it and, by cascade, its runs. */
   removeRoutine(id: string): boolean {
-    return this.#run("DELETE FROM routine WHERE id = ?", id) > 0;
+    return this.run("DELETE FROM routine WHERE id = ?", id) > 0;
   }
 
   /** Its runs, newest first. */
   listRoutineRuns(routineId: string, limit = ROUTINE_RUNS_KEPT) {
-    return this.#all<RoutineRunRow>(
+    return this.all<RoutineRunRow>(
       "SELECT * FROM routine_run WHERE routine_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
       routineId,
       Math.max(1, Math.min(limit, ROUTINE_RUNS_KEPT)),
@@ -1091,7 +1045,7 @@ export class SessionStore {
   }
 
   getRoutineRun(id: string): RoutineRun | null {
-    const row = this.#get<RoutineRunRow>(
+    const row = this.get<RoutineRunRow>(
       "SELECT * FROM routine_run WHERE id = ?",
       id,
     );
@@ -1100,7 +1054,7 @@ export class SessionStore {
 
   /** Every `queued` or `running` run, oldest first. */
   activeRoutineRuns(): RoutineRun[] {
-    return this.#all<RoutineRunRow>(
+    return this.all<RoutineRunRow>(
       "SELECT * FROM routine_run WHERE status IN ('queued', 'running') ORDER BY created_at, id",
     ).map(toRoutineRun);
   }
@@ -1110,8 +1064,8 @@ export class SessionStore {
    * {@link ROUTINE_RUNS_KEPT}, oldest first, never an active one.
    */
   addRoutineRun(run: RoutineRun, createdAt = this.#now()): void {
-    this.#write(() => {
-      this.#run(
+    this.write(() => {
+      this.run(
         `INSERT INTO routine_run (id, routine_id, trigger, scheduled_for,
            started_at, ended_at, status, agent, conversation, worktree, error,
            note, input_tokens, output_tokens, cached_tokens, cost_usd,
@@ -1135,7 +1089,7 @@ export class SessionStore {
         run.costUSD,
         createdAt,
       );
-      this.#run(
+      this.run(
         `DELETE FROM routine_run WHERE routine_id = ?
            AND status NOT IN ('queued', 'running')
            AND id NOT IN (
@@ -1157,7 +1111,7 @@ export class SessionStore {
   updateRoutineRun(id: string, patch: RoutineRunPatch) {
     const sets = runPatchSets(patch);
     if (sets.length > 0)
-      this.#run(
+      this.run(
         `UPDATE routine_run SET ${sets
           .map(([column]) => `${column} = ?`)
           .join(", ")} WHERE id = ?`,
@@ -1183,7 +1137,7 @@ export class SessionStore {
    *   with a valid id, or a mark with nothing usable in it, is skipped.
    */
   importLegacyMarks(marks: LegacyMarks): number {
-    return this.#write(() => {
+    return this.write(() => {
       const now = this.#now();
       let count = 0;
       for (const [key, mark] of Object.entries(marks)) {
@@ -1205,14 +1159,14 @@ export class SessionStore {
         if (name === null && pinnedAt === null && conductor === null) continue;
         if (!this.hasSession(key))
           this.#put(blankRow(parsed.agent, parsed.id, "pulled", now));
-        this.#run(
+        this.run(
           "UPDATE agent_session SET name = COALESCE(name, ?), pinned_at = COALESCE(pinned_at, ?) WHERE key = ?",
           name,
           pinnedAt,
           key,
         );
         if (conductor)
-          this.#run(
+          this.run(
             `UPDATE agent_session SET conductor_id = ?, conductor_project = ?
               WHERE key = ? AND conductor_id IS NULL
                 AND NOT EXISTS (

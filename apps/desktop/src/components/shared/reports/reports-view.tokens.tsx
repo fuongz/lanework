@@ -1,6 +1,5 @@
 import { Fragment, useState } from "react";
 import type { ReportDay, TokenDayRow } from "#/../shared/reports";
-import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import { cn } from "#/lib/utils";
 import {
@@ -12,11 +11,13 @@ import {
   StatRow,
   StatTile,
 } from "./reports-view.charts";
-import { APPROXIMATE_HINT, UNKNOWN_MODEL_HINT } from "./reports-view.cost";
+import { APPROXIMATE_HINT } from "./reports-view.cost";
 import {
+  AgentRowHead,
   ExportCsvButton,
   HintLabel,
   Meter,
+  ModelRowHead,
   ReportSection,
   SectionEmpty,
   TD,
@@ -296,33 +297,12 @@ export function TokensSection({
                 byModel.map(({ agent, sums, models }) => (
                   <Fragment key={agent}>
                     <tr>
-                      <th scope="rowgroup" className={cn(TD, "font-medium")}>
-                        <span className="flex items-center gap-2">
-                          <AgentMark
-                            kind={agent}
-                            className="size-3.5 shrink-0"
-                          />
-                          {AGENT_NAMES[agent]}
-                        </span>
-                      </th>
+                      <AgentRowHead agent={agent} />
                       <SumCells sums={sums} strong />
                     </tr>
                     {models.map(({ model, sums: modelSums }) => (
                       <tr key={model ?? ""}>
-                        <th
-                          scope="row"
-                          className={cn(
-                            TD,
-                            "pl-10! font-normal",
-                            model === null && "text-muted-foreground italic",
-                          )}
-                        >
-                          {model ?? (
-                            <HintLabel hint={UNKNOWN_MODEL_HINT}>
-                              {UNKNOWN_MODEL}
-                            </HintLabel>
-                          )}
-                        </th>
+                        <ModelRowHead model={model} />
                         <SumCells sums={modelSums} />
                       </tr>
                     ))}

@@ -53,8 +53,8 @@ import {
 } from "../transcripts/activity";
 import {
   CHUNK,
-  CLAUDE_SUBAGENT_FILE,
   claudeProjectDir,
+  claudeSubagentFiles,
   eachLine,
   type Line,
   lines,
@@ -65,8 +65,10 @@ import {
 
 /** The shape every ingest state is at; bump it when one changes. */
 const STATE_VERSION = 1;
-/** A conversation's newest sub-agents kept, at most (FE-33/D4). */
-export const SUBAGENT_LIMIT = 20;
+
+/** How many of a conversation's newest sub-agents are read, at most (FE-33/D4). */
+export { SUBAGENT_LIMIT } from "../transcripts/jsonl";
+
 /** How much of a rollout's first line one step of {@link codexMetaOf} reads. */
 const META_STEP = 16 * 1024;
 /** The longest OpenCode title, its first prompt included (FE-103). */
@@ -447,20 +449,7 @@ async function claudeSubagents(
   now: number,
 ): Promise<AgentSubagent[]> {
   const folder = join(dir, id, "subagents");
-  const names = await readdir(folder).catch(() => [] as string[]);
-  const files = await Promise.all(
-    names.map(async (name) => {
-      const sub = CLAUDE_SUBAGENT_FILE.exec(name)?.[1];
-      if (!sub) return null;
-      const file = join(folder, name);
-      const info = await stat(file).catch(() => null);
-      return info?.isFile() ? { sub, file, info } : null;
-    }),
-  );
-  const newest = files
-    .filter((entry) => entry !== null)
-    .sort((a, b) => b.info.mtimeMs - a.info.mtimeMs)
-    .slice(0, SUBAGENT_LIMIT);
+  const newest = await claudeSubagentFiles(dir, id);
   return Promise.all(
     newest.map(async ({ sub, file, info }) => {
       const look = await subagentLook(

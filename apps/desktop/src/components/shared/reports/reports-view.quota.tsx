@@ -25,6 +25,7 @@ import { QuotaOutlook } from "./reports-view.forecast";
 import {
   ExportCsvButton,
   Meter,
+  moveDayStrip,
   ReportSection,
   SectionEmpty,
   TD,
@@ -195,23 +196,8 @@ function DayStrip({
 }) {
   const [active, setActive] = useState(days.length - 1);
   const current = Math.min(active, days.length - 1);
-  const move = (event: KeyboardEvent<HTMLSpanElement>, index: number) => {
-    const next =
-      event.key === "ArrowLeft"
-        ? index - 1
-        : event.key === "ArrowRight"
-          ? index + 1
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? days.length - 1
-              : null;
-    if (next === null || next < 0 || next >= days.length) return;
-    event.preventDefault();
-    setActive(next);
-    const strip = event.currentTarget.parentElement;
-    (strip?.children[next] as HTMLElement | undefined)?.focus();
-  };
+  const move = (event: KeyboardEvent<HTMLSpanElement>, index: number) =>
+    moveDayStrip(event, index, days, setActive);
   return (
     <span className="flex items-end gap-[2px]">
       {days.map((day, index) => (

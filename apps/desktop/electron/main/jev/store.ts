@@ -1,12 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-  chmod,
-  mkdir,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { app, safeStorage } from "electron";
 import {
@@ -17,6 +9,7 @@ import {
   jevKeyOrigin,
   parseJevConfig,
 } from "../../../shared/orchestration";
+import { writeAtomic } from "../write-atomic";
 
 // Jev's state on disk, under the app's userData:
 //
@@ -55,15 +48,6 @@ function dir(): string {
 
 const file = (name: string) => join(dir(), name);
 
-/** Write `text` whole or not at all: a crash mid-write leaves the old file. */
-async function writeAtomic(path: string, text: string | Buffer): Promise<void> {
-  await mkdir(dir(), { recursive: true, mode: 0o700 });
-  const temp = `${path}.${randomUUID()}.tmp`;
-  await writeFile(temp, text, { mode: 0o600 });
-  await chmod(temp, 0o600).catch(() => {});
-  await rename(temp, path);
-}
-
 /** The kept config; the defaults when none is kept or it no longer parses. */
 export async function readConfig(): Promise<JevConfig> {
   const raw = await readFile(file("config.json"), "utf8").catch(() => null);
@@ -79,6 +63,7 @@ export async function writeConfig(config: JevConfig): Promise<void> {
   await writeAtomic(
     file("config.json"),
     `${JSON.stringify(config, null, 2)}\n`,
+    0o700,
   );
 }
 
@@ -186,6 +171,7 @@ export async function writeKey(
   await writeAtomic(
     file("key.bin"),
     safeStorage.encryptString(JSON.stringify({ ...binding, key })),
+    0o700,
   );
 }
 
@@ -226,7 +212,7 @@ function mutateLog(
     const entries = change(await loadLog());
     if (!entries) return;
     log = entries.slice(-LOG_MAX);
-    await writeAtomic(file("log.json"), JSON.stringify(log));
+    await writeAtomic(file("log.json"), JSON.stringify(log), 0o700);
   });
   // A failed write must not wedge every later one.
   queue = next.catch(() => {});

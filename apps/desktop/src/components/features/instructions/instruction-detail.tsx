@@ -6,9 +6,13 @@ import {
   Layers01Icon,
   Target02Icon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import {
+  type DetailFact,
+  DetailFacts,
+} from "#/components/shared/common/detail-facts";
 import {
   type LinkRenderer,
   MarkdownBody,
@@ -27,48 +31,9 @@ import {
 } from "#/lib/instructions";
 import { shortPath } from "#/lib/memory";
 import { relativeTime } from "#/lib/relative-time";
-import { cn } from "#/lib/utils";
 import { useInstructions } from "#/stores/instructions";
 
 const ROUTE = "/settings/instructions/$id" as const;
-
-interface Fact {
-  key: string;
-  label: string;
-  icon: IconSvgElement;
-  text: string;
-  title?: string;
-  mono?: boolean;
-}
-
-/** The header's second row, laid out like Memory's. */
-function Facts({ facts }: { facts: Fact[] }) {
-  return (
-    <dl
-      data-testid="instruction-meta"
-      className="border-sidebar-border text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-6 py-2 text-xs"
-    >
-      {facts.map((fact) => (
-        <div
-          key={fact.key}
-          title={fact.title ?? fact.label}
-          className="flex min-w-0 items-center gap-1.5"
-        >
-          <dt className="sr-only">{fact.label}</dt>
-          <HugeiconsIcon
-            icon={fact.icon}
-            className="size-3.5 shrink-0"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          <dd className={cn("truncate", fact.mono && "font-mono")}>
-            {fact.text}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 /**
  * One instruction file, read-only.
@@ -134,7 +99,7 @@ export function InstructionDetail() {
     ...new Set(seen.map(({ node }) => node.note).filter(Boolean)),
   ] as string[];
   const now = Date.now();
-  const facts: Fact[] = [
+  const facts: DetailFact[] = [
     ...(readBy.length
       ? [
           {
@@ -247,7 +212,7 @@ export function InstructionDetail() {
           />
         </Button>
       </header>
-      <Facts facts={facts} />
+      <DetailFacts testId="instruction-meta" facts={facts} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex w-full min-w-0 flex-col gap-4 px-6 py-5">
           {revealError && (

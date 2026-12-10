@@ -1,19 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
-import {
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  rmdir,
-  writeFile,
-} from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { BoardView } from "../../../shared/projects";
 import { resolveApi } from "../auth/client";
 import type { MachineRecord } from "../auth/store";
 import { inPool } from "../in-pool";
 import { projectsDir } from "../paths";
+import { writeAtomic as sharedWriteAtomic } from "../write-atomic";
 
 /**
  * The file key for one Lanework account on one API origin.
@@ -225,19 +218,15 @@ export async function readActive(
 }
 
 /** Write a file with no torn reads, and never leave the temporary behind. */
+/** The store's atomic write, in the folder's private modes and the projects' failure words. */
 export async function writeAtomic(
   file: string,
   contents: string,
 ): Promise<void> {
-  const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    await mkdir(join(file, ".."), { recursive: true, mode: 0o700 });
-    await writeFile(temporary, contents, { mode: 0o600 });
-    await rename(temporary, file);
+    await sharedWriteAtomic(file, contents, 0o700);
   } catch {
     throw new Error("Could not save that on this machine. Try again.");
-  } finally {
-    await rm(temporary, { force: true }).catch(() => {});
   }
 }
 

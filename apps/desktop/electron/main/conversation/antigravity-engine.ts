@@ -137,7 +137,7 @@ import {
   kitMcpFor,
 } from "./mcp-args";
 import type { ContentBlock } from "./outgoing";
-import { Held, type Outgoing, sameSettings } from "./queue";
+import { Held, HeldQueue, type Outgoing, sameSettings } from "./queue";
 import { cut, inputText } from "./transcript";
 import type { TurnFailure, TurnOutcome } from "./usage-limits";
 
@@ -529,8 +529,8 @@ export class AntigravityEngine implements ConversationEngine {
   private options: ConfigOption[] = [];
   /** The settings the running turn was started with. */
   private applied: ComposerSettings | null = null;
-  /** Whether `drain` is running: one at a time, so the order holds. */
-  private pumping = false;
+  /** The held-queue pump (FE-67), shared with the other engines. */
+  private queue = new HeldQueue(this);
   /** The turn is being closed: nothing steers into it any more. */
   private ending = false;
   private waiting = new Map<string, Waiting>();
@@ -1297,76 +1297,40 @@ export class AntigravityEngine implements ConversationEngine {
 
   /** Send `out` (into the running turn, or as a turn), or hold it. */
   async accept(out: Outgoing): Promise<void> {
-    if (!this.busy && !this.held.length) {
-      await this.deliver(out);
-      return;
-    }
-    // A new message picks a paused queue back up (FE-67/D5).
-    this.held.paused = false;
-    this.held.items.push(out);
-    // Pump before emitting: one that steers at once is never drawn as queued.
-    this.pump();
-    this.emitState();
+    await this.queue.accept(out);
   }
 
   /** Let a paused queue go on. */
   resume(): void {
-    this.held.paused = false;
-    for (const item of this.held.items) item.error = null;
-    this.emitState();
-    this.pump();
+    this.queue.resume();
   }
 
-  /** Start {@link AntigravityEngine.drain} unless it is already running. */
+  /** Start the held queue's drain unless it is already running. */
   pump(): void {
-    if (this.pumping) return;
-    this.pumping = true;
-    void this.drain().finally(() => {
-      this.pumping = false;
-    });
+    this.queue.pump();
   }
 
   /**
-   * Send what is held, in order, for as long as agy can take it.
-   *
-   * Idle, the head starts a turn. Busy, it steers the running turn with a
-   * prompt of its own, once that turn has begun and with the same
-   * settings; otherwise it waits.
+   * The client a steer may go through: one whose turn has begun, is not
+   * starting, stopping or closing, and runs on the head's own settings
+   * (FE-67).
    */
-  private async drain(): Promise<void> {
-    while (!this.held.paused && this.held.length) {
-      const head = this.held.items[0] as Outgoing;
-      if (!this.busy) {
-        this.held.items.shift();
-        try {
-          await this.deliver(head);
-        } catch (error) {
-          this.held.restore([head], (error as Error).message);
-          this.emitState();
-          return;
-        }
-        continue;
-      }
-      if (
-        !this.client ||
-        !this.conversation ||
-        this.starting ||
-        this.stopping ||
-        this.ending ||
-        !sameSettings(this.applied, head.settings)
-      )
-        return;
-      this.held.items.shift();
-      try {
-        this.send(head);
-        head.error = null;
-        this.emitState();
-      } catch (error) {
-        this.held.restore([head], (error as Error).message);
-        this.emitState();
-        return;
-      }
-    }
+  steerTarget(out: Outgoing): AcpClient | undefined {
+    if (
+      !this.client ||
+      !this.conversation ||
+      this.starting ||
+      this.stopping ||
+      this.ending ||
+      !sameSettings(this.applied, out.settings)
+    )
+      return undefined;
+    return this.client;
+  }
+
+  /** Write `out` into the running turn as a prompt of its own. */
+  steer(out: Outgoing, _client: AcpClient): void {
+    this.send(out);
   }
 
   /** Append `turn` to the log, after every earlier write. */

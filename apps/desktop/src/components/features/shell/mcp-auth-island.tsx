@@ -11,15 +11,10 @@ import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import {
-  announceIsland,
-  ISLAND_PRIORITY,
   type IslandHistory,
   type IslandTone,
   markIslandRead,
-  setIslandOpen,
-  useIslandContent,
-  useIslandFoldOutside,
-  useIslandShowing,
+  useStatusIsland,
 } from "#/stores/island";
 import {
   cloudAgents,
@@ -121,7 +116,7 @@ function Spinner({ className }: { className?: string }) {
   );
 }
 
-const MCP_AUTH_ISLAND_ID = "mcpAuth";
+const MCP_AUTH_ISLAND_ID = "mcpAuth" as const;
 
 const TONE: Record<Shown, IslandTone> = {
   login: "loading",
@@ -150,46 +145,22 @@ const TONE: Record<Shown, IslandTone> = {
 export function McpAuthIsland() {
   const rows = useMcpAuthRows();
   const top = lead(rows);
-  const showing = useIslandShowing(MCP_AUTH_ISLAND_ID);
-  useIslandFoldOutside(MCP_AUTH_ISLAND_ID, { escapeAnywhere: true });
-
-  // Gone means folded: the next time it shows, it starts as a pill.
-  useEffect(() => {
-    if (!showing) setIslandOpen(MCP_AUTH_ISLAND_ID, false);
-  }, [showing]);
-
-  const said = showing ? announce(top) : "";
-  useEffect(() => {
-    if (said) announceIsland(said);
-  }, [said]);
-
-  useIslandContent(
-    top
-      ? {
-          id: MCP_AUTH_ISLAND_ID,
-          priority: ISLAND_PRIORITY.mcpAuth,
-          tone: TONE[top.shown],
-          label: "Lanework MCP sign-in",
-          // Another agent, or another answer, is a new thing to say.
-          swapKey: `${top.agent}:${top.shown}`,
-          history: mcpAuthHistory(top),
-          attributes: {
-            "data-testid": "mcp-auth-island",
-            "data-state": top.shown,
-          },
-          pill: (context) => (
-            <Pill
-              row={top}
-              more={rows.length - 1}
-              onOpen={() => context.setOpen(true, true)}
-            />
-          ),
-          panel: (context) => (
-            <Panel rows={rows} onClose={() => context.setOpen(false)} />
-          ),
-        }
-      : null,
-  );
+  useStatusIsland({
+    id: MCP_AUTH_ISLAND_ID,
+    label: "Lanework MCP sign-in",
+    testId: "mcp-auth-island",
+    top: top ?? null,
+    count: rows.length,
+    tone: (shown) => TONE[shown],
+    announced: (row) => announce(row),
+    history: mcpAuthHistory,
+    pill: (row, more, context) => (
+      <Pill row={row} more={more} onOpen={() => context.setOpen(true, true)} />
+    ),
+    panel: (_row, context) => (
+      <Panel rows={rows} onClose={() => context.setOpen(false)} />
+    ),
+  });
   return null;
 }
 

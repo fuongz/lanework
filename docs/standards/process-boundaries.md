@@ -46,7 +46,8 @@ from the asar (`electron-builder.yml` `asarUnpack`).
   `git`; `projects/client.ts` never builds a `/v1` path by hand. Gate:
   `scripts/audit-electron.mjs`, which reads the build's metafile.
 - **Electron-free folders**: `electron/hook/`, `electron/mcp-local/`,
-  `electron/local-store/`, `electron/statusline/`, `electron/control/` and
+  `electron/mcp-shared/`, `electron/local-store/`, `electron/statusline/`,
+  `electron/control/` and
   `shared/` never import `electron`. In `electron/main/auth/`, only `store.ts`
   and `index.ts` do. Gate: `audit-electron.mjs` for the folders; the auth rule
   is not gated.

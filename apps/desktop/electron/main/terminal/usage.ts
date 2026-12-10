@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -165,6 +166,36 @@ function codexServerSeam(): { limits?: string; outcome?: string } | null {
 async function codexServerCli() {
   const cli = await codexCli();
   return { file: cli.file, env: { ...cli.env, CODEX_HOME: codexDirs().home } };
+}
+
+/**
+ * Run `codex <args>` against the Codex home the rail lists: the rail's
+ * Archive and the routines runner both delete and roll sessions this way.
+ *
+ * NOTE: `execFile`, no shell: callers pass a subcommand and an id they have
+ * already checked (e.g. {@link isAgentSessionId}).
+ *
+ * @throws the last line Codex printed, when it fails.
+ */
+export async function runCodex(args: string[]): Promise<void> {
+  const cli = await codexCli();
+  await new Promise<void>((resolve, reject) => {
+    execFile(
+      cli.file,
+      args,
+      {
+        cwd: homedir(),
+        // The default home: every instance links its `sessions/` (FE-197).
+        env: { ...cli.env, CODEX_HOME: codexDirs().home },
+        timeout: 30_000,
+      },
+      (error, stdout, stderr) => {
+        if (!error) return resolve();
+        const said = `${stderr}\n${stdout}`.trim().split("\n").pop()?.trim();
+        reject(new Error(said || `codex ${args[0]} failed.`));
+      },
+    );
+  });
 }
 
 /**

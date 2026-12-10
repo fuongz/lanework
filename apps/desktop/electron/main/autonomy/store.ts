@@ -13,9 +13,7 @@
 //
 // NOTE: Electron-free, so it can be driven under plain Node.
 
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile, rm } from "node:fs/promises";
 import {
   type AssistantPolicy,
   parseAssistantPolicy,
@@ -27,6 +25,7 @@ import {
   checkAutonomySettings,
 } from "../../../shared/autonomy";
 import { autonomyFile } from "../paths";
+import { writeAtomic } from "../write-atomic";
 
 export interface AutonomyStoreDeps {
   /** The project's own folder under `<home>/projects`. */
@@ -41,19 +40,6 @@ type Raw = Record<string, unknown>;
 
 const isMissing = (error: unknown) =>
   (error as NodeJS.ErrnoException)?.code === "ENOENT";
-
-/** Write `text` to `file` through a temp file and a rename. */
-async function writeAtomic(file: string, text: string): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await writeFile(temp, text, { mode: 0o600 });
-    await rename(temp, file);
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => {});
-    throw error;
-  }
-}
 
 export class AutonomyStore {
   /** By file: its writes, one after another. */

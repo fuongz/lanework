@@ -17,15 +17,10 @@ import { cn } from "#/lib/utils";
 import { useHarness, useHarnessWatch } from "#/stores/harness";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import {
-  announceIsland,
-  ISLAND_PRIORITY,
   type IslandHistory,
   type IslandTone,
   markIslandRead,
-  setIslandOpen,
-  useIslandContent,
-  useIslandFoldOutside,
-  useIslandShowing,
+  useStatusIsland,
 } from "#/stores/island";
 import {
   type HarnessAgent,
@@ -184,7 +179,7 @@ function announce(row: Row | undefined): string {
   }
 }
 
-const HARNESS_ISLAND_ID = "harness";
+const HARNESS_ISLAND_ID = "harness" as const;
 
 /**
  * What the Inbox keeps (FE-200): an update offered, needed, failed or done.
@@ -230,46 +225,22 @@ export function HarnessIsland() {
   useHarnessWatch();
   const rows = useRows();
   const top = lead(rows);
-  const showing = useIslandShowing(HARNESS_ISLAND_ID);
-  useIslandFoldOutside(HARNESS_ISLAND_ID, { escapeAnywhere: true });
-
-  // Gone means folded: the next time it shows, it starts as a pill.
-  useEffect(() => {
-    if (!showing) setIslandOpen(HARNESS_ISLAND_ID, false);
-  }, [showing]);
-
-  const said = showing ? announce(top) : "";
-  useEffect(() => {
-    if (said) announceIsland(said);
-  }, [said]);
-
-  useIslandContent(
-    top
-      ? {
-          id: HARNESS_ISLAND_ID,
-          priority: ISLAND_PRIORITY.harness,
-          tone: TONE[top.shown],
-          label: "Harness updates",
-          // Another harness, or another state, is a new thing to say.
-          swapKey: `${top.agent}:${top.shown}`,
-          history: harnessHistory(top),
-          attributes: {
-            "data-testid": "harness-island",
-            "data-state": top.shown,
-          },
-          pill: (context) => (
-            <Pill
-              row={top}
-              more={rows.length - 1}
-              onOpen={() => context.setOpen(true, true)}
-            />
-          ),
-          panel: (context) => (
-            <Panel rows={rows} onClose={() => context.setOpen(false)} />
-          ),
-        }
-      : null,
-  );
+  useStatusIsland({
+    id: HARNESS_ISLAND_ID,
+    label: "Harness updates",
+    testId: "harness-island",
+    top: top ?? null,
+    count: rows.length,
+    tone: (shown) => TONE[shown],
+    announced: (row) => announce(row),
+    history: harnessHistory,
+    pill: (row, more, context) => (
+      <Pill row={row} more={more} onOpen={() => context.setOpen(true, true)} />
+    ),
+    panel: (_row, context) => (
+      <Panel rows={rows} onClose={() => context.setOpen(false)} />
+    ),
+  });
   return null;
 }
 

@@ -4,7 +4,9 @@
 // NOTE: A leaf (FE-80, AM-03). The terminal, chat, memory and usage features
 // all read transcripts; they import these from here, not from one another.
 // Node only, no Electron.
-import { open } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { open, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
 
 /** How much of a transcript's start and end is read; never the whole file. */
 export const CHUNK = 64 * 1024;
@@ -14,6 +16,48 @@ export const META_CHUNK = 256 * 1024;
 const TITLE_MAX = 120;
 /** Claude's name for a sub-agent's transcript, beside its `.meta.json`. */
 export const CLAUDE_SUBAGENT_FILE = /^agent-([A-Za-z0-9_-]{1,64})\.jsonl$/;
+
+/** How many of a conversation's newest sub-agents are read, at most (FE-33/D4). */
+export const SUBAGENT_LIMIT = 20;
+
+/** One Claude sub-agent's transcript, with what its `stat` said. */
+export interface ClaudeSubagentFile {
+  sub: string;
+  file: string;
+  info: Stats;
+}
+
+/**
+ * The newest sub-agent transcripts Claude spawned for conversation `id`,
+ * newest first, at most {@link SUBAGENT_LIMIT} (FE-33).
+ *
+ * Each is `<id>/subagents/agent-<sub>.jsonl` beside the transcript, with a
+ * `.meta.json` saying what it was asked. Nested sub-agents are written to
+ * the same folder, so they come out flat (FE-33/D6). A folder that is not
+ * there lists none.
+ *
+ * @param dir Claude's folder for the project.
+ */
+export async function claudeSubagentFiles(
+  dir: string,
+  id: string,
+): Promise<ClaudeSubagentFile[]> {
+  const folder = join(dir, id, "subagents");
+  const names = await readdir(folder).catch(() => [] as string[]);
+  const files = await Promise.all(
+    names.map(async (name) => {
+      const sub = CLAUDE_SUBAGENT_FILE.exec(name)?.[1];
+      if (!sub) return null;
+      const file = join(folder, name);
+      const info = await stat(file).catch(() => null);
+      return info?.isFile() ? { sub, file, info } : null;
+    }),
+  );
+  return files
+    .filter((entry) => entry !== null)
+    .sort((a, b) => b.info.mtimeMs - a.info.mtimeMs)
+    .slice(0, SUBAGENT_LIMIT);
+}
 
 /** One parsed line of a transcript. */
 export type Line = Record<string, unknown>;

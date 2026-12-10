@@ -36,6 +36,7 @@ const NODE_OUTPUTS = [
 const ELECTRON_FREE = [
   "electron/hook/",
   "electron/mcp-local/",
+  "electron/mcp-shared/",
   "electron/local-store/",
   "electron/statusline/",
   "electron/control/",

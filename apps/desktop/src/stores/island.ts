@@ -294,6 +294,76 @@ function removeIsland(id: string): void {
  * on every render, so its renders always close over current props; the
  * registration itself follows the id, and unmounting removes it.
  */
+/** One thing an island says about an agent: which agent, in which state. */
+export interface IslandSubject<Shown extends string = string> {
+  agent: string;
+  shown: Shown;
+}
+
+/**
+ * Register a per-agent status island: fold it while it is not showing,
+ * announce its newest line, and hand the host its pill and panel — the
+ * frame the harness's update offer and the MCP sign-in both stand in.
+ *
+ * The island's own file draws the surfaces and decides what is on them;
+ * this is the order the host expects them in.
+ */
+export function useStatusIsland<T extends IslandSubject<string>>(options: {
+  /** The {@link ISLAND_PRIORITY} entry that names it. */
+  id: keyof typeof ISLAND_PRIORITY;
+  label: string;
+  /** The `data-testid` its specs look for. */
+  testId: string;
+  /** The row it speaks about, most urgent first; null hides it. */
+  top: T | null;
+  /** How many rows it has: the rest fold under the pill's "+n". */
+  count: number;
+  /** The colour a state speaks in. */
+  tone: (shown: T["shown"]) => IslandTone;
+  /** What the island says about this row; "" for nothing. */
+  announced: (top: T) => string;
+  /** What the Inbox keeps of it; false lets the moment pass. */
+  history: (top: T) => IslandHistory | false;
+  /** The folded capsule; `more` counts the rows it stands for. */
+  pill: (top: T, more: number, context: IslandRenderContext) => ReactNode;
+  /** The open panel. */
+  panel: (top: T, context: IslandRenderContext) => ReactNode;
+}): void {
+  const { id, top, count, announced } = options;
+  const showing = useIslandShowing(id);
+  useIslandFoldOutside(id, { escapeAnywhere: true });
+
+  // Gone means folded: the next time it shows, it starts as a pill.
+  useEffect(() => {
+    if (!showing) setIslandOpen(id, false);
+  }, [showing, id]);
+
+  const said = showing && top ? announced(top) : "";
+  useEffect(() => {
+    if (said) announceIsland(said);
+  }, [said]);
+
+  useIslandContent(
+    top
+      ? {
+          id,
+          priority: ISLAND_PRIORITY[id],
+          tone: options.tone(top.shown),
+          label: options.label,
+          // Another agent, or another state, is a new thing to say.
+          swapKey: `${top.agent}:${top.shown}`,
+          history: options.history(top),
+          attributes: {
+            "data-testid": options.testId,
+            "data-state": top.shown,
+          },
+          pill: (context) => options.pill(top, count - 1, context),
+          panel: (context) => options.panel(top, context),
+        }
+      : null,
+  );
+}
+
 export function useIslandContent(content: IslandContent | null): void {
   const id = content?.id ?? null;
   // NOTE: No dependency list on purpose: every render publishes the latest

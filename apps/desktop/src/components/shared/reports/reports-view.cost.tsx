@@ -1,6 +1,5 @@
 import { Fragment, useState } from "react";
 import type { ReportDay, TokenDayRow } from "#/../shared/reports";
-import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import { cn } from "#/lib/utils";
 import {
@@ -11,9 +10,11 @@ import {
   StatTile,
 } from "./reports-view.charts";
 import {
+  AgentRowHead,
   ExportCsvButton,
   HintLabel,
   Meter,
+  ModelRowHead,
   ReportSection,
   SectionEmpty,
   TD,
@@ -43,9 +44,6 @@ import {
 /** What the dollars are (FE-177/D3's words): the API's price, not a bill. */
 export const APPROXIMATE_HINT =
   "What these tokens would cost on the API, not what a subscription bills. Claude Code and Codex are priced from their tokens with Lanework's price table, Anthropic's and OpenAI's published rates; Claude's cache writes at the input rate, so a little under. OpenCode's cost is as its transcripts report it. Models without a known price are left out.";
-
-export const UNKNOWN_MODEL_HINT =
-  "The transcript named no model. Its tokens still count in every total.";
 
 type View = "model" | "day";
 
@@ -273,15 +271,7 @@ export function CostSection({
                 byModel.map(({ agent, sums, models }) => (
                   <Fragment key={agent}>
                     <tr>
-                      <th scope="rowgroup" className={cn(TD, "font-medium")}>
-                        <span className="flex items-center gap-2">
-                          <AgentMark
-                            kind={agent}
-                            className="size-3.5 shrink-0"
-                          />
-                          {AGENT_NAMES[agent]}
-                        </span>
-                      </th>
+                      <AgentRowHead agent={agent} />
                       <td className={cn(TD_NUM, "font-medium")}>
                         {formatCompact(sums.tokens)}
                       </td>
@@ -294,20 +284,7 @@ export function CostSection({
                     </tr>
                     {models.map(({ model, sums: modelSums }) => (
                       <tr key={model ?? ""}>
-                        <th
-                          scope="row"
-                          className={cn(
-                            TD,
-                            "pl-10! font-normal",
-                            model === null && "text-muted-foreground italic",
-                          )}
-                        >
-                          {model ?? (
-                            <HintLabel hint={UNKNOWN_MODEL_HINT}>
-                              {UNKNOWN_MODEL}
-                            </HintLabel>
-                          )}
-                        </th>
+                        <ModelRowHead model={model} />
                         <td className={TD_NUM}>
                           {formatCompact(modelSums.tokens)}
                         </td>

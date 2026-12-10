@@ -7,7 +7,7 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
-import { HintLabel } from "./reports-view.parts";
+import { HintLabel, moveDayStrip } from "./reports-view.parts";
 import { AGENT_NAMES, formatDay, formatShortDay } from "./reports-view.utils";
 
 // The page's charts (PD-13), drawn in plain SVG and divs: no chart library.
@@ -347,23 +347,8 @@ export function DailyAreaChart({
   const tick = formatTick ?? format;
   const middle = days[Math.floor((days.length - 1) / 2)];
 
-  const move = (event: KeyboardEvent<HTMLSpanElement>, index: number) => {
-    const next =
-      event.key === "ArrowLeft"
-        ? index - 1
-        : event.key === "ArrowRight"
-          ? index + 1
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? days.length - 1
-              : null;
-    if (next === null || next < 0 || next >= days.length) return;
-    event.preventDefault();
-    setActive(next);
-    const strip = event.currentTarget.parentElement;
-    (strip?.children[next] as HTMLElement | undefined)?.focus();
-  };
+  const move = (event: KeyboardEvent<HTMLSpanElement>, index: number) =>
+    moveDayStrip(event, index, days, setActive);
 
   return (
     <div className="flex min-w-0 flex-col gap-2">

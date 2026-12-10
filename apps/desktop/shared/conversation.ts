@@ -2113,8 +2113,8 @@ export function factsOf(turns: readonly Turn[]): ConversationFacts {
 }
 
 /** The most searches and sources one panel shows. */
-const WEB_SEARCHES_MAX = 100;
-const WEB_SOURCES_MAX = 500;
+export const WEB_SEARCHES_MAX = 100;
+export const WEB_SOURCES_MAX = 500;
 
 const WEB_SEARCH_TOOLS: ReadonlySet<string> = new Set([
   "WebSearch",
@@ -2131,7 +2131,7 @@ const WEB_FETCH_TOOLS: ReadonlySet<string> = new Set([
  * `raw` as a web page's address: http or https only, without credentials or
  * a fragment. null for anything else, so no other scheme reaches a click.
  */
-function webUrlOf(raw: string): { url: string; host: string } | null {
+export function webUrlOf(raw: string): { url: string; host: string } | null {
   let parsed: URL;
   try {
     parsed = new URL(raw.trim());
@@ -2218,9 +2218,8 @@ function pagesIn(output: string): { url: string; title: string | null }[] {
  * page read that no search listed goes under `query: null`.
  *
  * NOTE: Main answers this (`summary`), from the fold it keeps, so a panel
- * that wants only these never reads the turns. The renderer's
- * `src/lib/web-sources.ts` holds the same rule for the turns it has; change
- * both together.
+ * that wants only these never reads the turns. The renderer reads the same
+ * rule through `src/lib/web-sources.ts`, which keeps this its only copy.
  *
  * @returns At most 100 searches and 500 sources, and whether some were left
  *   out.

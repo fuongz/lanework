@@ -112,23 +112,41 @@ function groupBy<T, K>(rows: readonly T[], key: (row: T) => K): Map<K, T[]> {
   return groups;
 }
 
-/** Tokens by harness, then by model; an unknown model sorts last. */
-export function tokensByModel(rows: readonly TokenDayRow[]): TokenAgentGroup[] {
+/** One model's sums under its harness; an unlisted model holds the unknown row. */
+interface ModelGroup<T> {
+  model: string | null;
+  sums: T;
+}
+
+/**
+ * Rows by harness, then by model within it: unknown model last, the rest in
+ * the order `valueOrder` gives the sums.
+ */
+function byModel<T>(
+  rows: readonly TokenDayRow[],
+  sums: (entries: TokenDayRow[]) => T,
+  valueOrder: (a: T, b: T) => number,
+): { agent: ReportAgent; sums: T; models: ModelGroup<T>[] }[] {
   const byAgent = groupBy(rows, (row) => row.agent);
   return REPORT_AGENTS.flatMap((agent) => {
     const list = byAgent.get(agent);
     if (!list?.length) return [];
     const models = [...groupBy(list, (row) => row.model)]
-      .map(([model, entries]) => ({ model, sums: sumTokens(entries) }))
+      .map(([model, entries]) => ({ model, sums: sums(entries) }))
       .sort((a, b) =>
         a.model === null
           ? 1
           : b.model === null
             ? -1
-            : b.sums.total - a.sums.total,
+            : valueOrder(a.sums, b.sums),
       );
-    return [{ agent, sums: sumTokens(list), models }];
+    return [{ agent, sums: sums(list), models }];
   });
+}
+
+/** Tokens by harness, then by model; an unknown model sorts last. */
+export function tokensByModel(rows: readonly TokenDayRow[]): TokenAgentGroup[] {
+  return byModel(rows, sumTokens, (a, b) => b.total - a.total);
 }
 
 /** Tokens per day, every day of the window, newest first. */
@@ -245,21 +263,7 @@ export function costByModel(rows: readonly TokenDayRow[]): {
   sums: CostSums;
   models: { model: string | null; sums: CostSums }[];
 }[] {
-  const byAgent = groupBy(rows, (row) => row.agent);
-  return REPORT_AGENTS.flatMap((agent) => {
-    const list = byAgent.get(agent);
-    if (!list?.length) return [];
-    const models = [...groupBy(list, (row) => row.model)]
-      .map(([model, entries]) => ({ model, sums: sumCost(entries) }))
-      .sort((a, b) =>
-        a.model === null
-          ? 1
-          : b.model === null
-            ? -1
-            : b.sums.usd - a.sums.usd || b.sums.tokens - a.sums.tokens,
-      );
-    return [{ agent, sums: sumCost(list), models }];
-  });
+  return byModel(rows, sumCost, (a, b) => b.usd - a.usd || b.tokens - a.tokens);
 }
 
 /** Cost per day, every day of the window, newest first. */

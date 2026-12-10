@@ -42,6 +42,7 @@ import {
   toCardDetail,
   type WorkItemRow,
 } from "./cards";
+import { SqlStore } from "./db";
 import { openDatabase, type SqlDatabase, type SqlValue } from "./driver";
 import {
   formatTaskId,
@@ -202,65 +203,28 @@ function invalid(message: string): never {
  * process can tell "something changed" with one cheap read, and
  * `listChanges(since)` can say what.
  */
-export class LocalStore {
-  readonly path: string;
-  #db: SqlDatabase | null;
-  #depth = 0;
+export class LocalStore extends SqlStore {
   #seq = 0;
 
   constructor(db: SqlDatabase, path: string) {
-    this.#db = db;
-    this.path = path;
+    super(db, path);
   }
 
-  get db(): SqlDatabase {
-    if (!this.#db) throw new LocalStoreError("closed", "local store is closed");
-    return this.#db;
-  }
-
-  close(): void {
-    this.#db?.close();
-    this.#db = null;
+  protected closedError(): Error {
+    return new LocalStoreError("closed", "local store is closed");
   }
 
   // ── Plumbing ──────────────────────────────────────────────────────────────
 
-  #get<T>(sql: string, ...params: SqlValue[]): T | undefined {
-    return this.db.prepare(sql).get(...params) as T | undefined;
-  }
-
-  #all<T>(sql: string, ...params: SqlValue[]): T[] {
-    return this.db.prepare(sql).all(...params) as T[];
-  }
-
-  #run(sql: string, ...params: SqlValue[]): number {
-    return Number(this.db.prepare(sql).run(...params).changes);
-  }
-
   /**
-   * Run `fn` as one write.
-   *
-   * `this.#seq` is the change number it stamps. A write inside a write joins
-   * the outer one.
+   * The change number this write stamps, taken inside the transaction:
+   * {@link LocalStore.dataVersion} moves once per committed outer write.
    */
-  #write<T>(fn: () => T): T {
-    if (this.#depth > 0) return fn();
-    this.db.exec("BEGIN IMMEDIATE");
-    this.#depth += 1;
-    try {
-      const row = this.#get<{ value: string }>(
-        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'change_seq' RETURNING value",
-      );
-      this.#seq = Number(row?.value ?? 0);
-      const result = fn();
-      this.db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    } finally {
-      this.#depth -= 1;
-    }
+  protected override begin(): void {
+    const row = this.get<{ value: string }>(
+      "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'change_seq' RETURNING value",
+    );
+    this.#seq = Number(row?.value ?? 0);
   }
 
   /**
@@ -273,7 +237,7 @@ export class LocalStore {
    * across the event loop while the MCP server and the hook wait on it.
    */
   transaction<T>(fn: () => T): T {
-    return this.#write(fn);
+    return this.write(fn);
   }
 
   /**
@@ -283,7 +247,7 @@ export class LocalStore {
    * differs from the last value, re-read.
    */
   dataVersion(): number {
-    const row = this.#get<{ value: string }>(
+    const row = this.get<{ value: string }>(
       "SELECT value FROM meta WHERE key = 'change_seq'",
     );
     return Number(row?.value ?? 0);
@@ -296,7 +260,7 @@ export class LocalStore {
   // ── Projects ────────────────────────────────────────────────────────────
 
   listProjects(options: { includeDeleted?: boolean } = {}): LocalProject[] {
-    const rows = this.#all<ProjectRow>(
+    const rows = this.all<ProjectRow>(
       options.includeDeleted
         ? "SELECT * FROM projects ORDER BY created_at, id"
         : "SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY created_at, id",
@@ -310,7 +274,7 @@ export class LocalStore {
    * @returns Null when there is none, or it is tombstoned.
    */
   getProject(ref: string): LocalProject | null {
-    const row = this.#get<ProjectRow>(
+    const row = this.get<ProjectRow>(
       "SELECT * FROM projects WHERE (id = ? OR slug = ?) AND deleted_at IS NULL",
       ref,
       ref,
@@ -325,7 +289,7 @@ export class LocalStore {
   #uniqueSlug(base: string, except?: string): string {
     let slug = base;
     for (let n = 2; ; n += 1) {
-      const clash = this.#get<{ id: string }>(
+      const clash = this.get<{ id: string }>(
         "SELECT id FROM projects WHERE slug = ? AND deleted_at IS NULL",
         slug,
       );
@@ -341,12 +305,12 @@ export class LocalStore {
     if (input.repo && !repo) invalid(`not a git remote: ${input.repo}`);
     const config = { ...defaultBoardConfig(), ...input.config };
     checkConfig(config);
-    return this.#write(() => {
+    return this.write(() => {
       const id = uuidv7();
       const now = this.#now();
       const slug = this.#uniqueSlug(slugify(input.slug || name));
       if (repo) this.#releaseRepo(repo, now);
-      this.#run(
+      this.run(
         `INSERT INTO projects (id, slug, name, repo_url, config, task_heads, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, '{}', ?, ?)`,
         id,
@@ -373,7 +337,7 @@ export class LocalStore {
     input: ProjectUpdateInput,
     options: { asMove?: string } = {},
   ): LocalProject {
-    return this.#write(() => {
+    return this.write(() => {
       const current = this.#project(ref);
       checkWritable(current, options.asMove, { moved: false });
       const name = input.name === undefined ? current.name : input.name.trim();
@@ -392,7 +356,7 @@ export class LocalStore {
           input.avatar === null ? null : parseProjectAvatar(input.avatar);
         if (input.avatar !== null && !avatar) invalid("that avatar is not one");
       }
-      this.#run(
+      this.run(
         `UPDATE projects SET name = ?, slug = ?, config = ?, avatar = ?, cloud_id = ?, synced_at = ?, updated_at = ?
          WHERE id = ?`,
         name,
@@ -410,11 +374,11 @@ export class LocalStore {
 
   /** Tombstones the project; its cards stay in the file, unreachable. */
   deleteProject(ref: string): void {
-    this.#write(() => {
+    this.write(() => {
       const current = this.#project(ref);
       checkWritable(current, undefined, { moved: false });
       const now = this.#now();
-      this.#run(
+      this.run(
         "UPDATE projects SET deleted_at = ?, updated_at = ? WHERE id = ?",
         now,
         now,
@@ -424,7 +388,7 @@ export class LocalStore {
   }
 
   #releaseRepo(repo: string, now: string): void {
-    this.#run(
+    this.run(
       "UPDATE projects SET repo_url = NULL, updated_at = ? WHERE repo_url = ? AND deleted_at IS NULL",
       now,
       repo,
@@ -441,12 +405,12 @@ export class LocalStore {
   linkRepo(ref: string, remote: string | null): LocalProject {
     const repo = remote === null ? null : normalizeRepo(remote);
     if (remote !== null && !repo) invalid(`not a git remote: ${remote}`);
-    return this.#write(() => {
+    return this.write(() => {
       const current = this.#project(ref);
       checkWritable(current, undefined, { moved: false });
       const now = this.#now();
       if (repo) this.#releaseRepo(repo, now);
-      this.#run(
+      this.run(
         "UPDATE projects SET repo_url = ?, updated_at = ? WHERE id = ?",
         repo,
         now,
@@ -470,7 +434,7 @@ export class LocalStore {
     ref: string,
     lock: { id: string; repo: string | null },
   ): MoveLock {
-    return this.#write(() => {
+    return this.write(() => {
       const current = this.#project(ref);
       if (current.syncedAt) throw new LocalStoreError("locked", MOVED_MESSAGE);
       if (current.moveLock && current.moveLock.id !== lock.id)
@@ -480,7 +444,7 @@ export class LocalStore {
         startedAt: current.moveLock?.startedAt || this.#now(),
         repo: lock.repo,
       };
-      this.#run(
+      this.run(
         "UPDATE projects SET move_lock = ? WHERE id = ?",
         JSON.stringify(held),
         current.id,
@@ -497,14 +461,11 @@ export class LocalStore {
    * @returns Whether a lock was released.
    */
   releaseMoveLock(ref: string, id?: string): boolean {
-    return this.#write(() => {
+    return this.write(() => {
       const current = this.getProject(ref);
       if (!current?.moveLock) return false;
       if (id !== undefined && current.moveLock.id !== id) return false;
-      this.#run(
-        "UPDATE projects SET move_lock = NULL WHERE id = ?",
-        current.id,
-      );
+      this.run("UPDATE projects SET move_lock = NULL WHERE id = ?", current.id);
       return true;
     });
   }
@@ -517,7 +478,7 @@ export class LocalStore {
   findProjectsByRepo(remote: string): LocalProject[] {
     const repo = normalizeRepo(remote);
     if (!repo) return [];
-    return this.#all<ProjectRow>(
+    return this.all<ProjectRow>(
       "SELECT * FROM projects WHERE repo_url = ? AND deleted_at IS NULL ORDER BY created_at, id",
       repo,
     ).map(toProject);
@@ -558,7 +519,7 @@ export class LocalStore {
   // ── Task ids ──────────────────────────────────────────────────────────────
 
   #taskIdTaken(projectId: string, taskId: string): boolean {
-    return !!this.#get(
+    return !!this.get(
       "SELECT 1 AS hit FROM project_issues WHERE project_id = ? AND task_id = ?",
       projectId,
       taskId,
@@ -570,7 +531,7 @@ export class LocalStore {
     if ((heads[category] ?? 0) >= seq) return;
     heads[category] = seq;
     project.taskHeads = heads;
-    this.#run(
+    this.run(
       "UPDATE projects SET task_heads = ? WHERE id = ?",
       JSON.stringify(heads),
       project.id,
@@ -600,7 +561,7 @@ export class LocalStore {
   // ── Ranks ─────────────────────────────────────────────────────────────────
 
   #lane(projectId: string, status: string, except?: string): WorkItemRow[] {
-    return this.#all<WorkItemRow>(
+    return this.all<WorkItemRow>(
       `SELECT * FROM project_issues WHERE project_id = ? AND status = ? AND deleted_at IS NULL AND id != ?
        ORDER BY sort_key, id`,
       projectId,
@@ -645,7 +606,7 @@ export class LocalStore {
       const from = low ?? 0;
       if (high - from > 1) return rankString(Math.floor((from + high) / 2));
       lane.forEach((row, index) => {
-        this.#run(
+        this.run(
           "UPDATE project_issues SET sort_key = ?, change_seq = ? WHERE id = ?",
           rankString((index + 1) * RANK_STEP),
           this.#seq,
@@ -659,7 +620,7 @@ export class LocalStore {
   // ── Work items ────────────────────────────────────────────────────────────
 
   #row(id: string): WorkItemRow | undefined {
-    return this.#get<WorkItemRow>(
+    return this.get<WorkItemRow>(
       "SELECT * FROM project_issues WHERE id = ?",
       id,
     );
@@ -681,7 +642,7 @@ export class LocalStore {
     else {
       if (!options.project) invalid(`task id ${ref} needs a project`);
       const project = this.#project(options.project);
-      row = this.#get<WorkItemRow>(
+      row = this.get<WorkItemRow>(
         "SELECT * FROM project_issues WHERE project_id = ? AND task_id = ?",
         project.id,
         ref.toUpperCase(),
@@ -742,7 +703,7 @@ export class LocalStore {
       );
       params.push(query.tag.toLowerCase());
     }
-    return this.#all<WorkItemRow>(
+    return this.all<WorkItemRow>(
       `SELECT * FROM project_issues WHERE ${where.join(" AND ")} ORDER BY status, sort_key, id`,
       ...params,
     ).map(toCard);
@@ -757,7 +718,7 @@ export class LocalStore {
   ): { head: number; items: Card[] } {
     const project = this.#project(projectRef);
     const head = this.dataVersion();
-    const items = this.#all<WorkItemRow>(
+    const items = this.all<WorkItemRow>(
       "SELECT * FROM project_issues WHERE project_id = ? AND change_seq > ? ORDER BY change_seq, id",
       project.id,
       since,
@@ -784,7 +745,7 @@ export class LocalStore {
     input: WorkItemCreateInput,
     options: { asMove?: string } = {},
   ): CardDetail {
-    return this.#write(() => {
+    return this.write(() => {
       const project = this.#project(projectRef);
       checkWritable(project, options.asMove);
       const { config } = project;
@@ -827,7 +788,7 @@ export class LocalStore {
 
       const id = uuidv7();
       const rank = this.#rankFor(project.id, status, input.placement);
-      this.#run(
+      this.run(
         `INSERT INTO project_issues (id, project_id, parent_id, task_id, task_seq, category, type, title, body,
            status, priority, tags, checklist, streams, checkpoint, sort_key, revision, change_seq,
            created_at, updated_at)
@@ -873,7 +834,7 @@ export class LocalStore {
    * `updated_at`.
    */
   #touch(id: string, sets: string[], params: SqlValue[]): CardDetail {
-    this.#run(
+    this.run(
       `UPDATE project_issues SET ${[...sets, "revision = revision + 1", "change_seq = ?", "updated_at = ?"].join(", ")}
        WHERE id = ?`,
       ...params,
@@ -889,7 +850,7 @@ export class LocalStore {
     input: WorkItemUpdateInput,
     options: WriteOptions & { project?: string } = {},
   ): CardDetail {
-    return this.#write(() => {
+    return this.write(() => {
       const row = this.#resolve(ref, options);
       const project = this.#project(row.project_id);
       checkWritable(project, options.asMove);
@@ -948,7 +909,7 @@ export class LocalStore {
     ref: string,
     options: WriteOptions & { project?: string } = {},
   ): CardDetail {
-    return this.#write(() => {
+    return this.write(() => {
       const row = this.#resolve(ref, options);
       checkWritable(this.#project(row.project_id), options.asMove);
       this.#checkRevision(row, options);
@@ -962,7 +923,7 @@ export class LocalStore {
 
   /** Brings a tombstoned card back, at the bottom of its lane. */
   restoreWorkItem(ref: string, options: { project?: string } = {}): CardDetail {
-    return this.#write(() => {
+    return this.write(() => {
       const row = this.#resolve(ref, { ...options, includeDeleted: true });
       checkWritable(this.#project(row.project_id), undefined);
       if (!row.deleted_at) return toCardDetail(row);
@@ -985,7 +946,7 @@ export class LocalStore {
       placement?: Placement | null;
     } = {},
   ): CardDetail {
-    return this.#write(() => {
+    return this.write(() => {
       const row = this.#resolve(ref, options);
       const project = this.#project(row.project_id);
       checkWritable(project, options.asMove);
@@ -1023,7 +984,7 @@ export class LocalStore {
     patch: ChecklistItemPatchRequest,
     options: WriteOptions & { project?: string } = {},
   ): CardDetail {
-    return this.#write(() => {
+    return this.write(() => {
       const row = this.#resolve(ref, options);
       checkWritable(this.#project(row.project_id), options.asMove);
       this.#checkRevision(row, options);
@@ -1069,7 +1030,7 @@ export class LocalStore {
     writer: CheckpointWriter & { project?: string } = {},
   ): Checkpoint {
     const content = normalizeCheckpoint(request);
-    return this.#write(() => {
+    return this.write(() => {
       const row = this.#resolve(ref, { project: writer.project });
       const project = this.#project(row.project_id);
       // NOTE: The checkpoint hook writes through here: a turn that ends
@@ -1096,7 +1057,7 @@ export class LocalStore {
       ]);
       // NOTE: Not `#touch`: a checkpoint is not an edit. It bumps neither the
       // revision an `If-Match` is checked against nor `updated_at`.
-      this.#run(
+      this.run(
         "UPDATE project_issues SET checkpoint = ?, change_seq = ? WHERE id = ?",
         JSON.stringify(list),
         this.#seq,

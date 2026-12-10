@@ -1,6 +1,8 @@
 import { Download04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import type { ReportAgent, ReportDay } from "#/../shared/reports";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { Button } from "#/components/ui/button";
 import {
   Empty,
@@ -15,6 +17,7 @@ import {
 } from "#/components/ui/tooltip";
 import { barTone, clamp } from "#/lib/agent-usage";
 import { cn } from "#/lib/utils";
+import { AGENT_NAMES, UNKNOWN_MODEL } from "./reports-view.utils";
 
 // The pieces the sections share: the card, the hint label, the export
 // button, the meter and the table's cell styles.
@@ -100,6 +103,67 @@ export function HintLabel({
       </TooltipTrigger>
       <TooltipContent className="max-w-72">{hint}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/** What a model cell says for a turn the transcript never named. */
+export const UNKNOWN_MODEL_HINT =
+  "The transcript named no model. Its tokens still count in every total.";
+
+/**
+ * The keyboard cursor over a strip of day cells: the arrows move one day,
+ * Home and End to its ends, and focus follows to the cell now read out.
+ */
+export function moveDayStrip(
+  event: KeyboardEvent<HTMLSpanElement>,
+  index: number,
+  days: readonly ReportDay[],
+  select: (index: number) => void,
+): void {
+  const next =
+    event.key === "ArrowLeft"
+      ? index - 1
+      : event.key === "ArrowRight"
+        ? index + 1
+        : event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? days.length - 1
+            : null;
+  if (next === null || next < 0 || next >= days.length) return;
+  event.preventDefault();
+  select(next);
+  const strip = event.currentTarget.parentElement;
+  (strip?.children[next] as HTMLElement | undefined)?.focus();
+}
+
+/** The per-agent group's first cell: its mark and name, as both money tables start a group. */
+export function AgentRowHead({ agent }: { agent: ReportAgent }) {
+  return (
+    <th scope="rowgroup" className={cn(TD, "font-medium")}>
+      <span className="flex items-center gap-2">
+        <AgentMark kind={agent} className="size-3.5 shrink-0" />
+        {AGENT_NAMES[agent]}
+      </span>
+    </th>
+  );
+}
+
+/** A model's cell under its agent: indented under the group, dashed name when unknown. */
+export function ModelRowHead({ model }: { model: string | null }) {
+  return (
+    <th
+      scope="row"
+      className={cn(
+        TD,
+        "pl-10! font-normal",
+        model === null && "text-muted-foreground italic",
+      )}
+    >
+      {model ?? (
+        <HintLabel hint={UNKNOWN_MODEL_HINT}>{UNKNOWN_MODEL}</HintLabel>
+      )}
+    </th>
   );
 }
 

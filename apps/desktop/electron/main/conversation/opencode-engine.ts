@@ -78,7 +78,7 @@ import {
   turnUsage,
 } from "./opencode-transcript";
 import type { ContentBlock } from "./outgoing";
-import { Held, type Outgoing, sameSettings } from "./queue";
+import { Held, HeldQueue, type Outgoing, sameSettings } from "./queue";
 import { cut, inputText } from "./transcript";
 import type { TurnFailure, TurnOutcome } from "./usage-limits";
 
@@ -367,8 +367,8 @@ export class OpenCodeEngine implements ConversationEngine {
   told = "";
   private name: (id: string) => void = () => {};
   private refuse: (error: Error) => void = () => {};
-  /** Whether `drain` is running: one at a time, so the order holds. */
-  private pumping = false;
+  /** The held-queue pump (FE-67), shared with the other engines. */
+  private queue = new HeldQueue(this);
   private waiting = new Map<string, Waiting>();
   private client: OpenCodeClient | null = null;
   private stream: OpenCodeEvents | null = null;
@@ -1174,79 +1174,43 @@ export class OpenCodeEngine implements ConversationEngine {
 
   /** Send `out` (into the running turn, or as a turn), or hold it. */
   async accept(out: Outgoing): Promise<void> {
-    if (!this.busy && !this.held.length) {
-      await this.deliver(out);
-      return;
-    }
-    // A new message picks a paused queue back up (FE-67/D5).
-    this.held.paused = false;
-    this.held.items.push(out);
-    // Pump before emitting: one that steers at once is never drawn as queued.
-    this.pump();
-    this.emitState();
+    await this.queue.accept(out);
   }
 
   /** Let a paused queue go on. */
   resume(): void {
-    this.held.paused = false;
-    for (const item of this.held.items) item.error = null;
-    this.emitState();
-    this.pump();
+    this.queue.resume();
   }
 
-  /** Start {@link OpenCodeEngine.drain} unless it is already running. */
+  /** Start the held queue's drain unless it is already running. */
   pump(): void {
-    if (this.pumping) return;
-    this.pumping = true;
-    void this.drain().finally(() => {
-      this.pumping = false;
-    });
+    this.queue.pump();
   }
 
   /**
-   * Send what is held, in order, for as long as OpenCode can take it.
-   *
-   * Idle, the head starts a turn. Busy, it steers the running turn, but only
-   * once that turn has begun and with the same settings; otherwise it waits.
+   * The stream a steer may go into: one whose turn has begun, is not
+   * starting or stopping, and runs on the head's own settings (FE-67).
    */
-  private async drain(): Promise<void> {
-    while (!this.held.paused && this.held.length) {
-      const head = this.held.items[0] as Outgoing;
-      if (!this.busy) {
-        this.held.items.shift();
-        try {
-          await this.deliver(head);
-        } catch (error) {
-          this.held.restore([head], (error as Error).message);
-          this.emitState();
-          return;
-        }
-        continue;
-      }
-      if (
-        !this.conversation ||
-        !this.stream ||
-        this.starting ||
-        this.stopping ||
-        !sameSettings(this.applied, head.settings)
-      )
-        return;
-      this.held.items.shift();
-      try {
-        await this.post(head, "steer");
-        head.error = null;
-        this.emitState();
-      } catch (error) {
-        // The turn ended first: it goes as a turn of its own (FE-67/D7).
-        if (!this.busy) {
-          this.held.items.unshift(head);
-          continue;
-        }
-        this.held.restore([head], (error as Error).message);
-        this.emitState();
-        return;
-      }
-    }
+  steerTarget(out: Outgoing): OpenCodeEvents | undefined {
+    if (
+      !this.conversation ||
+      !this.stream ||
+      this.starting ||
+      this.stopping ||
+      !sameSettings(this.applied, out.settings)
+    )
+      return undefined;
+    return this.stream;
+  }
+
+  /** Prompt the running turn with the head. */
+  steer(out: Outgoing, _stream: OpenCodeEvents) {
+    return this.post(out, "steer");
+  }
+
+  /** The turn ended first: the head goes as a turn of its own. */
+  lostTurn() {
+    return !this.busy;
   }
 
   /**

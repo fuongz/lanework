@@ -12,8 +12,7 @@
 //   project. A new entry is kept in memory at once and written later, by one
 //   debounced async write: the permission path never waits on the disk.
 
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   AUTO_ALLOW_MAX,
@@ -28,6 +27,7 @@ import {
   SEEDED_ASK_RULES,
 } from "../../../shared/permissions";
 import { permissionAuditFile, permissionRulesFile } from "../paths";
+import { writeAtomic } from "../write-atomic";
 
 /** How long new audit entries wait to be written together. */
 const AUDIT_WRITE_DELAY_MS = 2_000;
@@ -58,19 +58,6 @@ interface Entry {
 
 const isMissing = (error: unknown) =>
   (error as NodeJS.ErrnoException)?.code === "ENOENT";
-
-/** Write `text` to `file` through a temp file and a rename. */
-async function writeAtomic(file: string, text: string): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await writeFile(temp, text, { mode: 0o600 });
-    await rename(temp, file);
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => {});
-    throw error;
-  }
-}
 
 /** A rule as the user's: never seeded, never a seeded rule's id. */
 function own(rule: PermissionRule): boolean {

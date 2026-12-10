@@ -29,7 +29,7 @@ import {
 } from "../transcripts/activity";
 import {
   CHUNK,
-  CLAUDE_SUBAGENT_FILE,
+  claudeSubagentFiles,
   type Line,
   lines,
   META_CHUNK,
@@ -75,8 +75,9 @@ const CODEX_SCAN = 400;
  * as `HEAD_READS` in `agent-delete.ts`, which imports this file.
  */
 const START_READS = 8;
-/** A conversation's newest sub-agents read, at most (FE-33/D4). */
-export const SUBAGENT_LIMIT = 20;
+
+/** How many of a conversation's newest sub-agents are read, at most (FE-33/D4). */
+export { SUBAGENT_LIMIT } from "../transcripts/jsonl";
 /**
  * A prompt somebody typed, tidied for a title.
  *
@@ -336,20 +337,7 @@ export async function claudeSubagents(
   now = Date.now(),
 ): Promise<AgentSubagent[]> {
   const folder = join(dir, id, "subagents");
-  const names = await readdir(folder).catch(() => [] as string[]);
-  const files = await Promise.all(
-    names.map(async (name) => {
-      const sub = CLAUDE_SUBAGENT_FILE.exec(name)?.[1];
-      if (!sub) return null;
-      const file = join(folder, name);
-      const info = await stat(file).catch(() => null);
-      return info?.isFile() ? { sub, file, info } : null;
-    }),
-  );
-  const newest = files
-    .filter((entry) => entry !== null)
-    .sort((a, b) => b.info.mtimeMs - a.info.mtimeMs)
-    .slice(0, SUBAGENT_LIMIT);
+  const newest = await claudeSubagentFiles(dir, id);
   return Promise.all(
     newest.map(async ({ sub, file, info }) => {
       const meta = (await readFile(

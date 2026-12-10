@@ -20,9 +20,7 @@
 //   run's end sets `nextRunAt` from what the agent asked, else the loop's
 //   default, or turns the routine off on a stop.
 
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, powerMonitor } from "electron";
 import { permissionInFolder } from "../../../shared/autonomy";
@@ -73,7 +71,7 @@ import {
   sessionStore,
 } from "../terminal";
 import { archiveAgentTranscript } from "../terminal/agent-archive";
-import { codexCli, codexDirs } from "../terminal/usage";
+import { runCodex } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
 import { nextSlot, planSlots, scheduleError } from "./slots";
 
@@ -328,31 +326,6 @@ function finalAnswer(run: Live): string {
     }
   }
   return "";
-}
-
-/**
- * Run `codex <args>` against the Codex home the rail lists, as the rail's
- * Archive does (`terminal/index.ts`).
- */
-async function runCodex(args: string[]): Promise<void> {
-  const cli = await codexCli();
-  await new Promise<void>((resolve, reject) => {
-    execFile(
-      cli.file,
-      args,
-      {
-        cwd: homedir(),
-        // The default home: every instance links its `sessions/` (FE-197).
-        env: { ...cli.env, CODEX_HOME: codexDirs().home },
-        timeout: 30_000,
-      },
-      (error, stdout, stderr) => {
-        if (!error) return resolve();
-        const said = `${stderr}\n${stdout}`.trim().split("\n").pop()?.trim();
-        reject(new Error(said || `codex ${args[0]} failed.`));
-      },
-    );
-  });
 }
 
 function oneLine(text: string, max = 160): string {

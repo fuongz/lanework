@@ -15,6 +15,7 @@ import {
   isAgentSessionIdOf,
 } from "../../../shared/terminal";
 import { STALE_MS } from "../transcripts/activity";
+import { SUBAGENT_LIMIT } from "../transcripts/jsonl";
 
 /** A title OpenCode gives a session before it names it. */
 const DEFAULT_TITLE = /^(New|Child) session - \d{4}-\d{2}-\d{2}T/;
@@ -24,9 +25,6 @@ const SUBAGENT_SUFFIX = /\s*\(@[\w-]+ subagent\)\s*$/;
 
 /** The most characters of a first prompt the rail is given as a title. */
 const TITLE_MAX = 200;
-
-/** A conversation's newest sub-agents listed, at most (FE-33/D4). */
-const SUBAGENT_LIMIT = 20;
 
 /**
  * Where OpenCode keeps its data: `$OPENCODE_DATA_DIR`, else

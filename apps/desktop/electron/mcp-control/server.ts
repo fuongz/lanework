@@ -22,23 +22,31 @@
 // NOTE: stdout is the protocol channel. Nothing else may be written to it;
 // logs go to stderr. No Electron here: it runs as `ELECTRON_RUN_AS_NODE=1`.
 import { randomUUID } from "node:crypto";
-import { type ControlToolContract, toolInputSchema } from "@lanework/contracts";
+import type { ControlToolContract } from "@lanework/contracts";
 import { isSessionAction, SESSIONS_ENV } from "../../shared/conductor-sessions";
 import { CONTROL_ENV } from "../../shared/orchestration";
 import { type ControlCall, requestControl } from "../control/client";
 import { checkShape, InvalidParams } from "../mcp-local/schema";
+import {
+  failure,
+  INVALID_PARAMS,
+  McpRpcSession,
+  RpcError,
+  serveStdioMcp,
+  text,
+  toolEntry,
+} from "../mcp-shared/json-rpc";
 import { desktopControlTool, desktopControlToolsFor } from "./tools";
+
+export {
+  handleLine,
+  type JsonRpcId,
+  type JsonRpcMessage,
+  type JsonRpcResponse,
+} from "../mcp-shared/json-rpc";
 
 export const SERVER_NAME = "lanework-control";
 const SERVER_VERSION = "0.1.0";
-/** What we answer when a client asks for a version we do not know. */
-const LATEST_PROTOCOL_VERSION = "2025-06-18";
-const KNOWN_PROTOCOL_VERSIONS = [
-  "2024-11-05",
-  "2025-03-26",
-  "2025-06-18",
-  "2025-11-25",
-];
 
 // Literals: they sit in the agent's cached prompt prefix.
 const INSTRUCTIONS_CONDUCTOR =
@@ -119,46 +127,6 @@ export function controlRolesOf(env: ControlEnv): {
   };
 }
 
-type JsonRpcId = string | number | null;
-
-interface JsonRpcMessage {
-  jsonrpc?: string;
-  id?: JsonRpcId;
-  method?: unknown;
-  params?: unknown;
-}
-
-interface JsonRpcResponse {
-  jsonrpc: "2.0";
-  id: JsonRpcId;
-  result?: unknown;
-  error?: { code: number; message: string };
-}
-
-const PARSE_ERROR = -32700;
-const INVALID_REQUEST = -32600;
-const METHOD_NOT_FOUND = -32601;
-const INVALID_PARAMS = -32602;
-
-function text(value: unknown, isError = false) {
-  return {
-    content: [{ type: "text", text: JSON.stringify(value) }],
-    ...(isError ? { isError: true } : {}),
-  };
-}
-
-function failure(message: string, extra: Record<string, unknown> = {}) {
-  return text({ error: message, ...extra }, true);
-}
-
-class RpcError extends Error {
-  readonly code: number;
-  constructor(code: number, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
-
 export interface ControlSessionOptions {
   /** The env to read; `process.env` when unset. */
   env?: NodeJS.ProcessEnv;
@@ -167,19 +135,26 @@ export interface ControlSessionOptions {
 }
 
 /** One server session. Transport-free, so a test can drive it directly. */
-export class ControlMcpSession {
+export class ControlMcpSession extends McpRpcSession {
   readonly #env: ControlEnv;
   readonly #tools: ControlToolContract[];
   readonly #request: typeof requestControl;
 
   constructor(options: ControlSessionOptions = {}) {
+    super();
     this.#env = controlEnvOf(options.env ?? process.env);
     const roles = controlRolesOf(this.#env);
     this.#tools = roles ? desktopControlToolsFor(roles) : [];
     this.#request = options.request ?? requestControl;
   }
 
-  #instructions(): string {
+  protected serverInfo() {
+    return { name: SERVER_NAME, version: SERVER_VERSION };
+  }
+
+  // The client says nothing that changes this server's answer: the tools and
+  // text come from this process's env alone.
+  protected instructions(): string {
     const roles = controlRolesOf(this.#env);
     if (!roles) return INSTRUCTIONS_NONE;
     if (roles.conductor && roles.lead) return INSTRUCTIONS_BOTH;
@@ -189,81 +164,13 @@ export class ControlMcpSession {
     return INSTRUCTIONS_ANY;
   }
 
-  /** The answer to one message, or null for a notification. */
-  handle(message: unknown): JsonRpcResponse | Promise<JsonRpcResponse> | null {
-    if (
-      typeof message !== "object" ||
-      message === null ||
-      Array.isArray(message)
-    )
-      return this.#error(null, INVALID_REQUEST, "not a JSON-RPC request");
-    const { id, method, params } = message as JsonRpcMessage;
-    const isNotification = id === undefined;
-    if (typeof method !== "string")
-      return isNotification
-        ? null
-        : this.#error(id ?? null, INVALID_REQUEST, "missing method");
-    // NOTE: `notifications/cancelled` is ignored: a line already sent to the
-    // app cannot be taken back, and the call answers when the app does.
-    if (isNotification) return null;
-    try {
-      const result = this.#dispatch(method, params);
-      if (result instanceof Promise)
-        return result.then((value) => ({ jsonrpc: "2.0", id, result: value }));
-      return { jsonrpc: "2.0", id, result };
-    } catch (error) {
-      if (error instanceof RpcError)
-        return this.#error(id, error.code, error.message);
-      throw error;
-    }
+  protected toolList(): unknown[] {
+    return this.#tools.map((tool) => toolEntry(tool, false));
   }
 
-  #error(id: JsonRpcId, code: number, message: string): JsonRpcResponse {
-    return { jsonrpc: "2.0", id, error: { code, message } };
-  }
-
-  #dispatch(method: string, params: unknown): unknown {
-    const args = (params ?? {}) as Record<string, unknown>;
-    switch (method) {
-      case "initialize": {
-        const asked =
-          typeof args.protocolVersion === "string" ? args.protocolVersion : "";
-        return {
-          protocolVersion: KNOWN_PROTOCOL_VERSIONS.includes(asked)
-            ? asked
-            : LATEST_PROTOCOL_VERSION,
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-          instructions: this.#instructions(),
-        };
-      }
-      case "ping":
-        return {};
-      case "tools/list":
-        return {
-          tools: this.#tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: toolInputSchema(tool),
-            annotations: {
-              readOnlyHint: tool.readOnly,
-              destructiveHint: false,
-              openWorldHint: false,
-            },
-          })),
-        };
-      case "tools/call":
-        return this.#call(args);
-      case "resources/list":
-        return { resources: [] };
-      case "prompts/list":
-        return { prompts: [] };
-      default:
-        throw new RpcError(METHOD_NOT_FOUND, `unknown method ${method}`);
-    }
-  }
-
-  #call(params: Record<string, unknown>): Promise<unknown> | unknown {
+  protected callTool(
+    params: Record<string, unknown>,
+  ): Promise<unknown> | unknown {
     const name = String(params.name);
     const tool = desktopControlTool(name);
     // A tool this conversation was not given is as unknown as a typo.
@@ -320,46 +227,6 @@ export class ControlMcpSession {
   }
 }
 
-/**
- * The lines to write back for one line of input; none for a notification.
- * A promise when one of its messages is answered later.
- */
-export function handleLine(
-  session: ControlMcpSession,
-  line: string,
-): string[] | Promise<string[]> {
-  if (!line.trim()) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    return [
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: PARSE_ERROR, message: "parse error" },
-      }),
-    ];
-  }
-  // A JSON-RPC batch (2024-11-05 clients may send one).
-  if (Array.isArray(parsed)) {
-    const pending = parsed.map((message) => session.handle(message));
-    const lines = (all: (JsonRpcResponse | null)[]) => {
-      const answers = all.filter(
-        (answer): answer is JsonRpcResponse => answer !== null,
-      );
-      return answers.length > 0 ? [JSON.stringify(answers)] : [];
-    };
-    return pending.some((answer) => answer instanceof Promise)
-      ? Promise.all(pending).then(lines)
-      : lines(pending as (JsonRpcResponse | null)[]);
-  }
-  const answer = session.handle(parsed);
-  if (answer instanceof Promise)
-    return answer.then((value) => [JSON.stringify(value)]);
-  return answer ? [JSON.stringify(answer)] : [];
-}
-
 interface RunOptions extends ControlSessionOptions {
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
@@ -367,59 +234,10 @@ interface RunOptions extends ControlSessionOptions {
 
 /** Serve lanework-control on stdio until stdin closes and every call answered. */
 export function runControlMcpServer(options: RunOptions = {}): Promise<void> {
-  const input: NodeJS.ReadableStream = options.input ?? process.stdin;
-  const output = options.output ?? process.stdout;
-  return new Promise((resolve) => {
-    const session = new ControlMcpSession(options);
-    let buffer = "";
-    const flush = (final: boolean) => {
-      let index = buffer.indexOf("\n");
-      while (index !== -1) {
-        const line = buffer.slice(0, index).replace(/\r$/, "");
-        buffer = buffer.slice(index + 1);
-        respond(line);
-        index = buffer.indexOf("\n");
-      }
-      if (final && buffer.trim()) {
-        respond(buffer);
-        buffer = "";
-      }
-    };
-    // Answers still being worked out; stdin closing waits for them.
-    const inFlight = new Set<Promise<void>>();
-    const report = (error: unknown) => {
-      process.stderr.write(
-        `lanework-control mcp: ${error instanceof Error ? error.stack : String(error)}\n`,
-      );
-    };
-    const write = (lines: string[]) => {
-      for (const out of lines) output.write(`${out}\n`);
-    };
-    const respond = (line: string) => {
-      try {
-        const lines = handleLine(session, line);
-        if (!(lines instanceof Promise)) return write(lines);
-        const later = lines.then(write, report).finally(() => {
-          inFlight.delete(later);
-        });
-        inFlight.add(later);
-      } catch (error) {
-        report(error);
-      }
-    };
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      flush(true);
-      void Promise.allSettled([...inFlight]).then(() => resolve());
-    };
-    input.setEncoding?.("utf8");
-    input.on("data", (chunk: string | Buffer) => {
-      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-      flush(false);
-    });
-    input.once("end", finish);
-    input.once("close", finish);
+  return serveStdioMcp({
+    session: new ControlMcpSession(options),
+    logPrefix: "lanework-control mcp",
+    input: options.input,
+    output: options.output,
   });
 }

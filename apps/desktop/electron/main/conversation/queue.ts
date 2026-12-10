@@ -151,3 +151,127 @@ export class Held {
       : {};
   }
 }
+
+/**
+ * The parts of an engine {@link HeldQueue} needs (FE-67). Each engine
+ * answers what its CLI can take right now; the pump, the order and the
+ * retrying are the same for all of them.
+ *
+ * @template Target What one steer points at: the running turn the engine
+ *   chose to steer into, in whatever shape that engine needs it.
+ */
+export interface QueueHost<Target> {
+  /** The messages held back, oldest first. */
+  held: Held;
+  /** Whether a turn runs (or is starting). */
+  busy: boolean;
+  /** Tell the page the state, unless it is the one told last. */
+  emitState(): void;
+  /**
+   * Start `out` as a turn of its own.
+   *
+   * @throws When the CLI cannot take it; the head waits with why.
+   */
+  deliver(out: Outgoing): Promise<void>;
+  /**
+   * Whether the head may go into the running turn right now, and which
+   * turn that is: the turn is up, nothing is starting or stopping, and
+   * the settings match. undefined makes the head wait.
+   */
+  steerTarget(out: Outgoing): Target | undefined;
+  /** Write `out` into the running turn `target` names; may reject. */
+  steer(out: Outgoing, target: Target): Promise<void> | void;
+  /**
+   * A rejected steer: did the turn end first (FE-67/D7)? Then the head is
+   * not lost: it goes as a turn of its own. Absent means never.
+   */
+  lostTurn?(out: Outgoing, target: Target, error: unknown): boolean;
+}
+
+/**
+ * The held-queue pump every conversation engine shares (FE-67): accept,
+ * resume, pump, drain. An engine builds one with itself as the host and
+ * forwards those four calls to it; what the CLI can take now comes from
+ * its {@link QueueHost} answers.
+ */
+export class HeldQueue<Target> {
+  readonly #host: QueueHost<Target>;
+  /** Whether `drain` is running: one at a time, so the order holds. */
+  #pumping = false;
+
+  constructor(host: QueueHost<Target>) {
+    this.#host = host;
+  }
+
+  /** Send `out` (into the running turn, or as a turn), or hold it. */
+  async accept(out: Outgoing): Promise<void> {
+    if (!this.#host.busy && !this.#host.held.length) {
+      await this.#host.deliver(out);
+      return;
+    }
+    // A new message picks a paused queue back up (FE-67/D5).
+    this.#host.held.paused = false;
+    this.#host.held.items.push(out);
+    // Pump before emitting: one that steers at once is never drawn as queued.
+    this.pump();
+    this.#host.emitState();
+  }
+
+  /** Let a paused queue go on. */
+  resume(): void {
+    this.#host.held.paused = false;
+    for (const item of this.#host.held.items) item.error = null;
+    this.#host.emitState();
+    this.pump();
+  }
+
+  /** Start {@link HeldQueue.drain} unless it is already running. */
+  pump(): void {
+    if (this.#pumping) return;
+    this.#pumping = true;
+    void this.drain().finally(() => {
+      this.#pumping = false;
+    });
+  }
+
+  /**
+   * Send what is held, in order, for as long as the CLI can take it.
+   *
+   * Idle, the head starts a turn. Busy, it steers the running turn, but only
+   * as the host allows; otherwise it waits.
+   */
+  private async drain(): Promise<void> {
+    const host = this.#host;
+    while (!host.held.paused && host.held.length) {
+      const head = host.held.items[0] as Outgoing;
+      if (!host.busy) {
+        host.held.items.shift();
+        try {
+          await host.deliver(head);
+        } catch (error) {
+          host.held.restore([head], (error as Error).message);
+          host.emitState();
+          return;
+        }
+        continue;
+      }
+      const target = host.steerTarget(head);
+      if (target === undefined) return;
+      host.held.items.shift();
+      try {
+        await host.steer(head, target);
+        head.error = null;
+        host.emitState();
+      } catch (error) {
+        // The turn ended first: it goes as a turn of its own (FE-67/D7).
+        if (host.lostTurn?.(head, target, error)) {
+          host.held.items.unshift(head);
+          continue;
+        }
+        host.held.restore([head], (error as Error).message);
+        host.emitState();
+        return;
+      }
+    }
+  }
+}

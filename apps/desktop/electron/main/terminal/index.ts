@@ -1,8 +1,6 @@
 // The main process's side of the terminal: starting the pty host, answering
 // the panel's requests, and handing windows a port to it.
-import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   app,
@@ -142,7 +140,7 @@ import { listPorts, stopPort } from "./ports";
 import { createTabKeeper, type SavedTab, type TabKeeper } from "./reopen-tabs";
 import { readSubagentTranscript, subagentRequest } from "./subagent-transcript";
 import { foldThreads, type RailThreads } from "./thread-rail";
-import { codexCli, codexDirs, registerUsage } from "./usage";
+import { registerUsage, runCodex } from "./usage";
 
 let host: UtilityProcess | null = null;
 /**
@@ -312,35 +310,6 @@ async function cardFor(
  */
 function agentHome(): string {
   return agentHomeDir();
-}
-
-/**
- * Run `codex <args>` against the Codex home the rail lists.
- *
- * NOTE: `execFile`, no shell: the only arguments are a subcommand and an id
- * that passed {@link isAgentSessionId}.
- *
- * @throws the last line Codex printed, when it fails.
- */
-async function runCodex(args: string[]): Promise<void> {
-  const cli = await codexCli();
-  await new Promise<void>((resolve, reject) => {
-    execFile(
-      cli.file,
-      args,
-      {
-        cwd: homedir(),
-        // The default home: every instance links its `sessions/` (FE-197).
-        env: { ...cli.env, CODEX_HOME: codexDirs().home },
-        timeout: 30_000,
-      },
-      (error, stdout, stderr) => {
-        if (!error) return resolve();
-        const said = `${stderr}\n${stdout}`.trim().split("\n").pop()?.trim();
-        reject(new Error(said || `codex ${args[0]} failed.`));
-      },
-    );
-  });
 }
 
 // ── Lanework's session store (FE-112) ───────────────────────────────────────
