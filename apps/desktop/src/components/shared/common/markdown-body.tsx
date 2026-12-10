@@ -6,7 +6,6 @@ import {
   type ReactNode,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
@@ -17,6 +16,10 @@ import {
   ImageSourceContext,
   ImageViewerContext,
 } from "#/components/shared/common/markdown-body.context";
+import {
+  MermaidDialog,
+  MermaidView,
+} from "#/components/shared/common/markdown-body.mermaid";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { fileIconToken } from "#/components/shared/diff/diff-icons.constants";
 import {
@@ -852,7 +855,7 @@ let counter = 0;
 /** Mermaid keeps one global config, so a render waits for the one before it. */
 let queue: Promise<unknown> = Promise.resolve();
 
-type Drawn = { svg: SVGElement } | { error: string };
+type Drawn = { svg: SVGSVGElement } | { error: string };
 
 /**
  * Draw `source` as an SVG. The package is its own chunk, fetched here the
@@ -910,10 +913,11 @@ export function MermaidBlock({
   fallback: ReactNode;
 }) {
   const dark = useDark();
-  const host = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"loading" | "ready" | { error: string }>(
-    "loading",
-  );
+  const [state, setState] = useState<
+    "loading" | { svg: SVGSVGElement } | { error: string }
+  >("loading");
+  // The dialog's own copy of the diagram; the inline view keeps its node.
+  const [expanded, setExpanded] = useState<SVGSVGElement | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -924,8 +928,7 @@ export function MermaidBlock({
         setState({ error: drawn.error });
         return;
       }
-      host.current?.replaceChildren(drawn.svg);
-      setState("ready");
+      setState({ svg: drawn.svg });
     });
     return () => {
       live = false;
@@ -938,7 +941,7 @@ export function MermaidBlock({
     return () => clearTimeout(timer);
   }, [copied]);
 
-  if (typeof state === "object")
+  if (typeof state === "object" && "error" in state)
     return (
       <div className="min-w-0 space-y-1.5">
         {fallback}
@@ -949,12 +952,15 @@ export function MermaidBlock({
   return (
     <div className="group/code relative min-w-0">
       {state === "loading" && fallback}
-      <div
-        ref={host}
-        hidden={state !== "ready"}
-        className="bg-foreground/[0.04] flex justify-center overflow-x-auto rounded-lg p-3 [&_svg]:h-auto [&_svg]:max-w-full"
-      />
-      {state === "ready" && (
+      {typeof state === "object" && (
+        <MermaidView
+          svg={state.svg}
+          onExpand={() =>
+            setExpanded(state.svg.cloneNode(true) as SVGSVGElement)
+          }
+        />
+      )}
+      {typeof state === "object" && (
         <button
           type="button"
           aria-label={copied ? "Copied diagram source" : "Copy diagram source"}
@@ -975,6 +981,15 @@ export function MermaidBlock({
             aria-hidden="true"
           />
         </button>
+      )}
+      {expanded && (
+        <MermaidDialog
+          svg={expanded}
+          open
+          onOpenChange={(open) => {
+            if (!open) setExpanded(null);
+          }}
+        />
       )}
     </div>
   );
