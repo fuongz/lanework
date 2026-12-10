@@ -7,11 +7,27 @@
 // home of its own (`usageHomeDir`) holding a copy of that instance's token
 // file, and never under the user's real home.
 //
-// NOTE: The token is a FILE this module copies and never opens: it is not
-// parsed, logged, sent anywhere or reused. Only `agy` reads the copy. The
-// copy follows the source (it is made again when the source's size or time
-// changed) and is deleted at sign-out (`clearUsageHome`) or when the source
-// is gone.
+// The copy is kept in step with the profile's file in both directions (BE-28),
+// because `agy usage` may refresh the OAuth token (Google rotates refresh
+// tokens) and so may `agy acp`, which writes the profile's file:
+//
+// - before a run, the profile's file is copied to the copy only when it has
+//   changed since the last sync (a new sign-in or an `agy acp` refresh), or
+//   when there is no copy yet. An unchanged profile never overwrites a copy
+//   that `agy usage` refreshed;
+// - after a run, a copy that changed while the profile did not is copied back
+//   to the profile. When both changed the profile wins and nothing is written
+//   back (the next run copies it over the copy).
+//
+// A sidecar (`token-sync.json`, 0600) in the private home records the size,
+// modification time and inode of both files at the last sync, nothing else.
+//
+// NOTE: The token is a FILE this module only copies, renames, stats and
+// deletes. It is never read, parsed, hashed, logged or sent anywhere; only
+// `agy` opens it. Both copies are written through a 0600 temp file and an
+// atomic rename, and the temp file is removed on failure. Sign-out
+// (`clearUsageHome`) deletes the copy and the sidecar; a run that started
+// before it can no longer write anything.
 //
 // Nothing here imports Electron: a spec can drive it under plain Node with a
 // fake `agy`.
@@ -20,9 +36,12 @@ import {
   chmodSync,
   copyFileSync,
   mkdirSync,
+  readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -42,6 +61,9 @@ import {
 /** The token file's name, in agy's data folder and in the private home. */
 const TOKEN_NAME = "antigravity-oauth-token";
 
+/** The sidecar's name, in the private home's root (not where agy looks). */
+const SYNC_NAME = "token-sync.json";
+
 /** Where agy keeps an instance's sign-in (Lanework's profile for it). */
 export function agyTokenSource(
   instanceId: string = AGY_DEFAULT_INSTANCE_ID,
@@ -50,7 +72,7 @@ export function agyTokenSource(
   return join(profileAppDataDir(instanceId, appHome), TOKEN_NAME);
 }
 
-/** Where the copy goes: where `agy usage` looks under its `HOME`. */
+/** Where the private copy goes: where `agy usage` looks under its `HOME`. */
 export function agyTokenCopy(
   instanceId: string = AGY_DEFAULT_INSTANCE_ID,
   appHome?: string,
@@ -63,26 +85,130 @@ export function agyTokenCopy(
   );
 }
 
-function stamp(path: string): { size: number; mtimeMs: number } | null {
+/** The sidecar holding both files' stamps at the last sync. */
+export function usageSyncFile(
+  instanceId: string = AGY_DEFAULT_INSTANCE_ID,
+  appHome?: string,
+): string {
+  return join(usageHomeDir(instanceId, appHome), SYNC_NAME);
+}
+
+/** What identifies a file's version without opening it. */
+interface Stamp {
+  size: number;
+  mtimeMs: number;
+  ino: number;
+}
+
+interface SyncState {
+  profile: Stamp;
+  copy: Stamp;
+}
+
+function stamp(path: string): Stamp | null {
   try {
     const info = statSync(path);
     return info.isFile()
-      ? { size: info.size, mtimeMs: Math.floor(info.mtimeMs) }
+      ? {
+          size: info.size,
+          mtimeMs: Math.floor(info.mtimeMs),
+          ino: info.ino,
+        }
       : null;
   } catch {
     return null;
   }
 }
 
+const same = (a: Stamp | null, b: Stamp | null): boolean =>
+  !!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino === b.ino;
+
+const isStamp = (value: unknown): value is Stamp =>
+  typeof value === "object" &&
+  value !== null &&
+  ["size", "mtimeMs", "ino"].every(
+    (key) => typeof (value as Record<string, unknown>)[key] === "number",
+  );
+
+/** The sidecar (stamps only); null when missing or not ours. */
+function readSync(path: string): SyncState | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const { profile, copy } = parsed as Record<string, unknown>;
+    return isStamp(profile) && isStamp(copy) ? { profile, copy } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Write the sidecar through a temp file and a rename, 0600. */
+function writeSync(path: string, state: SyncState): void {
+  const temp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temp, JSON.stringify(state), { mode: 0o600 });
+    chmodSync(temp, 0o600);
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
 /**
- * Make the private home's token copy match the instance's sign-in.
+ * Copy a token file next to its destination and rename it into place (0600,
+ * the source's times). The temp file is removed when anything fails.
  *
- * The copy is refreshed when the source's size or modification time differ
- * from the copy's (copying keeps the time, so equal means the same file),
- * so a new sign-in is followed and an unchanged one costs two `stat`s.
+ * @param beforeRename Runs right before the rename; false abandons the copy.
+ * @returns Whether the destination was replaced.
+ */
+function copyAtomic(
+  from: string,
+  to: string,
+  beforeRename: () => boolean = () => true,
+): boolean {
+  const temp = join(
+    dirname(to),
+    `.tmp-sync-${process.pid}-${Math.random().toString(36).slice(2)}`,
+  );
+  try {
+    copyFileSync(from, temp);
+    chmodSync(temp, 0o600);
+    try {
+      const info = statSync(from);
+      utimesSync(temp, info.atime, info.mtime);
+    } catch {
+      // The times only make the copy look like its source.
+    }
+    if (!beforeRename()) {
+      rmSync(temp, { force: true });
+      return false;
+    }
+    renameSync(temp, to);
+    return true;
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+/** Bumped by `clearUsageHome`: a run that began before it may write nothing. */
+const generations = new Map<string, number>();
+
+function generationOf(instanceId: string, appHome?: string): number {
+  return generations.get(`${appHome ?? ""}\0${instanceId}`) ?? 0;
+}
+
+/**
+ * Make the private home's token copy usable for a run.
+ *
+ * The profile's file is copied over the copy only when it changed since the
+ * last sync (size, time or inode differ from the sidecar's), or the copy or
+ * the sidecar is missing. Otherwise the copy is left alone, so a token that
+ * `agy usage` refreshed is not overwritten by the older profile file.
  *
  * @returns The private home to run `agy usage` under, or null when the
- *   instance is not signed in (the copy is deleted then).
+ *   instance is not signed in (the copy and the sidecar are deleted then).
  */
 export function prepareUsageHome(
   instanceId: string = AGY_DEFAULT_INSTANCE_ID,
@@ -90,33 +216,108 @@ export function prepareUsageHome(
 ): string | null {
   const source = agyTokenSource(instanceId, appHome);
   const copy = agyTokenCopy(instanceId, appHome);
+  const sidecar = usageSyncFile(instanceId, appHome);
   const from = stamp(source);
   if (!from) {
     clearUsageHome(instanceId, appHome);
     return null;
   }
-  const to = stamp(copy);
-  if (!to || to.size !== from.size || to.mtimeMs !== from.mtimeMs) {
+  const state = readSync(sidecar);
+  if (!state || !same(state.profile, from) || !stamp(copy)) {
     mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
-    copyFileSync(source, copy);
-    chmodSync(copy, 0o600);
-    // Equal times next time say "the same file": the copy takes the source's.
-    try {
-      const info = statSync(source);
-      utimesSync(copy, info.atime, info.mtime);
-    } catch {
-      // The copy is then older than the source: copied again next read.
-    }
+    copyAtomic(source, copy);
+    const copied = stamp(copy);
+    // `from` was taken before the copy: a profile that changed meanwhile
+    // differs from it next time and is copied again.
+    if (copied) writeSync(sidecar, { profile: from, copy: copied });
   }
   return usageHomeDir(instanceId, appHome);
 }
 
-/** Delete the instance's token copy: at sign-out, and when the source is gone. */
+/**
+ * After a run: hand a token that `agy usage` refreshed back to the profile.
+ *
+ * Writes only when the copy changed since the last sync and the profile did
+ * not. When both changed the profile wins (nothing is written; the next
+ * {@link prepareUsageHome} copies it over the copy). It writes nothing when
+ * the instance was signed out since the run began (`generation`, from
+ * {@link usageGeneration}), when the sidecar or the profile's file is gone,
+ * or when the profile changed while the copy was being made ready (checked
+ * again right before the rename, which narrows the race with `agy acp`).
+ *
+ * @returns Whether the profile's file was replaced.
+ */
+export function settleUsageHome(
+  instanceId: string = AGY_DEFAULT_INSTANCE_ID,
+  appHome?: string,
+  generation: number = generationOf(instanceId, appHome),
+): boolean {
+  try {
+    if (generation !== generationOf(instanceId, appHome)) return false;
+    const source = agyTokenSource(instanceId, appHome);
+    const copy = agyTokenCopy(instanceId, appHome);
+    const sidecar = usageSyncFile(instanceId, appHome);
+    const state = readSync(sidecar);
+    if (!state) return false;
+    const copied = stamp(copy);
+    if (!copied || same(state.copy, copied)) return false;
+    if (!same(state.profile, stamp(source))) return false;
+    const replaced = copyAtomic(
+      copy,
+      source,
+      () =>
+        generation === generationOf(instanceId, appHome) &&
+        same(state.profile, stamp(source)),
+    );
+    if (!replaced) return false;
+    const profile = stamp(source);
+    const after = stamp(copy);
+    if (profile && after) writeSync(sidecar, { profile, copy: after });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The mark a run takes after {@link prepareUsageHome}, for {@link settleUsageHome}. */
+export function usageGeneration(
+  instanceId: string = AGY_DEFAULT_INSTANCE_ID,
+  appHome?: string,
+): number {
+  return generationOf(instanceId, appHome);
+}
+
+/**
+ * Delete the instance's token copy and its sidecar: at sign-out, and when the
+ * profile's file is gone. Never touches the profile. Runs already under way
+ * can no longer write back.
+ */
 export function clearUsageHome(
   instanceId: string = AGY_DEFAULT_INSTANCE_ID,
   appHome?: string,
 ): void {
+  const key = `${appHome ?? ""}\0${instanceId}`;
+  generations.set(key, (generations.get(key) ?? 0) + 1);
   rmSync(agyTokenCopy(instanceId, appHome), { force: true });
+  rmSync(usageSyncFile(instanceId, appHome), { force: true });
+}
+
+/** One `agy usage` at a time per instance: they share one copy. */
+const locks = new Map<string, Promise<unknown>>();
+
+async function withInstanceLock<T>(
+  key: string,
+  task: () => Promise<T>,
+): Promise<T> {
+  const previous = locks.get(key) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  const tail = next.catch(() => undefined);
+  locks.set(key, tail);
+  try {
+    return await next;
+  } finally {
+    if (locks.get(key) === tail) locks.delete(key);
+  }
 }
 
 // ── The answer ────────────────────────────────────────────────────────────
@@ -234,7 +435,17 @@ function usageEnv(
   home: string,
   env: NodeJS.ProcessEnv,
 ): Record<string, string> {
-  const out: Record<string, string> = { HOME: home, USERPROFILE: home };
+  const out: Record<string, string> = {
+    HOME: home,
+    USERPROFILE: home,
+    // The sign-in is a file in this home. Without the switch a token refresh
+    // writes to the OS keyring, and under this private home macOS has no
+    // keychain: it shows "Keychain Not Found". The same two switches
+    // `agyEnvironment` (login.ts) and `agyEnv` (profile.ts) set; they are not
+    // imported because those modules load Electron.
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+    AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+  };
   // Not the whole environment: a variable of the user's reaches agy only
   // when agy needs it to run or to reach Google.
   for (const key of [
@@ -300,7 +511,9 @@ function run(
  *
  * Gated at {@link ANTIGRAVITY_QUOTA_MINIMUM}: an older agy (or one that
  * rejects the subcommand) answers `update`, and is never asked. A signed-out
- * instance answers `signed-out` and its token copy is deleted. Never throws.
+ * instance answers `signed-out` and its token copy is deleted. A token that
+ * agy refreshed is handed back to the profile ({@link settleUsageHome}).
+ * Runs for one instance queue. Never throws.
  *
  * @param version agy's version; null when unknown, which is asked anyway
  *   (an old agy rejects the subcommand, which reads as `update`).
@@ -320,23 +533,34 @@ export async function readAgyUsage(options: {
       compareVersions(options.version, ANTIGRAVITY_QUOTA_MINIMUM) < 0
     )
       return { ok: false, reason: "update" };
-    const home = prepareUsageHome(instanceId, options.appHome);
-    if (!home) return { ok: false, reason: "signed-out" };
-    const result = await run(
-      options.binary,
-      ["usage", "--json"],
-      home,
-      options.env ?? process.env,
+    return await withInstanceLock(
+      `${options.appHome ?? ""}\0${instanceId}`,
+      async () => {
+        const home = prepareUsageHome(instanceId, options.appHome);
+        if (!home) return { ok: false, reason: "signed-out" } as const;
+        const generation = usageGeneration(instanceId, options.appHome);
+        const result = await run(
+          options.binary,
+          ["usage", "--json"],
+          home,
+          options.env ?? process.env,
+        );
+        // agy may have refreshed the token whatever it answered.
+        settleUsageHome(instanceId, options.appHome, generation);
+        if (result.code === 0) {
+          const parsed = parseAgyUsage(
+            result.stdout,
+            (options.now ?? Date.now)(),
+          );
+          return parsed ?? ({ ok: false, reason: "failed" } as const);
+        }
+        if (/please sign in/i.test(result.stderr))
+          return { ok: false, reason: "signed-out" } as const;
+        if (/unexpected argument "usage"/.test(result.stderr))
+          return { ok: false, reason: "update" } as const;
+        return { ok: false, reason: "failed" } as const;
+      },
     );
-    if (result.code === 0) {
-      const parsed = parseAgyUsage(result.stdout, (options.now ?? Date.now)());
-      return parsed ?? { ok: false, reason: "failed" };
-    }
-    if (/please sign in/i.test(result.stderr))
-      return { ok: false, reason: "signed-out" };
-    if (/unexpected argument "usage"/.test(result.stderr))
-      return { ok: false, reason: "update" };
-    return { ok: false, reason: "failed" };
   } catch {
     return { ok: false, reason: "failed" };
   }
