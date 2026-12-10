@@ -1,8 +1,16 @@
 // The rollup's rows in app.sqlite: the increments a scan applies, the
-// sources' cursors, and retention.
+// sources' cursors, UUID-to-slug migration, and retention.
 import { shiftDay } from "../../../../shared/reports";
 import type { SqlDatabase } from "../../../local-store/driver";
-import { type Bucket, splitBucketKey } from "./ledger";
+import { isUuid } from "../../../local-store/ids";
+import {
+  type Bucket,
+  bucketKey,
+  type LedgerState,
+  splitBucketKey,
+} from "./ledger";
+import type { ProjectResolver } from "./projects";
+import type { FileState } from "./types";
 
 export interface SourceRow {
   path: string;

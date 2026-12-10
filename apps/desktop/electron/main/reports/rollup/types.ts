@@ -3,8 +3,11 @@ import type { LedgerState } from "./ledger";
 
 /** What a scanner needs from the scan around it. */
 export interface ScanContext {
-  /** The project slug a folder is in, or "". */
-  project(cwd: string | null | undefined): string;
+  /**
+   * The project slug a folder (or a recorded project id or slug) belongs to,
+   * or "" for Outside Lanework.
+   */
+  project(cwd: string | null | undefined, project?: string | null): string;
   /** Answers on an earlier day are not counted (retention). */
   cutoffDay: string;
   /** The day for a line with no usable time: the file's own. */
