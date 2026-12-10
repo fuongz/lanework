@@ -28,7 +28,8 @@ import {
 import { appDb } from "../../app-db/db";
 import { decodeConversation } from "./antigravity-decode";
 import { emitReportsChanged } from "./events";
-import { Ledger, takeBack } from "./ledger";
+import { Ledger, splitBucketKey, takeBack } from "./ledger";
+import { appProjectResolver } from "./projects";
 import {
   applyDeltas,
   inTransaction,
@@ -51,8 +52,13 @@ export interface AntigravityTurnUsage {
   at: number;
   /** The model it ran on, `agy:<id>` or bare; null when unknown. */
   model: string | null;
-  /** The project slug the conversation is in; null for outside Lanework. */
+  /**
+   * The project the conversation is in: its board UUID or, when already
+   * known, the slug the rows keep. Null for outside Lanework.
+   */
   project: string | null;
+  /** The folder it ran in, for a UUID the resolver has not seen yet. */
+  cwd?: string | null;
   /** Tokens sent, cache reads left out (agy 1.5+). */
   inputTokens: number;
   /** Tokens written, thinking included (agy 1.5+). */
@@ -109,7 +115,9 @@ export function recordAntigravityTurn(turn: AntigravityTurnUsage): void {
       const ledger = new Ledger(state);
       ledger.set(turn.turnId, {
         day,
-        project: turn.project ?? "",
+        // The same resolver the backfill and every other agent key a
+        // project with: the board UUID becomes its slug (BE-25).
+        project: appProjectResolver.of(turn.cwd ?? null, turn.project),
         model: agyModelOf(turn.model),
         input,
         output,
@@ -229,9 +237,30 @@ export interface AntigravityScanResult {
 
 const yieldNow = () => new Promise<void>((done) => setImmediate(done));
 
-/** The live cut of each conversation that has live turns, by id. */
-function liveCuts(db: ReturnType<typeof appDb>): Map<string, number> {
-  const out = new Map<string, number>();
+/** The project a live source was recorded under, from its own entries. */
+function stateProject(state: FileState | null): string | null {
+  if (!state) return null;
+  for (const entry of Object.values(state.entries)) {
+    const project = state.strings[entry[1]];
+    if (project) return project;
+  }
+  for (const key of Object.keys(state.buckets)) {
+    const project = splitBucketKey(key)[1];
+    if (project) return project;
+  }
+  return null;
+}
+
+interface LiveCut {
+  /** When Lanework first recorded a turn of the conversation. */
+  first: number;
+  /** The slug its live turns were recorded under, when one was known. */
+  project: string | null;
+}
+
+/** The live cut and project of each conversation that has live turns, by id. */
+function liveCuts(db: ReturnType<typeof appDb>): Map<string, LiveCut> {
+  const out = new Map<string, LiveCut>();
   const rows = db
     .prepare("SELECT path, state FROM report_source WHERE path LIKE ?")
     .all(`${LIVE_PREFIX}%`);
@@ -239,7 +268,10 @@ function liveCuts(db: ReturnType<typeof appDb>): Map<string, number> {
     const state = parseState(typeof row.state === "string" ? row.state : null);
     const first = state?.liveFirstAt;
     if (typeof first === "number" && Number.isFinite(first))
-      out.set(String(row.path).slice(LIVE_PREFIX.length), first);
+      out.set(String(row.path).slice(LIVE_PREFIX.length), {
+        first,
+        project: stateProject(state),
+      });
   }
   return out;
 }
@@ -300,7 +332,8 @@ export async function scanAntigravity(
         retire(deps, file, priorState, result);
       continue;
     }
-    const cut = cuts.get(file.id) ?? null;
+    const live = cuts.get(file.id) ?? null;
+    const cut = live?.first ?? null;
     if (
       prior &&
       priorState &&
@@ -324,7 +357,10 @@ export async function scanAntigravity(
           if (day < deps.cutoffDay) continue;
           ledger.add({
             day,
-            project: ctx.project(null),
+            // A conversation with live turns already knows its project; the
+            // shared resolver turns that id (or slug) into the rows' slug.
+            // One counted only here has no project to tell, so it stays "".
+            project: ctx.project(null, live?.project ?? null),
             model: agyModelOf(call.model),
             input: call.input,
             output: call.output,

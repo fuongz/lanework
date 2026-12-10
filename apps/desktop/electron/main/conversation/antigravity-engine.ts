@@ -1517,6 +1517,7 @@ export class AntigravityEngine implements ConversationEngine {
           at: now,
           model: this.applied?.model ?? null,
           project: this.project,
+          cwd: this.folder,
           inputTokens: usage.input,
           outputTokens: usage.output,
           cachedReadTokens: usage.cached,

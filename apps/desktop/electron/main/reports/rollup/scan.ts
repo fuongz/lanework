@@ -26,6 +26,7 @@ import {
   inTransaction,
   loadSources,
   loadState,
+  migrateAntigravityProjectSlugs,
   prune,
   saveSource,
 } from "./store";
@@ -75,6 +76,14 @@ export async function runScan(deps: ScanDeps): Promise<ScanResult> {
   let antigravitySkipped = 0;
 
   await deps.projects.refresh();
+  // BE-25: rows written before the slug fix hold the board UUID; move them
+  // before this scan reads anything, so its increments land on the same key.
+  try {
+    const migrated = migrateAntigravityProjectSlugs(db, deps.projects);
+    for (const day of migrated.days) days.add(day);
+  } catch (error) {
+    console.error("Reports: could not move Antigravity rows onto slugs", error);
+  }
   const sources = await deps.sources();
   const known = loadSources(db);
   const list = await candidates(sources.homes);
@@ -116,7 +125,7 @@ export async function runScan(deps: ScanDeps): Promise<ScanResult> {
           cutoffDay,
           cutoffMs,
         },
-        { project: (cwd) => deps.projects.of(cwd) },
+        { project: (cwd, project) => deps.projects.of(cwd, project) },
       );
       read += agy.read;
       antigravitySkipped = agy.skipped;
@@ -146,7 +155,7 @@ async function scanFile(
 ): Promise<void> {
   const { db } = deps;
   const ctx: ScanContext = {
-    project: (cwd) => deps.projects.of(cwd),
+    project: (cwd, project) => deps.projects.of(cwd, project),
     cutoffDay,
     fallbackDay: reportDay(seen.mtime),
   };
@@ -207,7 +216,7 @@ async function scanOpencodeSource(
   const prior = loadSources(db).get(path);
   const state = prior ? parseState(loadState(db, path)) : null;
   const ctx: ScanContext = {
-    project: (cwd) => deps.projects.of(cwd),
+    project: (cwd, project) => deps.projects.of(cwd, project),
     cutoffDay,
     fallbackDay: reportDay(deps.now()),
   };

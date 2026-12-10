@@ -157,7 +157,10 @@ export function createProjectResolver(
     ensureFoldersSync(false);
     const known = cache.get(cwd);
     if (known !== undefined && known !== "") return known;
-    if (known === "" && Date.now() - lastFoldersSyncAt >= SYNC_RELOAD_COOLDOWN_MS)
+    if (
+      known === "" &&
+      Date.now() - lastFoldersSyncAt >= SYNC_RELOAD_COOLDOWN_MS
+    )
       ensureFoldersSync(true);
     const cachedAfter = cache.get(cwd);
     if (cachedAfter !== undefined) return cachedAfter;

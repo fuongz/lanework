@@ -12,7 +12,7 @@ import { appDb } from "../../app-db/db";
 import { getSetting, setSetting } from "../../app-db/settings";
 import { emitReportsChanged, onReportsChanged } from "./events";
 import { appSources } from "./homes";
-import { appLinkedFolders, createProjectResolver } from "./projects";
+import { appProjectResolver } from "./projects";
 import { runScan } from "./scan";
 
 export {
@@ -50,7 +50,8 @@ let timer: NodeJS.Timeout | null = null;
 let first: NodeJS.Timeout | null = null;
 let running: Promise<ReportsStatus> | null = null;
 let stopping = false;
-const projects = createProjectResolver(appLinkedFolders);
+/** The same resolver the live turn path maps a project id with. */
+const projects = appProjectResolver;
 
 /** Start the background scan (first run backfills); idempotent. */
 export function startReportsRollup(): void {
