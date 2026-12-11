@@ -4,6 +4,7 @@ import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
@@ -115,29 +116,32 @@ export function ShareBar({
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       <ChartTitle>{title}</ChartTitle>
-      <div aria-hidden="true" className="flex h-2 gap-0.5">
-        {visible.map((segment) => (
-          <Tooltip key={segment.key}>
-            <TooltipTrigger
-              render={<span />}
-              tabIndex={-1}
-              className="block h-full min-w-1 cursor-default first:rounded-l-full last:rounded-r-full hover:opacity-80"
-              style={{
-                flex: `${segment.value} 1 0`,
-                backgroundColor: segment.color,
-              }}
-            />
-            <TooltipContent>
-              <span className="flex flex-col tabular-nums">
-                <span className="font-medium">{format(segment.value)}</span>
-                <span className="opacity-70">
-                  {segment.label}, {formatShare((segment.value / total) * 100)}
+      <TooltipProvider delay={0}>
+        <div aria-hidden="true" className="flex h-2 gap-0.5">
+          {visible.map((segment) => (
+            <Tooltip key={segment.key}>
+              <TooltipTrigger
+                render={<span />}
+                tabIndex={-1}
+                className="block h-full min-w-1 cursor-default first:rounded-l-full last:rounded-r-full hover:opacity-80"
+                style={{
+                  flex: `${segment.value} 1 0`,
+                  backgroundColor: segment.color,
+                }}
+              />
+              <TooltipContent>
+                <span className="flex flex-col tabular-nums">
+                  <span className="font-medium">{format(segment.value)}</span>
+                  <span className="opacity-90">
+                    {segment.label},{" "}
+                    {formatShare((segment.value / total) * 100)}
+                  </span>
                 </span>
-              </span>
-            </TooltipContent>
-          </Tooltip>
-        ))}
-      </div>
+              </TooltipContent>
+            </Tooltip>
+          ))}
+        </div>
+      </TooltipProvider>
       <ul aria-label={title} className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         {visible.map((segment) => (
           <li key={segment.key} className="flex items-center gap-1.5">
@@ -414,66 +418,68 @@ export function DailyAreaChart({
               })}
           </svg>
           {/* One column a day: the hit target, the crosshair and the dots. */}
-          <div className="absolute inset-0 flex">
-            {days.map((day, index) => (
-              <Tooltip key={day}>
-                <TooltipTrigger
-                  render={<span />}
-                  tabIndex={index === current ? 0 : -1}
-                  data-day={day}
-                  aria-label={`${formatDay(day)}: ${series
-                    .map(
-                      (entry) =>
-                        `${entry.label} ${format(entry.values[index] ?? 0)}`,
-                    )
-                    .join(", ")}`}
-                  onKeyDown={(event) => move(event, index)}
-                  onFocus={() => setActive(index)}
-                  className="group/day relative h-full flex-1 cursor-default outline-none"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="bg-muted-foreground/60 absolute inset-y-0 w-px opacity-0 transition-opacity group-hover/day:opacity-100 group-focus-visible/day:opacity-100 group-data-[popup-open]/day:opacity-100"
-                    style={{ left: dotLeft(index, days.length) }}
-                  />
-                  {series.map((entry) => {
-                    const value = entry.values[index] ?? 0;
-                    // A one-day window has no line: its dots are the marks.
-                    const always = days.length === 1 && value > 0;
-                    return (
-                      <span
-                        key={entry.key}
-                        aria-hidden="true"
-                        className={cn(
-                          "ring-card absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 transition-opacity",
-                          always
-                            ? "opacity-100"
-                            : "opacity-0 group-hover/day:opacity-100 group-focus-visible/day:opacity-100 group-data-[popup-open]/day:opacity-100",
-                        )}
-                        style={{
-                          left: dotLeft(index, days.length),
-                          top: `${(toY(value) / VIEW_H) * 100}%`,
-                          backgroundColor: entry.color,
-                        }}
-                      />
-                    );
-                  })}
-                </TooltipTrigger>
-                <TooltipContent>
-                  <DayReadout
-                    day={day}
-                    rows={series.map((entry) => ({
-                      key: entry.key,
-                      label: entry.label,
-                      color: entry.color,
-                      value: entry.values[index] ?? 0,
-                    }))}
-                    format={format}
-                  />
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
+          <TooltipProvider delay={0}>
+            <div className="absolute inset-0 flex">
+              {days.map((day, index) => (
+                <Tooltip key={day}>
+                  <TooltipTrigger
+                    render={<span />}
+                    tabIndex={index === current ? 0 : -1}
+                    data-day={day}
+                    aria-label={`${formatDay(day)}: ${series
+                      .map(
+                        (entry) =>
+                          `${entry.label} ${format(entry.values[index] ?? 0)}`,
+                      )
+                      .join(", ")}`}
+                    onKeyDown={(event) => move(event, index)}
+                    onFocus={() => setActive(index)}
+                    className="group/day relative h-full flex-1 cursor-default outline-none"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="bg-muted-foreground/60 absolute inset-y-0 w-px opacity-0 transition-opacity group-hover/day:opacity-100 group-focus-visible/day:opacity-100 group-data-[popup-open]/day:opacity-100"
+                      style={{ left: dotLeft(index, days.length) }}
+                    />
+                    {series.map((entry) => {
+                      const value = entry.values[index] ?? 0;
+                      // A one-day window has no line: its dots are the marks.
+                      const always = days.length === 1 && value > 0;
+                      return (
+                        <span
+                          key={entry.key}
+                          aria-hidden="true"
+                          className={cn(
+                            "ring-card absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 transition-opacity",
+                            always
+                              ? "opacity-100"
+                              : "opacity-0 group-hover/day:opacity-100 group-focus-visible/day:opacity-100 group-data-[popup-open]/day:opacity-100",
+                          )}
+                          style={{
+                            left: dotLeft(index, days.length),
+                            top: `${(toY(value) / VIEW_H) * 100}%`,
+                            backgroundColor: entry.color,
+                          }}
+                        />
+                      );
+                    })}
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <DayReadout
+                      day={day}
+                      rows={series.map((entry) => ({
+                        key: entry.key,
+                        label: entry.label,
+                        color: entry.color,
+                        value: entry.values[index] ?? 0,
+                      }))}
+                      format={format}
+                    />
+                  </TooltipContent>
+                </Tooltip>
+              ))}
+            </div>
+          </TooltipProvider>
         </div>
       </div>
       <div
@@ -557,10 +563,10 @@ function DayReadout({
   const total = rows.reduce((sum, row) => sum + row.value, 0);
   return (
     <span className="flex min-w-36 flex-col gap-0.5 tabular-nums">
-      <span className="opacity-70">{formatDay(day)}</span>
+      <span className="font-medium opacity-90">{formatDay(day)}</span>
       {rows.map((row) => (
         <span key={row.key} className="flex items-center justify-between gap-4">
-          <span className="flex items-center gap-1.5 opacity-80">
+          <span className="flex items-center gap-1.5">
             <span
               aria-hidden="true"
               className="h-0.5 w-2.5 rounded-full"
@@ -572,8 +578,8 @@ function DayReadout({
         </span>
       ))}
       {rows.length > 1 && (
-        <span className="mt-0.5 flex items-center justify-between gap-4 border-t border-current/20 pt-0.5">
-          <span className="opacity-80">Total</span>
+        <span className="mt-0.5 flex items-center justify-between gap-4 pt-0.5">
+          <span>Total</span>
           <span className="font-medium">{format(total)}</span>
         </span>
       )}

@@ -10,6 +10,7 @@ import {
   StatTile,
 } from "./reports-view.charts";
 import {
+  DayCalendar,
   ExportCsvButton,
   ReportSection,
   SectionEmpty,
@@ -236,46 +237,60 @@ export function LocSection({
               ]}
             />
           </div>
-          <table className="w-full min-w-[640px] border-t text-left">
-            <thead className="border-b">
-              <tr>
-                <th scope="col" className={TH}>
-                  {view === "project" ? "Project" : "Day"}
-                </th>
-                <th scope="col" className={TH_NUM}>
-                  Agents
-                </th>
-                <th scope="col" className={TH_NUM}>
-                  You
-                </th>
-                <th scope="col" className={TH_NUM}>
-                  Commits by agents
-                </th>
-                <th scope="col" className={TH_NUM}>
-                  Agents' share
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-border divide-y">
-              {view === "day" &&
-                byDay.map(({ day, sums }) => (
-                  <tr
-                    key={day}
-                    className={cn(
-                      sums.commits === 0 && "text-muted-foreground",
-                    )}
-                  >
-                    <th
-                      scope="row"
-                      className={cn(TD, "font-normal whitespace-nowrap")}
-                    >
-                      {formatDay(day)}
-                    </th>
-                    <LocCells sums={sums} />
-                  </tr>
-                ))}
-              {view === "project" &&
-                byProject.map(({ project, sums }) => (
+          {view === "day" ? (
+            <DayCalendar
+              items={byDay.map(({ day, sums }) => ({
+                day,
+                value: sums.added,
+                primary:
+                  sums.commits === 0 ? "—" : `+${formatCompact(sums.added)}`,
+                secondary:
+                  sums.commits > 0
+                    ? `${formatWhole(sums.commits)} ${sums.commits === 1 ? "commit" : "commits"}`
+                    : undefined,
+                tooltip:
+                  sums.commits > 0 ? (
+                    <span className="flex flex-col gap-0.5 tabular-nums">
+                      <span className="font-medium">{formatDay(day)}</span>
+                      <span>
+                        Agents: +{formatCompact(sums.agentAdded)} / -
+                        {formatCompact(sums.agentRemoved)}
+                      </span>
+                      <span>
+                        You: +{formatCompact(sums.userAdded)} / -
+                        {formatCompact(sums.userRemoved)}
+                      </span>
+                      <span>
+                        Commits: {formatWhole(sums.agentCommits)} /{" "}
+                        {formatWhole(sums.commits)}
+                      </span>
+                    </span>
+                  ) : undefined,
+              }))}
+            />
+          ) : (
+            <table className="w-full min-w-[640px] border-t text-left">
+              <thead className="border-b">
+                <tr>
+                  <th scope="col" className={TH}>
+                    Project
+                  </th>
+                  <th scope="col" className={TH_NUM}>
+                    Agents
+                  </th>
+                  <th scope="col" className={TH_NUM}>
+                    You
+                  </th>
+                  <th scope="col" className={TH_NUM}>
+                    Commits by agents
+                  </th>
+                  <th scope="col" className={TH_NUM}>
+                    Agents' share
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-border divide-y">
+                {byProject.map(({ project, sums }) => (
                   <tr key={project}>
                     <th scope="row" className={cn(TD, "font-normal")}>
                       {projectName(project)}
@@ -283,14 +298,15 @@ export function LocSection({
                     <LocCells sums={sums} />
                   </tr>
                 ))}
-              <tr className="bg-muted/40 font-medium">
-                <th scope="row" className={cn(TD, "text-left")}>
-                  Total
-                </th>
-                <LocCells sums={total} />
-              </tr>
-            </tbody>
-          </table>
+                <tr className="bg-muted/40 font-medium">
+                  <th scope="row" className={cn(TD, "text-left")}>
+                    Total
+                  </th>
+                  <LocCells sums={total} />
+                </tr>
+              </tbody>
+            </table>
+          )}
         </>
       )}
     </ReportSection>

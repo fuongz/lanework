@@ -14,9 +14,9 @@ import {
 import { APPROXIMATE_HINT } from "./reports-view.cost";
 import {
   AgentRowHead,
+  DayCalendar,
   ExportCsvButton,
   HintLabel,
-  Meter,
   ModelRowHead,
   ReportSection,
   SectionEmpty,
@@ -121,6 +121,16 @@ export function TokensSection({
   fileStem: string;
 }) {
   const [chosen, setChosen] = useState<View>("model");
+  const [expanded, setExpanded] = useState<Set<TokenDayRow["agent"]>>(
+    () => new Set(),
+  );
+  const toggleAgent = (agent: TokenDayRow["agent"]) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(agent)) next.delete(agent);
+      else next.add(agent);
+      return next;
+    });
   // "By project" exists only on the all-projects page.
   const view: View = chosen === "project" && !allProjects ? "model" : chosen;
   const total = sumTokens(rows);
@@ -142,7 +152,6 @@ export function TokensSection({
   const byModel = view === "model" ? tokensByModel(rows) : [];
   const byDay = view === "day" ? tokensByDay(rows, days) : [];
   const byProject = view === "project" ? tokensByProject(rows) : [];
-  const maxDay = Math.max(1, ...byDay.map((entry) => entry.sums.total));
 
   const csv = () => {
     if (view === "day")
@@ -274,83 +283,91 @@ export function TokensSection({
               />
             </div>
           </div>
-          <table className="w-full min-w-[640px] border-t text-left">
-            <thead className="border-b">
-              <tr>
-                <th scope="col" className={TH}>
-                  {view === "day"
-                    ? "Day"
-                    : view === "project"
-                      ? "Project"
-                      : "Model"}
-                </th>
-                {view === "day" && (
-                  <th scope="col" className={cn(TH, "w-[18%]")}>
-                    <span className="sr-only">Share of the busiest day</span>
+          {view === "day" ? (
+            <DayCalendar
+              items={byDay.map(({ day, sums }) => ({
+                day,
+                value: sums.total,
+                primary: sums.total === 0 ? "—" : formatCompact(sums.total),
+                secondary:
+                  sums.total > 0
+                    ? `${formatCompact(sums.output)} out`
+                    : undefined,
+                tooltip:
+                  sums.total > 0 ? (
+                    <span className="flex flex-col gap-0.5 tabular-nums">
+                      <span className="font-medium">{formatDay(day)}</span>
+                      <span>Total: {formatCompact(sums.total)}</span>
+                      <span>Cached: {formatCompact(sums.cached)}</span>
+                      <span>Uncached: {formatCompact(sums.input)}</span>
+                      <span>Output: {formatCompact(sums.output)}</span>
+                    </span>
+                  ) : undefined,
+              }))}
+            />
+          ) : (
+            <table className="w-full min-w-[640px] border-t text-left">
+              <thead className="border-b">
+                <tr>
+                  <th scope="col" className={TH}>
+                    {view === "project" ? "Project" : "Model"}
                   </th>
-                )}
-                <SumHeaders />
-              </tr>
-            </thead>
-            <tbody className="divide-border divide-y">
-              {view === "model" &&
-                byModel.map(({ agent, sums, models }) => (
-                  <Fragment key={agent}>
-                    <tr>
-                      <AgentRowHead agent={agent} />
-                      <SumCells sums={sums} strong />
+                  <SumHeaders />
+                </tr>
+              </thead>
+              <tbody className="divide-border divide-y">
+                {view === "model" &&
+                  byModel.map(({ agent, sums, models }) => {
+                    const isOpen = expanded.has(agent);
+                    return (
+                      <Fragment key={agent}>
+                        <tr
+                          className="hover:bg-muted/40 cursor-pointer"
+                          onClick={() => toggleAgent(agent)}
+                        >
+                          <AgentRowHead
+                            agent={agent}
+                            expanded={isOpen}
+                            onToggle={() => toggleAgent(agent)}
+                          />
+                          <SumCells sums={sums} strong />
+                        </tr>
+                        {isOpen &&
+                          models.map(({ model, sums: modelSums }) => (
+                            <tr key={model ?? ""}>
+                              <ModelRowHead model={model} />
+                              <SumCells sums={modelSums} />
+                            </tr>
+                          ))}
+                      </Fragment>
+                    );
+                  })}
+                {view === "project" &&
+                  byProject.map(({ project, sums }) => (
+                    <tr key={project ?? ""}>
+                      <th
+                        scope="row"
+                        className={cn(
+                          TD,
+                          "font-normal",
+                          project === null && "text-muted-foreground italic",
+                        )}
+                      >
+                        {project === null ? (
+                          <HintLabel hint={OUTSIDE_HINT}>
+                            {OUTSIDE_LANEWORK}
+                          </HintLabel>
+                        ) : (
+                          projectName(project)
+                        )}
+                      </th>
+                      <SumCells sums={sums} />
                     </tr>
-                    {models.map(({ model, sums: modelSums }) => (
-                      <tr key={model ?? ""}>
-                        <ModelRowHead model={model} />
-                        <SumCells sums={modelSums} />
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              {view === "day" &&
-                byDay.map(({ day, sums }) => (
-                  <tr
-                    key={day}
-                    className={cn(sums.total === 0 && "text-muted-foreground")}
-                  >
-                    <th
-                      scope="row"
-                      className={cn(TD, "font-normal whitespace-nowrap")}
-                    >
-                      {formatDay(day)}
-                    </th>
-                    <td className={TD}>
-                      <Meter percent={(sums.total / maxDay) * 100} />
-                    </td>
-                    <SumCells sums={sums} />
-                  </tr>
-                ))}
-              {view === "project" &&
-                byProject.map(({ project, sums }) => (
-                  <tr key={project ?? ""}>
-                    <th
-                      scope="row"
-                      className={cn(
-                        TD,
-                        "font-normal",
-                        project === null && "text-muted-foreground italic",
-                      )}
-                    >
-                      {project === null ? (
-                        <HintLabel hint={OUTSIDE_HINT}>
-                          {OUTSIDE_LANEWORK}
-                        </HintLabel>
-                      ) : (
-                        projectName(project)
-                      )}
-                    </th>
-                    <SumCells sums={sums} />
-                  </tr>
-                ))}
-              <TotalRow sums={total} span={view === "day" ? 2 : 1} />
-            </tbody>
-          </table>
+                  ))}
+                <TotalRow sums={total} span={1} />
+              </tbody>
+            </table>
+          )}
         </>
       )}
     </ReportSection>

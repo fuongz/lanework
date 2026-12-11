@@ -1,7 +1,11 @@
-import { Download04Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, Download04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { KeyboardEvent, ReactNode } from "react";
-import type { ReportAgent, ReportDay } from "#/../shared/reports";
+import {
+  type ReportAgent,
+  type ReportDay,
+  shiftDay,
+} from "#/../shared/reports";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { Button } from "#/components/ui/button";
 import {
@@ -13,11 +17,17 @@ import {
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { barTone, clamp } from "#/lib/agent-usage";
 import { cn } from "#/lib/utils";
-import { AGENT_NAMES, UNKNOWN_MODEL } from "./reports-view.utils";
+import {
+  AGENT_NAMES,
+  dayDate,
+  formatShortDay,
+  UNKNOWN_MODEL,
+} from "./reports-view.utils";
 
 // The pieces the sections share: the card, the hint label, the export
 // button, the meter and the table's cell styles.
@@ -138,13 +148,49 @@ export function moveDayStrip(
 }
 
 /** The per-agent group's first cell: its mark and name, as both money tables start a group. */
-export function AgentRowHead({ agent }: { agent: ReportAgent }) {
+export function AgentRowHead({
+  agent,
+  expanded,
+  onToggle,
+}: {
+  agent: ReportAgent;
+  expanded?: boolean;
+  onToggle?: () => void;
+}) {
+  const content = (
+    <span className="flex items-center gap-2">
+      {onToggle && (
+        <HugeiconsIcon
+          icon={ArrowRight01Icon}
+          strokeWidth={2}
+          aria-hidden="true"
+          className={cn(
+            "text-muted-foreground size-3.5 shrink-0 transition-transform",
+            expanded && "rotate-90",
+          )}
+        />
+      )}
+      <AgentMark kind={agent} className="size-3.5 shrink-0" />
+      {AGENT_NAMES[agent]}
+    </span>
+  );
   return (
     <th scope="rowgroup" className={cn(TD, "font-medium")}>
-      <span className="flex items-center gap-2">
-        <AgentMark kind={agent} className="size-3.5 shrink-0" />
-        {AGENT_NAMES[agent]}
-      </span>
+      {onToggle ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggle();
+          }}
+          aria-expanded={expanded}
+          className="hover:text-foreground flex w-full items-center text-left outline-none focus-visible:underline"
+        >
+          {content}
+        </button>
+      ) : (
+        content
+      )}
     </th>
   );
 }
@@ -238,6 +284,127 @@ export function Meter({
         style={{ width: `${used}%` }}
       />
     </span>
+  );
+}
+
+const CALENDAR_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function calendarCellTone(ratio: number): string {
+  if (ratio > 90) return "bg-tone-rose/[0.07] dark:bg-tone-rose/[0.12]";
+  if (ratio > 75) return "bg-orange-500/[0.07] dark:bg-orange-400/[0.12]";
+  if (ratio > 50) return "bg-tone-amber/[0.07] dark:bg-tone-amber/[0.12]";
+  return "";
+}
+
+export interface CalendarDayItem {
+  day: ReportDay;
+  value: number;
+  primary: ReactNode;
+  secondary?: ReactNode;
+  tooltip?: ReactNode;
+}
+
+/**
+ * A 7-column Mon–Sun calendar grid for the "By day" view of Cost, Tokens and Code.
+ * Pads leading/trailing days so every week aligns cleanly.
+ */
+export function DayCalendar({ items }: { items: readonly CalendarDayItem[] }) {
+  const sorted = [...items].sort((a, b) => a.day.localeCompare(b.day));
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (!first || !last) return null;
+  const max = Math.max(0, ...sorted.map((item) => item.value));
+  const leading = (dayDate(first.day).getDay() + 6) % 7;
+  const trailing = (7 - ((leading + sorted.length) % 7)) % 7;
+  const leadingDays = Array.from({ length: leading }, (_, offset) =>
+    shiftDay(first.day, offset - leading),
+  );
+  const trailingDays = Array.from({ length: trailing }, (_, offset) =>
+    shiftDay(last.day, offset + 1),
+  );
+
+  return (
+    <div className="border-t">
+      <div className="text-muted-foreground grid grid-cols-7 gap-1.5 px-3 pt-3 pb-1.5 text-[11px] font-medium">
+        {CALENDAR_WEEKDAYS.map((label) => (
+          <div key={label} className="px-1">
+            {label}
+          </div>
+        ))}
+      </div>
+      <TooltipProvider delay={0}>
+        <div className="grid grid-cols-7 gap-1.5 px-3 pb-3">
+          {leadingDays.map((blankDay) => (
+            <div
+              key={blankDay}
+              className="border-border/35 bg-foreground/[0.015] min-h-20 rounded-md border"
+            />
+          ))}
+          {sorted.map((item, index) => {
+            const date = dayDate(item.day);
+            const dayNum = date.getDate();
+            const dateLabel =
+              index === 0 || dayNum === 1
+                ? formatShortDay(item.day)
+                : String(dayNum);
+            const ratio = max > 0 ? clamp((item.value / max) * 100) : 0;
+            const tone = calendarCellTone(ratio);
+            const empty = item.value <= 0;
+            const cell = (
+              <div
+                className={cn(
+                  "border-border/65 bg-card relative flex min-h-20 flex-col justify-between overflow-hidden rounded-md border p-2.5",
+                  item.tooltip && "hover:border-border transition-colors",
+                  empty && "text-muted-foreground",
+                )}
+              >
+                {tone && (
+                  <span
+                    aria-hidden="true"
+                    className={cn("pointer-events-none absolute inset-0", tone)}
+                  />
+                )}
+                <span className="text-muted-foreground relative text-[11px] tabular-nums">
+                  {dateLabel}
+                </span>
+                <div className="relative flex flex-col gap-0.5 tabular-nums">
+                  <span
+                    className={cn(
+                      "text-[13px] font-medium",
+                      empty && "text-muted-foreground font-normal",
+                    )}
+                  >
+                    {item.primary}
+                  </span>
+                  {item.secondary && (
+                    <span className="text-muted-foreground truncate text-[11px]">
+                      {item.secondary}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+            if (!item.tooltip) {
+              return <div key={item.day}>{cell}</div>;
+            }
+            return (
+              <Tooltip key={item.day}>
+                <TooltipTrigger render={<div />} className="cursor-default">
+                  {cell}
+                </TooltipTrigger>
+                <TooltipContent>{item.tooltip}</TooltipContent>
+              </Tooltip>
+            );
+          })}
+          {trailingDays.map((blankDay) => (
+            <div
+              key={blankDay}
+              className="border-border/35 bg-foreground/[0.015] min-h-20 rounded-md border"
+            />
+          ))}
+        </div>
+      </TooltipProvider>
+    </div>
   );
 }
 

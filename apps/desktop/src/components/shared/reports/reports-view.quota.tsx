@@ -1,3 +1,5 @@
+import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type KeyboardEvent, useState } from "react";
 import {
   type QuotaDayRow,
@@ -9,6 +11,7 @@ import { AgentMark } from "#/components/shared/agents/agent-mark";
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { useUsageHistory } from "#/hooks/use-usage-history";
@@ -113,6 +116,8 @@ function DayBar({
   day,
   row,
   used,
+  window,
+  compact,
   focusable,
   onKeyDown,
 }: {
@@ -120,11 +125,27 @@ function DayBar({
   row: QuotaDayRow | undefined;
   /** Weekly rows only. */
   used: WeeklyUsed | undefined;
+  window: QuotaSeries["window"];
+  /** Tighter label sizing when many days share the strip (e.g. 30 days). */
+  compact: boolean;
   /** The one cell of its row in the tab order (a roving tab stop). */
   focusable: boolean;
   onKeyDown: (event: KeyboardEvent<HTMLSpanElement>) => void;
 }) {
   const peak = row ? clamp(row.peakPercent) : 0;
+  const percentValue = row
+    ? window === "weekly"
+      ? used && used.kind !== "unknown"
+        ? Math.round(used.used)
+        : null
+      : Math.round(peak)
+    : null;
+  const percentLabel =
+    percentValue === null
+      ? null
+      : compact
+        ? `${percentValue}`
+        : `${percentValue}%`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -158,6 +179,18 @@ function DayBar({
               className={cn("absolute inset-x-0 bottom-0 block", barTone(peak))}
               style={{ height: `${Math.max(peak, 4)}%` }}
             />
+          )}
+          {percentLabel && (
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span
+                className={cn(
+                  "bg-background/75 text-foreground rounded-[2px] leading-tight font-medium tabular-nums",
+                  compact ? "px-0.5 text-[9px]" : "px-1 text-[10px]",
+                )}
+              >
+                {percentLabel}
+              </span>
+            </span>
           )}
         </span>
       </TooltipTrigger>
@@ -196,21 +229,26 @@ function DayStrip({
 }) {
   const [active, setActive] = useState(days.length - 1);
   const current = Math.min(active, days.length - 1);
+  const compact = days.length > 10;
   const move = (event: KeyboardEvent<HTMLSpanElement>, index: number) =>
     moveDayStrip(event, index, days, setActive);
   return (
-    <span className="flex items-end gap-[2px]">
-      {days.map((day, index) => (
-        <DayBar
-          key={day}
-          day={day}
-          row={entry.days.get(day)}
-          used={used?.get(day)}
-          focusable={index === current}
-          onKeyDown={(event) => move(event, index)}
-        />
-      ))}
-    </span>
+    <TooltipProvider delay={0}>
+      <span className="flex items-end gap-[2px]">
+        {days.map((day, index) => (
+          <DayBar
+            key={day}
+            day={day}
+            row={entry.days.get(day)}
+            used={used?.get(day)}
+            window={entry.window}
+            compact={compact}
+            focusable={index === current}
+            onKeyDown={(event) => move(event, index)}
+          />
+        ))}
+      </span>
+    </TooltipProvider>
   );
 }
 
@@ -244,6 +282,8 @@ function knownResetDays(
  * how much of the week each day used ({@link weeklyUsedByDay}) and its
  * average per day. Recorded from install on, never backfilled.
  */
+const STRIP_PAGE_DAYS = 7;
+
 export function QuotaSection({
   rows,
   lookback,
@@ -293,8 +333,17 @@ export function QuotaSection({
   };
   const usedCell = (used: WeeklyUsed | undefined) =>
     used && used.kind !== "unknown" ? Math.round(used.used) : null;
-  const first = days[0];
-  const last = days[days.length - 1];
+  const [stripEndOffset, setStripEndOffset] = useState(0);
+  const maxOffset = Math.max(0, days.length - STRIP_PAGE_DAYS);
+  const clampedOffset = Math.min(stripEndOffset, maxOffset);
+  const visibleEnd = days.length - clampedOffset;
+  const visibleStart = Math.max(0, visibleEnd - STRIP_PAGE_DAYS);
+  const visibleDays =
+    days.length > STRIP_PAGE_DAYS ? days.slice(visibleStart, visibleEnd) : days;
+  const canPrev = visibleStart > 0;
+  const canNext = clampedOffset > 0;
+  const first = visibleDays[0];
+  const last = visibleDays[visibleDays.length - 1];
 
   const csv = () =>
     toCsv(
@@ -328,128 +377,187 @@ export function QuotaSection({
     );
 
   return (
-    <ReportSection
-      id="reports-quota"
-      title="Quota"
-      hint={`Account-wide, so other apps on the same account count too. ${
-        quotaSince
-          ? `Recorded from ${formatDay(quotaSince)} on`
-          : "Recorded as Lanework reads usage"
-      }; earlier days cannot be filled in.`}
-      controls={
-        series.length > 0 && (
-          <ExportCsvButton filename={`quota-${fileStem}.csv`} build={csv} />
-        )
-      }
-    >
+    <div className="flex min-w-0 flex-col gap-6">
       <QuotaOutlook history={history} now={now} />
-      {series.length === 0 ? (
-        <SectionEmpty
-          title="No daily quota history in these days"
-          description={
-            quotaSince ? `Recorded from ${formatDay(quotaSince)} on` : undefined
-          }
-        />
-      ) : (
-        <table className="w-full min-w-[640px] text-left">
-          <thead className="border-b">
-            <tr>
-              <th scope="col" className={TH}>
-                Instance
-              </th>
-              <th scope="col" className={cn(TH, "w-[40%]")}>
-                {first && last && (
-                  <span className="flex justify-between gap-2 font-normal tabular-nums">
-                    <span>{formatShortDay(first)}</span>
-                    <span>{formatShortDay(last)}</span>
-                  </span>
-                )}
-                <span className="sr-only">Peak each day</span>
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Highest peak
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Avg peak
-              </th>
-              <th scope="col" className={TH_NUM}>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={<span />}
-                    tabIndex={0}
-                    className="cursor-default underline decoration-dotted underline-offset-2 outline-none focus-visible:underline"
-                  >
-                    Avg per day
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    Weekly windows only: the share of the week's quota a day
-                    used, averaged over the days whose use is known.
-                  </TooltipContent>
-                </Tooltip>
-              </th>
-              <th scope="col" className={TH_NUM}>
-                At 100%
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-border divide-y">
-            {series.map((entry) => (
-              <tr key={keyOf(entry)}>
-                <th scope="row" className={cn(TD, "font-normal")}>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <AgentMark
-                      kind={entry.agent}
-                      className="size-3.5 shrink-0"
-                    />
-                    <span className="min-w-0 truncate">{nameOf(entry)}</span>
-                    <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-1.5 text-[11px] leading-4">
-                      {WINDOW_NAMES[entry.window]}
-                    </span>
-                  </span>
+      <ReportSection
+        id="reports-quota"
+        title="Quota history"
+        hint={`Account-wide, so other apps on the same account count too. ${
+          quotaSince
+            ? `Recorded from ${formatDay(quotaSince)} on`
+            : "Recorded as Lanework reads usage"
+        }; earlier days cannot be filled in.`}
+        controls={
+          series.length > 0 && (
+            <ExportCsvButton filename={`quota-${fileStem}.csv`} build={csv} />
+          )
+        }
+      >
+        {series.length === 0 ? (
+          <SectionEmpty
+            title="No daily quota history in these days"
+            description={
+              quotaSince
+                ? `Recorded from ${formatDay(quotaSince)} on`
+                : undefined
+            }
+          />
+        ) : (
+          <table className="w-full min-w-[640px] text-left">
+            <thead className="border-b">
+              <tr>
+                <th scope="col" className={TH}>
+                  Instance
                 </th>
-                <td className={cn(TD, "py-1.5")}>
-                  <DayStrip days={days} entry={entry} used={usedOf(entry)} />
-                </td>
-                <td className={TD_NUM}>
-                  <span className="flex items-center justify-end gap-2">
-                    <Meter percent={entry.peak} tone="quota" className="w-12" />
-                    <span
-                      className={cn(
-                        "w-9 font-medium",
-                        usageTone(clamp(entry.peak)).text,
-                      )}
-                    >
-                      {Math.round(clamp(entry.peak))}%
+                <th scope="col" className={cn(TH, "w-[42%] min-w-[220px]")}>
+                  {first && last && (
+                    <span className="flex items-center justify-between gap-2 font-normal tabular-nums">
+                      <span className="flex items-center gap-1">
+                        {days.length > STRIP_PAGE_DAYS && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStripEndOffset(
+                                Math.min(
+                                  maxOffset,
+                                  clampedOffset + STRIP_PAGE_DAYS,
+                                ),
+                              )
+                            }
+                            disabled={!canPrev}
+                            aria-label="Previous 7 days"
+                            className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-4 items-center justify-center rounded disabled:pointer-events-none disabled:opacity-30"
+                          >
+                            <HugeiconsIcon
+                              icon={ArrowLeft01Icon}
+                              className="size-3"
+                              strokeWidth={2}
+                            />
+                          </button>
+                        )}
+                        <span>{formatShortDay(first)}</span>
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span>{formatShortDay(last)}</span>
+                        {days.length > STRIP_PAGE_DAYS && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStripEndOffset(
+                                Math.max(0, clampedOffset - STRIP_PAGE_DAYS),
+                              )
+                            }
+                            disabled={!canNext}
+                            aria-label="Next 7 days"
+                            className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-4 items-center justify-center rounded disabled:pointer-events-none disabled:opacity-30"
+                          >
+                            <HugeiconsIcon
+                              icon={ArrowRight01Icon}
+                              className="size-3"
+                              strokeWidth={2}
+                            />
+                          </button>
+                        )}
+                      </span>
                     </span>
-                  </span>
-                </td>
-                <td className={TD_NUM}>{Math.round(clamp(entry.average))}%</td>
-                <td className={TD_NUM}>
-                  {entry.window === "weekly" &&
-                    (() => {
-                      const average = averageOf(entry);
-                      return average === null ? (
-                        <span className="text-muted-foreground">—</span>
-                      ) : (
-                        `${Math.round(average * 10) / 10}%`
-                      );
-                    })()}
-                </td>
-                <td
-                  className={cn(
-                    TD_NUM,
-                    entry.spentDays > 0 && "text-tone-rose",
                   )}
-                >
-                  {entry.spentDays === 0
-                    ? "None"
-                    : `${entry.spentDays} ${entry.spentDays === 1 ? "day" : "days"}`}
-                </td>
+                  <span className="sr-only">Peak each day</span>
+                </th>
+                <th scope="col" className={TH_NUM}>
+                  Highest peak
+                </th>
+                <th scope="col" className={TH_NUM}>
+                  Avg peak
+                </th>
+                <th scope="col" className={TH_NUM}>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<span />}
+                      tabIndex={0}
+                      className="cursor-default underline decoration-dotted underline-offset-2 outline-none focus-visible:underline"
+                    >
+                      Avg per day
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      Weekly windows only: the share of the week's quota a day
+                      used, averaged over the days whose use is known.
+                    </TooltipContent>
+                  </Tooltip>
+                </th>
+                <th scope="col" className={TH_NUM}>
+                  At 100%
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </ReportSection>
+            </thead>
+            <tbody className="divide-border divide-y">
+              {series.map((entry) => (
+                <tr key={keyOf(entry)}>
+                  <th scope="row" className={cn(TD, "font-normal")}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <AgentMark
+                        kind={entry.agent}
+                        className="size-3.5 shrink-0"
+                      />
+                      <span className="min-w-0 truncate">{nameOf(entry)}</span>
+                      <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-1.5 text-[11px] leading-4">
+                        {WINDOW_NAMES[entry.window]}
+                      </span>
+                    </span>
+                  </th>
+                  <td className={cn(TD, "py-1.5")}>
+                    <DayStrip
+                      days={visibleDays}
+                      entry={entry}
+                      used={usedOf(entry)}
+                    />
+                  </td>
+                  <td className={TD_NUM}>
+                    <span className="flex items-center justify-end gap-2">
+                      <Meter
+                        percent={entry.peak}
+                        tone="quota"
+                        className="w-12"
+                      />
+                      <span
+                        className={cn(
+                          "w-9 font-medium",
+                          usageTone(clamp(entry.peak)).text,
+                        )}
+                      >
+                        {Math.round(clamp(entry.peak))}%
+                      </span>
+                    </span>
+                  </td>
+                  <td className={TD_NUM}>
+                    {Math.round(clamp(entry.average))}%
+                  </td>
+                  <td className={TD_NUM}>
+                    {entry.window === "weekly" &&
+                      (() => {
+                        const average = averageOf(entry);
+                        return average === null ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          `${Math.round(average * 10) / 10}%`
+                        );
+                      })()}
+                  </td>
+                  <td
+                    className={cn(
+                      TD_NUM,
+                      entry.spentDays > 0 && "text-tone-rose",
+                    )}
+                  >
+                    {entry.spentDays === 0
+                      ? "None"
+                      : `${entry.spentDays} ${entry.spentDays === 1 ? "day" : "days"}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </ReportSection>
+    </div>
   );
 }

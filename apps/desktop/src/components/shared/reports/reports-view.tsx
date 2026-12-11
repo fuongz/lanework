@@ -321,7 +321,7 @@ function ReportsView({
         {switches}
       </WindowTitlebar>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="flex w-full max-w-6xl min-w-0 flex-col gap-4 px-5 pt-1 pb-10">
+        <div className="flex w-full min-w-0 flex-col gap-4 px-5 pt-1 pb-10">
           {content}
         </div>
       </div>

@@ -11,9 +11,9 @@ import {
 } from "./reports-view.charts";
 import {
   AgentRowHead,
+  DayCalendar,
   ExportCsvButton,
   HintLabel,
-  Meter,
   ModelRowHead,
   ReportSection,
   SectionEmpty,
@@ -96,6 +96,16 @@ export function CostSection({
   fileStem: string;
 }) {
   const [view, setView] = useState<View>("model");
+  const [expanded, setExpanded] = useState<Set<TokenDayRow["agent"]>>(
+    () => new Set(),
+  );
+  const toggleAgent = (agent: TokenDayRow["agent"]) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(agent)) next.delete(agent);
+      else next.add(agent);
+      return next;
+    });
   const total = sumCost(rows);
   const byModel = costByModel(rows);
   const byDay = costByDay(rows, days);
@@ -104,7 +114,6 @@ export function CostSection({
     (best, entry) => (entry.sums.usd > (best?.sums.usd ?? 0) ? entry : best),
     null,
   );
-  const maxDay = Math.max(0.01, ...byDay.map((entry) => entry.sums.usd));
   const hasPrice = total.usd > 0;
 
   const csv = () =>
@@ -244,108 +253,111 @@ export function CostSection({
               value={formatCompact(total.unpricedTokens)}
             />
           </StatRow>
-          <table className="w-full min-w-[560px] border-t text-left">
-            <thead className="border-b">
-              <tr>
-                <th scope="col" className={TH}>
-                  {view === "day" ? "Day" : "Model"}
-                </th>
-                {view === "day" && (
-                  <th scope="col" className={cn(TH, "w-[22%]")}>
-                    <span className="sr-only">Share of the priciest day</span>
+          {view === "day" ? (
+            <DayCalendar
+              items={byDay.map(({ day, sums }) => ({
+                day,
+                value: sums.usd,
+                primary: sums.tokens === 0 ? "—" : <CostCell sums={sums} />,
+                secondary:
+                  sums.tokens > 0
+                    ? `${formatCompact(sums.tokens)} tokens`
+                    : undefined,
+                tooltip:
+                  sums.tokens > 0 ? (
+                    <span className="flex flex-col gap-0.5 tabular-nums">
+                      <span className="font-medium">{formatDay(day)}</span>
+                      <span>Tokens: {formatCompact(sums.tokens)}</span>
+                      <span>
+                        Cache savings:{" "}
+                        {sums.savings > 0 ? formatUsd(sums.savings) : "—"}
+                      </span>
+                      <span>
+                        Cost: <CostCell sums={sums} />
+                      </span>
+                    </span>
+                  ) : undefined,
+              }))}
+            />
+          ) : (
+            <table className="w-full min-w-[560px] border-t text-left">
+              <thead className="border-b">
+                <tr>
+                  <th scope="col" className={TH}>
+                    Model
                   </th>
-                )}
-                <th scope="col" className={TH_NUM}>
-                  Tokens
-                </th>
-                <th scope="col" className={TH_NUM}>
-                  Cache savings
-                </th>
-                <th scope="col" className={TH_NUM}>
-                  Cost
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-border divide-y">
-              {view === "model" &&
-                byModel.map(({ agent, sums, models }) => (
-                  <Fragment key={agent}>
-                    <tr>
-                      <AgentRowHead agent={agent} />
-                      <td className={cn(TD_NUM, "font-medium")}>
-                        {formatCompact(sums.tokens)}
-                      </td>
-                      <td className={cn(TD_NUM, "font-medium")}>
-                        <Savings value={sums.savings} />
-                      </td>
-                      <td className={cn(TD_NUM, "font-medium")}>
-                        <CostCell sums={sums} />
-                      </td>
-                    </tr>
-                    {models.map(({ model, sums: modelSums }) => (
-                      <tr key={model ?? ""}>
-                        <ModelRowHead model={model} />
-                        <td className={TD_NUM}>
-                          {formatCompact(modelSums.tokens)}
+                  <th scope="col" className={TH_NUM}>
+                    Tokens
+                  </th>
+                  <th scope="col" className={TH_NUM}>
+                    Cache savings
+                  </th>
+                  <th scope="col" className={TH_NUM}>
+                    Cost
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-border divide-y">
+                {byModel.map(({ agent, sums, models }) => {
+                  const isOpen = expanded.has(agent);
+                  return (
+                    <Fragment key={agent}>
+                      <tr
+                        className="hover:bg-muted/40 cursor-pointer"
+                        onClick={() => toggleAgent(agent)}
+                      >
+                        <AgentRowHead
+                          agent={agent}
+                          expanded={isOpen}
+                          onToggle={() => toggleAgent(agent)}
+                        />
+                        <td className={cn(TD_NUM, "font-medium")}>
+                          {formatCompact(sums.tokens)}
                         </td>
-                        <td className={TD_NUM}>
-                          <Savings value={modelSums.savings} />
+                        <td className={cn(TD_NUM, "font-medium")}>
+                          <Savings value={sums.savings} />
                         </td>
-                        <td className={TD_NUM}>
-                          <CostCell sums={modelSums} />
+                        <td className={cn(TD_NUM, "font-medium")}>
+                          <CostCell sums={sums} />
                         </td>
                       </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              {view === "day" &&
-                byDay.map(({ day, sums }) => (
-                  <tr
-                    key={day}
-                    className={cn(sums.tokens === 0 && "text-muted-foreground")}
-                  >
-                    <th
-                      scope="row"
-                      className={cn(TD, "font-normal whitespace-nowrap")}
-                    >
-                      {formatDay(day)}
-                    </th>
-                    <td className={TD}>
-                      <Meter percent={(sums.usd / maxDay) * 100} />
-                    </td>
-                    <td className={TD_NUM}>
-                      {sums.tokens === 0 ? "—" : formatCompact(sums.tokens)}
-                    </td>
-                    <td className={TD_NUM}>
-                      <Savings value={sums.savings} />
-                    </td>
-                    <td className={TD_NUM}>
-                      {sums.tokens === 0 ? "—" : <CostCell sums={sums} />}
-                    </td>
-                  </tr>
-                ))}
-              <tr className="bg-muted/40 font-medium">
-                <th
-                  scope="row"
-                  colSpan={view === "day" ? 2 : 1}
-                  className={cn(TD, "text-left")}
-                >
-                  Total
-                </th>
-                <td className={TD_NUM}>
-                  <HintLabel hint={`${formatWhole(total.tokens)} tokens`}>
-                    {formatCompact(total.tokens)}
-                  </HintLabel>
-                </td>
-                <td className={TD_NUM}>
-                  <Savings value={total.savings} />
-                </td>
-                <td className={TD_NUM}>
-                  <CostCell sums={total} />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                      {isOpen &&
+                        models.map(({ model, sums: modelSums }) => (
+                          <tr key={model ?? ""}>
+                            <ModelRowHead model={model} />
+                            <td className={TD_NUM}>
+                              {formatCompact(modelSums.tokens)}
+                            </td>
+                            <td className={TD_NUM}>
+                              <Savings value={modelSums.savings} />
+                            </td>
+                            <td className={TD_NUM}>
+                              <CostCell sums={modelSums} />
+                            </td>
+                          </tr>
+                        ))}
+                    </Fragment>
+                  );
+                })}
+                <tr className="bg-muted/40 font-medium">
+                  <th scope="row" className={cn(TD, "text-left")}>
+                    Total
+                  </th>
+                  <td className={TD_NUM}>
+                    <HintLabel hint={`${formatWhole(total.tokens)} tokens`}>
+                      {formatCompact(total.tokens)}
+                    </HintLabel>
+                  </td>
+                  <td className={TD_NUM}>
+                    <Savings value={total.savings} />
+                  </td>
+                  <td className={TD_NUM}>
+                    <CostCell sums={total} />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          )}
         </>
       )}
     </ReportSection>
