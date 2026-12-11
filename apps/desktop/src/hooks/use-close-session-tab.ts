@@ -4,8 +4,10 @@ import { useSessionTabs } from "#/stores/session-tabs";
 
 /**
  * Closes a session's tab in `slug` (FE-144), the way the tab's ×, its `…`
- * menu and ⌘W all do. Closing the tab on screen opens its neighbour, or a
- * new chat when it was the last; closing another one leaves the page alone.
+ * menu and ⌘W all do. Closing the tab on screen opens its neighbour; the
+ * last one leaves the project's Assistant page (FE-206) — never a new chat,
+ * which would draw a fresh tab the moment the bar is cleared. Closing
+ * another one leaves the page alone.
  */
 export function useCloseSessionTab(slug: string | undefined) {
   const navigate = useNavigate();
@@ -24,7 +26,7 @@ export function useCloseSessionTab(slug: string | undefined) {
           to: "/w/$slug/agents/chat/$conversation",
           params: { slug, conversation: next },
         });
-      else void navigate({ to: "/w/$slug/agents/chat/new", params: { slug } });
+      else void navigate({ to: "/w/$slug/assistant", params: { slug } });
     },
     [slug, close, navigate, pathname],
   );

@@ -16,6 +16,7 @@ import { ipcMessage } from "#/lib/ipc-error";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useChatEngines } from "#/stores/chat-engines";
 import { notify } from "#/stores/notify";
+import { useSessionTabs } from "#/stores/session-tabs";
 
 /**
  * The composer's `/clear`: a confirm, then the conversation starts over.
@@ -64,12 +65,20 @@ export function useClearConversation({
       if (conductor) {
         if (!session) throw new Error("This conversation is not listed yet.");
         await releaseConductor(project, session);
+        // Its page is left for the conductor's, so its tab closes too —
+        // preview or kept. Left open, it named a conversation the conductor
+        // no longer owns, beside the conductor's empty page.
+        useSessionTabs.getState().close(slug, id);
         void navigate({
           to: "/w/$slug/conductors/$lead",
           params: { slug, lead: conductor.id },
         });
-      } else
+      } else {
+        // The session ends here: its tab closes, and the new-session page
+        // opens in its place — nothing left behind but the page on screen.
+        useSessionTabs.getState().close(slug, id);
         void navigate({ to: "/w/$slug/agents/chat/new", params: { slug } });
+      }
     } catch (failure) {
       notify("error", "Could not clear the conversation", {
         description: ipcMessage(failure, "Try Reset conversation instead."),
