@@ -19,6 +19,7 @@ export const FORECAST_NAMES: Record<ForecastAgent, string> = {
   claude: "Claude",
   codex: "Codex",
   antigravity: "Antigravity",
+  opencode: "OpenCode",
 };
 
 export const FORECAST_WINDOW_NAMES: Record<ForecastWindow, string> = {

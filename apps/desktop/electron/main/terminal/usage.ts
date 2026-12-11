@@ -80,7 +80,31 @@ const opencodeGoUsage = createOpencodeUsage(() => opencodeDataDirOf(homedir()));
 export function opencodeUsageNow(): Promise<OpenCodeUsage | null> {
   if (isTestRun() || testAgentHome() || !isHarnessEnabled("opencode"))
     return Promise.resolve(null);
-  return opencodeGoUsage().catch(() => null);
+  return opencodeGoUsage()
+    .then((usage) => {
+      if (usage) recordOpencode(usage);
+      return usage;
+    })
+    .catch(() => null);
+}
+
+/**
+ * Keep OpenCode Go's 5-hour and weekly readings in the usage history (BE-32):
+ * Reports' Quota and the forecast read it. The monthly window is not
+ * recorded. A cached answer carries the same `at`, so {@link recordReading}
+ * takes it once; this asks OpenCode for nothing.
+ */
+function recordOpencode(usage: OpenCodeUsage): void {
+  recordReading(
+    "opencode",
+    usage.at,
+    usage.windows.filter(
+      (window) =>
+        window.windowMinutes === WINDOW_MINUTES["five-hour"] ||
+        window.windowMinutes === WINDOW_MINUTES.weekly,
+    ),
+    [],
+  );
 }
 
 /** What the usage reads need from the terminal's conversation listing. */
@@ -365,6 +389,7 @@ const recordedAt: Record<ForecastAgent, number> = {
   claude: 0,
   codex: 0,
   antigravity: 0,
+  opencode: 0,
 };
 
 /**

@@ -223,7 +223,6 @@ function knownResetDays(
   entry: Pick<QuotaSeries, "agent" | "instance">,
   now: number,
 ): Set<ReportDay> {
-  if (entry.agent === "opencode") return new Set();
   const group =
     entry.agent === "antigravity" ? quotaGroupOfInstance(entry.instance) : null;
   const latest =

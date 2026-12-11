@@ -8,13 +8,19 @@
 /**
  * The agents whose usage is forecast.
  *
- * OpenCode is left out: it reports no rate-limit windows of its own.
+ * OpenCode Go reports a rolling five-hour window and a weekly one (BE-32);
+ * its monthly window is not forecast, and never recorded.
  * Antigravity has two quota groups ({@link ANTIGRAVITY_QUOTA_GROUPS}), each
  * with a five-hour and a weekly window (BE-25).
  * Everything below takes the agent as a plain key, so adding one is a change
  * to this list only.
  */
-export const FORECAST_AGENTS = ["claude", "codex", "antigravity"] as const;
+export const FORECAST_AGENTS = [
+  "claude",
+  "codex",
+  "antigravity",
+  "opencode",
+] as const;
 export type ForecastAgent = (typeof FORECAST_AGENTS)[number];
 
 /**
@@ -93,7 +99,7 @@ export function historyKey(
 
 /** Whether `key` is one {@link historyKey} makes. */
 export function isHistoryKey(key: string): boolean {
-  return /^(claude|codex|antigravity\.(gemini|claude-gpt))(@[A-Za-z0-9._-]{1,200})?:(five-hour|weekly)$/.test(
+  return /^(claude|codex|opencode|antigravity\.(gemini|claude-gpt))(@[A-Za-z0-9._-]{1,200})?:(five-hour|weekly)$/.test(
     key,
   );
 }

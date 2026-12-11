@@ -67,7 +67,10 @@ export function usageNow(): UsageHistory {
   }
 }
 
+// NOTE: OpenCode Go's windows are recorded for Reports and the forecast
+// (BE-32), but worker picking keeps treating its usage as unknown, as before.
 const isForecastAgent = (agent: ConversationAgent): agent is ForecastAgent =>
+  agent !== "opencode" &&
   (FORECAST_AGENTS as readonly string[]).includes(agent);
 
 /** The quota group an Antigravity model id draws on (BE-25): Gemini, or Claude and GPT. */
@@ -83,7 +86,7 @@ export function antigravityGroupOf(
 
 /**
  * An agent's usage windows from the newest sample of each one, or null when
- * its usage is not recorded (OpenCode, or no sample yet).
+ * its usage is not read for worker picking (OpenCode, or no sample yet).
  *
  * Antigravity meters two groups apart. Given the `model` it runs, that
  * model's group is read; without one (or one of unknown group) each window
