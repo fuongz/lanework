@@ -8,10 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { MEMORY_INDEX } from "#/../shared/memory";
-import {
-  type DetailFact,
-  DetailFacts,
-} from "#/components/shared/common/detail-facts";
+import { type Fact, Facts } from "#/components/shared/agents/facts";
 import {
   type LinkRenderer,
   MarkdownBody,
@@ -74,7 +71,7 @@ export function MemoryDetail() {
   const index = file === MEMORY_INDEX;
   const title = memoryLabel(shown);
   const now = Date.now();
-  const facts: DetailFact[] = [
+  const facts: Fact[] = [
     ...(index
       ? []
       : [
@@ -92,7 +89,13 @@ export function MemoryDetail() {
       text: relativeTime(shown.modified, now),
       title: new Date(shown.modified).toLocaleString(),
     },
-    { key: "file", label: "File", icon: File01Icon, text: file, mono: true },
+    {
+      key: "file",
+      label: "File",
+      icon: File01Icon,
+      text: file,
+      className: "font-mono",
+    },
   ];
 
   const entries = list?.entries ?? [];
@@ -139,7 +142,7 @@ export function MemoryDetail() {
           Raw
         </Button>
       </header>
-      <DetailFacts testId="memory-meta" facts={facts} />
+      <Facts data-testid="memory-meta" facts={facts} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex w-full min-w-0 flex-col gap-4 px-6 py-5">
           {opened.truncated && (

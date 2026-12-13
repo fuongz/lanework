@@ -25,6 +25,7 @@ import { cn } from "#/lib/utils";
 import {
   AGENT_NAMES,
   dayDate,
+  formatDay,
   formatShortDay,
   UNKNOWN_MODEL,
 } from "./reports-view.utils";
@@ -291,7 +292,9 @@ const CALENDAR_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function calendarCellTone(ratio: number): string {
   if (ratio > 90) return "bg-tone-rose/[0.07] dark:bg-tone-rose/[0.12]";
-  if (ratio > 75) return "bg-orange-500/[0.07] dark:bg-orange-400/[0.12]";
+  // The tone palette has no orange: the hotter band is a denser amber than
+  // the one below it, not a raw Tailwind colour.
+  if (ratio > 75) return "bg-tone-amber/[0.13] dark:bg-tone-amber/[0.2]";
   if (ratio > 50) return "bg-tone-amber/[0.07] dark:bg-tone-amber/[0.12]";
   return "";
 }
@@ -302,6 +305,8 @@ export interface CalendarDayItem {
   primary: ReactNode;
   secondary?: ReactNode;
   tooltip?: ReactNode;
+  /** What the cell says, as words: the focus and screen-reader label. */
+  valueLabel: string;
 }
 
 /**
@@ -389,7 +394,15 @@ export function DayCalendar({ items }: { items: readonly CalendarDayItem[] }) {
             }
             return (
               <Tooltip key={item.day}>
-                <TooltipTrigger render={<div />} className="cursor-default">
+                {/* A reachable cell: the day's figures live in this tooltip,
+                    so the keyboard gets a stop here and the tooltip opens on
+                    focus as it does on hover. */}
+                <TooltipTrigger
+                  render={<div />}
+                  tabIndex={0}
+                  aria-label={`${formatDay(item.day)}: ${item.valueLabel}`}
+                  className="cursor-default rounded-md outline-none focus-visible:ring-ring/50 focus-visible:ring-2"
+                >
                   {cell}
                 </TooltipTrigger>
                 <TooltipContent>{item.tooltip}</TooltipContent>

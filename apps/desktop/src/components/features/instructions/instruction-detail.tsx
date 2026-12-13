@@ -9,10 +9,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import {
-  type DetailFact,
-  DetailFacts,
-} from "#/components/shared/common/detail-facts";
+import { type Fact, Facts } from "#/components/shared/agents/facts";
 import {
   type LinkRenderer,
   MarkdownBody,
@@ -99,7 +96,7 @@ export function InstructionDetail() {
     ...new Set(seen.map(({ node }) => node.note).filter(Boolean)),
   ] as string[];
   const now = Date.now();
-  const facts: DetailFact[] = [
+  const facts: Fact[] = [
     ...(readBy.length
       ? [
           {
@@ -117,7 +114,7 @@ export function InstructionDetail() {
             label: "Applies to",
             icon: Target02Icon,
             text: opened.paths.join(", "),
-            mono: true,
+            className: "font-mono",
           },
         ]
       : []),
@@ -134,7 +131,7 @@ export function InstructionDetail() {
       icon: File01Icon,
       text: `${shortPath(shown.path)} (${fileSize(opened.file.size)})`,
       title: shown.path,
-      mono: true,
+      className: "font-mono",
     },
   ];
 
@@ -212,7 +209,7 @@ export function InstructionDetail() {
           />
         </Button>
       </header>
-      <DetailFacts testId="instruction-meta" facts={facts} />
+      <Facts data-testid="instruction-meta" facts={facts} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex w-full min-w-0 flex-col gap-4 px-6 py-5">
           {revealError && (

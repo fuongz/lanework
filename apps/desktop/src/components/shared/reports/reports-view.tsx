@@ -439,6 +439,9 @@ function ReportsBody({
         )}
         {section === "quota" && (
           <QuotaSection
+            // The strip's page offset belongs to one range: on a new range,
+            // remount so it opens on the newest week instead of a stale page.
+            key={`${range.from}-to-${range.to}`}
             rows={quota}
             lookback={data.quota.filter((row) => row.day < range.from)}
             days={days}

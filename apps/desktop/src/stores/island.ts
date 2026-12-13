@@ -294,6 +294,20 @@ function removeIsland(id: string): void {
  * on every render, so its renders always close over current props; the
  * registration itself follows the id, and unmounting removes it.
  */
+export function useIslandContent(content: IslandContent | null): void {
+  const id = content?.id ?? null;
+  // NOTE: No dependency list on purpose: every render publishes the latest
+  // renders. It cannot loop, because an update changes `entries` only and the
+  // caller does not read that.
+  useEffect(() => {
+    if (content) registerIsland(content);
+  });
+  useEffect(() => {
+    if (id === null) return;
+    return () => removeIsland(id);
+  }, [id]);
+}
+
 /** One thing an island says about an agent: which agent, in which state. */
 export interface IslandSubject<Shown extends string = string> {
   agent: string;
@@ -362,20 +376,6 @@ export function useStatusIsland<T extends IslandSubject<string>>(options: {
         }
       : null,
   );
-}
-
-export function useIslandContent(content: IslandContent | null): void {
-  const id = content?.id ?? null;
-  // NOTE: No dependency list on purpose: every render publishes the latest
-  // renders. It cannot loop, because an update changes `entries` only and the
-  // caller does not read that.
-  useEffect(() => {
-    if (content) registerIsland(content);
-  });
-  useEffect(() => {
-    if (id === null) return;
-    return () => removeIsland(id);
-  }, [id]);
 }
 
 /**

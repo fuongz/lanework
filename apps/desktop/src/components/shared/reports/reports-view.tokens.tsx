@@ -44,6 +44,7 @@ import {
   tokensByProject,
   UNKNOWN_MODEL,
 } from "./reports-view.utils";
+import { useToggleSet } from "./use-toggle-set";
 
 type View = "model" | "day" | "project";
 
@@ -91,10 +92,10 @@ function SumHeaders() {
   );
 }
 
-function TotalRow({ sums, span = 1 }: { sums: TokenSums; span?: number }) {
+function TotalRow({ sums }: { sums: TokenSums }) {
   return (
     <tr className="bg-muted/40 font-medium">
-      <th scope="row" colSpan={span} className={cn(TD, "text-left")}>
+      <th scope="row" className={cn(TD, "text-left")}>
         Total
       </th>
       <SumCells sums={sums} strong />
@@ -121,16 +122,7 @@ export function TokensSection({
   fileStem: string;
 }) {
   const [chosen, setChosen] = useState<View>("model");
-  const [expanded, setExpanded] = useState<Set<TokenDayRow["agent"]>>(
-    () => new Set(),
-  );
-  const toggleAgent = (agent: TokenDayRow["agent"]) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(agent)) next.delete(agent);
-      else next.add(agent);
-      return next;
-    });
+  const [expanded, toggleAgent] = useToggleSet<TokenDayRow["agent"]>();
   // "By project" exists only on the all-projects page.
   const view: View = chosen === "project" && !allProjects ? "model" : chosen;
   const total = sumTokens(rows);
@@ -289,6 +281,10 @@ export function TokensSection({
                 day,
                 value: sums.total,
                 primary: sums.total === 0 ? "—" : formatCompact(sums.total),
+                valueLabel:
+                  sums.total === 0
+                    ? "No tokens"
+                    : `${formatCompact(sums.total)} tokens`,
                 secondary:
                   sums.total > 0
                     ? `${formatCompact(sums.output)} out`
@@ -364,7 +360,7 @@ export function TokensSection({
                       <SumCells sums={sums} />
                     </tr>
                   ))}
-                <TotalRow sums={total} span={1} />
+                <TotalRow sums={total} />
               </tbody>
             </table>
           )}

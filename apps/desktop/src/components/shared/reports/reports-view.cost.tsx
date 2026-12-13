@@ -40,6 +40,7 @@ import {
   toCsv,
   UNKNOWN_MODEL,
 } from "./reports-view.utils";
+import { useToggleSet } from "./use-toggle-set";
 
 /** What the dollars are (FE-177/D3's words): the API's price, not a bill. */
 export const APPROXIMATE_HINT =
@@ -96,16 +97,7 @@ export function CostSection({
   fileStem: string;
 }) {
   const [view, setView] = useState<View>("model");
-  const [expanded, setExpanded] = useState<Set<TokenDayRow["agent"]>>(
-    () => new Set(),
-  );
-  const toggleAgent = (agent: TokenDayRow["agent"]) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(agent)) next.delete(agent);
-      else next.add(agent);
-      return next;
-    });
+  const [expanded, toggleAgent] = useToggleSet<TokenDayRow["agent"]>();
   const total = sumCost(rows);
   const byModel = costByModel(rows);
   const byDay = costByDay(rows, days);
@@ -255,29 +247,46 @@ export function CostSection({
           </StatRow>
           {view === "day" ? (
             <DayCalendar
-              items={byDay.map(({ day, sums }) => ({
-                day,
-                value: sums.usd,
-                primary: sums.tokens === 0 ? "—" : <CostCell sums={sums} />,
-                secondary:
-                  sums.tokens > 0
-                    ? `${formatCompact(sums.tokens)} tokens`
-                    : undefined,
-                tooltip:
-                  sums.tokens > 0 ? (
-                    <span className="flex flex-col gap-0.5 tabular-nums">
-                      <span className="font-medium">{formatDay(day)}</span>
-                      <span>Tokens: {formatCompact(sums.tokens)}</span>
-                      <span>
-                        Cache savings:{" "}
-                        {sums.savings > 0 ? formatUsd(sums.savings) : "—"}
+              items={byDay.map(({ day, sums }) => {
+                // Plain text in the cell and its tooltip: a HintLabel here
+                // would open a tooltip inside the day's own tooltip, so the
+                // unpriced note goes on a line of that tooltip instead.
+                const lowerBound = sums.unpricedTokens > 0;
+                const cost =
+                  sums.usd === 0 && lowerBound
+                    ? "—"
+                    : `${formatUsd(sums.usd)}${lowerBound ? "+" : ""}`;
+                return {
+                  day,
+                  value: sums.usd,
+                  primary: sums.tokens === 0 ? "—" : cost,
+                  valueLabel:
+                    sums.tokens === 0 ? "No tokens" : `approx. cost ${cost}`,
+                  secondary:
+                    sums.tokens > 0
+                      ? `${formatCompact(sums.tokens)} tokens`
+                      : undefined,
+                  tooltip:
+                    sums.tokens > 0 ? (
+                      <span className="flex flex-col gap-0.5 tabular-nums">
+                        <span className="font-medium">{formatDay(day)}</span>
+                        <span>Tokens: {formatCompact(sums.tokens)}</span>
+                        <span>
+                          Cache savings:{" "}
+                          {sums.savings > 0 ? formatUsd(sums.savings) : "—"}
+                        </span>
+                        <span>Cost: {cost}</span>
+                        {lowerBound && (
+                          <span className="opacity-70">
+                            {formatCompact(sums.unpricedTokens)} tokens have no
+                            known price and are left out, so the real cost is
+                            higher.
+                          </span>
+                        )}
                       </span>
-                      <span>
-                        Cost: <CostCell sums={sums} />
-                      </span>
-                    </span>
-                  ) : undefined,
-              }))}
+                    ) : undefined,
+                };
+              })}
             />
           ) : (
             <table className="w-full min-w-[560px] border-t text-left">

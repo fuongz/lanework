@@ -126,7 +126,9 @@ function healthOf(
     return {
       kind: "warning",
       label: "Warning",
-      reason: `Runs out ~${formatTime(short.exhaustAt, now)} · ${shortfallText(short, now)}`,
+      // One sentence, no separators: the island's shortfall line with its
+      // "That is" lead-in dropped, since it now follows a clause.
+      reason: `Runs out around ${formatTime(short.exhaustAt, now)}, ${shortfallText(short, now).replace(/^That is /, "")}`,
     };
   }
   if (pace) {
@@ -160,7 +162,15 @@ function OutlookRow({ row, now }: { row: Row; now: number }) {
   return (
     <tr
       data-testid="reports-quota-outlook"
-      data-outlook={short ? "runs-out" : pace ? "lasts" : "unknown"}
+      // Derived from the health shown beside it, so a window already
+      // exhausted never reads as if it lasts.
+      data-outlook={
+        health.kind === "error" || health.kind === "warning"
+          ? "runs-out"
+          : health.kind === "good"
+            ? "lasts"
+            : "unknown"
+      }
     >
       <th scope="row" className={cn(TD, "font-normal")}>
         <span className="flex min-w-0 items-center gap-2">

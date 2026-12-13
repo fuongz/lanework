@@ -27,6 +27,7 @@ import {
 import { QuotaOutlook } from "./reports-view.forecast";
 import {
   ExportCsvButton,
+  HintLabel,
   Meter,
   moveDayStrip,
   ReportSection,
@@ -117,7 +118,6 @@ function DayBar({
   row,
   used,
   window,
-  compact,
   focusable,
   onKeyDown,
 }: {
@@ -126,8 +126,6 @@ function DayBar({
   /** Weekly rows only. */
   used: WeeklyUsed | undefined;
   window: QuotaSeries["window"];
-  /** Tighter label sizing when many days share the strip (e.g. 30 days). */
-  compact: boolean;
   /** The one cell of its row in the tab order (a roving tab stop). */
   focusable: boolean;
   onKeyDown: (event: KeyboardEvent<HTMLSpanElement>) => void;
@@ -140,12 +138,7 @@ function DayBar({
         : null
       : Math.round(peak)
     : null;
-  const percentLabel =
-    percentValue === null
-      ? null
-      : compact
-        ? `${percentValue}`
-        : `${percentValue}%`;
+  const percentLabel = percentValue === null ? null : `${percentValue}%`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -182,12 +175,7 @@ function DayBar({
           )}
           {percentLabel && (
             <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <span
-                className={cn(
-                  "bg-background/75 text-foreground rounded-[2px] leading-tight font-medium tabular-nums",
-                  compact ? "px-0.5 text-[9px]" : "px-1 text-[10px]",
-                )}
-              >
+              <span className="bg-background/75 text-foreground rounded-[2px] px-1 text-[10px] leading-tight font-medium tabular-nums">
                 {percentLabel}
               </span>
             </span>
@@ -229,7 +217,6 @@ function DayStrip({
 }) {
   const [active, setActive] = useState(days.length - 1);
   const current = Math.min(active, days.length - 1);
-  const compact = days.length > 10;
   const move = (event: KeyboardEvent<HTMLSpanElement>, index: number) =>
     moveDayStrip(event, index, days, setActive);
   return (
@@ -242,7 +229,6 @@ function DayStrip({
             row={entry.days.get(day)}
             used={used?.get(day)}
             window={entry.window}
-            compact={compact}
             focusable={index === current}
             onKeyDown={(event) => move(event, index)}
           />
@@ -274,6 +260,38 @@ function knownResetDays(
   return start <= now ? new Set([reportDay(start)]) : new Set();
 }
 
+const STRIP_PAGE_DAYS = 7;
+
+/**
+ * One page button beside the strip's day labels: it shifts the visible week
+ * back or forward, and dims when no week is left that way.
+ */
+function StripPageButton({
+  direction,
+  onClick,
+  disabled,
+}: {
+  direction: "previous" | "next";
+  onClick: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={`${direction === "previous" ? "Previous" : "Next"} ${STRIP_PAGE_DAYS} days`}
+      className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-4 items-center justify-center rounded disabled:pointer-events-none disabled:opacity-30"
+    >
+      <HugeiconsIcon
+        icon={direction === "previous" ? ArrowLeft01Icon : ArrowRight01Icon}
+        className="size-3"
+        strokeWidth={2}
+      />
+    </button>
+  );
+}
+
 /**
  * Quota (PD-13/D13): where each window stands now and when it may run out
  * ({@link QuotaOutlook}), then each instance's 5-hour and weekly windows
@@ -282,8 +300,6 @@ function knownResetDays(
  * how much of the week each day used ({@link weeklyUsedByDay}) and its
  * average per day. Recorded from install on, never backfilled.
  */
-const STRIP_PAGE_DAYS = 7;
-
 export function QuotaSection({
   rows,
   lookback,
@@ -344,6 +360,14 @@ export function QuotaSection({
   const canNext = clampedOffset > 0;
   const first = visibleDays[0];
   const last = visibleDays[visibleDays.length - 1];
+  const firstDay = days[0];
+  const lastDay = days.at(-1);
+  // The strip pages a week at a time while the figure columns count every
+  // day of the range; their headers say so.
+  const wholeRange =
+    firstDay && lastDay
+      ? `For the whole range (${formatDay(firstDay)} to ${formatDay(lastDay)}), not just the days the strip shows.`
+      : "For the whole range, not just the days the strip shows.";
 
   const csv = () =>
     toCsv(
@@ -414,8 +438,8 @@ export function QuotaSection({
                     <span className="flex items-center justify-between gap-2 font-normal tabular-nums">
                       <span className="flex items-center gap-1">
                         {days.length > STRIP_PAGE_DAYS && (
-                          <button
-                            type="button"
+                          <StripPageButton
+                            direction="previous"
                             onClick={() =>
                               setStripEndOffset(
                                 Math.min(
@@ -425,38 +449,22 @@ export function QuotaSection({
                               )
                             }
                             disabled={!canPrev}
-                            aria-label="Previous 7 days"
-                            className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-4 items-center justify-center rounded disabled:pointer-events-none disabled:opacity-30"
-                          >
-                            <HugeiconsIcon
-                              icon={ArrowLeft01Icon}
-                              className="size-3"
-                              strokeWidth={2}
-                            />
-                          </button>
+                          />
                         )}
                         <span>{formatShortDay(first)}</span>
                       </span>
                       <span className="flex items-center gap-1">
                         <span>{formatShortDay(last)}</span>
                         {days.length > STRIP_PAGE_DAYS && (
-                          <button
-                            type="button"
+                          <StripPageButton
+                            direction="next"
                             onClick={() =>
                               setStripEndOffset(
                                 Math.max(0, clampedOffset - STRIP_PAGE_DAYS),
                               )
                             }
                             disabled={!canNext}
-                            aria-label="Next 7 days"
-                            className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-4 items-center justify-center rounded disabled:pointer-events-none disabled:opacity-30"
-                          >
-                            <HugeiconsIcon
-                              icon={ArrowRight01Icon}
-                              className="size-3"
-                              strokeWidth={2}
-                            />
-                          </button>
+                          />
                         )}
                       </span>
                     </span>
@@ -464,10 +472,10 @@ export function QuotaSection({
                   <span className="sr-only">Peak each day</span>
                 </th>
                 <th scope="col" className={TH_NUM}>
-                  Highest peak
+                  <HintLabel hint={wholeRange}>Highest peak</HintLabel>
                 </th>
                 <th scope="col" className={TH_NUM}>
-                  Avg peak
+                  <HintLabel hint={wholeRange}>Avg peak</HintLabel>
                 </th>
                 <th scope="col" className={TH_NUM}>
                   <Tooltip>
@@ -478,14 +486,15 @@ export function QuotaSection({
                     >
                       Avg per day
                     </TooltipTrigger>
-                    <TooltipContent>
+                    <TooltipContent className="max-w-72">
                       Weekly windows only: the share of the week's quota a day
-                      used, averaged over the days whose use is known.
+                      used, averaged over the days whose use is known. For the
+                      whole range, not just the days the strip shows.
                     </TooltipContent>
                   </Tooltip>
                 </th>
                 <th scope="col" className={TH_NUM}>
-                  At 100%
+                  <HintLabel hint={wholeRange}>At 100%</HintLabel>
                 </th>
               </tr>
             </thead>

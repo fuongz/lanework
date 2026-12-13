@@ -1,5 +1,10 @@
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import type { ReactNode } from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
 
 /**
@@ -59,24 +64,29 @@ export function Facts({
       )}
     >
       {facts.map((fact) => (
-        <div
-          key={fact.key}
-          title={fact.title ?? fact.label}
-          className={cn("flex min-w-0 items-center gap-1.5", fact.className)}
-        >
-          <dt className="sr-only">{fact.label}</dt>
-          {fact.icon ? (
-            <HugeiconsIcon
-              icon={fact.icon}
-              className="size-3.5 shrink-0"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          ) : (
-            fact.mark
-          )}
-          <dd className="truncate">{fact.text}</dd>
-        </div>
+        <Tooltip key={fact.key}>
+          <TooltipTrigger
+            render={<div />}
+            className={cn(
+              "flex min-w-0 cursor-default items-center gap-1.5",
+              fact.className,
+            )}
+          >
+            <dt className="sr-only">{fact.label}</dt>
+            {fact.icon ? (
+              <HugeiconsIcon
+                icon={fact.icon}
+                className="size-3.5 shrink-0"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            ) : (
+              fact.mark
+            )}
+            <dd className="truncate">{fact.text}</dd>
+          </TooltipTrigger>
+          <TooltipContent>{fact.title ?? fact.label}</TooltipContent>
+        </Tooltip>
       ))}
     </dl>
   );
@@ -97,33 +107,35 @@ export function FactList({
   return (
     <dl data-testid={testId} className="flex flex-col text-[13px]">
       {facts.map((fact) => (
-        <div
-          key={fact.key}
-          title={fact.title ?? fact.label}
-          className="flex h-7 min-w-0 items-center gap-2 px-1.5"
-        >
-          <span className="text-muted-foreground grid size-3.5 shrink-0 place-items-center">
-            {fact.icon ? (
-              <HugeiconsIcon
-                icon={fact.icon}
-                className="size-3.5"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            ) : (
-              fact.mark
-            )}
-          </span>
-          <dt className="text-muted-foreground shrink-0">{fact.label}</dt>
-          <dd
-            className={cn(
-              "ms-auto min-w-0 truncate tabular-nums",
-              fact.className,
-            )}
+        <Tooltip key={fact.key}>
+          <TooltipTrigger
+            render={<div />}
+            className="flex h-7 min-w-0 cursor-default items-center gap-2 px-1.5"
           >
-            {fact.text}
-          </dd>
-        </div>
+            <span className="text-muted-foreground grid size-3.5 shrink-0 place-items-center">
+              {fact.icon ? (
+                <HugeiconsIcon
+                  icon={fact.icon}
+                  className="size-3.5"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+              ) : (
+                fact.mark
+              )}
+            </span>
+            <dt className="text-muted-foreground shrink-0">{fact.label}</dt>
+            <dd
+              className={cn(
+                "ms-auto min-w-0 truncate tabular-nums",
+                fact.className,
+              )}
+            >
+              {fact.text}
+            </dd>
+          </TooltipTrigger>
+          <TooltipContent>{fact.title ?? fact.label}</TooltipContent>
+        </Tooltip>
       ))}
     </dl>
   );

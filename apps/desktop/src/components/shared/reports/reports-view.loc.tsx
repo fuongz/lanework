@@ -244,6 +244,10 @@ export function LocSection({
                 value: sums.added,
                 primary:
                   sums.commits === 0 ? "—" : `+${formatCompact(sums.added)}`,
+                valueLabel:
+                  sums.commits === 0
+                    ? "No commits"
+                    : `+${formatCompact(sums.added)} lines, ${sums.commits} ${sums.commits === 1 ? "commit" : "commits"}`,
                 secondary:
                   sums.commits > 0
                     ? `${formatWhole(sums.commits)} ${sums.commits === 1 ? "commit" : "commits"}`
