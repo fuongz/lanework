@@ -60,6 +60,7 @@ import {
   lines,
   META_CHUNK,
   readRange,
+  SUBAGENT_LIMIT,
   tidy,
 } from "../transcripts/jsonl";
 
@@ -67,7 +68,7 @@ import {
 const STATE_VERSION = 1;
 
 /** How many of a conversation's newest sub-agents are read, at most (FE-33/D4). */
-export { SUBAGENT_LIMIT } from "../transcripts/jsonl";
+export { SUBAGENT_LIMIT };
 
 /** How much of a rollout's first line one step of {@link codexMetaOf} reads. */
 const META_STEP = 16 * 1024;

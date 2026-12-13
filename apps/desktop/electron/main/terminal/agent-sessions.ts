@@ -76,8 +76,6 @@ const CODEX_SCAN = 400;
  */
 const START_READS = 8;
 
-/** How many of a conversation's newest sub-agents are read, at most (FE-33/D4). */
-export { SUBAGENT_LIMIT } from "../transcripts/jsonl";
 /**
  * A prompt somebody typed, tidied for a title.
  *

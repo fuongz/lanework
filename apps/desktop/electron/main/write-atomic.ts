@@ -1,7 +1,8 @@
-// The main process's one atomic write, for the private JSON files it keeps
-// under the app home: write a temporary file in the target's own folder,
-// then rename it over the target, so a reader never sees half a file and a
-// crash leaves the old one whole.
+// An atomic write for the main process's private files: write a temporary
+// file in the target's own folder, then rename it over the target, so a
+// reader never sees half a file and a crash leaves the old one whole.
+// NOTE: Not every private file goes through here yet; some stores still
+// roll their own temp-and-rename.
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";

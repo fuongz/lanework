@@ -217,7 +217,6 @@ export async function readActive(
   }
 }
 
-/** Write a file with no torn reads, and never leave the temporary behind. */
 /** The store's atomic write, in the folder's private modes and the projects' failure words. */
 export async function writeAtomic(
   file: string,

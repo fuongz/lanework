@@ -173,9 +173,11 @@ interface RunOptions extends OpenOptions {
  * (default `~/.lanew/data.sqlite`, following `LANEWORK_HOME`), with the
  * toolset `role` names.
  */
-export function runLocalMcpServer(options: RunOptions = {}): Promise<void> {
-  // Opened here, not inside the promise: a file that cannot be opened
-  // rejects, never throws.
+export async function runLocalMcpServer(
+  options: RunOptions = {},
+): Promise<void> {
+  // `async` on purpose: a store that cannot be opened rejects the promise
+  // instead of throwing, so the entry's `.catch` prints the message.
   const store = openLocalStore({
     path: options.path,
     busyTimeoutMs: options.busyTimeoutMs,

@@ -43,7 +43,7 @@ import {
   type WorkItemRow,
 } from "./cards";
 import { SqlStore } from "./db";
-import { openDatabase, type SqlDatabase, type SqlValue } from "./driver";
+import { openDatabase, type SqlValue } from "./driver";
 import {
   formatTaskId,
   isUuid,
@@ -205,10 +205,6 @@ function invalid(message: string): never {
  */
 export class LocalStore extends SqlStore {
   #seq = 0;
-
-  constructor(db: SqlDatabase, path: string) {
-    super(db, path);
-  }
 
   protected closedError(): Error {
     return new LocalStoreError("closed", "local store is closed");

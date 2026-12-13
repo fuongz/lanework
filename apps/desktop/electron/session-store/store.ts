@@ -18,7 +18,7 @@ import {
   type SessionLauncher,
 } from "../../shared/terminal";
 import { SqlStore } from "../local-store/db";
-import { openDatabase, type SqlDatabase } from "../local-store/driver";
+import { openDatabase } from "../local-store/driver";
 import { sessionStorePath } from "../main/paths";
 import { migrate } from "./schema";
 import {
@@ -509,10 +509,6 @@ function blankRow(
  * for the reason the local board's do (`local-store/store.ts`).
  */
 export class SessionStore extends SqlStore {
-  constructor(db: SqlDatabase, path: string) {
-    super(db, path);
-  }
-
   protected closedError(): Error {
     return new SessionStoreError("closed", "session store is closed");
   }
