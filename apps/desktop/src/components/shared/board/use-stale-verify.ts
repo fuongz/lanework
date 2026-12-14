@@ -6,9 +6,12 @@ import { useBoard } from "#/stores/board";
  * The open card's ticked verify items whose code changed since the tick
  * (BE-33), keyed by checklist key.
  *
- * Asked when the card opens and again when its revision moves (a new tick),
- * never on a timer: it is a git read in the user's folder. A failed read
- * shows nothing, like the checkpoint beside it.
+ * Asked when the card opens, when its revision moves (a new tick) and when
+ * the window regains focus, because a commit made in a terminal outside the
+ * app moves neither the card nor its revision. One ask per focus, skipped
+ * while a read is still in flight, and only while a card is open: it is a git
+ * read in the user's folder, so never on a timer. A failed read shows nothing,
+ * like the checkpoint beside it.
  */
 export function useStaleVerify(
   cardId: string | undefined,
@@ -24,14 +27,28 @@ export function useStaleVerify(
     const surface = window.desktop?.projects;
     if (!surface || !projectId || !cardId) return;
     let cancelled = false;
-    surface.board
-      .staleVerify(projectId, cardId)
-      .catch(() => [] as StaleVerifyItem[])
-      .then((items) => {
-        if (!cancelled) setStale({ card: cardId, items });
-      });
+    let inFlight = false;
+    const ask = () => {
+      if (inFlight) return;
+      inFlight = true;
+      surface.board
+        .staleVerify(projectId, cardId)
+        .catch(() => [] as StaleVerifyItem[])
+        .then((items) => {
+          inFlight = false;
+          if (!cancelled) setStale({ card: cardId, items });
+        });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [projectId, cardId, revision]);
   const items = stale && stale.card === cardId ? stale.items : [];
