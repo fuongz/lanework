@@ -87,6 +87,7 @@ import {
   menuBarProjects,
   movedProjectTarget,
   projectFolders,
+  staleVerifyFor,
   terminalFolder,
 } from "../projects";
 import { onQuit } from "../quit";
@@ -278,7 +279,7 @@ function key(value: unknown, what: string): string {
 async function cardFor(
   project: string,
   value: unknown,
-): Promise<CardBrief & { boardId: string }> {
+): Promise<CardBrief & { boardId: string; stale?: string[] }> {
   if (!isCardBrief(value)) throw new Error("Unknown card");
   const { project: known } = await knownProject(project);
   if (!isBoardId(known.id))
@@ -286,10 +287,16 @@ async function cardFor(
   // NOTE: Copied field by field, as `isCardBrief` checked them: the dial's
   // knobs (PD-08) become a CLI flag and fixed words in the host.
   const { autonomy } = value;
+  // BE-33: ticked verify items whose code changed, worded in the prompt like
+  // the chat start's. One git read per start; a failed one is no keys.
+  const stale = await staleVerifyFor(known.id, value.card)
+    .then((items) => items.map((item) => item.key))
+    .catch(() => [] as string[]);
   return {
     boardId: known.id,
     card: value.card,
     mode: value.mode,
+    ...(stale.length ? { stale } : {}),
     ...(autonomy
       ? {
           autonomy: {

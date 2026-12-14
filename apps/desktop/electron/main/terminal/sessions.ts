@@ -252,11 +252,21 @@ function cardOf(value: unknown): {
   card: string;
   mode: CardBriefMode;
   autonomy?: CardAutonomy;
+  stale: string[];
 } | null {
   if (!isCardBrief(value)) return null;
   const { boardId } = value as { boardId?: unknown };
   if (!isBoardId(boardId)) return null;
-  const card = { boardId, card: value.card, mode: value.mode };
+  // NOTE: Main's own read (BE-33), kept to checklist-key shapes: they are
+  // worded into a line typed into a shell.
+  const { stale } = value as { stale?: unknown };
+  const keys = Array.isArray(stale)
+    ? stale.filter(
+        (key): key is string =>
+          typeof key === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(key),
+      )
+    : [];
+  const card = { boardId, card: value.card, mode: value.mode, stale: keys };
   // NOTE: Copied field by field, so nothing but the three knobs that
   // isCardBrief checked can reach the command line.
   return value.autonomy
@@ -454,7 +464,7 @@ export function createSessions(options: SessionsOptions = {}) {
     // PD-08: the dial's permission flag goes before the prompt, which some
     // CLIs read as their last word.
     const prompt = card
-      ? `${permissionArgs(kind as TerminalAgent, card.autonomy)} ${kind === "opencode" ? "--prompt " : ""}${shellQuote(cardPrompt(card.mode, card.boardId, card.card, card.autonomy))}`
+      ? `${permissionArgs(kind as TerminalAgent, card.autonomy)} ${kind === "opencode" ? "--prompt " : ""}${shellQuote(cardPrompt(card.mode, card.boardId, card.card, card.autonomy, card.stale))}`
       : "";
     const bridgeArgs =
       kind === "claude"

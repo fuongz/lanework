@@ -26,7 +26,9 @@ import {
   type ProjectRoots,
   type ProjectSnapshot,
   projectChannels,
+  type StaleVerifyItem,
 } from "../../../shared/projects";
+import { isBoardId } from "../../../shared/terminal";
 import type { MachineRecord } from "../auth/store";
 import { broadcast, handle } from "../ipc";
 import { onQuit } from "../quit";
@@ -244,6 +246,44 @@ async function waitForProjectTurns(
     cancels.delete(localId);
   }
   if (phaseAfter) tellStatus(localId, phaseAfter);
+}
+
+/**
+ * The ticked verify items of a card whose code changed since the tick
+ * (BE-33): the card, its checkpoint and the project's folder read here, then
+ * one {@link staleVerify}.
+ *
+ * @param card The card's id, or its task id (`BE-33`), as a terminal tab's
+ *   brief names it.
+ * @returns Nothing for a card with no ticked verify row, which asks git
+ *   nothing, and for any read that fails: a hint never blocks its caller.
+ */
+export async function staleVerifyFor(
+  projectId: string,
+  card: string,
+): Promise<StaleVerifyItem[]> {
+  const local = await localTarget(projectId);
+  const record = local ? null : await authorizedRecord();
+  const found = isBoardId(card)
+    ? await (local
+        ? local.card(card)
+        : fetchCard(record as MachineRecord, projectId, card))
+    : await (local
+        ? local.lookup(card)
+        : lookupCard(record as MachineRecord, projectId, card));
+  if (
+    !found?.checklist?.some((item) => item.section === "verify" && item.checked)
+  )
+    return [];
+  const checkpoint = await Promise.resolve()
+    .then(() =>
+      local
+        ? local.checkpoint(found.id)
+        : fetchCheckpoint(record as MachineRecord, projectId, found.id),
+    )
+    .catch(() => null);
+  const [folder] = await projectFolders(projectId).catch(() => []);
+  return staleVerify(folder ?? null, found, checkpoint);
 }
 
 /** The local board's folders on this machine, as origin-scan reads them. */
@@ -1148,25 +1188,7 @@ export function registerProjects(devUrl?: string): void {
   });
   handle(projectChannels.staleVerify, devUrl, async (args) => {
     const [projectId, cardId] = requireId(args, 2);
-    const local = await localTarget(projectId);
-    const record = local ? null : await authorizedRecord();
-    const card = local
-      ? await local.card(cardId)
-      : await fetchCard(record as MachineRecord, projectId, cardId);
-    // Only for a card with a ticked verify row: most cards ask git nothing.
-    if (
-      !card.checklist?.some((item) => item.section === "verify" && item.checked)
-    )
-      return [];
-    const checkpoint = await Promise.resolve()
-      .then(() =>
-        local
-          ? local.checkpoint(cardId)
-          : fetchCheckpoint(record as MachineRecord, projectId, cardId),
-      )
-      .catch(() => null);
-    const [folder] = await projectFolders(projectId).catch(() => []);
-    return staleVerify(folder ?? null, card, checkpoint);
+    return staleVerifyFor(projectId, cardId);
   });
   handle(projectChannels.card, devUrl, async (args): Promise<BoardCard> => {
     const [projectId, cardId] = requireId(args, 2);
