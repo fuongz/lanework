@@ -1216,6 +1216,8 @@ const projects: DesktopProjectsApi = {
       ipcRenderer.invoke(projectChannels.presence, projectId),
     checkpoint: (projectId, cardId) =>
       ipcRenderer.invoke(projectChannels.checkpoint, projectId, cardId),
+    staleVerify: (projectId, cardId) =>
+      ipcRenderer.invoke(projectChannels.staleVerify, projectId, cardId),
     card: (projectId, cardId) =>
       ipcRenderer.invoke(projectChannels.card, projectId, cardId),
     lookup: (projectId, taskId) =>

@@ -304,11 +304,17 @@ export function useAssignAgent(card: BoardCard) {
       ...base,
       permission: permissionInFolder(wanted, trusted ?? false),
     };
+    // BE-33: a hint, so a failed read leaves the prompt as it was.
+    const staleKeys = await window.desktop?.projects.board
+      .staleVerify(boardId, current.id)
+      .then((found) => found.map((item) => item.key))
+      .catch(() => [] as string[]);
     const text = cardPrompt(
       mode,
       boardId,
       current.taskId ?? current.id,
       briefAutonomy(knobs),
+      staleKeys,
     );
     const { begin, end } = useNewChats.getState();
     begin({ project, agent, text });

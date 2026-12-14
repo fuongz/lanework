@@ -19,6 +19,7 @@ import { useLayout } from "#/stores/layout";
 import { useCloudFeatures } from "#/stores/session";
 import { IssuesList } from "./issues-list";
 import { RequestChangesDialog } from "./request-changes-dialog";
+import { StaleMoveDialog } from "./stale-move-dialog";
 
 /**
  * The issues screen: a list that stays, and one issue beside it.
@@ -102,6 +103,7 @@ export function IssuesLayout() {
       </ResizablePanelGroup>
       {/* Every move off a Review lane asks here, whichever control made it. */}
       <RequestChangesDialog />
+      <StaleMoveDialog />
     </>
   );
 }

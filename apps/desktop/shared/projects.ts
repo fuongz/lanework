@@ -285,6 +285,33 @@ export interface BoardActivityPage {
   cursor: string | null;
 }
 
+/**
+ * A ticked verify row whose code changed after the tick (BE-33).
+ *
+ * `commits` are the newest few; `moreCommits` counts the rest. The box stays
+ * ticked: this only marks it.
+ */
+export interface StaleVerifyItem {
+  key: string;
+  commits: { sha: string; subject: string }[];
+  moreCommits: number;
+  /** Uncommitted files among the watched paths, changed after the tick. */
+  uncommitted: number;
+}
+
+/**
+ * "V2 and V4 changed since they were ticked: re-run them before moving on."
+ * The one wording the resume panel, the card prompt and the Review gate share.
+ */
+export function staleSentence(keys: readonly string[]): string {
+  const named =
+    keys.length <= 1
+      ? (keys[0] ?? "")
+      : `${keys.slice(0, -1).join(", ")} and ${keys.at(-1)}`;
+  const them = keys.length === 1 ? "it" : "them";
+  return `${named} changed since ${keys.length === 1 ? "it was" : "they were"} ticked: re-run ${them} before moving on.`;
+}
+
 /** One checklist row. The server derives `checked` from `checkedAt`. */
 export interface BoardChecklistItem {
   key: string;
@@ -1130,6 +1157,7 @@ export const projectChannels = {
   stats: "projects:board:stats",
   presence: "projects:board:presence",
   checkpoint: "projects:board:checkpoint",
+  staleVerify: "projects:board:stale-verify",
   move: "projects:board:move",
   toggle: "projects:board:toggle",
   setChecklist: "projects:board:checklist",
@@ -1224,6 +1252,15 @@ export interface DesktopBoardApi {
     projectId: string,
     cardId: string,
   ) => Promise<CardCheckpoint | null>;
+  /**
+   * The ticked verify items whose code changed since they were ticked
+   * (BE-33), read from git in the project's folder. Empty with no folder or
+   * no repository.
+   */
+  staleVerify: (
+    projectId: string,
+    cardId: string,
+  ) => Promise<StaleVerifyItem[]>;
   /**
    * One card WITH its checklist and assignees, by id.
    *

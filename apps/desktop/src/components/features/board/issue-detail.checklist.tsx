@@ -1,15 +1,25 @@
 import { Alert02Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { BoardCard, BoardChecklistItem } from "#/../shared/projects";
+import type {
+  BoardCard,
+  BoardChecklistItem,
+  StaleVerifyItem,
+} from "#/../shared/projects";
 import {
   SECTION_NAME,
   sections,
 } from "#/components/shared/board/issue-detail.checklist.utils";
 import { IssueSection } from "#/components/shared/board/issue-section";
+import { useStaleVerify } from "#/components/shared/board/use-stale-verify";
 import { InlineMarkdown } from "#/components/shared/common/markdown-body";
 import { Checkbox } from "#/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "#/components/ui/radio-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
 import { IssueStreams, StreamKey } from "./issue-streams";
@@ -97,12 +107,18 @@ export function useChecklistTicks(card: BoardCard | null) {
  *
  * Outside the row's label, so the link is a link and not a click on the box.
  */
-function ItemProof({ item }: { item: BoardChecklistItem }) {
+function ItemProof({
+  item,
+  stale,
+}: {
+  item: BoardChecklistItem;
+  stale?: StaleVerifyItem;
+}) {
   if (item.section !== "verify" || !item.checked) return null;
   const evidence = item.evidence ?? null;
   const by = item.checkedBy ?? null;
   const agent = by?.kind === "agent";
-  if (!evidence && !by) return null;
+  if (!evidence && !by && !stale) return null;
   const who = agent ? (by.agent ?? "an agent") : "a person";
   return (
     <div className="text-muted-foreground mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -147,7 +163,48 @@ function ItemProof({ item }: { item: BoardChecklistItem }) {
         )
       )}
       {by && <span className="shrink-0">Ticked by {who}</span>}
+      {stale && <ChangedMark stale={stale} />}
     </div>
+  );
+}
+
+/**
+ * "Changed since tick" (BE-33/D8): the box stays ticked, this only says the
+ * code it proved moved afterwards. The tooltip names up to five commits, or
+ * how many uncommitted files.
+ */
+function ChangedMark({ stale }: { stale: StaleVerifyItem }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span />}
+        className="flex shrink-0 cursor-default items-center gap-1 text-amber-600 dark:text-amber-400"
+      >
+        <HugeiconsIcon
+          icon={Alert02Icon}
+          className="size-3.5"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        Changed since tick
+      </TooltipTrigger>
+      <TooltipContent className="max-w-sm flex-col items-start gap-0.5">
+        {stale.commits.map((commit) => (
+          <span key={commit.sha} className="flex max-w-full gap-2">
+            <code className="shrink-0 font-mono text-[11px]">{commit.sha}</code>
+            <span className="truncate">{commit.subject}</span>
+          </span>
+        ))}
+        {stale.moreCommits > 0 && <span>and {stale.moreCommits} more</span>}
+        {stale.uncommitted > 0 && (
+          <span>
+            {stale.commits.length > 0 ? "Plus uncommitted" : "Uncommitted"}{" "}
+            changes in {stale.uncommitted}{" "}
+            {stale.uncommitted === 1 ? "file" : "files"}
+          </span>
+        )}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -155,14 +212,16 @@ function ItemProof({ item }: { item: BoardChecklistItem }) {
 function RowLabel({
   htmlFor,
   item,
+  stale,
 }: {
   htmlFor: string;
   item: BoardChecklistItem;
+  stale?: StaleVerifyItem;
 }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <RowText htmlFor={htmlFor} item={item} />
-      <ItemProof item={item} />
+      <ItemProof item={item} stale={stale} />
     </div>
   );
 }
@@ -225,6 +284,7 @@ export function Checklist({ card }: { card: BoardCard }) {
   const view = useBoard((state) => state.view);
   const uid = useId();
   const { items } = useChecklistTicks(card);
+  const changed = useStaleVerify(card.id, card.revision);
   const stale = view?.stale ?? false;
   const focus = useBoard((state) => state.evidenceFocus);
   const clearFocus = useBoard((state) => state.clearEvidenceFocus);
@@ -312,7 +372,11 @@ export function Checklist({ card }: { card: BoardCard }) {
                         void tick(card.id, first.key, checked)
                       }
                     />
-                    <RowLabel htmlFor={rowId(first)} item={first} />
+                    <RowLabel
+                      htmlFor={rowId(first)}
+                      item={first}
+                      stale={changed.get(first.key)}
+                    />
                   </li>
                 );
               return (
@@ -360,7 +424,11 @@ export function Checklist({ card }: { card: BoardCard }) {
                           disabled={rowBusy(item)}
                           className="mt-[3px]"
                         />
-                        <RowLabel htmlFor={rowId(item)} item={item} />
+                        <RowLabel
+                          htmlFor={rowId(item)}
+                          item={item}
+                          stale={changed.get(item.key)}
+                        />
                       </div>
                     ))}
                   </RadioGroup>

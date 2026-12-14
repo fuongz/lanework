@@ -258,7 +258,16 @@ interface BoardState {
     cardId: string,
     columnKey: string | null,
     reason?: string,
+    confirmed?: boolean,
   ) => Promise<void>;
+  /**
+   * A move into a `review` lane parked while a ticked verify item is stale
+   * (BE-33/D10), or null. The dialog `IssuesLayout` mounts asks; Move anyway
+   * calls `move` again with `confirmed`.
+   */
+  staleMove: { cardId: string; columnKey: string; keys: string[] } | null;
+  /** Drop the parked move: the card stays where it is. */
+  cancelStaleMove: () => void;
   /**
    * The send-back waiting on its reason (FE-118/D3), or null.
    *
@@ -615,7 +624,9 @@ export const useBoard = create<BoardState>()((set, get) => ({
   sendBack: null,
   evidenceFocus: null,
 
+  staleMove: null,
   cancelSendBack: () => set({ sendBack: null }),
+  cancelStaleMove: () => set({ staleMove: null }),
   clearEvidenceFocus: () => set({ evidenceFocus: null }),
 
   hydrate: async () => {
@@ -1088,7 +1099,7 @@ export const useBoard = create<BoardState>()((set, get) => ({
    * was and then jumps to where it was dropped reads as broken, not slow. A
    * refusal restores the exact list this started from.
    */
-  move: async (cardId, columnKey, reason) => {
+  move: async (cardId, columnKey, reason, confirmed) => {
     const project = get().active;
     const view = get().view;
     if (!project?.id || !view) return;
@@ -1105,6 +1116,29 @@ export const useBoard = create<BoardState>()((set, get) => ({
     ) {
       set({ sendBack: { cardId, columnKey: destination } });
       return;
+    }
+    // BE-33/D10: into Review with a verify item whose code changed since the
+    // tick, ask first. A failed read asks nothing: the gate is a hint.
+    const roleOf = (key: string) =>
+      view.columns.find((column) => column.key === key)?.role ?? null;
+    if (
+      !confirmed &&
+      roleOf(destination) === "review" &&
+      roleOf(card.columnKey) !== "review"
+    ) {
+      const found = await window.desktop?.projects.board
+        .staleVerify(project.id, cardId)
+        .catch(() => []);
+      if (found?.length) {
+        set({
+          staleMove: {
+            cardId,
+            columnKey: destination,
+            keys: found.map((item) => item.key),
+          },
+        });
+        return;
+      }
     }
     const cards = reorder(before, cardId, destination);
     // NOTE: A move that moves nothing must not be sent. Putting a card back

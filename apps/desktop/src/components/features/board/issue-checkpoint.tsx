@@ -7,9 +7,14 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BoardCard, CardCheckpoint } from "#/../shared/projects";
+import {
+  type BoardCard,
+  type CardCheckpoint,
+  staleSentence,
+} from "#/../shared/projects";
 import type { TerminalAgent } from "#/../shared/terminal";
 import { IssueSection } from "#/components/shared/board/issue-section";
+import { useStaleVerify } from "#/components/shared/board/use-stale-verify";
 import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-icon";
 import { Button } from "#/components/ui/button";
 import { useCopy } from "#/hooks/use-copy";
@@ -83,6 +88,7 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
   const [details, setDetails] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [copied, copy] = useCopy();
+  const changed = useStaleVerify(card.id, card.revision);
   // "Show more" only when the clamp actually cuts something off; a toggle
   // that expands nothing is a click that teaches people to ignore it.
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -128,6 +134,7 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
   const kind = agentKind(checkpoint.agent);
   const repo = checkpoint.git;
   const shortHead = repo?.head?.slice(0, 7);
+  const staleKeys = [...changed.keys()];
 
   return (
     <IssueSection title="Checkpoint">
@@ -182,6 +189,13 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
             )}
           </div>
         </div>
+
+        {/* BE-33: what to re-run before moving on, the amber of the row marks. */}
+        {staleKeys.length > 0 && (
+          <p className="border-t px-4 py-2.5 text-[13px] leading-relaxed text-amber-600 dark:text-amber-400">
+            {staleSentence(staleKeys)}
+          </p>
+        )}
 
         {/* The one line the next agent acts on, set apart in the accent so
             it is what the eye lands on. */}

@@ -122,6 +122,7 @@ import {
   terminalFolder,
 } from "./session";
 import { slugify } from "./slug";
+import { staleVerify } from "./stale-verify";
 import {
   indexProjects,
   readActive,
@@ -1144,6 +1145,28 @@ export function registerProjects(devUrl?: string): void {
     const local = await localTarget(projectId);
     if (local) return local.checkpoint(cardId);
     return fetchCheckpoint(await authorizedRecord(), projectId, cardId);
+  });
+  handle(projectChannels.staleVerify, devUrl, async (args) => {
+    const [projectId, cardId] = requireId(args, 2);
+    const local = await localTarget(projectId);
+    const record = local ? null : await authorizedRecord();
+    const card = local
+      ? await local.card(cardId)
+      : await fetchCard(record as MachineRecord, projectId, cardId);
+    // Only for a card with a ticked verify row: most cards ask git nothing.
+    if (
+      !card.checklist?.some((item) => item.section === "verify" && item.checked)
+    )
+      return [];
+    const checkpoint = await Promise.resolve()
+      .then(() =>
+        local
+          ? local.checkpoint(cardId)
+          : fetchCheckpoint(record as MachineRecord, projectId, cardId),
+      )
+      .catch(() => null);
+    const [folder] = await projectFolders(projectId).catch(() => []);
+    return staleVerify(folder ?? null, card, checkpoint);
   });
   handle(projectChannels.card, devUrl, async (args): Promise<BoardCard> => {
     const [projectId, cardId] = requireId(args, 2);
