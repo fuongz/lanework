@@ -9,6 +9,10 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
 import type { QueuedMessage } from "#/../shared/conversation";
 import { readEnvelope, visibleText } from "#/lib/orchestration-prompt";
+import { cn } from "#/lib/utils";
+
+const NO_QUEUE: QueuedMessage[] = [];
+const noop = () => {};
 
 /**
  * The messages the engine holds back, drawn on top of the composer.
@@ -23,28 +27,46 @@ import { readEnvelope, visibleText } from "#/lib/orchestration-prompt";
  */
 export function MessageQueue({
   lead,
-  queue,
-  paused,
-  onEdit,
-  onRemove,
-  onResume,
-  onClear,
+  tone,
+  className,
+  queue = NO_QUEUE,
+  paused = false,
+  onEdit = noop,
+  onRemove = noop,
+  onResume = noop,
+  onClear = noop,
 }: {
   /** A notice row stacked above the queue's own, inside the same tab. */
   lead?: ReactNode;
-  queue: QueuedMessage[];
-  paused: boolean;
-  onEdit: (id: string) => void;
-  onRemove: (id: string) => void;
-  onResume: () => void;
-  onClear: () => void;
+  /**
+   * `destructive` tints the tab red, for a notice that stops a send (a
+   * harness turned off). Rows inside use `currentColor`, so they follow.
+   */
+  tone?: "destructive";
+  className?: string;
+  /**
+   * The queue and its actions are optional: the composer draws a notice-only
+   * tab (no queue) above its own field, on every page that has one.
+   */
+  queue?: QueuedMessage[];
+  paused?: boolean;
+  onEdit?: (id: string) => void;
+  onRemove?: (id: string) => void;
+  onResume?: () => void;
+  onClear?: () => void;
 }) {
   if (queue.length === 0 && !lead) return null;
   const failed = queue.some((message) => message.error);
   return (
     <section
       aria-label={queue.length > 0 ? "Queued messages" : "Notices"}
-      className="bg-muted/60 border-border text-muted-foreground mx-3 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs"
+      className={cn(
+        "relative mx-3 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs",
+        tone === "destructive"
+          ? "bg-destructive/10 border-destructive/30 text-destructive"
+          : "bg-muted/60 border-border text-muted-foreground",
+        className,
+      )}
     >
       {lead}
       {queue.length > 0 && (

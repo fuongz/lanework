@@ -84,6 +84,7 @@ import {
   type Unqueued,
 } from "#/components/shared/conversation/composer";
 import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
+import { MessageQueue } from "#/components/shared/conversation/message-queue";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
 import {
   type TrustAsk,
@@ -178,7 +179,6 @@ import {
 } from "./conversation-view.wrap";
 import { freshContextEstimate } from "./conversation-view.wrap.utils";
 import { JobCapsules } from "./job-capsules";
-import { MessageQueue } from "./message-queue";
 import { SelectionActions } from "./selection-actions";
 import { SessionsRollup } from "./sessions-rollup";
 import { TocRail } from "./toc-rail";
@@ -2011,6 +2011,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                     )}
                     <Composer
                       ref={composer}
+                      earAbove={leadRows.length > 0 || queue.length > 0}
                       slug={slug}
                       draftKey={id}
                       corner={

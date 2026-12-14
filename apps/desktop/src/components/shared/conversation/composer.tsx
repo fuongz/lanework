@@ -33,7 +33,7 @@ import {
   type SuggestionKind,
 } from "#/../shared/conversation";
 import { insertDictation } from "#/../shared/dictation";
-import { harnessDisabledMessage } from "#/../shared/harness-enabled";
+import type { HarnessAgent } from "#/../shared/harness";
 import type { LeadsList, TeamLead } from "#/../shared/orchestration";
 import { useInstanceChoice } from "#/components/shared/accounts/instance-picker";
 import { StatusPing } from "#/components/shared/agents/status-ping";
@@ -75,7 +75,7 @@ import {
   type ChipEditorHandle,
   type ChipSpec,
 } from "./composer.editor";
-import { HarnessOffNote } from "./composer.harness-off";
+import { HarnessOffEar, HarnessOffNote } from "./composer.harness-off";
 import {
   cardOf,
   IssueIcon,
@@ -715,6 +715,8 @@ export const Composer = forwardRef<
      * (FE-228). Absent: `@` offers files only.
      */
     mentions?: Mentionable | null;
+    /** A tab already sits right above this composer: ears join it. */
+    earAbove?: boolean;
   }
 >(function Composer(
   {
@@ -740,6 +742,7 @@ export const Composer = forwardRef<
     instance,
     onInstance,
     mentions = null,
+    earAbove = false,
   },
   ref,
 ) {
@@ -755,6 +758,12 @@ export const Composer = forwardRef<
     isSending,
   } = useComposerDraft(project, draftKey);
   const [dragging, setDragging] = useState(false);
+  /**
+   * The harness a send was refused for, drawn as the red ear. It is not the
+   * 6 s `error` line: it stays while the refusal holds, and goes by itself
+   * once the model picked runs elsewhere or the harness is turned on.
+   */
+  const [offAgent, setOffAgent] = useState<HarnessAgent | null>(null);
   /** What the next message quotes, in order. */
   const [quotes, setQuotes] = useState<Quote[]>([]);
   // FE-202: a harness turned off starts nothing new. Its conversations stay
@@ -1403,9 +1412,11 @@ export const Composer = forwardRef<
     // say so and keep the words.
     const runsOn = handingTo ?? agent ?? agentOfModel(settings.model);
     if (!enabledHarnesses[runsOn]) {
-      setError(harnessDisabledMessage(runsOn));
+      setOffAgent(runsOn);
       return;
     }
+    // A send that goes through clears the ear; one refused again redraws it.
+    setOffAgent(null);
     // What is sent names each attachment where its chip is; the draft kept
     // to restore on a failure keeps the chips.
     const plain = withIssues(withoutMarks(text, attachments), issues);
@@ -1762,8 +1773,18 @@ export const Composer = forwardRef<
   if (agent && !enabledHarnesses[agent])
     return <HarnessOffNote agent={agent} />;
 
+  // The red ear shows while the refusal holds: it goes when that harness is
+  // turned on, when the model picked runs elsewhere, or when a send passes.
+  const ear =
+    offAgent &&
+    offAgent === (handingTo ?? agent ?? agentOfModel(settings.model)) &&
+    !enabledHarnesses[offAgent]
+      ? offAgent
+      : null;
+
   return (
     <>
+      {ear && <HarnessOffEar agent={ear} joined={earAbove} />}
       {sendsOn && (
         <LimitTab
           agent={sendsOn}
@@ -1778,7 +1799,8 @@ export const Composer = forwardRef<
               if (snoozed) field.current?.focus();
             });
           }}
-          stacked={quotes.length > 0}
+          stacked={quotes.length > 0 || ear !== null}
+          className={ear ? "rounded-t-none" : undefined}
           // NOTE: Hand off is the Model menu: another harness's model picked
           // there sends the next message in place.
           onHandOff={canHandoff ? () => setModelMenu(true) : undefined}
@@ -1786,7 +1808,9 @@ export const Composer = forwardRef<
       )}
       <QuotesTab
         // Under the limit tab: one stack, rounded on top only.
-        className={sendsOn && usage.limit ? "rounded-t-none" : undefined}
+        className={
+          ear || (sendsOn && usage.limit) ? "rounded-t-none" : undefined
+        }
         quotes={quotes}
         onRemove={(key) => {
           setQuotes((previous) =>

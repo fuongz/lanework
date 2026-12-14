@@ -142,6 +142,7 @@ export function LimitTab({
   onSnooze,
   onHandOff,
   stacked,
+  className,
 }: {
   /** The CLI the limit is on: the current model's. */
   agent: ConversationAgent;
@@ -155,6 +156,7 @@ export function LimitTab({
   /** Opens the model menu, where another harness's model hands off. */
   onHandOff?: () => void;
   stacked: boolean;
+  className?: string;
 }) {
   if (!limit) return null;
   const label = AGENT_LABELS[agent];
@@ -164,6 +166,7 @@ export function LimitTab({
       className={cn(
         "text-foreground flex flex-col rounded-t-2xl border border-b-0",
         stacked ? "mx-3" : "mx-5",
+        className,
       )}
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-2.5 py-0.5 text-xs">

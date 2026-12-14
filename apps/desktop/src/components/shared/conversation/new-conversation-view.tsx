@@ -295,34 +295,41 @@ export function NewConversationPage({
               {error}
             </p>
           )}
+          {/* The composer's tabs (limit, quotes, harness ear) are siblings of
+              its field: without this box the column's gap-4 would hold them
+              16px above it. */}
           {project && settings && (
-            <Composer
-              ref={composer}
-              slug={slug}
-              draftKey={own ? `conductor:${slug}:${own.id}` : `new:${slug}`}
-              autoFocus
-              project={project}
-              settings={settings}
-              onSettings={(next) =>
-                setSettings((previous) =>
-                  previous ? { ...previous, ...next } : previous,
-                )
-              }
-              working={false}
-              queued={0}
-              onSend={send}
-              {...(conductor
-                ? {
-                    instance: conductorAccount,
-                    onInstance: (id: string | null) =>
-                      setAccount({ lead: conductor.id, id }),
-                  }
-                : {})}
-              onOrchestrate={
-                canLead(agentOfModel(settings.model)) ? orchestrate : undefined
-              }
-              onStop={() => {}}
-            />
+            <div className="flex flex-col">
+              <Composer
+                ref={composer}
+                slug={slug}
+                draftKey={own ? `conductor:${slug}:${own.id}` : `new:${slug}`}
+                autoFocus
+                project={project}
+                settings={settings}
+                onSettings={(next) =>
+                  setSettings((previous) =>
+                    previous ? { ...previous, ...next } : previous,
+                  )
+                }
+                working={false}
+                queued={0}
+                onSend={send}
+                {...(conductor
+                  ? {
+                      instance: conductorAccount,
+                      onInstance: (id: string | null) =>
+                        setAccount({ lead: conductor.id, id }),
+                    }
+                  : {})}
+                onOrchestrate={
+                  canLead(agentOfModel(settings.model))
+                    ? orchestrate
+                    : undefined
+                }
+                onStop={() => {}}
+              />
+            </div>
           )}
           {offers && (
             <div className="mt-6 flex flex-col gap-6">
