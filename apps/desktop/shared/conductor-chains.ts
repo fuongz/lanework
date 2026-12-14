@@ -60,13 +60,20 @@ export const CHAINS_TAG = "lanework_chains";
 /**
  * What a step's prompt may name, filled in as the step starts: the step
  * before's summary (empty for the first), the 1-based round, and the tail
- * of the last check's output (empty before any).
+ * of the last check's output (empty before any), and `{{findings}}` (BE-36):
+ * what Lanework read out of that output, as a numbered list of up to
+ * {@link CHAIN_FINDINGS_MAX} findings, each "file:line: what" (empty before
+ * any check). `{{check}}` stays for the raw tail.
  */
 export const CHAIN_TEMPLATE = {
   previous: "{{previous}}",
   round: "{{round}}",
   check: "{{check}}",
+  findings: "{{findings}}",
 } as const;
+
+/** The most findings Lanework reads out of one failing check (BE-36). */
+export const CHAIN_FINDINGS_MAX = 30;
 
 /** A chain id main picks: `ch_` and 16 hex digits. */
 export const CHAIN_ID_PATTERN = /^ch_[a-f0-9]{16}$/;
@@ -90,6 +97,12 @@ export const CHAIN_WAIT_REASONS = [
   "paid-step",
   /** The loop used its rounds: chain.continue with extraRounds. */
   "round-cap",
+  /**
+   * Not a tool error: the check failed again with its open findings not
+   * fewer than the round before (BE-36/D6). Status is `capped`;
+   * chain.continue with extraRounds still runs more, with the user's OK.
+   */
+  "repeated-failure",
   /** The user has not approved the check command yet. */
   "check-approval",
   /** A step's session waits on a permission request the conductor answers. */
@@ -383,8 +396,9 @@ export const CHAIN_HELP = {
             Conductors only. Run 1-${CHAIN_STEPS_MAX} steps as your sessions, one
             after another, and return {chainId} at once. A prompt may name
             {{previous}} (the step before's last reply, cut to
-            ${CHAIN_SUMMARY_MAX} characters), {{round}} and {{check}} (the tail of
-            the last check's output). A step with "specialist" ("role" is
+            ${CHAIN_SUMMARY_MAX} characters), {{round}}, {{check}} (the tail of
+            the last check's output) and {{findings}} (what Lanework read
+            out of it: a numbered list, at most ${CHAIN_FINDINGS_MAX}). A step with "specialist" ("role" is
             its old name) may not name "agent" or "model"; a specialist
             that asks the user before starting waits on their Allow in
             Lanework, which you cannot give. "instance" (any step, as on sessions.start)

@@ -468,7 +468,7 @@ export type AttentionPayload =
       conductorConversation: string;
       chainId: string;
       /** What it waits on. */
-      reason: "paid_step" | "check" | "rounds";
+      reason: "paid_step" | "check" | "rounds" | "repeated";
       step: string | null;
     }
   | {

@@ -153,12 +153,15 @@ const CHAIN_REASON = {
   "paid-step": "paid_step",
   "check-approval": "check",
   "round-cap": "rounds",
+  "repeated-failure": "repeated",
 } as const;
 
 function chainItem(key: string, chain: ChainInfo): AttentionItem | null {
   const wait =
     chain.status === "capped"
-      ? "round-cap"
+      ? chain.waiting?.reason === "repeated-failure"
+        ? "repeated-failure"
+        : "round-cap"
       : chain.waiting && chain.waiting.reason !== "permission"
         ? chain.waiting.reason
         : null;
@@ -171,7 +174,9 @@ function chainItem(key: string, chain: ChainInfo): AttentionItem | null {
       ? `Chain "${chain.title}" waits to start a paid step${step ? `: ${step}` : ""}`
       : reason === "check"
         ? `Chain "${chain.title}" asks to run its check: ${cut(chain.checkCommand ?? "", 80)}`
-        : `Chain "${chain.title}" used its ${chain.maxRounds ?? chain.round} rounds: run one more?`;
+        : reason === "repeated"
+          ? `Chain "${chain.title}" stopped: its check fails as often as before${chain.reason ? ` (${cut(chain.reason, 120)})` : ""}. Run one more round?`
+          : `Chain "${chain.title}" used its ${chain.maxRounds ?? chain.round} rounds: run one more?`;
   return {
     id: `chain:${chain.chainId}:${reason}:${chain.round}:${index ?? ""}`,
     kind: "chain_wait",

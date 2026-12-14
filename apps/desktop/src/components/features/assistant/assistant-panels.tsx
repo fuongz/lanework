@@ -76,6 +76,7 @@ const CHAIN_REASON: Record<
   paid_step: "The next step spends credits.",
   check: "A check needs your call.",
   rounds: "It used all its rounds.",
+  repeated: "Its check fails as often as the round before.",
 };
 
 /** An attention item that asks for a call above the prompt (FE-232/D1). */

@@ -25,7 +25,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   CHAIN_CHECK_TAIL_MAX,
   CHAIN_CHECK_TIMEOUT_MS,
@@ -64,6 +64,15 @@ import {
 import { AGENT_NAME_MAX } from "../../../shared/terminal";
 import { withLoginPath } from "../git/login-path";
 import { shellEnv } from "../terminal/shell-env";
+import {
+  type ChainFinding,
+  extractFindingReport,
+  findingKeys,
+  formatFindings,
+  keysHash,
+  type RoundFindings,
+} from "./chain-findings";
+import { ChainLedger } from "./chain-ledger";
 
 /** The conductor a chain belongs to, as `ConductorSessions` knows it. */
 export interface ChainConductor {
@@ -151,6 +160,8 @@ export interface ChainRunnerDeps {
   file: string;
   /** Runs a check; {@link runShellCheck} unless a test hands in its own. */
   runCheck?: CheckRunner;
+  /** The ledger of settled rounds and chains (BE-36/D8); beside `file` by default. */
+  ledger?: ChainLedger;
 }
 
 /** A step's latest run, as saved. */
@@ -195,6 +206,29 @@ interface Chain {
    * on a chain saved before.
    */
   paidStep?: PaidSpecialist | null;
+  /**
+   * The open findings of the last failing check (BE-36), what
+   * `{{findings}}` fills. Absent on a chain saved before: read from
+   * `checkResult` then.
+   */
+  findings?: ChainFinding[];
+  /** The real count behind `findings`, which holds at most 30. Absent before. */
+  findingsTotal?: number;
+  /** Each failing round's findings count and keys (BE-36/D4). Absent before. */
+  findingRounds?: RoundFindings[];
+  /**
+   * Rounds up to this one are not compared with the next (the user let a
+   * repeated failure run on). Absent: all are.
+   */
+  progressFrom?: number;
+  /** When the round now running began (BE-36/D8). Absent on an old chain. */
+  roundStartedAt?: number;
+  /** The sessions the round now running started, in order. */
+  roundSessions?: string[];
+  /** Every session of every round (BE-36/D8). */
+  sessions?: string[];
+  /** The last state written to the ledger ({@link signature}). */
+  ledgered?: string | null;
   /** Why it failed or stopped. */
   reason: string | null;
   /** The last state the conductor was told of ({@link signature}). */
@@ -215,6 +249,8 @@ const UNSEEN_END_MS = 15_000;
 const DEFERRED_RETRY_MS = 60_000;
 
 const SETTLED: readonly ChainStatus[] = ["passed", "failed", "stopped"];
+/** The first findings a repeated-failure reason names. */
+const REASON_FINDINGS = 3;
 
 function refuse(message: string): never {
   throw new ControlInputError(message);
@@ -331,7 +367,15 @@ export class ChainRunner {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private restoring: Promise<void> | null = null;
 
-  constructor(private readonly deps: ChainRunnerDeps) {}
+  private readonly ledger: ChainLedger;
+
+  constructor(private readonly deps: ChainRunnerDeps) {
+    this.ledger =
+      deps.ledger ??
+      new ChainLedger(
+        join(dirname(deps.file), "conductor-chains.ledger.jsonl"),
+      );
+  }
 
   private get host(): ChainHost {
     return this.deps.host;
@@ -390,6 +434,9 @@ export class ChainRunner {
       paidApproved: null,
       reason: null,
       told: null,
+      roundStartedAt: now,
+      roundSessions: [],
+      sessions: [],
       createdAt: now,
       updatedAt: now,
     };
@@ -438,6 +485,10 @@ export class ChainRunner {
       out.refusal = this.continueRefusal(chain, extraRounds);
       if (out.refusal) return;
       if (chain.status === "capped" && chain.loop && extraRounds) {
+        // NOTE: The user let a repeated failure run on: the next round is
+        // not held to the one before, or it would stop again at once.
+        if (chain.waiting?.reason === "repeated-failure")
+          chain.progressFrom = chain.round;
         // NOTE: Never more than three rounds past the one it is on, however
         // often it is continued.
         chain.loop.maxRounds = Math.min(
@@ -471,6 +522,7 @@ export class ChainRunner {
         case "permission":
           return `Chain ${chain.id} waits on a permission request of step ${(chain.waiting.step ?? chain.cursor) + 1}'s session. Read it with sessions_read and answer it with sessions_answer.`;
         case "round-cap":
+        case "repeated-failure":
           return null;
       }
     }
@@ -885,7 +937,9 @@ export class ChainRunner {
       .split(CHAIN_TEMPLATE.round)
       .join(String(chain.round))
       .split(CHAIN_TEMPLATE.check)
-      .join(chain.checkResult?.tail ?? "");
+      .join(chain.checkResult?.tail ?? "")
+      .split(CHAIN_TEMPLATE.findings)
+      .join(await this.findingsText(chain));
     const round =
       chain.loop && chain.round > 1 ? ` (round ${chain.round})` : "";
     const title = `${head(step.title, AGENT_NAME_MAX - round.length)}${round}`;
@@ -910,6 +964,10 @@ export class ChainRunner {
     chain.runs[index] = run;
     try {
       run.sessionId = await this.host.startStep(conductor, chain.id, input);
+      // NOTE: runs[i].sessionId is overwritten each round: the ledger gets
+      // every round's sessions from these.
+      chain.roundSessions = [...(chain.roundSessions ?? []), run.sessionId];
+      chain.sessions = [...(chain.sessions ?? []), run.sessionId];
     } catch (error) {
       run.status = "failed";
       await this.fail(
@@ -1023,7 +1081,11 @@ export class ChainRunner {
     })();
   }
 
-  /** The check's result: pass the loop, run it again, or cap the chain. */
+  /**
+   * The check's result: pass the loop, run it again, or stop the chain.
+   * A tool error (exit -1, a timeout) is no finding: it fails the chain and
+   * never counts as a repeat (BE-36/D6).
+   */
   private async checked(chain: Chain, result: ChainCheckResult): Promise<void> {
     const loop = chain.loop;
     if (!loop) return;
@@ -1032,10 +1094,50 @@ export class ChainRunner {
       tail: result.tail.slice(-CHAIN_CHECK_TAIL_MAX),
     };
     if (result.exitCode === 0) {
+      chain.findings = [];
+      this.ledgerRound(chain, 0, []);
       chain.phase = "step";
       chain.cursor = loop.to + 1;
       await this.touch(chain);
       return this.advance(chain);
+    }
+    if (result.exitCode === -1) {
+      this.ledgerRound(chain, 0, []);
+      return this.fail(
+        chain,
+        `the check could not run to its end (exit -1): ${head(result.tail || "no output", 300)}`,
+      );
+    }
+    const folder = await this.host
+      .folderOf(chain.project)
+      .catch(() => undefined);
+    const { findings, total } = extractFindingReport(
+      chain.checkResult.tail,
+      folder,
+    );
+    const keys = findingKeys(findings);
+    chain.findings = findings;
+    chain.findingsTotal = total;
+    const rounds = chain.findingRounds ?? [];
+    const before = rounds.find((entry) => entry.round === chain.round - 1);
+    chain.findingRounds = [
+      ...rounds,
+      { round: chain.round, count: total, keys },
+    ];
+    this.ledgerRound(chain, total, keys);
+    // NOTE: D4: the loop goes on only while the open findings go down. A
+    // round after the user's OK on a repeat (progressFrom) is the new
+    // baseline, not compared.
+    if (
+      before &&
+      chain.round - 1 > (chain.progressFrom ?? 0) &&
+      total >= before.count
+    ) {
+      chain.status = "capped";
+      chain.waiting = { reason: "repeated-failure" };
+      chain.reason = repeatedReason(findings, total, before);
+      await this.settle(chain);
+      return;
     }
     if (chain.round < loop.maxRounds) {
       this.nextRound(chain);
@@ -1047,11 +1149,72 @@ export class ChainRunner {
     await this.settle(chain);
   }
 
+  /** `{{findings}}`: the last check's findings, as a numbered list. */
+  private async findingsText(chain: Chain): Promise<string> {
+    if (chain.findings)
+      return formatFindings(chain.findings, chain.findingsTotal);
+    // A chain saved before BE-36: read them from the tail it kept.
+    const result = chain.checkResult;
+    if (!result || result.exitCode === 0 || result.exitCode === -1) return "";
+    const folder = await this.host
+      .folderOf(chain.project)
+      .catch(() => undefined);
+    const report = extractFindingReport(result.tail, folder);
+    return formatFindings(report.findings, report.total);
+  }
+
+  /** A settled round's line in the ledger. */
+  private ledgerRound(chain: Chain, count: number, keys: string[]): void {
+    const now = Date.now();
+    void this.ledger.append({
+      v: 1,
+      type: "round",
+      chainId: chain.id,
+      taskId: chain.taskId ?? null,
+      round: chain.round,
+      exitCode: chain.checkResult?.exitCode ?? -1,
+      findings: count,
+      keysHash: keysHash(keys),
+      sessionIds: [...(chain.roundSessions ?? [])],
+      startedAt: chain.roundStartedAt ?? chain.createdAt,
+      endedAt: now,
+    });
+  }
+
+  /** A settled chain's line in the ledger, once per state. */
+  private ledgerChain(chain: Chain): void {
+    const state = signature(chain);
+    if (
+      !(SETTLED.includes(chain.status) || chain.status === "capped") ||
+      chain.ledgered === state
+    )
+      return;
+    chain.ledgered = state;
+    const last = chain.findingRounds?.at(-1);
+    void this.ledger.append({
+      v: 1,
+      type: "chain",
+      chainId: chain.id,
+      taskId: chain.taskId ?? null,
+      status: chain.status,
+      rounds: chain.round,
+      sessionIds: [...(chain.sessions ?? [])],
+      exitCode: chain.checkResult?.exitCode ?? null,
+      findings: chain.status === "passed" ? 0 : (last?.count ?? 0),
+      keysHash: keysHash(last?.keys ?? []),
+      reason: chain.reason,
+      startedAt: chain.createdAt,
+      endedAt: Date.now(),
+    });
+  }
+
   /** The loop again, from its first step. */
   private nextRound(chain: Chain): void {
     const loop = chain.loop;
     if (!loop) return;
     chain.round += 1;
+    chain.roundStartedAt = Date.now();
+    chain.roundSessions = [];
     chain.cursor = loop.from;
     chain.phase = "step";
     chain.status = "running";
@@ -1125,6 +1288,7 @@ export class ChainRunner {
 
   /** Save, tell the page, and tell the conductor when it is news. */
   private async settle(chain: Chain): Promise<void> {
+    this.ledgerChain(chain);
     await this.touch(chain);
     this.notifyIfDue(chain);
   }
@@ -1229,6 +1393,8 @@ export class ChainRunner {
         return `${named} runs on specialist "${chain.steps[step ?? 0]?.role ?? ""}", which asks the user before starting (it spends paid credits). It waits on their Allow in Lanework, on a card in your chat; you cannot start it, and chain_continue refuses to. Tell the user it waits on them. If they deny it, the chain stops and you hear so.`;
       case "round-cap":
         return `The check still fails after ${chain.round} rounds. chain_continue with "extraRounds" (1-3) runs more, but needs the user's OK: tell them what fails and ask first. Otherwise tell the user where it stands.`;
+      case "repeated-failure":
+        return `The check still fails, with as many open findings as the round before (see Why): repeating the same steps will not fix it. Do not chain_continue the same steps blindly. Change strategy (start a new chain with a different step prompt that names {{findings}}), escalate to the user, or narrow the task to fewer findings. chain_continue with "extraRounds" runs one more round, but needs the user's OK: tell them what fails and ask first.`;
       case "check-approval":
         return `Its check waits on the user's approval in Lanework, of this exact command: \`${chain.check ?? ""}\`. Tell the user it waits on them; you cannot approve it.`;
       case "permission":
@@ -1416,6 +1582,25 @@ export class ChainRunner {
       console.error("Unable to save a conductor's chains", error),
     );
   }
+}
+
+/** Why a loop stopped as not improving: the count, the round it matches, the first findings. */
+function repeatedReason(
+  findings: ChainFinding[],
+  open: number,
+  before: RoundFindings,
+): string {
+  const compared =
+    open === before.count
+      ? `same as round ${before.round}`
+      : `up from ${before.count} in round ${before.round}`;
+  const first = findings
+    .slice(0, REASON_FINDINGS)
+    .map((finding) =>
+      head(`${finding.where ? `${finding.where} ` : ""}${finding.what}`, 120),
+    )
+    .join("; ");
+  return `${open} open, ${compared}${first ? `. First: ${first}` : ""}`;
 }
 
 function message(error: unknown): string {

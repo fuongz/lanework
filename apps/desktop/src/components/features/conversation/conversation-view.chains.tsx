@@ -180,8 +180,12 @@ function ChainRow({
     chain.waiting?.reason === "paid-step"
       ? null
       : waitLine(chain, conductorName);
+  // NOTE: A chain stopped on a repeated failure (BE-36) says how many
+  // findings are open and which, as a failed one says why.
   const ended =
-    chain.status === "failed" || chain.status === "stopped"
+    chain.status === "failed" ||
+    chain.status === "stopped" ||
+    (chain.status === "capped" && chain.waiting?.reason === "repeated-failure")
       ? chain.reason
       : null;
 
@@ -194,7 +198,12 @@ function ChainRow({
             {chain.title}
           </p>
           <p className="text-muted-foreground flex min-w-0 flex-wrap gap-x-3 text-xs tabular-nums">
-            <span>{STATUS_LABEL[chain.status]}</span>
+            <span>
+              {chain.status === "capped" &&
+              chain.waiting?.reason === "repeated-failure"
+                ? "Not improving"
+                : STATUS_LABEL[chain.status]}
+            </span>
             {round && <span>{round}</span>}
           </p>
         </div>
@@ -270,6 +279,8 @@ function waitLine(chain: ChainInfo, conductorName: string): string | null {
         : "Waiting on your OK for a step that uses paid credits.";
     case "round-cap":
       return `The check still fails. Waiting on ${conductorName}'s OK for more rounds.`;
+    case "repeated-failure":
+      return `The check fails as often as before, so it stopped. Waiting on ${conductorName}'s OK for another round.`;
     case "permission":
       return step
         ? `Waiting on a permission in “${step}”.`
