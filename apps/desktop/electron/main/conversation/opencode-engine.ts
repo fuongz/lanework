@@ -56,7 +56,12 @@ import {
   type UserTurn,
 } from "../../../shared/conversation";
 import { isAgentSessionIdOf } from "../../../shared/terminal";
-import { engineTap, safely } from "../orchestration/engine-tap";
+import { engineTap, safely, workerToolDeny } from "../orchestration/engine-tap";
+import {
+  GUARD_MESSAGE,
+  workerGitPatterns,
+  workerGitRule,
+} from "../orchestration/git-guard";
 import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
 import type { PermissionSubject } from "../permissions/matcher";
 import type { ConversationEngine } from "./conversation-engine";
@@ -149,24 +154,42 @@ const READ_ONLY = ["read", "glob", "grep", "list"] as const;
  * - Auto-accept edits lets edits through too; Auto the same (OpenCode has no
  *   reviewer to hand a decision to).
  * - Full access allows everything.
+ *
+ * @param workerGit A run worker's session (BE-35): bash commands that commit,
+ *   push, tag, merge, rebase, cherry-pick, switch or add a worktree are denied
+ *   in every mode, full access included. The deny rules come last, so they
+ *   win over the allow rules before them.
  */
 export function opencodeRules(
   permission: Permission,
-): { action: string; resource: string; effect: "allow" | "ask" }[] {
+  workerGit = false,
+): { action: string; resource: string; effect: "allow" | "ask" | "deny" }[] {
   const rule = (action: string, effect: "allow" | "ask") => ({
     action,
     resource: "*",
     effect,
   });
-  if (permission === "bypassPermissions") return [rule("*", "allow")];
-  const rules = [
+  const denies = workerGit
+    ? workerGitPatterns.map((resource) => ({
+        action: "bash",
+        resource,
+        effect: "deny" as const,
+      }))
+    : [];
+  if (permission === "bypassPermissions")
+    return [rule("*", "allow"), ...denies];
+  const rules: {
+    action: string;
+    resource: string;
+    effect: "allow" | "ask" | "deny";
+  }[] = [
     rule("*", "ask"),
     rule("question", "allow"),
     ...READ_ONLY.map((action) => rule(action, "allow")),
   ];
   if (permission === "acceptEdits" || permission === "auto")
     rules.push(rule("edit", "allow"));
-  return rules;
+  return [...rules, ...denies];
 }
 
 /**
@@ -500,6 +523,17 @@ export class OpenCodeEngine implements ConversationEngine {
     }
   }
 
+  /** Whether this session is a run worker's (BE-35): its git rules apply. */
+  private workerGit(): boolean {
+    return (
+      workerToolDeny({
+        project: this.project,
+        conversation: this.conversation,
+        folder: this.folder,
+      }).length > 0
+    );
+  }
+
   private async connect(
     settings: ComposerSettings,
     fresh: boolean,
@@ -516,7 +550,7 @@ export class OpenCodeEngine implements ConversationEngine {
           location: { directory: this.folder },
           agent: opencodeAgent(),
           model: modelOf(settings),
-          permissions: opencodeRules(settings.permission),
+          permissions: opencodeRules(settings.permission, this.workerGit()),
         }),
       );
       const id = created.id;
@@ -959,6 +993,22 @@ export class OpenCodeEngine implements ConversationEngine {
       if (!wire) return;
       const key = `opencode-permission-${wire}`;
       if (this.waiting.has(key)) return;
+      // BE-35: a worker's git commands are refused in every mode. The rules
+      // above deny them in OpenCode; this answers one that still asks.
+      const asked = str(record(request.metadata).command);
+      if (
+        (str(request.action) ?? str(request.permission)) === "bash" &&
+        asked &&
+        this.workerGit() &&
+        workerGitRule(asked)
+      ) {
+        void this.request(
+          "POST",
+          `/api/session/${segment(session)}/permission/${segment(wire)}/reply`,
+          { decision: "reject", message: GUARD_MESSAGE },
+        ).catch(() => {});
+        return;
+      }
       if (this.applied?.permission === "bypassPermissions") {
         void this.request(
           "POST",
@@ -1283,7 +1333,7 @@ export class OpenCodeEngine implements ConversationEngine {
       }
       if (this.rules !== settings.permission) {
         await this.request("PATCH", this.path(), {
-          permissions: opencodeRules(settings.permission),
+          permissions: opencodeRules(settings.permission, this.workerGit()),
         });
         this.rules = settings.permission;
       }

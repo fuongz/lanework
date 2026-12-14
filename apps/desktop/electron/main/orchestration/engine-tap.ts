@@ -34,6 +34,7 @@ import {
   type LegacyLeadConnectors,
 } from "../../../shared/orchestration";
 import { isClaudeAiConnector } from "../connectors/flags";
+import { withGitGuard, workerGitDeny } from "./git-guard";
 
 /** Which process an engine is about to start. */
 export interface EngineTarget {
@@ -165,7 +166,18 @@ export function agentEnv(
     }
   };
   // The run's env last: a worker's scratch, or a lead's own endpoint.
-  return { ...env, ...extra(sessionsEnv), ...extra(tap.env) };
+  const out = { ...env, ...extra(sessionsEnv), ...extra(tap.env) };
+  // BE-35: a run worker's process alone carries the git guard.
+  return isRunWorker(target) ? withGitGuard(out) : out;
+}
+
+/** Whether `target` runs a run worker; false when nothing answers or it throws. */
+function isRunWorker(target: EngineTarget): boolean {
+  try {
+    return tap.worker?.(target) === true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -414,6 +426,18 @@ export async function conductorToolDeny(
     // A policy that cannot be read starts the process as it always did.
     return [];
   }
+}
+
+/**
+ * The commands a run worker's process may not run (BE-35/D1): `Bash(git
+ * <cmd>:*)` rules for the git commands that write history or move the
+ * checkout. [] for every other process: a conductor's own (FE-179 policy), a
+ * session it started, a plain chat. Claude gets them as `--disallowedTools`,
+ * OpenCode as deny rules, Codex and agy refuse at their approval gate
+ * ({@link workerGitRule}); `agentEnv` adds the git hooks for the rest.
+ */
+export function workerToolDeny(target: EngineTarget): string[] {
+  return isRunWorker(target) ? [...workerGitDeny] : [];
 }
 
 /**

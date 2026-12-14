@@ -112,6 +112,7 @@ import {
 } from "./control-token";
 import type { EngineResult, EngineTarget, EngineWrite } from "./engine-tap";
 import {
+  auditWorkerHead,
   checkoutTop,
   checkPointer,
   createWorktree,
@@ -126,6 +127,7 @@ import {
   workerChanges,
   worktreeGitDir,
 } from "./git";
+import { installGitGuard } from "./git-guard";
 import {
   approvedTurn,
   leadGuardTurn,
@@ -1920,6 +1922,11 @@ export class Orchestrator {
         own.scratch = await realpath(scratch);
         stillRunning();
       }
+      // BE-35/D7: the hooks the worker's process env points git at. A folder
+      // that cannot be written leaves the deny rules and the audit.
+      await installGitGuard(join(this.deps.dataDir, "git-guard")).catch(
+        (error) => console.error("Could not set up the git guard", error),
+      );
       const settings = checkSettings({
         model: task.model,
         effort: task.effort ?? "medium",
@@ -2136,6 +2143,9 @@ export class Orchestrator {
     if (task.status !== "running") return;
     own.inputs = [];
     const result = own.lastText;
+    // BE-35/D7: whatever way the turn ended, its branch must still be at the
+    // baseline the run gave it.
+    const rogue = await this.auditGit(record, task, own);
     // A Claude turn that ended on an error leaves its engine idle (D3).
     const failed = error ?? own.turnError ?? null;
     own.turnError = null;
@@ -2201,13 +2211,54 @@ export class Orchestrator {
         this.patch(record, task, {
           status,
           result,
-          error: note,
+          error: [rogue, note].filter(Boolean).join(" ") || null,
           needsInput: null,
         });
       }
     }
     this.note(record, task.id);
     this.pump(record);
+  }
+
+  /**
+   * The end-of-worker git audit (BE-35/D7, D10): its branch HEAD must still
+   * be its baseline. When it moved, the commits stay in a ref, the branch goes
+   * back and the changes stay uncommitted (`auditWorkerHead`), the task is
+   * marked `committedAgainstRules`, and the lead's merge goes on as usual.
+   *
+   * @returns The words for the task's note; null when nothing moved or the
+   *   audit could not run (a changed `.git` file is `outsideScope`'s to report).
+   */
+  private async auditGit(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+  ): Promise<string | null> {
+    try {
+      const tree = await this.treeOf(record, own);
+      if (!tree || !own.baseline || !task.branch) return null;
+      const found = await auditWorkerHead(
+        record.folder,
+        tree,
+        task.branch,
+        own.baseline,
+        record.run.id,
+        task.id,
+      );
+      if (!found) return null;
+      this.patch(record, task, {
+        committedAgainstRules: {
+          ref: found.ref,
+          commits: found.count,
+          at: Date.now(),
+        },
+      });
+      void this.save(record).catch(() => {});
+      return `Committed against the rules: ${found.count} commit${found.count === 1 ? "" : "s"} kept in ${found.ref}; the branch was put back and its changes are left uncommitted.`;
+    } catch (error) {
+      console.error("Worker git audit failed", error);
+      return null;
+    }
   }
 
   /**

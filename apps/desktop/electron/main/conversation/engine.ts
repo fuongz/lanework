@@ -76,6 +76,7 @@ import {
   safely,
   sessionCacheTtl,
   WRITE_TOOLS,
+  workerToolDeny,
   writtenPaths,
 } from "../orchestration/engine-tap";
 import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
@@ -287,6 +288,9 @@ interface EngineDeps {
  * autonomy policy: the CLI asks before them even in a mode that would not.
  * [] for any other process.
  *
+ * `workerDeny` (BE-35) is a run worker's git deny list, `workerToolDeny`'s
+ * answer: [] for any other process. Merged into the same one flag.
+ *
  * `cloudWorker` (BE-18) is a worker's cloud `lanework` entry with its role
  * header (`claudeWorkerEntry`); null keeps the user's entry. `worker` starts
  * the local shim with the worker role.
@@ -311,6 +315,7 @@ export function engineArgs(
   cloudWorker: Record<string, unknown> | null = null,
   worker = false,
   assistant = false,
+  workerDeny: readonly string[] = [],
 ): string[] {
   const settings = checkSettings(value);
   if (!settings || !isAgentSessionId(id)) throw new Error("Unknown settings");
@@ -380,6 +385,8 @@ export function engineArgs(
   return withDisallowedTools(args, [
     ...claudeDisallowedTools(connectors?.deny ?? []),
     ...denied,
+    // BE-35: a run worker's git commands, never a conductor's own.
+    ...workerDeny,
   ]);
 }
 
@@ -843,6 +850,7 @@ class Engine implements ConversationEngine {
         cloudWorker,
         worker,
         asAssistant,
+        workerToolDeny(target),
       ),
       { cwd: this.folder, env, stdio: ["pipe", "pipe", "pipe"] },
     );

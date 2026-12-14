@@ -307,6 +307,13 @@ export interface OrchestrationTask {
    * itself, so the page shows it as blocked (FE-100/O5).
    */
   cancelledDependency?: string;
+  /**
+   * Its worker committed against the rules (BE-35/D10): the end-of-turn audit
+   * found its branch past the baseline. Its commits are kept in `ref`, the
+   * branch was put back and the changes left uncommitted in its worktree.
+   * Absent when it never did.
+   */
+  committedAgainstRules?: { ref: string; commits: number; at: number } | null;
   createdAt: number;
   updatedAt: number;
 }

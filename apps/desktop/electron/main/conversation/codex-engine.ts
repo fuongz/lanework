@@ -62,7 +62,9 @@ import {
   engineTap,
   leadGuarded,
   safely,
+  workerToolDeny,
 } from "../orchestration/engine-tap";
+import { GUARD_MESSAGE, workerGitRule } from "../orchestration/git-guard";
 import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
 import {
   isInside,
@@ -415,6 +417,8 @@ export class CodexEngine implements ConversationEngine {
    * process but a conductor's own.
    */
   denied: string[] = [];
+  /** A run worker (BE-35): its git commands are declined. */
+  private workerGit = false;
   /**
    * The project Assistant's ask plan (FE-206), read at process start; null
    * for any process but the Assistant's own.
@@ -677,6 +681,8 @@ export class CodexEngine implements ConversationEngine {
     // FE-179: Codex has no tool flags; `onServerRequest` declines what the
     // policy denies when Codex asks before a command.
     this.denied = await conductorToolDeny(target, "codex", asConductor);
+    // BE-35: the same for a run worker's git commands.
+    this.workerGit = workerToolDeny(target).length > 0;
     // BE-01: how to save a conductor, and which board this project is,
     // unless the user's config already gives Codex developer instructions
     // (an override would replace them).
@@ -1064,6 +1070,17 @@ export class CodexEngine implements ConversationEngine {
           this.tellDenied(command, rule);
           return;
         }
+        // BE-35: a run worker's git commands. Same advisory limit as above;
+        // the git hooks in its env and the audit are the backstops.
+        const gitRule =
+          command && this.workerGit
+            ? workerGitRule(unwrapShell(command))
+            : null;
+        if (gitRule) {
+          this.reply(rpcId, { decision: "decline" });
+          this.tellDenied(command, gitRule, GUARD_MESSAGE);
+          return;
+        }
         ask(
           {
             tool: "exec_command",
@@ -1305,10 +1322,12 @@ export class CodexEngine implements ConversationEngine {
    * decline carries no message, so it goes as a steer. Best effort: a turn
    * that ended first just saw the decline.
    */
-  private tellDenied(command: string, rule: string): void {
+  private tellDenied(command: string, rule: string, why?: string): void {
     const turnId = this.turnId;
     if (!turnId || !this.conversation) return;
-    const text = `The command \`${command.slice(0, 200)}\` was declined: the conductor's tool policy denies ${rule}. Do not run it yourself; start a session (sessions_start, with a specialist) to do it instead.`;
+    const text = why
+      ? `The command \`${command.slice(0, 200)}\` was declined (${rule}). ${why}.`
+      : `The command \`${command.slice(0, 200)}\` was declined: the conductor's tool policy denies ${rule}. Do not run it yourself; start a session (sessions_start, with a specialist) to do it instead.`;
     void this.request("turn/steer", {
       threadId: this.conversation,
       expectedTurnId: turnId,

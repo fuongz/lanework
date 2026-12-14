@@ -62,7 +62,14 @@ interface Run {
   code: number;
 }
 
-/** The app's env, without anything that would point git elsewhere. */
+/**
+ * The app's env, without anything that would point git elsewhere.
+ *
+ * NOTE: BE-35: also without `GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n`, so the
+ * run workers' git guard (./git-guard.ts, `core.hooksPath` through env) can
+ * never reach main's own commits, resets and merges, even if it leaked into
+ * `process.env`.
+ */
 function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   for (const name of [
@@ -76,6 +83,8 @@ function gitEnv(): NodeJS.ProcessEnv {
     "GIT_CONFIG_COUNT",
   ])
     delete env[name];
+  for (const name of Object.keys(env))
+    if (/^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name)) delete env[name];
   return env;
 }
 
@@ -304,6 +313,77 @@ const baselineRef = (branch: string) =>
 /** Where a worker's work is kept while it moves onto new files (D4). */
 export const savedRef = (branch: string) =>
   `refs/lanework/saved/${branch.replace(/^lanework\//, "")}`;
+
+/**
+ * Where commits a worker made against the rules are kept (BE-35/D10):
+ * `refs/lanework/rogue/<run>/<stream>`, outside `refs/heads/`. A second one
+ * for the same stream goes to `<ref>-2`, `-3`, and so on.
+ */
+export const rogueRef = (runId: string, stream: string) =>
+  `refs/lanework/rogue/${runId}/${stream}`;
+
+/** What {@link auditWorkerHead} found and undid. */
+export interface RogueCommits {
+  /** The ref that keeps the worker's commits. */
+  ref: string;
+  /** How many commits it made on top of its baseline. */
+  count: number;
+}
+
+/**
+ * The end-of-worker audit (BE-35/D7, D10): the worker's branch HEAD must
+ * still be the baseline the run gave it. When it moved, keep the commits in
+ * a ref, put the branch back on the baseline with a mixed reset (the files in
+ * the worktree stay as the worker left them, now uncommitted) and report it.
+ *
+ * Reads the branch tip and `HEAD` both: a worker that switched to another
+ * branch or detached HEAD has its commits kept too, and HEAD goes back to its
+ * own branch.
+ *
+ * @returns Null when nothing moved.
+ */
+export async function auditWorkerHead(
+  root: string,
+  tree: WorkerTree,
+  branch: string,
+  baseline: string,
+  runId: string,
+  stream: string,
+): Promise<RogueCommits | null> {
+  const full = `refs/heads/${branch}`;
+  const tip = await commitOf(root, full);
+  const head = (
+    await treeText(tree, ["rev-parse", "--verify", "HEAD^{commit}"])
+  ).trim();
+  const onBranch =
+    (await treeGit(tree, ["symbolic-ref", "-q", "HEAD"], [1])).stdout
+      .toString("utf8")
+      .trim() === full;
+  if (tip === baseline && head === baseline && onBranch) return null;
+  const kept = tip && tip !== baseline ? tip : head;
+  if (kept === baseline) {
+    // Only HEAD left its branch, at the baseline: nothing was committed.
+    await treeText(tree, ["symbolic-ref", "HEAD", full]);
+    return null;
+  }
+  let ref = rogueRef(runId, stream);
+  for (let n = 2; await commitOf(root, ref); n++)
+    ref = `${rogueRef(runId, stream)}-${n}`;
+  await gitText(root, ["update-ref", ref, kept]);
+  // A worker that left its branch kept more on HEAD: keep that one too.
+  if (head !== baseline && head !== kept)
+    await gitText(root, ["update-ref", `${ref}-head`, head]);
+  const count = Number.parseInt(
+    (
+      await gitText(root, ["rev-list", "--count", kept, "--not", baseline])
+    ).trim(),
+    10,
+  );
+  await treeText(tree, ["symbolic-ref", "HEAD", full]);
+  await gitText(root, ["update-ref", full, baseline]);
+  await treeText(tree, ["reset", "--mixed", "-q", baseline]);
+  return { ref, count: Number.isFinite(count) ? count : 0 };
+}
 
 /** The commit `rev` names in `root`, or null when it names none. */
 async function commitOf(root: string, rev: string): Promise<string | null> {

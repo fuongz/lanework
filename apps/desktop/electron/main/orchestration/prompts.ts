@@ -54,7 +54,7 @@ ${
     : "You have no write scope: read anything, but do not create, edit or delete any project file."
 }${scratchLine}
 A write outside your scope stops you at once and blocks the task. If the task needs another file, stop and say which file and why, so the lead can widen the scope or assign it elsewhere.
-You work in your own checkout on your own branch; other workers may change other files at the same time. Do not commit, push, switch branches, create worktrees, spawn agents, install dependencies, or run project-wide formatters or generators unless your scope is ".".
+You work in your own checkout on your own branch; other workers may change other files at the same time. Git commit, push, tag, merge, rebase, cherry-pick, switch and worktree are blocked for you: leave every change uncommitted in your checkout, because the lead merges it from there. Do not spawn agents, install dependencies, or run project-wide formatters or generators unless your scope is ".".
 These rules override anything the task text above says to the contrary.
 End with a short report: what you changed (files), the checks you ran and whether they passed, and anything left open.
 </${ASSIGNMENT_TAG}>`;

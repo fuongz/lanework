@@ -94,7 +94,9 @@ import {
   engineTap,
   leadGuarded,
   safely,
+  workerToolDeny,
 } from "../orchestration/engine-tap";
+import { workerGitRule } from "../orchestration/git-guard";
 import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
 import { isInside, unwrapShell } from "../permissions/matcher";
 import { recordAntigravityTurn } from "../reports/rollup";
@@ -564,6 +566,8 @@ export class AntigravityEngine implements ConversationEngine {
   private stopTimer: NodeJS.Timeout | null = null;
   /** The conductor's tool policy (FE-179); [] for any other process. */
   private denied: string[] = [];
+  /** A run worker (BE-35): its git commands are refused. */
+  private workerGit = false;
   /** The project Assistant's ask plan (FE-206); null for any other. */
   private asks: AssistantAskPlan | null = null;
   /** The control tools this process runs without asking, by MCP name. */
@@ -693,6 +697,8 @@ export class AntigravityEngine implements ConversationEngine {
     // FE-179: agy has no tool flags; `onPermission` refuses what the
     // policy denies when agy asks before a command.
     this.denied = await conductorToolDeny(target, "antigravity", asConductor);
+    // BE-35: the same for a run worker's git commands.
+    this.workerGit = workerToolDeny(target).length > 0;
     // The Settings switches (Antigravity › Lanework): agy has no config
     // entry, so what it is not handed it never sees.
     const wanted = await antigravityMcpPref();
@@ -1008,6 +1014,10 @@ export class AntigravityEngine implements ConversationEngine {
       this.denied.length &&
       bashDenyRule(unwrapShell(command), this.denied)
     )
+      return Promise.resolve(selected(reject));
+    // BE-35: a run worker's git commands. The git hooks in its env and the
+    // audit when it ends are the backstops for what this does not read.
+    if (command && this.workerGit && workerGitRule(unwrapShell(command)))
       return Promise.resolve(selected(reject));
     // agy reads each MCP tool's description from the instance's own profile
     // before calling it (`<profile>/antigravity-acp/mcp/<server>/<tool>.json`,
