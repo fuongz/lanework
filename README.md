@@ -6,7 +6,7 @@
 
 <h1 align="center">Lanework</h1>
 
-<p align="center">A desktop home and a Kanban board for your coding agents.</p>
+<p align="center">Run Claude Code and Codex side by side. Hand a task from one to the other mid-way without losing context, on the subscriptions you already have.</p>
 
 <p align="center">
   <a href="https://github.com/fuongz/lanework/releases/latest"><strong>Download</strong></a>
@@ -16,19 +16,23 @@
   <a href="./docs/development.md">Develop</a>
 </p>
 
-Lanework runs the coding agents already on your machine, Claude Code, Codex, OpenCode and Antigravity, in one app, and keeps their work on a board. Every task is a card: decisions you approve, then checks that prove the work. Agents pick cards up, leave a checkpoint after each turn, and another agent can carry on where the last one stopped.
+<!-- demo: docs/media/demo.gif (a short clip: a card started in Claude Code, handed to Codex, finished) -->
+
+Lanework runs the coding agents already on your machine in one app: Claude Code and Codex, plus OpenCode and Google's Antigravity CLI. Their work lives on a board. Every task is a card: decisions you approve, then checks that prove the work. Agents pick cards up and leave a checkpoint after each turn, so another agent can carry on where the last one stopped.
 
 ## What you get
 
-- **Your subscriptions.** Lanework does not resell tokens. It drives the agents you are already signed in to.
-- **A board agents can use.** The Lanework MCP server lets an agent read, create and tick cards, on a board in the cloud or one that lives on this machine.
-- **Handoff between agents.** A hook saves progress on the card after every turn, so Claude Code can pick up where Codex left off, on this machine or another.
-- **Conductors.** A lead agent splits a large task into a run of workers, picks their models and reviews what each one returns.
-- **Fast search for agents.** Lanework Kit (`lwk`) gives agents file, text, code-shape and past-chat search that is faster and quieter than the shell.
+- **Handoff between agents.** A hook saves progress on the card after every turn. Codex can pick up where Claude Code stopped, on this machine or another.
+- **Your subscriptions.** Lanework drives the official CLIs you are already signed in to. Sign-in stays with each CLI, and Lanework never resells access.
+- **A board agents can use.** Through the Lanework MCP server an agent reads, creates and ticks cards, on a board in the cloud or one that stays on this machine.
+- **Conductors.** A lead agent splits a large task into workers, picks their models and reviews what each one returns.
+- **Fast search for agents.** Lanework Kit (`lwk`) gives agents file, text, code-shape and past-chat search, faster and quieter than the shell.
 - **Git built in.** Worktrees, changes, history and pull requests, next to the chat.
 - **Open.** The desktop app and the Claude Code plugin are MIT licensed.
 
 ## Install
+
+Lanework runs on macOS on Apple Silicon only, for now.
 
 ### Desktop app
 
