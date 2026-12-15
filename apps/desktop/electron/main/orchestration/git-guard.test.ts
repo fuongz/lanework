@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
 import { DEFAULT_SETTINGS } from "../../../shared/conversation";
-import { engineArgs } from "../conversation/engine";
+import { engineArgs } from "../conversation/engine-args";
 import { opencodeRules } from "../conversation/opencode-engine";
 import {
   agentEnv,
@@ -397,7 +397,10 @@ describe("end-of-worker audit", () => {
     const checkout = await createWorktree(root, join(scratch(), "t"), branch);
     const offend = async (text: string) => {
       writeFileSync(join(checkout.path, "a.txt"), text);
-      git(checkout.path, ["commit", "-q", "-a", "-m", text]);
+      assert.equal(
+        git(checkout.path, ["commit", "-q", "-a", "-m", text]).code,
+        0,
+      );
       return auditWorkerHead(
         root,
         checkout,
@@ -407,8 +410,9 @@ describe("end-of-worker audit", () => {
         "t1",
       );
     };
-    const first = await offend("one\n");
-    const second = await offend("two\n");
+    // NOTE: Not "one\n": repo() commits a.txt with that, leaving nothing to commit.
+    const first = await offend("rogue one\n");
+    const second = await offend("rogue two\n");
     assert.equal(first?.ref, rogueRef("r1", "t1"));
     assert.equal(second?.ref, `${rogueRef("r1", "t1")}-2`);
   });

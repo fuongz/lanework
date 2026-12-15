@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { DEFAULT_SETTINGS } from "../../../shared/conversation";
-import { engineArgs } from "./engine";
+import { engineArgs } from "./engine-args";
 import {
   CONDUCTOR_ALLOWED_TOOLS,
   CONTROL_SERVER,
