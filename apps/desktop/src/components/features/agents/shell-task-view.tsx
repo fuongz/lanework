@@ -53,6 +53,7 @@ import {
 } from "#/components/ui/empty";
 import { useCopy } from "#/hooks/use-copy";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
@@ -130,6 +131,8 @@ function ShellTaskPage({
       : undefined,
   );
   const liveTab = useAgentTerminals((state) => state.liveTab);
+  // Its parent conversation is the listing's.
+  useSessionListing(project, true);
   const stopping = useStopBackgroundTask(project, conversation);
   const { tasks, error } = useBackgroundTasks(
     project,

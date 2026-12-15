@@ -4,6 +4,7 @@ import { AGENT_LABELS } from "#/../shared/conversation";
 import type { MatchLine, SessionMatch } from "#/../shared/fs-search";
 import type { AgentSession } from "#/../shared/terminal";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
+import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
   Command,
   CommandDialog,
@@ -44,11 +45,14 @@ export function AgentSessionSearch({
   open,
   onOpenChange,
   sessions,
+  loading = false,
   onPick,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sessions: AgentSession[];
+  /** The listing's first read is on its way: no "no match" before it lands. */
+  loading?: boolean;
   onPick: (session: AgentSession) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -112,8 +116,16 @@ export function AgentSessionSearch({
         <CommandList className="max-h-96">
           {/* Not while the transcripts are still being read: a match may
               yet come from them. */}
-          {!body.searching && (
-            <CommandEmpty>No conversation matches.</CommandEmpty>
+          {loading ? (
+            <ListSkeleton
+              label="Reading the conversations"
+              rows={4}
+              className="px-2 py-2"
+            />
+          ) : (
+            !body.searching && (
+              <CommandEmpty>No conversation matches.</CommandEmpty>
+            )
           )}
           {matched.length > 0 && (
             <CommandGroup heading={query.trim() ? "Titles" : undefined}>

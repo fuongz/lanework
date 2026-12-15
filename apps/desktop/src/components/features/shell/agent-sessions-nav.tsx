@@ -28,12 +28,19 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
-import { TooltipProvider } from "#/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
+import { useAwaiting } from "#/stores/awaiting";
 import { useSessionTabs } from "#/stores/session-tabs";
 import { AgentSessionSearch } from "./agent-session-search";
 import { AgentSessionsMini } from "./agent-sessions-nav.mini";
@@ -111,7 +118,9 @@ export function AgentSessionsNav({
   /** The rail's active-row classes. */
   active: string;
 }) {
-  const rail = useAgentRail(project, slug, hasFolder);
+  // The folded rail has no fold of its own: its icons (pinned, then the
+  // most recent) are the listing, so showing it is what wants it read.
+  const rail = useAgentRail(project, slug, hasFolder, mini);
   // Its conversations are still being read: the group's shape, so the rail
   // does not jump when they land.
   if (rail.loading && hasFolder && !mini)
@@ -159,7 +168,11 @@ export function AgentSessionsNav({
   );
 }
 
-/** Where the Sessions group remembers that it is folded. */
+/**
+ * Where the Sessions group remembers that it is folded: "1" folded, "0"
+ * open. Unset, it starts folded; the dot and count on its header say what
+ * runs inside.
+ */
 const COLLAPSED_KEY = "lanework.rail.sessions-collapsed";
 
 /** The full rail's Sessions group, and its dialogs. */
@@ -201,14 +214,22 @@ function AgentSessionsList({
   const [expanded, setExpanded] = useState(false);
   /** The whole group folded to its header, remembered across launches. */
   const [collapsed, setCollapsed] = useState(
-    () => readStored(COLLAPSED_KEY) === "1",
+    () => readStored(COLLAPSED_KEY) !== "0",
   );
+  // The listing is read the first time the group is opened or Search is,
+  // never just for the folded header: its dot and count come from the live
+  // terminals and the starts, which need no listing (`useAgentRail`).
+  const [searching, setSearching] = useState(false);
+  useSessionListing(project, !collapsed || searching);
+  const { listed } = rail;
   const toggleCollapsed = () =>
     setCollapsed((value) => {
-      writeStored(COLLAPSED_KEY, value ? null : "1");
+      writeStored(COLLAPSED_KEY, value ? "0" : "1");
       return !value;
     });
-  const [searching, setSearching] = useState(false);
+  // What the folded header still tells: how many run, and whether any waits
+  // on the person (FE-97), so folding never hides one.
+  const awaitingByKey = useAwaiting((state) => state.byKey);
   /** Conversations whose sub-agents are all shown, past the fold (FE-33/D4). */
   const [allSubagents, setAllSubagents] = useState<ReadonlySet<string>>(
     new Set(),
@@ -240,12 +261,33 @@ function AgentSessionsList({
   const runningUnpinned = inRunning.filter(
     (session) => session.pinnedAt === null,
   );
+  const waiting = sessions.filter((session) =>
+    Object.values(awaitingByKey).some(
+      (entry) => entry.conversation === session.id,
+    ),
+  ).length;
+  const live = inRunning.length + fresh.length + pending.length;
+  const busy =
+    inRunning.some((session) => rail.isWorking(session)) ||
+    pending.some((entry) => entry.working);
+  const liveTone = waiting > 0 ? "awaiting" : busy ? "working" : "running";
+  const liveText = [
+    live > 0 && `${live} running`,
+    waiting > 0 && `${waiting} waiting for you`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   // A folder with nothing in Lanework yet: what a Pull would bring (FE-112).
+  // Only once listed: unread is not empty, and "No sessions yet" would lie.
   const empty =
+    listed &&
     hasFolder &&
     sessions.length === 0 &&
     pending.length === 0 &&
     fresh.length === 0;
+  // With nothing to list, the group stays open: its empty state is how a
+  // first Pull is found.
+  const folded = collapsed && !empty;
 
   const sessionRow = (session: AgentSession) => {
     const key = agentKey(session);
@@ -297,22 +339,51 @@ function AgentSessionsList({
           <div className="group/header flex min-w-0 items-center justify-between gap-2 pt-4 pb-1 pr-1">
             {/* The caret shows on hover, and stays while folded so the fold
               is never hidden. */}
-            <button
-              type="button"
-              aria-expanded={!collapsed}
-              aria-controls={listId}
-              title={collapsed ? "Show sessions" : "Hide sessions"}
-              onClick={toggleCollapsed}
-              className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium tracking-wide uppercase transition-colors"
-            >
-              Sessions
-              <HugeiconsIcon
-                icon={ArrowDown01Icon}
-                aria-hidden
-                className={`size-3 transition-[opacity,rotate] duration-150 ease-out motion-reduce:transition-none ${collapsed ? "-rotate-90 opacity-100" : "opacity-0 group-hover/header:opacity-100 group-focus-within/header:opacity-100"}`}
-                strokeWidth={2}
-              />
-            </button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-expanded={!folded}
+                    aria-controls={listId}
+                    aria-label={
+                      folded && liveText
+                        ? `Show sessions, ${liveText}`
+                        : folded
+                          ? "Show sessions"
+                          : "Hide sessions"
+                    }
+                    disabled={empty}
+                    onClick={toggleCollapsed}
+                    className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium tracking-wide uppercase transition-colors"
+                  />
+                }
+              >
+                Sessions
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  aria-hidden
+                  className={`size-3 transition-[opacity,rotate] duration-150 ease-out motion-reduce:transition-none ${folded ? "-rotate-90 opacity-100" : "opacity-0 group-hover/header:opacity-100 group-focus-within/header:opacity-100"}`}
+                  strokeWidth={2}
+                />
+                {folded && liveText && (
+                  <span
+                    aria-hidden="true"
+                    className="flex items-center gap-1 tabular-nums normal-case tracking-normal"
+                  >
+                    <StatusPing tone={liveTone} inline />
+                    {live || waiting}
+                  </span>
+                )}
+              </TooltipTrigger>
+              <TooltipContent>
+                {folded
+                  ? liveText
+                    ? `Show sessions (${liveText})`
+                    : "Show sessions"
+                  : "Hide sessions"}
+              </TooltipContent>
+            </Tooltip>
             <span className="flex min-w-0 items-center gap-0.5">
               {/* A Pull reading this project takes Search's and the menu's
                 place: how far it has got, and Cancel (FE-112). */}
@@ -321,118 +392,148 @@ function AgentSessionsList({
               ) : (
                 // Every conversation by title, past the fold: Claude Code's
                 // and Codex's in one list.
-                <button
-                  type="button"
-                  aria-label="Search conversations"
-                  title="Search conversations"
-                  disabled={sessions.length === 0}
-                  onClick={() => setSearching(true)}
-                  className="hover:bg-rail-hover text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors disabled:opacity-50"
-                >
-                  <HugeiconsIcon
-                    icon={Search01Icon}
-                    className="size-3.5"
-                    strokeWidth={2}
-                  />
-                </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Search conversations"
+                        disabled={listed && sessions.length === 0}
+                        onClick={() => setSearching(true)}
+                        className="hover:bg-rail-hover text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors disabled:opacity-50"
+                      />
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={Search01Icon}
+                      className="size-3.5"
+                      strokeWidth={2}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent>Search conversations</TooltipContent>
+                </Tooltip>
               )}
               {/* A new conversation opens as a chat: its model picks the CLI,
                 Claude Code or Codex, and its composer starts it. */}
-              <button
-                type="button"
-                aria-label="New conversation"
-                title="New conversation"
-                disabled={!hasFolder}
-                onClick={() =>
-                  void navigate({
-                    to: "/w/$slug/agents/chat/new",
-                    params: { slug },
-                  })
-                }
-                className="hover:bg-rail-hover text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors disabled:opacity-50"
-              >
-                <HugeiconsIcon
-                  icon={Add01Icon}
-                  className="size-3.5"
-                  strokeWidth={2}
-                />
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="New conversation"
+                      disabled={!hasFolder}
+                      onClick={() =>
+                        void navigate({
+                          to: "/w/$slug/agents/chat/new",
+                          params: { slug },
+                        })
+                      }
+                      className="hover:bg-rail-hover text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors disabled:opacity-50"
+                    />
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={Add01Icon}
+                    className="size-3.5"
+                    strokeWidth={2}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>New conversation</TooltipContent>
+              </Tooltip>
               {!pull.here && (
                 <PullMenu pull={pull} agents={agents} hasFolder={hasFolder} />
               )}
             </span>
           </div>
-          <div id={listId} hidden={collapsed} className="flex flex-col gap-0.5">
-            {empty && <SessionsEmpty pull={pull} agents={agents} />}
-            {pinned.map((session) => sessionRow(session))}
-            {pending.map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                aria-current={entry.current ? "page" : undefined}
-                aria-label={`Open “${entry.label}”`}
-                aria-busy={entry.working || undefined}
-                title={`${entry.label}\n${AGENT_LABELS[entry.agent]}, ${entry.working ? "starting" : "new"}`}
-                onClick={entry.open}
-                className={`${row} w-full text-left ${entry.current ? activeClass : ""}`}
-              >
-                <span className="relative flex shrink-0">
-                  <AgentMark kind={entry.agent} className="size-3 shrink-0" />
-                  {entry.working && <StatusPing tone="working" />}
-                </span>
-                <span
-                  className={`min-w-0 flex-1 truncate ${entry.working ? "text-breathe" : "text-muted-foreground"}`}
-                >
-                  {entry.label}
-                </span>
-              </button>
-            ))}
-            {fresh.map((entry) => {
-              const agent = TERMINAL_KIND_LABELS[entry.kind];
-              const current = entry.id === terminalId;
-              return (
-                <div key={entry.id} className="group/row relative">
-                  <ContextMenu>
-                    <ContextMenuTrigger
-                      render={
-                        <button
-                          type="button"
-                          aria-current={current ? "page" : undefined}
-                          aria-label={`Open new ${agent} session`}
-                          onClick={() => go(entry)}
-                          className={`${row} w-full text-left ${current ? activeClass : ""}`}
-                        />
-                      }
+          <div id={listId} hidden={folded} className="flex flex-col gap-0.5">
+            {/* Opened before its first read: the rows' shape until they land. */}
+            {!listed ? (
+              <ListSkeleton
+                label="Reading the conversations"
+                rows={4}
+                className="px-0 py-0"
+              />
+            ) : (
+              <>
+                {empty && <SessionsEmpty pull={pull} agents={agents} />}
+                {pinned.map((session) => sessionRow(session))}
+                {pending.map((entry) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    aria-current={entry.current ? "page" : undefined}
+                    aria-label={`Open “${entry.label}”`}
+                    aria-busy={entry.working || undefined}
+                    title={`${entry.label}\n${AGENT_LABELS[entry.agent]}, ${entry.working ? "starting" : "new"}`}
+                    onClick={entry.open}
+                    className={`${row} w-full text-left ${entry.current ? activeClass : ""}`}
+                  >
+                    <span className="relative flex shrink-0">
+                      <AgentMark
+                        kind={entry.agent}
+                        className="size-3 shrink-0"
+                      />
+                      {entry.working && <StatusPing tone="working" />}
+                    </span>
+                    <span
+                      className={`min-w-0 flex-1 truncate ${entry.working ? "text-breathe" : "text-muted-foreground"}`}
                     >
-                      <span className="relative flex shrink-0">
-                        <AgentMark
-                          kind={entry.kind}
-                          className="size-3 shrink-0"
-                        />
-                        <StatusPing tone="running" />
-                      </span>
-                      <span className="text-muted-foreground min-w-0 flex-1 truncate">
-                        New {agent} session
-                      </span>
-                    </ContextMenuTrigger>
-                    <ContextMenuContent>
-                      <StopItem onStop={() => void stop(project, entry.id)} />
-                    </ContextMenuContent>
-                  </ContextMenu>
-                </div>
-              );
-            })}
-            {runningUnpinned.map((session) => sessionRow(session))}
-            {shown.map((session) => sessionRow(session))}
-            {rest.length > FOLDED && (
-              <button
-                type="button"
-                onClick={() => setExpanded((value) => !value)}
-                aria-expanded={expanded}
-                className={`${row} text-muted-foreground w-full text-left text-xs`}
-              >
-                {expanded ? "Show less" : `Show ${rest.length - FOLDED} more`}
-              </button>
+                      {entry.label}
+                    </span>
+                  </button>
+                ))}
+                {fresh.map((entry) => {
+                  const agent = TERMINAL_KIND_LABELS[entry.kind];
+                  const current = entry.id === terminalId;
+                  return (
+                    <div key={entry.id} className="group/row relative">
+                      <ContextMenu>
+                        <ContextMenuTrigger
+                          render={
+                            <button
+                              type="button"
+                              aria-current={current ? "page" : undefined}
+                              aria-label={`Open new ${agent} session`}
+                              onClick={() => go(entry)}
+                              className={`${row} w-full text-left ${current ? activeClass : ""}`}
+                            />
+                          }
+                        >
+                          <span className="relative flex shrink-0">
+                            <AgentMark
+                              kind={entry.kind}
+                              className="size-3 shrink-0"
+                            />
+                            <StatusPing tone="running" />
+                          </span>
+                          <span className="text-muted-foreground min-w-0 flex-1 truncate">
+                            New {agent} session
+                          </span>
+                        </ContextMenuTrigger>
+                        <ContextMenuContent>
+                          <StopItem
+                            onStop={() => void stop(project, entry.id)}
+                          />
+                        </ContextMenuContent>
+                      </ContextMenu>
+                    </div>
+                  );
+                })}
+                {runningUnpinned.map((session) => sessionRow(session))}
+                {shown.map((session) => sessionRow(session))}
+                {rest.length > FOLDED && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((value) => !value)}
+                    aria-expanded={expanded}
+                    className={`${row} text-muted-foreground w-full text-left text-xs`}
+                  >
+                    {expanded
+                      ? "Show less"
+                      : `Show ${rest.length - FOLDED} more`}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </nav>
@@ -441,6 +542,7 @@ function AgentSessionsList({
         open={searching}
         onOpenChange={setSearching}
         sessions={sessions}
+        loading={!listed}
         onPick={openSession}
       />
       <AlertDialog

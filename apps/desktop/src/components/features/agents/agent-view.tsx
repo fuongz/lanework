@@ -49,6 +49,7 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { AgentFilesButton } from "./agent-files";
@@ -85,6 +86,8 @@ export function AgentView() {
     project ? (state.byProject[project] ?? NO_CONVERSATIONS) : NO_CONVERSATIONS,
   );
   const live = useAgentSessions((state) => state.live);
+  // The conversation its terminal resumes is found in the listing.
+  useSessionListing(project, true);
   const [listed, setListed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   // The terminal id whose CLI has drawn something; until then, a spinner.

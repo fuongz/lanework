@@ -42,6 +42,7 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
@@ -242,6 +243,8 @@ function SubagentPage({
       : undefined,
   );
   const liveTab = useAgentTerminals((state) => state.liveTab);
+  // Its parent conversation, and the sub-agent's title, are the listing's.
+  useSessionListing(project, true);
   const [promptOpen, setPromptOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(true);
 

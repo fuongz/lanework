@@ -33,6 +33,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 
@@ -62,6 +63,8 @@ export function ConductorProfile({
       : null,
   );
   const read = useCardRead(project, session);
+  // Its conversation and past chats are the listing's.
+  useSessionListing(project, true);
   // Its whole life: the chats it let go of (/clear, Reset, Wrap up) too.
   const all = useAgentSessions((state) => state.byProject[project]);
   const past = useMemo(

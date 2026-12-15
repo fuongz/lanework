@@ -2,6 +2,7 @@
 // Sessions panel and by the capsules above its chat's prompt.
 import { useMemo } from "react";
 import type { AgentSession } from "#/../shared/terminal";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { awaitingKey, useAwaiting } from "#/stores/awaiting";
 import type { SessionActivity } from "./conductor-sessions.item";
@@ -36,6 +37,8 @@ export function useConductorSessions(
     (state) => state.byProject[project] === undefined,
   );
   const live = useAgentSessions((state) => state.live);
+  // The sessions it started are the listing's.
+  useSessionListing(project, true);
   const waiting = useAwaiting((state) => state.byKey);
   const sessions = useMemo(() => {
     const activity = (session: AgentSession): SessionActivity =>

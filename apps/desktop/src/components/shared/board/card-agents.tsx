@@ -21,6 +21,7 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { relativeTime } from "#/lib/relative-time";
 import { useAgentSessions, workingOn } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
@@ -48,6 +49,16 @@ type CardRef = { id: string; taskId: string | null };
 export function useCardAgents(card: CardRef): CardAgent[] {
   const { slug } = useParams({ strict: false }) as { slug?: string };
   const project = useProjectKey(slug);
+  // An agent of this machine says it works on a card of this board: its
+  // row is the listing's, so the listing is read then, not for every board.
+  const busyHere = useAgentSessions((state) =>
+    project
+      ? Object.entries(state.cards).some(
+          ([key, on]) => on?.boardId === project && state.live[key],
+        )
+      : false,
+  );
+  useSessionListing(project, busyHere);
   const sessions = useAgentSessions(
     useShallow((state) =>
       project ? workingOn(state, project, card) : NO_SESSIONS,

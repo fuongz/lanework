@@ -105,6 +105,7 @@ import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { appearanceOf, bubbleStyle } from "#/lib/assistant-appearance";
 import { firstLine } from "#/lib/conversation-format";
 import { ipcMessage } from "#/lib/ipc-error";
@@ -347,6 +348,9 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
       ? state.byProject[project]?.find((entry) => entry.id === id)
       : undefined,
   );
+  // Its row (title, conductor, access) and the breadcrumb need the listing,
+  // which nothing reads on entering the project any more.
+  useSessionListing(project, true);
   // NOTE: The agent as known, not a fabricated default: main checks the
   // conversation's id against ITS agent's shape, so a read sent before the
   // transcript lands ("claude" fused with an OpenCode `ses_…` id) is refused

@@ -8,6 +8,7 @@ import {
 import { useChatAgent } from "#/components/shared/conversation/chat-agent";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { liveRun, useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { NO_CHATS, useChatEngines } from "#/stores/chat-engines";
@@ -35,9 +36,12 @@ export interface PendingChat {
  * What the rail's Agents groups list, and how a row opens: the conversations,
  * the agents running them, and which one is on screen.
  *
- * Owns the reads and their refresh policy: on entering the project, on focus,
- * when its terminals change, as a started conversation's first turn lands,
- * and once a Pull ends (FE-112). Never on a timer, the Changes badge's rule.
+ * Owns the reads and their refresh policy. The listing is not read on
+ * entering the project: only once `wanted` (the group opened, Search) or an
+ * agent at work needs it (`useSessionListing`). From then on it is read again
+ * on focus, when its terminals change, as a started conversation's first
+ * turn lands, and once a Pull ends (FE-112). Never on a timer, the Changes
+ * badge's rule.
  *
  * The listing is Lanework's own (`lw.db`): one started outside Lanework joins
  * only through a Pull.
@@ -49,15 +53,19 @@ export function useAgentRail(
   project: string,
   slug: string,
   hasFolder: boolean,
+  /** Something on screen shows the listing: read it if it is not yet. */
+  wanted = false,
 ) {
   const all = useAgentSessions((state) => state.byProject[project] ?? NONE);
-  // Not listed yet, or the CLIs not asked for: the rail draws its groups'
-  // skeleton, not nothing.
-  const listing = useAgentSessions(
-    (state) => state.byProject[project] === undefined,
+  /** The listing has been read: until then no row can be told apart. */
+  const listed = useAgentSessions(
+    (state) => state.byProject[project] !== undefined,
   );
+  useSessionListing(project, wanted);
+  // The CLIs not asked for yet: the rail draws its groups' skeleton, not
+  // nothing. An unread listing does not: the folded group needs none.
   const asked = useTerminal((state) => state.agentsAsked);
-  const loading = listing || !asked;
+  const loading = !asked;
   const load = useAgentSessions((state) => state.load);
   const agents = useTerminal((state) => state.agents);
   const loadAgents = useTerminal((state) => state.loadAgents);
@@ -103,24 +111,32 @@ export function useAgentRail(
     void refreshChats(project);
   }, [refreshChats, project]);
 
-  // Re-read on entering the project, on focus, and when its terminals change:
-  // an agent tab exiting is when a conversation gets its last words and its
-  // title. Never on a timer, the Changes badge's rule.
+  // The live terminals on entering the project and when they change: the
+  // folded group counts them, listed or not.
   useEffect(() => {
-    void load(project);
     void refreshRunning(project);
+    return window.desktop?.terminal.onChange((changed) => {
+      if (changed !== project && changed !== "*") return;
+      void refreshRunning(project);
+    });
+  }, [refreshRunning, project]);
+
+  // Once listed, re-read on focus and when its terminals change: an agent tab
+  // exiting is when a conversation gets its last words and its title. Never
+  // on a timer, the Changes badge's rule.
+  useEffect(() => {
+    if (!listed) return;
     const onFocus = () => void load(project);
     window.addEventListener("focus", onFocus);
     const off = window.desktop?.terminal.onChange((changed) => {
       if (changed !== project && changed !== "*") return;
       void load(project);
-      void refreshRunning(project);
     });
     return () => {
       window.removeEventListener("focus", onFocus);
       off?.();
     };
-  }, [load, refreshRunning, project]);
+  }, [listed, load, project]);
 
   // A started conversation stops standing in once the listing has it.
   useEffect(() => {
@@ -329,6 +345,7 @@ export function useAgentRail(
   return {
     visible,
     loading,
+    listed,
     /** The CLIs on this machine: the ones a Pull can read (FE-112). */
     agents,
     sessions,

@@ -23,6 +23,7 @@ import {
 } from "#/components/shared/navigation/window-titlebar";
 import { readProjectRoots, useProjectRoots } from "#/hooks/use-project-folders";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { conductorConversation, orderConductors } from "#/lib/conductors";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
@@ -93,6 +94,9 @@ export function NewConversationPage({
     project ? state.byProject[project] : undefined,
   );
   const started = useNewChats((state) => state.started);
+  // A conductor's existing conversation is found in the listing, and so is
+  // the start once it lands.
+  useSessionListing(project, true);
   const board = useBoard((state) =>
     state.active?.slug === slug ? state.view : null,
   );

@@ -39,6 +39,7 @@ import {
   PreviewCardTrigger,
 } from "#/components/ui/preview-card";
 import { Skeleton } from "#/components/ui/skeleton";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { cn } from "#/lib/utils";
 import { useAgentFacts } from "#/stores/agent-facts";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
@@ -513,6 +514,8 @@ function CardBody({
       : null,
   );
   const session = given ?? found;
+  // Found by id only when not handed the row: then it needs the listing.
+  useSessionListing(project, Boolean(conversation && !given));
   const read = useCardRead(project, session);
   const settings = read?.settings ?? null;
   const model =

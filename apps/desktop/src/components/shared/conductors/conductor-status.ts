@@ -15,6 +15,7 @@ import {
 } from "#/components/features/orchestration/orchestration-panel.store";
 import type { MentionDot } from "#/components/shared/conversation/composer";
 import { liveRun, useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { conductorConversation } from "#/lib/conductors";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { awaitingKey, useAwaiting } from "#/stores/awaiting";
@@ -209,6 +210,10 @@ export function useConductorStatuses(
   const runs = useOrchestrationRuns(project);
   const permissions = useWaitingPermissions(project);
   const awaiting = useAwaiting((state) => state.byKey);
+  // Listed once one of its engines runs or waits on the person: the
+  // statuses map those onto conversations through it. With none, every
+  // status reads idle, listed or not.
+  useSessionListing(project);
 
   // NOTE: Keyed on the ids, not the list: `conversations` follows `own`, so
   // a list built afresh each render must not make a new one each render.

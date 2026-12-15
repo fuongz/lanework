@@ -87,6 +87,17 @@ interface AgentSessionsState {
   cards: Record<string, AgentCard | null>;
   load: (project: string) => Promise<void>;
   /**
+   * {@link load} `project` once, unless it is listed already or its first
+   * read is on its way.
+   *
+   * NOTE: Nothing lists a project on entering it any more: the rail's
+   * Sessions group starts folded, so the listing is read only once
+   * something needs it (the group opened, Search, a view that shows one of
+   * its conversations, an agent at work). Listed once, the rail keeps it
+   * fresh.
+   */
+  ensure: (project: string) => void;
+  /**
    * Name a conversation in Lanework.
    *
    * @param name Empty goes back to the CLI's title.
@@ -285,6 +296,9 @@ export function workingOn(
  * would flip back to the older list. The same counter as the terminal's.
  */
 const latest = new Map<string, number>();
+
+/** Projects whose first listing `ensure` already asked for. */
+const firstReads = new Set<string>();
 
 /**
  * How often unknown ids re-list at most: a new conversation Lanework just
@@ -655,7 +669,9 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
     if (!surface) return () => {};
     /** List `project` again, but not on every write that asks. */
     const relistSoon = (project: string) => {
-      if (project !== shown) return;
+      // Not listed yet: nothing on screen shows its rows, and whatever lists
+      // it first reads it fresh anyway.
+      if (project !== shown || !(project in get().byProject)) return;
       const relist = () => {
         relistLater.delete(project);
         relisted.set(project, Date.now());
@@ -772,6 +788,14 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
       for (const timer of polls.values()) clearInterval(timer);
       polls.clear();
     };
+  },
+
+  ensure: (project) => {
+    if (project in get().byProject || firstReads.has(project)) return;
+    firstReads.add(project);
+    void get()
+      .load(project)
+      .finally(() => firstReads.delete(project));
   },
 
   load: async (project) => {

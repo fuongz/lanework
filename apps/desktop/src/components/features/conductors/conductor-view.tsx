@@ -3,6 +3,7 @@ import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { NewConversationPage } from "#/components/shared/conversation/new-conversation-view";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { conductorConversation } from "#/lib/conductors";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useNewChats } from "#/stores/new-chats";
@@ -22,6 +23,8 @@ export function ConductorView() {
     project ? state.byProject[project] : undefined,
   );
   const started = useNewChats((state) => state.started);
+  // It waits on the listing to choose between the chat and the composer.
+  useSessionListing(project, true);
 
   // The listing decides between the chat and the composer: wait for it, so
   // the composer never flashes before the chat it should have been.

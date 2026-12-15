@@ -19,6 +19,7 @@ import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { useProjectKey } from "#/hooks/use-project-key";
+import { useSessionListing } from "#/hooks/use-session-listing";
 import { cn } from "#/lib/utils";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useFiles } from "#/stores/files";
@@ -101,6 +102,9 @@ export function SessionTabs() {
     match && match[1] !== "new" ? decodeURIComponent(match[1]) : null;
 
   const shown = tabs ?? NONE;
+  // A kept tab is named and marked from the listing: with tabs open, it is
+  // read, as the rail no longer reads it on entering the project.
+  useSessionListing(project, shown.length > 0);
   /** The preview chat, when it has a chip of its own (not one kept already). */
   const previewChip = preview && !shown.includes(preview) ? preview : null;
   /**
