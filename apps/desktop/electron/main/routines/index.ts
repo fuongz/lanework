@@ -19,32 +19,46 @@
 //   (`routineLoop`, through the conductor sessions' control channel); the
 //   run's end sets `nextRunAt` from what the agent asked, else the loop's
 //   default, or turns the routine off on a stop.
+// - Guardrails (FE-234): caps on save, and when a run is planned Pause all,
+//   the weekly quota pause, the run window and the hourly cap skip it with a
+//   `skipReason`, never retried. An unattended run is read-only unless its
+//   routine allows writes, and Sonnet at most.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { app, powerMonitor } from "electron";
+import { assistantRoutineKind } from "../../../shared/assistant";
 import { permissionInFolder } from "../../../shared/autonomy";
 import type {
   SessionInputs,
   SessionResults,
 } from "../../../shared/conductor-sessions";
 import type {
+  ComposerSettings,
   ConversationEvent,
   EngineState,
+  Permission,
+  PermissionRequest,
   Turn,
 } from "../../../shared/conversation";
 import {
   checkRoutineInput,
   NOTHING_TO_REPORT,
+  ROUTINE_APPROVAL_EXPIRY_MINUTES,
+  ROUTINE_CAPS,
+  ROUTINE_ERROR_CODES,
   ROUTINE_MAX_CONCURRENT,
   ROUTINE_RUNS_KEPT,
   type Routine,
   type RoutineInput,
   type RoutineRun,
   type RoutineRunStatus,
+  type RoutineSkipReason,
   type RoutinesChange,
+  type RoutinesPauseState,
   type RoutineTokens,
   type RoutineTrigger,
+  routineError,
   routineRunPrompt,
   routinesChannels,
 } from "../../../shared/routines";
@@ -52,9 +66,10 @@ import { AGENT_NAME_MAX } from "../../../shared/terminal";
 import type { SessionStore } from "../../session-store";
 import { routineInstance } from "../accounts/instances";
 import { trust as projectTrust } from "../agent-setup";
+import { setRoutineAdmin } from "../assistant/routine-tools";
 import { sharedEngines } from "../conversation/engine";
 import type { Outgoing } from "../conversation/queue";
-import { assertHarnessEnabled } from "../harness/enabled";
+import { assertHarnessEnabled, isHarnessEnabled } from "../harness/enabled";
 import { broadcast, handle } from "../ipc";
 import { notify } from "../notifications";
 import { onEngineResult } from "../orchestration/engine-tap";
@@ -64,6 +79,7 @@ import {
   removeWorktree,
   type WorkerCheckout,
 } from "../orchestration/git";
+import { NEAR_LIMIT_PERCENT } from "../orchestration/quota";
 import { knownProject, terminalFolder } from "../projects";
 import {
   nameConversation,
@@ -71,9 +87,17 @@ import {
   sessionStore,
 } from "../terminal";
 import { archiveAgentTranscript } from "../terminal/agent-archive";
-import { runCodex } from "../terminal/usage";
+import { runCodex, usageWindowsOf } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
-import { nextSlot, planSlots, scheduleError } from "./slots";
+import { alwaysAsks, isReadOnlyAsk } from "./read-only";
+import {
+  inRunWindow,
+  minGapMinutes,
+  nextSlot,
+  nextSlotInWindow,
+  planSlots,
+  scheduleError,
+} from "./slots";
 
 export { nextSlot, ON_TIME_MS, planSlots, type SlotPlan } from "./slots";
 
@@ -149,6 +173,19 @@ interface Live {
   tokens: RoutineTokens | null;
   /** Its turns' cost so far in USD; null until a turn tells one. */
   costUSD: number | null;
+  /**
+   * FE-234/D7a: nobody answers its asks, so the guards apply: an ordinary
+   * run and the Assistant's morning brief (its own session). Not the wrap or
+   * a conductor's routine: hidden turns in a chat the user answers in.
+   */
+  unattended: boolean;
+  /** FE-234/D7a: a read is allowed, any other ask is answered no. */
+  readOnly: boolean;
+  /** FE-234/D7a: an ask is allowed unless it is one that always asks. */
+  autoAllow: boolean;
+  /** Ids of the permission requests still open, for the 30 minute expiry. */
+  asking: Set<string>;
+  approvalTimer: ReturnType<typeof setTimeout> | null;
 }
 
 /** Run id → the run going on. */
@@ -371,6 +408,8 @@ async function finish(run: Live, error: string | null): Promise<void> {
   run.ending = true;
   if (run.timer) clearTimeout(run.timer);
   run.timer = null;
+  if (run.approvalTimer) clearTimeout(run.approvalTimer);
+  run.approvalTimer = null;
   const { project } = run.routine;
   const answer = finalAnswer(run);
   const status: RoutineRunStatus = run.timedOut
@@ -445,6 +484,7 @@ async function finish(run: Live, error: string | null): Promise<void> {
       ...(run.pace?.reason ? { note: run.pace.reason } : {}),
       tokens: run.tokens,
       costUSD: run.costUSD,
+      approvalExpiresAt: null,
     });
     reschedule(run, endedAt);
     changed(project, run.routine.id);
@@ -477,7 +517,12 @@ function reschedule(run: Live, endedAt: Date): void {
   }
   // Turned off meanwhile (or a manual run of an off loop): stays off.
   if (!current.enabled) return;
-  const minutes = run.pace?.minutes ?? current.schedule.minutes;
+  // NOTE: The agent may ask for less than the floor (the contract's loop
+  // minimum is 5); the hard cap is ROUTINE_CAPS.minIntervalMinutes.
+  const minutes = Math.max(
+    run.pace?.minutes ?? current.schedule.minutes,
+    ROUTINE_CAPS.minIntervalMinutes,
+  );
   store().setRoutineNextRun(
     current.id,
     new Date(endedAt.getTime() + minutes * 60_000).toISOString(),
@@ -536,7 +581,16 @@ function launch(routine: Routine, runId: string): void {
     pace: null,
     tokens: null,
     costUSD: null,
+    unattended: false,
+    readOnly: false,
+    autoAllow: false,
+    asking: new Set(),
+    approvalTimer: null,
   };
+  // NOTE: The brief runs in a session of its own; only that is unattended.
+  const brief = assistantRoutineKind(routine.id) === "brief";
+  run.unattended = !run.builtin || brief;
+  run.readOnly = brief && !routine.allowWrites;
   live.set(runId, run);
   store().updateRoutineRun(runId, {
     status: "running",
@@ -603,15 +657,16 @@ async function start(run: Live): Promise<void> {
     .then((found) => found[agent].trusted)
     .catch(() => false);
   const prompt = routineRunPrompt(routine);
+  const settings = unattendedSettings(
+    run,
+    permissionInFolder(routine.settings.permission, trusted),
+  );
   const out: Outgoing = {
     id: randomUUID(),
     text: prompt,
     attachments: [],
     content: [{ type: "text", text: prompt }],
-    settings: {
-      ...routine.settings,
-      permission: permissionInFolder(routine.settings.permission, trusted),
-    },
+    settings,
     // FE-172: a loop's process lists schedule_next / schedule_stop.
     routine: routine.schedule.kind === "loop",
   };
@@ -714,6 +769,18 @@ function pump(): void {
     if (live.size >= ROUTINE_MAX_CONCURRENT) return;
     const routine = store().getRoutine(run.routineId);
     if (!routine) continue;
+    // A run queued before a pause began does not start under it.
+    const paused = pausedReason();
+    if (paused) {
+      store().updateRoutineRun(run.id, {
+        status: "skipped",
+        endedAt: new Date().toISOString(),
+        error: SKIP_TEXT[paused],
+        skipReason: paused,
+      });
+      changed(routine.project, routine.id);
+      continue;
+    }
     launch(routine, run.id);
   }
 }
@@ -731,6 +798,7 @@ function newRun(
   scheduledFor: string,
   status: RoutineRunStatus,
   error: string | null = null,
+  skipReason: RoutineSkipReason | null = null,
 ): RoutineRun {
   const over = status === "skipped";
   return {
@@ -745,10 +813,273 @@ function newRun(
     conversation: null,
     worktree: null,
     error,
+    skipReason,
+    approvalExpiresAt: null,
     note: null,
     tokens: null,
     costUSD: null,
   };
+}
+
+// ── Guardrails (FE-234) ─────────────────────────────────────────────────────
+
+/** The model an unattended run uses when its routine picked an Opus one. */
+const ROUTINE_MODEL = "claude-sonnet-5-5";
+
+/** Claude's weekly window, in `usageWindowsOf`'s minutes. */
+const WEEK_MINUTES = 10080;
+
+/** The quota is read at most this often, however many ticks ask. */
+const QUOTA_READ_MS = 60_000;
+
+const HOUR_MS = 60 * 60_000;
+
+/** Why a skipped run did not start, in the history's own words. */
+const SKIP_TEXT: Record<RoutineSkipReason, string> = {
+  missed: "Missed.",
+  paused_all: "Pause all was on.",
+  quota_paused: "Paused near the weekly limit.",
+  outside_hours: "Outside Monday to Friday, 08:00 to 19:00.",
+  hourly_cap: `${ROUTINE_CAPS.runsPerHour} runs already started in the last hour.`,
+};
+
+/** The quota pause, held in memory: a restart reads the quota again. */
+let quotaPause: RoutinesPauseState["quota"] = null;
+let quotaReadAt = 0;
+
+function pauseState(now = new Date()): RoutinesPauseState {
+  return {
+    pausedAll: store().routinesPausedAll(),
+    quota: quotaPause,
+    runsLastHour: store().countRoutineRunsStartedSince(
+      new Date(now.getTime() - HOUR_MS).toISOString(),
+    ),
+  };
+}
+
+function pauseChanged(): void {
+  try {
+    broadcast(routinesChannels.pauseChanged, pauseState());
+  } catch {
+    // The store closed at quit: nobody is left to tell.
+  }
+}
+
+/**
+ * Runs started in the last hour plus those queued (about to start): what the
+ * hourly cap counts, so a burst planned in one tick cannot pass it.
+ */
+function startedLastHour(now: Date): number {
+  const since = new Date(now.getTime() - HOUR_MS).toISOString();
+  return (
+    store().countRoutineRunsStartedSince(since) +
+    store()
+      .activeRoutineRuns()
+      .filter((run) => run.status === "queued").length
+  );
+}
+
+/** `paused_all` or `quota_paused` while routines may not start, else null. */
+function pausedReason(): "paused_all" | "quota_paused" | null {
+  if (store().routinesPausedAll()) return "paused_all";
+  return quotaPause ? "quota_paused" : null;
+}
+
+/** Whether `at` is in the run window of `routine`'s zone; a bad zone is not. */
+function inWindow(routine: Routine, at: Date): boolean {
+  try {
+    return inRunWindow(at, routine.timezone);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why a scheduled run of `routine` for `slot` may not start, or null.
+ *
+ * NOTE: A caught-up slot is read at `now` too: it runs then, and nobody
+ * wants a Friday 18:55 slot to run on Saturday morning.
+ */
+function blockedBy(
+  routine: Routine,
+  slot: Date,
+  now: Date,
+  caughtUp: boolean,
+): RoutineSkipReason | null {
+  const paused = pausedReason();
+  if (paused) return paused;
+  if (!inWindow(routine, slot) || (caughtUp && !inWindow(routine, now)))
+    return "outside_hours";
+  if (startedLastHour(now) >= ROUTINE_CAPS.runsPerHour) return "hourly_cap";
+  return null;
+}
+
+/**
+ * Keep the weekly quota pause current (FE-234/D5a): on at
+ * `NEAR_LIMIT_PERCENT` of Claude's weekly window, off at its reset or when
+ * the reading drops below. No reading changes nothing. Notified once, when
+ * it begins.
+ *
+ * @param project The routine's project, which the notification opens.
+ */
+async function refreshQuota(now: Date, project: string | null): Promise<void> {
+  if (
+    quotaPause?.resumesAt &&
+    Date.parse(quotaPause.resumesAt) <= now.getTime()
+  ) {
+    quotaPause = null;
+    quotaReadAt = 0;
+    pauseChanged();
+  }
+  if (now.getTime() - quotaReadAt < QUOTA_READ_MS) return;
+  quotaReadAt = now.getTime();
+  if (!isHarnessEnabled("claude")) return;
+  let week: Awaited<ReturnType<typeof usageWindowsOf>>[number] | undefined;
+  try {
+    week = (await usageWindowsOf("claude")).find(
+      (window) => window.windowMinutes === WEEK_MINUTES,
+    );
+  } catch {
+    return;
+  }
+  if (!week || closed) return;
+  // A reading whose window reset since says nothing of this one.
+  const live = week.resetsAt === null || week.resetsAt > now.getTime();
+  if (live && week.usedPercent >= NEAR_LIMIT_PERCENT) {
+    if (quotaPause) return;
+    quotaPause = {
+      usedPercent: Math.round(week.usedPercent),
+      resumesAt:
+        week.resetsAt === null ? null : new Date(week.resetsAt).toISOString(),
+    };
+    pauseChanged();
+    void notifyQuota(quotaPause, project).catch(() => {});
+  } else if (quotaPause) {
+    quotaPause = null;
+    pauseChanged();
+  }
+}
+
+async function notifyQuota(
+  pause: NonNullable<RoutinesPauseState["quota"]>,
+  project: string | null,
+): Promise<void> {
+  if (!project) return;
+  const { project: found } = await knownProject(project);
+  const resumes = pause.resumesAt
+    ? ` They resume ${new Date(pause.resumesAt).toLocaleString()}.`
+    : "";
+  await notify({
+    kind: "routines",
+    title: "Routines paused",
+    body: `Claude's weekly limit is at ${pause.usedPercent}%.${resumes}`,
+    // NOTE: No run to open: an empty conversation lands on the chat list.
+    target: { kind: "session", slug: found.slug, conversation: "" },
+  });
+}
+
+/**
+ * The settings an unattended run of `run`'s routine starts with (FE-234).
+ *
+ * - Never Opus (D6a): an Opus pick runs on Sonnet, medium. Clamped here, not
+ *   refused at save, so the page's composer keeps working as it did.
+ * - Read-only (D7a) unless the routine allows writes: Supervised, and every
+ *   ask is answered no ({@link onPermission}).
+ * - With writes, Full access and Auto would never ask, so commit, push,
+ *   release and moving a card to done could not be made to ask: they run as
+ *   Auto-accept edits, and {@link onPermission} allows what is not one of
+ *   those and leaves those to a person.
+ */
+function unattendedSettings(
+  run: Live,
+  permission: Permission,
+): ComposerSettings {
+  const { routine } = run;
+  const base = routine.settings;
+  const opus = routine.agent === "claude" && /opus/i.test(base.model);
+  let mode = permission;
+  if (!routine.allowWrites) {
+    run.readOnly = true;
+    mode = "manual";
+  } else if (mode === "bypassPermissions" || mode === "auto") {
+    run.autoAllow = true;
+    mode = "acceptEdits";
+  }
+  return {
+    ...base,
+    ...(opus ? { model: ROUTINE_MODEL, effort: "medium", fast: false } : {}),
+    permission: mode,
+  };
+}
+
+/** Answer `request` for `run`, after the engine has finished emitting it. */
+function answerLater(
+  run: Live,
+  request: PermissionRequest,
+  allow: boolean,
+): void {
+  setTimeout(() => {
+    if (!run.conversation || run.ending) return;
+    try {
+      sharedEngines()?.answer(
+        run.key ?? run.routine.project,
+        run.conversation,
+        request.id,
+        allow
+          ? { behavior: "allow" }
+          : {
+              behavior: "deny",
+              message:
+                "This routine is read-only. The person can let it write in its settings.",
+            },
+      );
+    } catch {
+      // Answered already, or the engine is gone.
+    }
+  }, 0);
+}
+
+/**
+ * A run's engine asks to use a tool. Read-only: yes for a read, else no. Writes with Full access
+ * or Auto: yes, unless it always asks. Otherwise it waits on a person, and
+ * unanswered after ROUTINE_APPROVAL_EXPIRY_MINUTES the run fails.
+ */
+function onPermission(run: Live, request: PermissionRequest): void {
+  if (run.readOnly) {
+    answerLater(run, request, isReadOnlyAsk(request));
+    return;
+  }
+  if (run.autoAllow && !request.questions && !alwaysAsks(request)) {
+    answerLater(run, request, true);
+    return;
+  }
+  run.asking.add(request.id);
+  if (run.approvalTimer) return;
+  const minutes = ROUTINE_APPROVAL_EXPIRY_MINUTES;
+  run.approvalTimer = setTimeout(
+    () =>
+      void finish(
+        run,
+        routineError(
+          ROUTINE_ERROR_CODES.approvalExpired,
+          `No answer in ${minutes} minutes.`,
+        ),
+      ),
+    minutes * 60_000,
+  );
+  store().updateRoutineRun(run.runId, {
+    approvalExpiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+  });
+  changed(run.routine.project, run.routine.id);
+}
+
+/** A request was answered, here or by the person: the last one stops the clock. */
+function onPermissionDone(run: Live, id: string): void {
+  if (!run.asking.delete(id) || run.asking.size > 0) return;
+  if (run.approvalTimer) clearTimeout(run.approvalTimer);
+  run.approvalTimer = null;
+  store().updateRoutineRun(run.runId, { approvalExpiresAt: null });
+  changed(run.routine.project, run.routine.id);
 }
 
 // ── The chat's events ───────────────────────────────────────────────────────
@@ -760,6 +1091,14 @@ export const routines = {
     const runId = byConversation.get(keyOf(event.project, event.conversation));
     const run = runId ? live.get(runId) : undefined;
     if (!run || run.ending) return;
+    if (event.type === "permission" && run.unattended) {
+      onPermission(run, event.request);
+      return;
+    }
+    if (event.type === "permission-done" && run.unattended) {
+      onPermissionDone(run, event.id);
+      return;
+    }
     if (event.type === "turn") {
       const text = lastTextOf(event.turn);
       if (text) run.lastText = text;
@@ -850,14 +1189,25 @@ let ticking = false;
  * Look at every enabled routine whose next slot has passed: record the
  * slots that will not run, queue the one that will, move `nextRunAt` on.
  */
-function tick(now = new Date()): void {
+async function tick(now = new Date()): Promise<void> {
   if (ticking || closed) return;
   ticking = true;
   try {
-    for (const routine of store().allRoutines()) {
-      if (!routine.enabled || !routine.nextRunAt) continue;
-      const due = Date.parse(routine.nextRunAt);
-      if (Number.isNaN(due) || due > now.getTime()) continue;
+    const dueNow = () =>
+      store()
+        .allRoutines()
+        .filter((routine) => {
+          if (!routine.enabled || !routine.nextRunAt) return false;
+          const due = Date.parse(routine.nextRunAt);
+          return !Number.isNaN(due) && due <= now.getTime();
+        });
+    // FE-234/D5a: the weekly reading is taken before a run is planned, and
+    // while paused so the pause lifts at the reset.
+    const first = dueNow()[0];
+    if (first || quotaPause) await refreshQuota(now, first?.project ?? null);
+    if (closed) return;
+    for (const routine of dueNow()) {
+      const due = Date.parse(routine.nextRunAt as string);
       if (routine.schedule.kind === "loop") {
         tickLoop(routine, now);
         continue;
@@ -876,11 +1226,33 @@ function tick(now = new Date()): void {
         : "Missed by more than the grace period.";
       for (const slot of plan.skipped)
         store().addRoutineRun(
-          newRun(routine, "schedule", slot, "skipped", reason),
+          newRun(routine, "schedule", slot, "skipped", reason, "missed"),
           slot,
         );
+      let next = plan.next;
       if (plan.run) {
-        if (busy(routine.id))
+        const blocked = blockedBy(
+          routine,
+          new Date(plan.run.slot),
+          now,
+          plan.run.trigger === "catch_up",
+        );
+        if (blocked) {
+          store().addRoutineRun(
+            newRun(
+              routine,
+              plan.run.trigger,
+              plan.run.slot,
+              "skipped",
+              SKIP_TEXT[blocked],
+              blocked,
+            ),
+          );
+          // NOTE: One row for the night or the weekend, not one per slot:
+          // the history keeps 100, and a half-hourly cron would fill it.
+          if (blocked === "outside_hours")
+            next = nextSlotInWindow(routine, now) ?? plan.next;
+        } else if (busy(routine.id))
           store().addRoutineRun(
             newRun(
               routine,
@@ -888,6 +1260,7 @@ function tick(now = new Date()): void {
               plan.run.slot,
               "skipped",
               "The previous run was still going.",
+              "missed",
             ),
           );
         else
@@ -895,7 +1268,7 @@ function tick(now = new Date()): void {
             newRun(routine, plan.run.trigger, plan.run.slot, "queued"),
           );
       }
-      store().setRoutineNextRun(routine.id, plan.next);
+      store().setRoutineNextRun(routine.id, next);
       changed(routine.project, routine.id);
     }
   } catch (error) {
@@ -916,11 +1289,28 @@ function tick(now = new Date()): void {
  * `reschedule`) does not end the loop; its end replaces it.
  */
 function tickLoop(routine: Routine, now: Date): void {
-  if (!busy(routine.id))
-    store().addRoutineRun(
-      newRun(routine, "schedule", now.toISOString(), "queued"),
-    );
-  store().setRoutineNextRun(routine.id, nextSlot(routine, now));
+  let next = nextSlot(routine, now);
+  if (!busy(routine.id)) {
+    const blocked = blockedBy(routine, now, now, false);
+    if (blocked) {
+      store().addRoutineRun(
+        newRun(
+          routine,
+          "schedule",
+          now.toISOString(),
+          "skipped",
+          SKIP_TEXT[blocked],
+          blocked,
+        ),
+      );
+      if (blocked === "outside_hours")
+        next = nextSlotInWindow(routine, now) ?? next;
+    } else
+      store().addRoutineRun(
+        newRun(routine, "schedule", now.toISOString(), "queued"),
+      );
+  }
+  store().setRoutineNextRun(routine.id, next);
   changed(routine.project, routine.id);
 }
 
@@ -934,6 +1324,7 @@ function closeLeftovers(): void {
       status: "failed",
       endedAt: at,
       error: QUIT_ERROR,
+      approvalExpiresAt: null,
     });
   for (const routine of store().allRoutines())
     for (const run of store().listRoutineRuns(routine.id, ROUTINE_RUNS_KEPT))
@@ -985,6 +1376,42 @@ function assertFuture(input: RoutineInput, now: Date): void {
     throw new Error("That time has passed.");
 }
 
+/**
+ * Refuse a schedule that runs more often than the cap allows (FE-234/D4a).
+ *
+ * @throws With `interval_min` when two runs may come under 30 minutes apart.
+ */
+function assertInterval(input: RoutineInput, now: Date): void {
+  const gap = minGapMinutes(input, now);
+  if (gap !== null && gap < ROUTINE_CAPS.minIntervalMinutes)
+    throw new Error(
+      routineError(
+        ROUTINE_ERROR_CODES.intervalMin,
+        `Runs ${Math.round(gap)} minutes apart; the minimum is ${ROUTINE_CAPS.minIntervalMinutes}.`,
+      ),
+    );
+}
+
+/**
+ * Refuse an 11th routine in a project (FE-234/D4a). Built-in routines are
+ * neither counted nor refused.
+ *
+ * @throws With `routine_cap` when `candidate` would pass the cap.
+ */
+function assertRoom(candidate: Routine): void {
+  if (isBuiltin(candidate)) return;
+  const count = store()
+    .listRoutines(candidate.project)
+    .filter((routine) => !isBuiltin(routine)).length;
+  if (count >= ROUTINE_CAPS.perProject)
+    throw new Error(
+      routineError(
+        ROUTINE_ERROR_CODES.routineCap,
+        `A project has at most ${ROUTINE_CAPS.perProject} routines.`,
+      ),
+    );
+}
+
 /** Stop `routineId`'s run going on, if any, recording nothing. */
 async function stopRunsOf(routineId: string): Promise<void> {
   for (const run of live.values()) {
@@ -992,6 +1419,87 @@ async function stopRunsOf(routineId: string): Promise<void> {
     run.removed = true;
     await finish(run, null);
   }
+}
+
+// ── Save (the page's IPC and the Assistant's routines_* tools) ───────────────
+
+/** A project's routines, by slug. */
+function listRoutines(project: unknown): Routine[] {
+  return store().listRoutines(idArg(project, "A project"));
+}
+
+/**
+ * Make a routine, the caps and the schedule checks included.
+ *
+ * @throws When the input does not check, or a cap refuses it.
+ */
+function createRoutine(projectArg: unknown, value: unknown): Routine {
+  const project = idArg(projectArg, "A project");
+  const input = inputArg(value);
+  const now = new Date();
+  assertFuture(input, now);
+  assertInterval(input, now);
+  const at = now.toISOString();
+  // NOTE: Its first run waits for its first slot: `nextSlot` is strictly
+  // after `now` for a cron or preset, `now` plus the minutes for a loop,
+  // and a `once` in the past is refused above. Nothing runs at create time.
+  const routine = scheduled(
+    {
+      ...input,
+      id: randomUUID(),
+      project,
+      nextRunAt: null,
+      createdAt: at,
+      updatedAt: at,
+    },
+    now,
+  );
+  assertRoom(routine);
+  store().saveRoutine(routine);
+  changed(project, routine.id);
+  return routine;
+}
+
+/** Change a routine, as the page's edit does. */
+function updateRoutine(idArgValue: unknown, value: unknown): Routine {
+  const before = existing(idArg(idArgValue));
+  const input = inputArg(value);
+  const now = new Date();
+  assertFuture(input, now);
+  assertInterval(input, now);
+  const routine = scheduled(
+    {
+      ...input,
+      // Writes stay as they were unless the edit says.
+      allowWrites: input.allowWrites ?? before.allowWrites ?? false,
+      id: before.id,
+      project: before.project,
+      // An edit that says nothing of it keeps the conductor it belongs
+      // to; null makes it the project's again (FE-211).
+      conductor:
+        input.conductor === undefined ? before.conductor : input.conductor,
+      nextRunAt: null,
+      createdAt: before.createdAt,
+      updatedAt: now.toISOString(),
+    },
+    now,
+  );
+  store().saveRoutine(routine);
+  changed(routine.project, routine.id);
+  return routine;
+}
+
+/** Turn a routine on or off. */
+function switchRoutine(idArgValue: unknown, enabled: boolean): Routine {
+  const before = existing(idArg(idArgValue));
+  const now = new Date();
+  const routine = scheduled(
+    { ...before, enabled, updatedAt: now.toISOString() },
+    now,
+  );
+  store().saveRoutine(routine);
+  changed(routine.project, routine.id);
+  return routine;
 }
 
 /**
@@ -1026,60 +1534,27 @@ export function registerRoutines(devUrl?: string): void {
     if (result.error)
       run.failure = run.failure ?? (result.text.trim() || "The turn failed.");
   });
+  setRoutineAdmin({
+    list: listRoutines,
+    create: createRoutine,
+    update: updateRoutine,
+    setEnabled: switchRoutine,
+  });
   handle(routinesChannels.list, devUrl, (args): Routine[] => {
     if (args.length !== 1) throw new Error("A project is required.");
-    return store().listRoutines(idArg(args[0], "A project"));
+    return listRoutines(args[0]);
   });
 
   handle(routinesChannels.create, devUrl, (args): Routine => {
     if (args.length !== 2)
       throw new Error("A project and a routine are required.");
-    const project = idArg(args[0], "A project");
-    const input = inputArg(args[1]);
-    const now = new Date();
-    assertFuture(input, now);
-    const at = now.toISOString();
-    const routine = scheduled(
-      {
-        ...input,
-        id: randomUUID(),
-        project,
-        nextRunAt: null,
-        createdAt: at,
-        updatedAt: at,
-      },
-      now,
-    );
-    store().saveRoutine(routine);
-    changed(project, routine.id);
-    return routine;
+    return createRoutine(args[0], args[1]);
   });
 
   handle(routinesChannels.update, devUrl, (args): Routine => {
     if (args.length !== 2)
       throw new Error("A routine and its fields are required.");
-    const before = existing(idArg(args[0]));
-    const input = inputArg(args[1]);
-    const now = new Date();
-    assertFuture(input, now);
-    const routine = scheduled(
-      {
-        ...input,
-        id: before.id,
-        project: before.project,
-        // An edit that says nothing of it keeps the conductor it belongs
-        // to; null makes it the project's again (FE-211).
-        conductor:
-          input.conductor === undefined ? before.conductor : input.conductor,
-        nextRunAt: null,
-        createdAt: before.createdAt,
-        updatedAt: now.toISOString(),
-      },
-      now,
-    );
-    store().saveRoutine(routine);
-    changed(routine.project, routine.id);
-    return routine;
+    return updateRoutine(args[0], args[1]);
   });
 
   handle(routinesChannels.remove, devUrl, async (args): Promise<void> => {
@@ -1099,27 +1574,52 @@ export function registerRoutines(devUrl?: string): void {
     const [id, enabled] = args;
     if (args.length !== 2 || typeof enabled !== "boolean")
       throw new Error("A routine and whether it is on are required.");
-    const before = existing(idArg(id));
-    const now = new Date();
-    const routine = scheduled(
-      { ...before, enabled, updatedAt: now.toISOString() },
-      now,
-    );
-    store().saveRoutine(routine);
-    changed(routine.project, routine.id);
-    return routine;
+    return switchRoutine(id, enabled);
   });
 
-  handle(routinesChannels.runNow, devUrl, (args): RoutineRun => {
+  handle(routinesChannels.runNow, devUrl, async (args): Promise<RoutineRun> => {
     if (args.length !== 1) throw new Error("A routine is required.");
     const routine = existing(idArg(args[0]));
     if (busy(routine.id))
       throw new Error("A run of this routine is already going.");
-    const run = newRun(routine, "manual", new Date().toISOString(), "queued");
+    // NOTE: A Test ignores the run window, not the pauses or the cap.
+    const now = new Date();
+    await refreshQuota(now, routine.project);
+    if (pausedReason())
+      throw new Error(
+        routineError(
+          ROUTINE_ERROR_CODES.paused,
+          store().routinesPausedAll()
+            ? "Pause all is on."
+            : "Routines are paused near the weekly limit.",
+        ),
+      );
+    if (startedLastHour(now) >= ROUTINE_CAPS.runsPerHour)
+      throw new Error(
+        routineError(
+          ROUTINE_ERROR_CODES.hourlyCap,
+          `${ROUTINE_CAPS.runsPerHour} runs already started in the last hour.`,
+        ),
+      );
+    const run = newRun(routine, "manual", now.toISOString(), "queued");
     store().addRoutineRun(run);
     changed(routine.project, routine.id);
     pump();
     return store().getRoutineRun(run.id) ?? run;
+  });
+
+  handle(routinesChannels.pauseState, devUrl, (args): RoutinesPauseState => {
+    if (args.length !== 0) throw new Error("It takes no arguments.");
+    return pauseState();
+  });
+
+  handle(routinesChannels.setPausedAll, devUrl, (args): RoutinesPauseState => {
+    const [paused] = args;
+    if (args.length !== 1 || typeof paused !== "boolean")
+      throw new Error("Whether to pause all is required.");
+    store().setRoutinesPausedAll(paused);
+    pauseChanged();
+    return pauseState();
   });
 
   handle(routinesChannels.runs, devUrl, (args): RoutineRun[] => {
@@ -1143,11 +1643,11 @@ export function registerRoutines(devUrl?: string): void {
     console.warn("Unable to close routine runs left going", error);
   }
   // A slot missed while the app was closed runs (or is skipped) now.
-  tick();
-  interval = setInterval(() => tick(), TICK_MS);
+  void tick();
+  interval = setInterval(() => void tick(), TICK_MS);
   // NOTE: A Mac asleep runs no timers: its missed slots are seen at wake,
   // not up to a tick later.
-  powerMonitor.on("resume", () => tick());
+  powerMonitor.on("resume", () => void tick());
 }
 
 /**
@@ -1156,6 +1656,7 @@ export function registerRoutines(devUrl?: string): void {
  */
 export function stopRoutines(): void {
   closed = true;
+  setRoutineAdmin(null);
   if (interval) clearInterval(interval);
   interval = null;
   // NOTE: The terminal module closes the shared store at will-quit too; if

@@ -28,6 +28,7 @@ export const ASSISTANT_ACTIONS = [
   "start_edit_session",
   "manage_conductor",
   "stop_conductor",
+  "manage_routine",
   "proposal_multi_worker",
   "paid_step",
   "commit",
@@ -57,6 +58,9 @@ export type AssistantPolicy = Record<AssistantAction, AssistantLevel>;
 
 /** Rows the user can never loosen: always `always_ask`. */
 export const LOCKED_ACTIONS: readonly AssistantAction[] = [
+  // NOTE: FE-234: saving or turning on a scheduled routine is never done on
+  // the Assistant's say-so; its approval prompt is the user's own consent.
+  "manage_routine",
   "commit",
   "push",
   "release",
@@ -74,6 +78,7 @@ export const DEFAULT_ASSISTANT_POLICY: Readonly<AssistantPolicy> =
     start_edit_session: "auto_report",
     manage_conductor: "ask",
     stop_conductor: "auto_report",
+    manage_routine: "always_ask",
     proposal_multi_worker: "ask",
     paid_step: "ask",
     commit: "always_ask",
@@ -107,6 +112,10 @@ export const ASSISTANT_ACTION_COPY: Record<
   stop_conductor: {
     label: "Stop a conductor",
     description: "Stop a conductor's turns, sessions and run, or one session.",
+  },
+  manage_routine: {
+    label: "Manage a routine",
+    description: "Save or edit a scheduled routine, or turn one on or off.",
   },
   proposal_multi_worker: {
     label: "Run several workers",
@@ -249,6 +258,11 @@ export const ASSISTANT_ACTION_RULES: Record<
     `${CONTROL}conductors_update`,
   ],
   stop_conductor: [`${CONTROL}conductors_stop`],
+  manage_routine: [
+    `${CONTROL}routines_create`,
+    `${CONTROL}routines_update`,
+    `${CONTROL}routines_set_enabled`,
+  ],
   proposal_multi_worker: [],
   paid_step: [`${CONTROL}chain_continue`],
   commit: [
@@ -593,6 +607,48 @@ export interface ActivitySince {
   /** More than `entries` holds happened since. */
   more: boolean;
 }
+
+// ─── Routine tools (FE-234/D8a) ─────────────────────────────────────────────
+
+/**
+ * What the Assistant's `routines_create` and `routines_update` send. The
+ * schedule is a loose object: main checks it with the routine's own parser.
+ */
+export interface RoutineToolFields {
+  name?: string;
+  prompt?: string;
+  schedule?: Record<string, unknown>;
+  timezone?: string;
+  allowWrites?: boolean;
+  /** Refused on create: a new routine is always Off. */
+  enabled?: boolean;
+}
+
+/** One routine as the Assistant reads it back. */
+export interface RoutineToolView {
+  id: string;
+  name: string;
+  schedule: string;
+  timezone: string;
+  enabled: boolean;
+  allowWrites: boolean;
+  /** The next slot, ISO; null when Off. */
+  nextRunAt: string | null;
+}
+
+/** The Output rule (FE-234) a routine's brief ends with. */
+export const ROUTINE_OUTPUT_RULE =
+  "Report in at most 5 lines, the most important first. Each line is a fact or an action with a link to the card, PR or session. No headings, no log dump, no middots as separators.";
+
+/**
+ * The Silence rule (FE-234/D9a) a routine's brief carries: it speaks only for
+ * one of these ({@link ROUTINE_SPEAKS_FOR}), else it answers exactly
+ * `NOTHING_TO_REPORT`.
+ */
+export const ROUTINE_SPEAKS_FOR =
+  "something waits on the user (a question, an approval, a card in Review, a failed release or check), something changed state since the last run that the chat did not show already (a card moved lane, a PR merged or failed, a session ended with an error), or a threshold was crossed (weekly quota past 80%, a card stale past 2 hours)";
+
+export const ROUTINE_SILENCE_RULE = `Speak only when ${ROUTINE_SPEAKS_FOR}. Otherwise answer exactly NOTHING_TO_REPORT. Never say that nothing happened, repeat your previous report or restate what a card already says.`;
 
 // ─── Daily rhythm ───────────────────────────────────────────────────────────
 

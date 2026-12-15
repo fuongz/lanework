@@ -29,6 +29,10 @@ import {
   isLockedAction,
 } from "#/../shared/assistant";
 import type { PermissionRule } from "#/../shared/permissions";
+import {
+  LinkedText,
+  type LinkRenderer,
+} from "#/components/shared/common/markdown-body";
 import { Button } from "#/components/ui/button";
 import {
   Popover,
@@ -685,7 +689,11 @@ function AwayList({
           verb: "",
           icon: Clock01Icon,
         };
-        const openable = Boolean(entry.ref?.conversation || entry.ref?.card);
+        // A routine's brief (FE-234) reads as a short message: its lines and
+        // links kept. Links inside it, so the row itself is no button.
+        const brief = entry.kind === "brief" && entry.summary.includes("\n");
+        const openable =
+          !brief && Boolean(entry.ref?.conversation || entry.ref?.card);
         const body = (
           <>
             <HugeiconsIcon
@@ -696,9 +704,15 @@ function AwayList({
             />
             <span className="min-w-0 flex-1 text-[13px] leading-5">
               {look.verb && <span className="font-medium">{look.verb} </span>}
-              <span className="text-muted-foreground">
-                {readable(entry.summary)}
-              </span>
+              {brief ? (
+                <span className="text-muted-foreground mt-0.5 block break-words whitespace-pre-line">
+                  <LinkedText source={entry.summary} link={briefLink} />
+                </span>
+              ) : (
+                <span className="text-muted-foreground">
+                  {readable(entry.summary)}
+                </span>
+              )}
             </span>
             <span className="text-muted-foreground mt-0.5 shrink-0 text-xs tabular-nums">
               {age}
@@ -722,7 +736,7 @@ function AwayList({
               >
                 {body}
               </button>
-            ) : entry.ref?.url ? (
+            ) : entry.ref?.url && !brief ? (
               <a
                 href={entry.ref.url}
                 target="_blank"
@@ -743,6 +757,24 @@ function AwayList({
     </ul>
   );
 }
+
+/** A link in a brief: opens outside, like the chat's. */
+const briefLink: LinkRenderer = (span) =>
+  span.wiki ? (
+    span.raw
+  ) : (
+    <a
+      href={span.href}
+      rel="noreferrer noopener"
+      onClick={(event) => {
+        event.preventDefault();
+        void window.desktop?.conversation.openLink(span.href);
+      }}
+      className="text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground"
+    >
+      {span.text}
+    </a>
+  );
 
 /**
  * An entry's summary without the verb its row already shows: older entries

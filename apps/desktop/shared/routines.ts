@@ -85,6 +85,12 @@ export interface RoutineInput {
   timeoutMinutes: number;
   enabled: boolean;
   /**
+   * Whether an unattended run may use write tools (FE-234/D7a). Absent or
+   * false: read-only (board, git and PRs read). Commit, push, release and
+   * moving a card to done always ask, even when true.
+   */
+  allowWrites?: boolean;
+  /**
    * The conductor (a team lead, by id) it is the routine of (FE-211): a run
    * is a hidden turn in that conductor's own chat, which says what it runs
    * on, rather than a fresh conversation. Absent or null for a project's
@@ -111,7 +117,7 @@ export type RoutineTrigger = (typeof ROUTINE_TRIGGERS)[number];
  * - `queued`: due, waiting for a free slot (at most two run at once).
  * - `nothing_to_report`: the agent's last answer was exactly
  *   {@link NOTHING_TO_REPORT}; its conversation is archived, no notification.
- * - `skipped`: a missed slot older than the one caught up, or past grace.
+ * - `skipped`: not started; `skipReason` says why (FE-234).
  */
 export const ROUTINE_RUN_STATUSES = [
   "queued",
@@ -139,6 +145,14 @@ export interface RoutineRun {
   /** The worktree's path, for a `worktree` run. */
   worktree: string | null;
   error: string | null;
+  /** Why a `skipped` run did not start (FE-234); null otherwise. */
+  skipReason: RoutineSkipReason | null;
+  /**
+   * While a running run waits on an approval nobody answered: when it
+   * expires, ISO; else null. At that moment the run fails with an error
+   * starting {@link ROUTINE_ERROR_CODES} `approvalExpired`.
+   */
+  approvalExpiresAt: string | null;
   /**
    * What a self-paced run said of its pace (FE-172): `schedule_next`'s or
    * `schedule_stop`'s reason, or null.
@@ -205,6 +219,111 @@ export const ROUTINE_RUNS_KEPT = 100;
 
 /** Runs going at once across the app (FE-99/D13). */
 export const ROUTINE_MAX_CONCURRENT = 2;
+
+/**
+ * Hard caps (FE-234/D4a). Main enforces them: `perProject` and
+ * `minIntervalMinutes` when a routine is saved (create or update throws a
+ * short message), `runsPerHour` when a run is planned (the slot is skipped
+ * with `hourly_cap`, never retried).
+ */
+export const ROUTINE_CAPS = {
+  perProject: 10,
+  /** Runs started in any rolling 60 minutes, across the app. */
+  runsPerHour: 6,
+  /** The shortest gap a cron, preset or loop may have between runs. */
+  minIntervalMinutes: 30,
+  concurrent: ROUTINE_MAX_CONCURRENT,
+} as const;
+
+/**
+ * When a scheduled run may start (FE-234/D2a): Monday to Friday, from
+ * `startHour`:00 up to `endHour`:00, read in the routine's own zone. A slot
+ * outside is skipped with `outside_hours`, not queued. A manual run (Test)
+ * is not held to it.
+ */
+export const ROUTINE_RUN_WINDOW = {
+  startHour: 8,
+  endHour: 19,
+  /** 0 Sunday … 6 Saturday. */
+  weekdays: [1, 2, 3, 4, 5],
+} as const;
+
+/** An unattended approval nobody answers fails the run after this. */
+export const ROUTINE_APPROVAL_EXPIRY_MINUTES = 30;
+
+/**
+ * The prefixes main puts before a refusal's or a failure's short reason, so
+ * the renderer can tell them apart; the text after `: ` is shown as is.
+ *
+ * - `routineCap`: create refused, the project has {@link ROUTINE_CAPS}
+ *   `perProject` routines already.
+ * - `intervalMin`: create or update refused, the schedule runs more often
+ *   than `minIntervalMinutes`.
+ * - `hourlyCap`, `paused`: runNow refused (the hourly cap, or Pause all or
+ *   the quota pause is on).
+ * - `approvalExpired`: a run's `error` when an approval expired.
+ */
+export const ROUTINE_ERROR_CODES = {
+  routineCap: "routine_cap",
+  intervalMin: "interval_min",
+  hourlyCap: "hourly_cap",
+  paused: "paused",
+  approvalExpired: "approval_expired",
+} as const;
+export type RoutineErrorCode =
+  (typeof ROUTINE_ERROR_CODES)[keyof typeof ROUTINE_ERROR_CODES];
+
+/** `code: reason`, the message main throws or records. */
+export function routineError(code: RoutineErrorCode, reason: string): string {
+  return `${code}: ${reason}`;
+}
+
+/** The code a message starts with, or null. */
+export function routineErrorCode(message: string): RoutineErrorCode | null {
+  const code = message.split(":", 1)[0] ?? "";
+  return (Object.values(ROUTINE_ERROR_CODES) as string[]).includes(code)
+    ? (code as RoutineErrorCode)
+    : null;
+}
+
+/**
+ * Why a run was skipped (FE-234).
+ *
+ * - `missed`: a missed slot older than the one caught up, or past grace.
+ * - `hourly_cap`: {@link ROUTINE_CAPS} `runsPerHour` already reached.
+ * - `outside_hours`: outside {@link ROUTINE_RUN_WINDOW}.
+ * - `quota_paused`: routines are paused near the weekly limit.
+ * - `paused_all`: the person switched Pause all on.
+ */
+export const ROUTINE_SKIP_REASONS = [
+  "missed",
+  "hourly_cap",
+  "outside_hours",
+  "quota_paused",
+  "paused_all",
+] as const;
+export type RoutineSkipReason = (typeof ROUTINE_SKIP_REASONS)[number];
+
+/**
+ * Whether routines may run now, app-wide (FE-234/D5a).
+ *
+ * Pause all never touches a routine's own `enabled`, so Resume brings each
+ * back as it was. The quota pause starts when Claude's weekly window reaches
+ * `NEAR_LIMIT_PERCENT` (90) and lifts by itself at `resumesAt`.
+ */
+export interface RoutinesPauseState {
+  /** The person's Pause all switch. */
+  pausedAll: boolean;
+  /** Null when not paused for quota. */
+  quota: {
+    /** Claude's weekly usedPercent when the pause began. */
+    usedPercent: number;
+    /** The weekly window's reset, ISO, or null when unknown. */
+    resumesAt: string | null;
+  } | null;
+  /** Runs started in the last 60 minutes, out of `ROUTINE_CAPS.runsPerHour`. */
+  runsLastHour: number;
+}
 
 export const ROUTINE_DEFAULTS = {
   graceMinutes: 60,
@@ -324,6 +443,7 @@ export function checkRoutineInput(value: unknown): RoutineInput | null {
     !isInt(v.graceMinutes, 0, 7 * 24 * 60) ||
     !isInt(v.timeoutMinutes, 1, 24 * 60) ||
     typeof v.enabled !== "boolean" ||
+    (v.allowWrites !== undefined && typeof v.allowWrites !== "boolean") ||
     (v.conductor !== undefined &&
       v.conductor !== null &&
       (typeof v.conductor !== "string" || !LEAD_REF_PATTERN.test(v.conductor)))
@@ -340,6 +460,9 @@ export function checkRoutineInput(value: unknown): RoutineInput | null {
     graceMinutes: v.graceMinutes,
     timeoutMinutes: v.timeoutMinutes,
     enabled: v.enabled,
+    ...(typeof v.allowWrites === "boolean"
+      ? { allowWrites: v.allowWrites }
+      : {}),
     ...(typeof v.conductor === "string" || v.conductor === null
       ? { conductor: v.conductor }
       : {}),
@@ -361,8 +484,12 @@ export const routinesChannels = {
   setEnabled: "routines:set-enabled",
   runNow: "routines:run-now",
   runs: "routines:runs",
+  pauseState: "routines:pause-state",
+  setPausedAll: "routines:set-paused-all",
   /** Main → renderer: a routine or its runs changed. */
   changed: "routines:changed",
+  /** Main → renderer: the {@link RoutinesPauseState} changed. */
+  pauseChanged: "routines:pause-changed",
 } as const;
 
 export interface DesktopRoutinesApi {
@@ -383,5 +510,9 @@ export interface DesktopRoutinesApi {
   runNow: (id: string) => Promise<RoutineRun>;
   /** Its runs, newest first. */
   runs: (routineId: string, limit?: number) => Promise<RoutineRun[]>;
+  pauseState: () => Promise<RoutinesPauseState>;
+  /** Pause all on or off; each routine keeps its own `enabled`. */
+  setPausedAll: (paused: boolean) => Promise<RoutinesPauseState>;
   onChanged: (listener: (change: RoutinesChange) => void) => () => void;
+  onPauseChanged: (listener: (state: RoutinesPauseState) => void) => () => void;
 }

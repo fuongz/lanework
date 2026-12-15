@@ -40,6 +40,7 @@ import {
 } from "#/components/shared/conversation/composer.menus";
 import {
   describeSchedule,
+  errorText,
   isoToZoned,
   machineTimeZone,
   PRESET_LABELS,
@@ -70,6 +71,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#/components/ui/select";
+import { Switch } from "#/components/ui/switch";
 import { Textarea } from "#/components/ui/textarea";
 import { cn } from "#/lib/utils";
 import { useProjectAutonomy } from "#/stores/autonomy";
@@ -140,6 +142,8 @@ interface Draft {
   grace: string;
   timeout: string;
   enabled: boolean;
+  /** FE-234: off is read-only. */
+  allowWrites: boolean;
 }
 
 function pad(value: number): string {
@@ -171,7 +175,9 @@ function blankDraft(): Draft {
     timezone: machineTimeZone(),
     grace: String(ROUTINE_DEFAULTS.graceMinutes),
     timeout: String(ROUTINE_DEFAULTS.timeoutMinutes),
-    enabled: true,
+    // FE-234: a new routine is Off until the person turns it on.
+    enabled: false,
+    allowWrites: false,
   };
 }
 
@@ -189,6 +195,7 @@ function draftFrom(routine: Routine): Draft {
     grace: String(routine.graceMinutes),
     timeout: String(routine.timeoutMinutes),
     enabled: routine.enabled,
+    allowWrites: routine.allowWrites === true,
   };
   const schedule = routine.schedule;
   if (schedule.kind === "cron") draft.cron = schedule.expr;
@@ -359,6 +366,7 @@ function readDraft(draft: Draft): { input: RoutineInput } | Problem {
     graceMinutes: grace,
     timeoutMinutes: timeout,
     enabled: draft.enabled,
+    allowWrites: draft.allowWrites,
   } satisfies RoutineInput);
   return input
     ? { input }
@@ -729,7 +737,7 @@ export function RoutineForm({
     } catch (failure) {
       setError(
         failure instanceof Error
-          ? failure.message
+          ? errorText(failure.message)
           : "Could not save the routine.",
       );
     } finally {
@@ -841,6 +849,20 @@ export function RoutineForm({
                           value={draft.grace}
                           invalid={invalid("grace")}
                           onChange={(grace) => update({ grace })}
+                        />
+                      ),
+                    },
+                    {
+                      label: "Allow writes",
+                      description:
+                        "Off keeps runs read-only. Commit, push, release and moving a card to done always ask.",
+                      control: (
+                        <Switch
+                          aria-label="Allow writes"
+                          checked={draft.allowWrites}
+                          onCheckedChange={(allowWrites) =>
+                            update({ allowWrites })
+                          }
                         />
                       ),
                     },

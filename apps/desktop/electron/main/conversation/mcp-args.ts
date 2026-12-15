@@ -119,6 +119,10 @@ export const ASSISTANT_ALLOWED_TOOLS = [
   "conductors_stop",
   "conductors_reset",
   "conductors_update",
+  // FE-234: only the read. routines_create, routines_update and
+  // routines_set_enabled are the locked `manage_routine` row (always asks):
+  // the user's approval there is their consent to save or switch on a routine.
+  "routines_list",
 ] as const;
 
 /**

@@ -193,6 +193,23 @@ const MIGRATIONS: readonly string[] = [
    WHERE conductor IS NULL
      AND (id GLOB 'assistant-brief:?*' OR id GLOB 'assistant-wrap:?*');
   `,
+  // 12: routine guardrails (FE-234). Additive: a routine is read-only until
+  // allow_writes; a skipped run says why (the old ones were all missed
+  // slots, or a run still going, so they read `missed`); an approval that
+  // waits has an expiry; Pause all is one app-wide flag in routine_meta.
+  // Every routine keeps its own `enabled`.
+  `
+  ALTER TABLE routine ADD COLUMN allow_writes INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE routine_run ADD COLUMN skip_reason TEXT;
+  ALTER TABLE routine_run ADD COLUMN approval_expires_at TEXT;
+  UPDATE routine_run SET skip_reason = 'missed' WHERE status = 'skipped';
+  CREATE TABLE routine_meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+  );
+  CREATE INDEX routine_run_started ON routine_run(started_at)
+    WHERE started_at IS NOT NULL;
+  `,
 ];
 
 /** The version a fully migrated database reports. */

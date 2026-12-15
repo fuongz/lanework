@@ -28,6 +28,8 @@ const KEEP_MS = 90 * 24 * 60 * 60_000;
 const KEEP_ROWS = 2000;
 /** The longest summary kept; a longer one is cut. */
 const SUMMARY_MAX = 500;
+/** The longest report a `brief` entry keeps: 5 lines, line breaks kept. */
+const REPORT_MAX = 1200;
 /** The longest handoff a day marker keeps. */
 const HANDOFF_MAX = 4000;
 
@@ -74,6 +76,16 @@ function changed(project: string, what: AssistantEvent["what"]): void {
 function cut(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** `text` with its line breaks, each line's spaces folded, cut to `max`. */
+function cutLines(text: string, max: number): string {
+  const lines = text
+    .split("\n")
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+  return lines.length > max ? `${lines.slice(0, max - 1)}…` : lines;
 }
 
 /** A ref as stored: only its known string fields; null for none. */
@@ -126,7 +138,9 @@ export function recordActivity(
         project,
         at,
         kind,
-        cut(summary, SUMMARY_MAX),
+        kind === "brief" && summary.includes("\n")
+          ? cutLines(summary, REPORT_MAX)
+          : cut(summary, SUMMARY_MAX),
         Object.keys(kept).length ? JSON.stringify(kept) : null,
       );
   } catch (error) {

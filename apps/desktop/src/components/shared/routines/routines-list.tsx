@@ -4,7 +4,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { modelName } from "#/../shared/conversation";
 import type { TeamLead } from "#/../shared/orchestration";
-import type { Routine } from "#/../shared/routines";
+import { ROUTINE_CAPS, type Routine } from "#/../shared/routines";
 import { ErrorState } from "#/components/shared/common/error-state";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
@@ -15,10 +15,20 @@ import {
 import { Button } from "#/components/ui/button";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Switch } from "#/components/ui/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useRoutines } from "#/stores/routines";
-import { describeSchedule, duration, fullTime } from "./routine-format";
+import {
+  CAPS_TEXT,
+  describeSchedule,
+  duration,
+  fullTime,
+} from "./routine-format";
 import {
   RoutineOwner,
   routineOwner,
@@ -27,6 +37,7 @@ import {
 } from "./routine-owner";
 import { RoutineStateMark } from "./routine-status";
 import { lastRun, routineState, shortUntil } from "./routine-status.utils";
+import { capCount, PauseAllButton, RoutinesCaps } from "./routines-caps";
 
 /** Re-draws every half minute, so "in 3 minutes" counts down. */
 export function useNow(every = 30_000): number {
@@ -161,6 +172,8 @@ export function RoutinesList() {
   const openEditor = useRoutines((state) => state.openEditor);
   const now = useNow();
   const leads = useRoutineLeads(slug);
+  const count = capCount(routines);
+  const full = count >= ROUTINE_CAPS.perProject;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -187,20 +200,37 @@ export function RoutinesList() {
               aria-hidden="true"
             />
           </button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => openEditor({ kind: "new" })}
-          >
-            <HugeiconsIcon
-              icon={PlusSignIcon}
-              strokeWidth={2}
-              data-icon="inline-start"
-            />
-            New
-          </Button>
+          <PauseAllButton />
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                // A disabled button takes no hover, so the span carries it.
+                <span />
+              }
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={full}
+                onClick={() => openEditor({ kind: "new" })}
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                />
+                New
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">
+              {full
+                ? `This project has ${ROUTINE_CAPS.perProject} routines, the most it can have. Delete one to add another.`
+                : `${count} of ${ROUTINE_CAPS.perProject} routines. ${CAPS_TEXT}`}
+            </TooltipContent>
+          </Tooltip>
         </span>
       </WindowTitlebar>
+      <RoutinesCaps />
       <ScrollArea className="flex-1">
         {!routines &&
           (error ? (

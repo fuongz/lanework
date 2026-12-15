@@ -1,11 +1,17 @@
 // Words and conversions for routines: a schedule as a sentence, a time
 // to come, a run's length, and a wall-clock time in another zone.
 
-import type {
-  RoutinePreset,
-  RoutineRunStatus,
-  RoutineSchedule,
-  RoutineTrigger,
+import {
+  ROUTINE_APPROVAL_EXPIRY_MINUTES,
+  ROUTINE_CAPS,
+  ROUTINE_RUN_WINDOW,
+  type RoutinePreset,
+  type RoutineRun,
+  type RoutineRunStatus,
+  type RoutineSchedule,
+  type RoutineSkipReason,
+  type RoutineTrigger,
+  routineErrorCode,
 } from "#/../shared/routines";
 
 export const PRESET_LABELS: Record<RoutinePreset, string> = {
@@ -238,4 +244,62 @@ export function isoToZoned(iso: string, zone: string): string {
   if (Number.isNaN(at)) return "";
   const p = zonedParts(at, zone);
   return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+const pad2 = (hour: number) => String(hour).padStart(2, "0");
+
+/** "08:00–19:00 Mon–Fri", from the window the scheduler holds runs to. */
+export const RUN_WINDOW_TEXT = `${pad2(ROUTINE_RUN_WINDOW.startHour)}:00–${pad2(ROUTINE_RUN_WINDOW.endHour)}:00 Mon–Fri`;
+
+/** The caps, as one quiet sentence for the page. */
+export const CAPS_TEXT = `Up to ${ROUTINE_CAPS.runsPerHour} runs an hour, every ${ROUTINE_CAPS.minIntervalMinutes} min at most, running ${RUN_WINDOW_TEXT}.`;
+
+export const SKIP_REASON_LABELS: Record<RoutineSkipReason, string> = {
+  missed: "Missed, too late to catch up",
+  hourly_cap: `Over the hourly cap of ${ROUTINE_CAPS.runsPerHour} runs`,
+  outside_hours: `Outside ${RUN_WINDOW_TEXT}`,
+  quota_paused: "Paused near the weekly quota",
+  paused_all: "Paused by Pause all",
+};
+
+/** `error` without main's machine prefix (`paused: `), for the screen. */
+export function errorText(message: string): string {
+  return routineErrorCode(message)
+    ? message.slice(message.indexOf(":") + 1).trim()
+    : message;
+}
+
+/** A clock time, "14:05", for an expiry. */
+function hhmm(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * The one line a run adds to its status: why it was skipped, what failed,
+ * or what it waits for. Null when the status says it all.
+ */
+export function runDetail(
+  run: Pick<
+    RoutineRun,
+    "status" | "skipReason" | "error" | "approvalExpiresAt"
+  >,
+): { text: string; tone: "error" | "muted" } | null {
+  if (run.status === "skipped" && run.skipReason)
+    return { text: SKIP_REASON_LABELS[run.skipReason], tone: "muted" };
+  if (run.error)
+    return routineErrorCode(run.error) === "approval_expired"
+      ? {
+          text: `Approval expired after ${ROUTINE_APPROVAL_EXPIRY_MINUTES} min`,
+          tone: "error",
+        }
+      : { text: errorText(run.error), tone: "error" };
+  if (run.status === "running" && run.approvalExpiresAt)
+    return {
+      text: `Waiting for approval, expires ${hhmm(run.approvalExpiresAt)}`,
+      tone: "muted",
+    };
+  return null;
 }

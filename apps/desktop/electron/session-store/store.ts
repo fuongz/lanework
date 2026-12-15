@@ -318,6 +318,7 @@ interface RoutineRow {
   created_at: string;
   updated_at: string;
   conductor: string | null;
+  allow_writes: number;
 }
 
 interface RoutineRunRow {
@@ -337,6 +338,8 @@ interface RoutineRunRow {
   output_tokens: number | null;
   cached_tokens: number | null;
   cost_usd: number | null;
+  skip_reason: RoutineRun["skipReason"];
+  approval_expires_at: string | null;
   created_at: string;
 }
 
@@ -358,6 +361,7 @@ function toRoutine(row: RoutineRow): Routine {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     ...(row.conductor ? { conductor: row.conductor } : {}),
+    ...(row.allow_writes ? { allowWrites: true } : {}),
   };
 }
 
@@ -374,6 +378,8 @@ function toRoutineRun(row: RoutineRunRow): RoutineRun {
     conversation: row.conversation,
     worktree: row.worktree,
     error: row.error,
+    skipReason: row.skip_reason ?? null,
+    approvalExpiresAt: row.approval_expires_at ?? null,
     note: row.note ?? null,
     tokens:
       row.input_tokens === null && row.output_tokens === null
@@ -400,6 +406,8 @@ export type RoutineRunPatch = Partial<
     | "note"
     | "tokens"
     | "costUSD"
+    | "skipReason"
+    | "approvalExpiresAt"
   >
 >;
 
@@ -413,6 +421,8 @@ const RUN_PATCH_COLUMNS: Record<keyof RoutineRunPatch, string> = {
   note: "note",
   tokens: "",
   costUSD: "cost_usd",
+  skipReason: "skip_reason",
+  approvalExpiresAt: "approval_expires_at",
 };
 
 /** A patch's `column = ?` pairs, `tokens` as its three columns. */
@@ -984,8 +994,9 @@ export class SessionStore extends SqlStore {
       this.run(
         `INSERT INTO routine (id, project, name, prompt, agent, settings,
            workspace, schedule, timezone, grace_minutes, timeout_minutes,
-           enabled, next_run_at, created_at, updated_at, conductor)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           enabled, next_run_at, created_at, updated_at, conductor,
+           allow_writes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            project = excluded.project, name = excluded.name,
            prompt = excluded.prompt, agent = excluded.agent,
@@ -994,7 +1005,8 @@ export class SessionStore extends SqlStore {
            grace_minutes = excluded.grace_minutes,
            timeout_minutes = excluded.timeout_minutes,
            enabled = excluded.enabled, next_run_at = excluded.next_run_at,
-           updated_at = excluded.updated_at, conductor = excluded.conductor`,
+           updated_at = excluded.updated_at, conductor = excluded.conductor,
+           allow_writes = excluded.allow_writes`,
         routine.id,
         routine.project,
         routine.name,
@@ -1011,8 +1023,36 @@ export class SessionStore extends SqlStore {
         routine.createdAt,
         routine.updatedAt,
         routine.conductor ?? null,
+        routine.allowWrites ? 1 : 0,
       );
     });
+  }
+
+  /** Whether Pause all is on (FE-234). */
+  routinesPausedAll(): boolean {
+    return (
+      this.get<{ value: string }>(
+        "SELECT value FROM routine_meta WHERE key = 'paused_all'",
+      )?.value === "1"
+    );
+  }
+
+  setRoutinesPausedAll(paused: boolean): void {
+    this.run(
+      `INSERT INTO routine_meta (key, value) VALUES ('paused_all', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      paused ? "1" : "0",
+    );
+  }
+
+  /** Runs started at or after `sinceIso`, across every routine. */
+  countRoutineRunsStartedSince(sinceIso: string): number {
+    return Number(
+      this.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM routine_run WHERE started_at >= ?",
+        sinceIso,
+      )?.n ?? 0,
+    );
   }
 
   /** Set only the next slot, leaving `updated_at` alone. */
@@ -1065,8 +1105,8 @@ export class SessionStore extends SqlStore {
         `INSERT INTO routine_run (id, routine_id, trigger, scheduled_for,
            started_at, ended_at, status, agent, conversation, worktree, error,
            note, input_tokens, output_tokens, cached_tokens, cost_usd,
-           created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           skip_reason, approval_expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         run.id,
         run.routineId,
         run.trigger,
@@ -1083,6 +1123,8 @@ export class SessionStore extends SqlStore {
         run.tokens?.output ?? null,
         run.tokens?.cached ?? null,
         run.costUSD,
+        run.skipReason,
+        run.approvalExpiresAt,
         createdAt,
       );
       this.run(

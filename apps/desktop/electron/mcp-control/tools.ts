@@ -16,6 +16,8 @@
 //   conductor's conversation itself (BE-17).
 // - conductors_stop, conductors_reset and conductors_update (BE-21) are the
 //   contract's, served to the project's Assistant (`assistant` role) as is.
+// - routines_list, routines_create, routines_update and routines_set_enabled
+//   (FE-234) are the desktop's own, served to the project's Assistant only.
 // - memory_append and memory_write take an optional `about: "you"`: the
 //   project's Assistant keeps its profile of the user with them (FE-218).
 //
@@ -195,6 +197,101 @@ const OVERLAY: Record<
   },
 };
 
+// FE-234/D8a: the Assistant's routine tools. Literals, as the rest: they sit
+// in its cached prompt prefix. The action is the desktop's own, so it is cast
+// to the contract's union.
+const ROUTINE_ID: ToolParam = {
+  type: "string",
+  maxLength: 128,
+  description: "A routine's id from routines_list",
+};
+
+const ROUTINE_SCHEDULE: ToolParam = {
+  type: "object",
+  description:
+    'When it runs, read in timezone. kind "preset": preset hourly (minute), daily or weekdays (hour, minute), weekly (weekday 0 Sunday to 6, hour, minute); kind "cron": expr, five fields; kind "once": at, ISO date-time with offset. Runs are held to 08:00-19:00 Mon-Fri and at least 30 minutes apart',
+  properties: {
+    kind: { type: "string", enum: ["preset", "cron", "once"] },
+    preset: {
+      type: "string",
+      enum: ["hourly", "daily", "weekdays", "weekly"],
+    },
+    hour: { type: "integer", minimum: 0, maximum: 23 },
+    minute: { type: "integer", minimum: 0, maximum: 59 },
+    weekday: { type: "integer", minimum: 0, maximum: 6 },
+    expr: { type: "string", maxLength: 200 },
+    at: { type: "string", maxLength: 64 },
+  },
+  required: ["kind"],
+};
+
+const ROUTINE_FIELDS: Record<string, ToolParam> = {
+  name: { type: "string", maxLength: 200, description: "One line" },
+  prompt: {
+    type: "string",
+    maxLength: 20000,
+    description:
+      "What the routine checks and what a good report holds, in the user's words. Lanework adds the 5-line output rule and the silence rule",
+  },
+  schedule: ROUTINE_SCHEDULE,
+  timezone: {
+    type: "string",
+    maxLength: 64,
+    description:
+      "IANA zone, e.g. Asia/Ho_Chi_Minh; left out, the profile's or the machine's",
+  },
+  allowWrites: {
+    type: "boolean",
+    description:
+      "Only when the user named write kinds it may use; left out, read-only. Commit, push, release and moving a card to done always ask",
+  },
+};
+
+const ROUTINE_TOOLS: ControlToolContract[] = [
+  {
+    name: "routines_list" as ControlToolContract["name"],
+    action: "routines.list" as ControlToolContract["action"],
+    role: "assistant",
+    description:
+      "This project's routines: id, name, schedule, zone, on or off, allowWrites and next run.",
+    readOnly: true,
+    properties: {},
+  },
+  {
+    name: "routines_create" as ControlToolContract["name"],
+    action: "routines.create" as ControlToolContract["action"],
+    role: "assistant",
+    description:
+      "Save a scheduled routine, always Off; the user approves the call. First ask, in one message, only what is still missing of: schedule and zone, the source (board, PRs, a session), the result a good report holds, the approval boundary (read-only unless writes are named), what to do when a source is missing. Show a one-line summary, then call. It first runs at its first slot, never at once. Turn it on only with routines_set_enabled, and only when the user asked for that.",
+    readOnly: false,
+    properties: ROUTINE_FIELDS,
+    required: ["name", "prompt", "schedule"],
+  },
+  {
+    name: "routines_update" as ControlToolContract["name"],
+    action: "routines.update" as ControlToolContract["action"],
+    role: "assistant",
+    description:
+      "Edit a routine of this project; send only what changes. The user approves the call. It never turns a routine on or off.",
+    readOnly: false,
+    properties: { id: ROUTINE_ID, ...ROUTINE_FIELDS },
+    required: ["id"],
+  },
+  {
+    name: "routines_set_enabled" as ControlToolContract["name"],
+    action: "routines.set_enabled" as ControlToolContract["action"],
+    role: "assistant",
+    description:
+      "Turn a routine on or off, only when the user asked for that in this chat; the user approves the call. When it turns on, tell them in one line that it is on and when it first runs (nextRunAt).",
+    readOnly: false,
+    properties: {
+      id: ROUTINE_ID,
+      enabled: { type: "boolean" },
+    },
+    required: ["id", "enabled"],
+  },
+];
+
 function withOverlay(tool: ControlToolContract): ControlToolContract {
   const change = OVERLAY[tool.name];
   if (!change) return tool;
@@ -232,7 +329,10 @@ function served(tool: ControlToolContract): ControlToolContract {
 export function desktopControlToolsFor(
   roles: Parameters<typeof controlToolsFor>[0],
 ): ControlToolContract[] {
-  return controlToolsFor(roles).map(served);
+  return [
+    ...controlToolsFor(roles).map(served),
+    ...(roles.assistant === true ? ROUTINE_TOOLS : []),
+  ];
 }
 
 /** One tool by its MCP name, as this app serves it; undefined when none. */

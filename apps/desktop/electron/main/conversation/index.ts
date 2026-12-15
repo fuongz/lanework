@@ -145,6 +145,7 @@ import {
 } from "../antigravity/paths";
 import { settingSlot } from "../app-db/settings";
 import { AssistantProfileStore } from "../assistant/profile";
+import { routineToolCall } from "../assistant/routine-tools";
 import { assistantPolicyOf } from "../autonomy/service";
 import { activeClaude } from "../connectors/active-claude";
 import { connectorInventory } from "../connectors/inventory";
@@ -546,6 +547,20 @@ export interface AssistantConversationBridge {
     conversation: string,
     text: string,
   ): Promise<EngineState>;
+  /**
+   * Start a short headless conversation of its own, as a routine's run does
+   * (FE-234/D3c): `conversation` is a new id, `text` its only turn, `settings`
+   * what it runs on. Heard through the engine events like any other.
+   */
+  startRun(
+    project: string,
+    conversation: string,
+    folder: string,
+    text: string,
+    settings: ComposerSettings,
+  ): Promise<EngineState>;
+  /** End the process of a conversation `startRun` started. */
+  closeRun(project: string, conversation: string): Promise<void>;
 }
 
 let assistantReach: AssistantConversationBridge | null = null;
@@ -727,11 +742,18 @@ const MANAGE_ACTIONS: ReadonlySet<SessionAction> = new Set([
   "conductors.stop",
   "conductors.reset",
   "conductors.update",
+  // FE-234: its routines, answered in `assistant/routine-tools.ts`.
+  "routines.list",
+  "routines.create",
+  "routines.update",
+  "routines.set_enabled",
 ]);
-type ManageCall = Extract<
+type RoutineCall = Extract<SessionCall, { action: `routines.${string}` }>;
+type ConductorManageCall = Extract<
   SessionCall,
   { action: "conductors.stop" | "conductors.reset" | "conductors.update" }
 >;
+type ManageCall = ConductorManageCall | RoutineCall;
 let manage:
   | ((
       project: string,
@@ -2511,6 +2533,22 @@ export function registerConversation(
         agent,
       );
     },
+    startRun: (project, conversation, folder, text, settings) =>
+      engines.start(
+        project,
+        conversation,
+        folder,
+        {
+          id: randomUUID(),
+          text,
+          attachments: [],
+          content: [{ type: "text", text }],
+          settings,
+        },
+        undefined,
+      ),
+    closeRun: (project, conversation) =>
+      engines.close(project, conversation).catch(() => {}),
   };
 
   // ─── A conductor's session chains, as the page sees them (FE-180) ─────────
@@ -3688,6 +3726,19 @@ export function registerConversation(
   };
   manage = async (project, native, call) => {
     const assistant = await assistantOfCaller(project, native);
+    if (call.action.startsWith("routines."))
+      try {
+        return await routineToolCall(project, call as RoutineCall);
+      } catch (error) {
+        refuse(error instanceof Error ? error.message : String(error));
+      }
+    return manageConductor(project, assistant, call as ConductorManageCall);
+  };
+  const manageConductor = async (
+    project: string,
+    assistant: TeamLead,
+    call: ConductorManageCall,
+  ) => {
     const to =
       call.action === "conductors.update" ? call.input.id : call.input.to;
     const target = await manageTargetOf(project, assistant, to);

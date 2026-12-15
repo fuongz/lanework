@@ -130,6 +130,7 @@ import {
 import {
   type DesktopRoutinesApi,
   type RoutinesChange,
+  type RoutinesPauseState,
   routinesChannels,
 } from "../../shared/routines";
 import { type DesktopStorageApi, storageChannels } from "../../shared/storage";
@@ -369,8 +370,13 @@ const routines: DesktopRoutinesApi = {
     limit === undefined
       ? ipcRenderer.invoke(routinesChannels.runs, routineId)
       : ipcRenderer.invoke(routinesChannels.runs, routineId, limit),
+  pauseState: () => ipcRenderer.invoke(routinesChannels.pauseState),
+  setPausedAll: (paused) =>
+    ipcRenderer.invoke(routinesChannels.setPausedAll, paused),
   onChanged: (listener) =>
     subscribe<RoutinesChange>(routinesChannels.changed, listener),
+  onPauseChanged: (listener) =>
+    subscribe<RoutinesPauseState>(routinesChannels.pauseChanged, listener),
 };
 
 const storage: DesktopStorageApi = {

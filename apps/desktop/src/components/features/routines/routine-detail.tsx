@@ -47,7 +47,9 @@ import {
 import {
   describeSchedule,
   duration,
+  errorText,
   fullTime,
+  runDetail,
   STATUS_LABELS,
   TRIGGER_LABELS,
   untilTime,
@@ -72,6 +74,7 @@ import {
   RoutineTrust,
   useFolderTrust,
 } from "#/components/shared/routines/routine-trust";
+import { pauseReason } from "#/components/shared/routines/routines-caps";
 import { useNow } from "#/components/shared/routines/routines-list";
 import { nextRunText } from "#/components/shared/routines/routines-list.utils";
 import {
@@ -101,6 +104,11 @@ import {
 } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Skeleton } from "#/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useRoutines } from "#/stores/routines";
@@ -457,6 +465,7 @@ function RunRow({
   const took = duration(run.startedAt, run.endedAt, now);
   const tokens = tokensText(run);
   const cost = run.costUSD === null ? null : costText(run.costUSD);
+  const detail = runDetail(run);
   const content = (
     <>
       <span className="flex h-5 shrink-0 items-center">
@@ -500,10 +509,24 @@ function RunRow({
             {cost && <span title={COST_HINT}>{cost}</span>}
           </span>
         )}
-        {run.error && (
-          <p className="text-tone-rose truncate text-xs" title={run.error}>
-            {run.error}
-          </p>
+        {detail && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <p
+                  className={cn(
+                    "truncate text-xs",
+                    detail.tone === "error"
+                      ? "text-tone-rose"
+                      : "text-muted-foreground",
+                  )}
+                />
+              }
+            >
+              {detail.text}
+            </TooltipTrigger>
+            <TooltipContent>{detail.text}</TooltipContent>
+          </Tooltip>
         )}
         {run.note && (
           // What a self-paced run said of its pace (FE-172).
@@ -601,7 +624,7 @@ function RunsSection({
         <ListSkeleton label="Reading the runs" lines={2} rows={3} />
       ) : runs.length === 0 ? (
         <div className="text-muted-foreground rounded-xl border border-dashed px-4 py-6 text-center text-xs/relaxed">
-          No runs yet. Run now starts one.
+          No runs yet. Test starts one.
           {first && ` The first scheduled run is ${first}.`}
         </div>
       ) : (
@@ -672,7 +695,7 @@ function DeleteDialog({
   );
 }
 
-/** One routine: what it does, when, Run now, and its runs. */
+/** One routine: what it does, when, Test, and its runs. */
 export function RoutineDetail() {
   const { slug, id } = useParams({ from: "/_app/w/$slug/routines/$id" });
   const navigate = useNavigate();
@@ -689,6 +712,7 @@ export function RoutineDetail() {
       (run) => run.status === "running" || run.status === "queued",
     ),
   );
+  const paused = pauseReason(useRoutines((state) => state.pause));
   const [starting, setStarting] = useState(false);
   const [pausing, setPausing] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
@@ -697,6 +721,11 @@ export function RoutineDetail() {
   const trust = useFolderTrust(slug, routine?.agent ?? "claude");
   // Each second while a run is going, so its duration counts.
   const now = useNow(running ? 1000 : 30_000);
+
+  // A refusal that Pause all caused goes when the pause does.
+  useEffect(() => {
+    if (!paused) setAlert(null);
+  }, [paused]);
 
   useEffect(() => {
     setAlert(null);
@@ -808,24 +837,38 @@ export function RoutineDetail() {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <Button
-            size="sm"
-            disabled={starting || running}
-            title={running ? "A run is already going" : undefined}
-            onClick={() => {
-              setStarting(true);
-              void runNow(routine.id)
-                .then((result) => setAlert(result.error ?? null))
-                .finally(() => setStarting(false));
-            }}
-          >
-            <HugeiconsIcon
-              icon={PlayIcon}
-              strokeWidth={2}
-              data-icon="inline-start"
-            />
-            {starting ? "Starting…" : running ? "Running" : "Run now"}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="sm"
+                  disabled={starting || running || Boolean(paused)}
+                  onClick={() => {
+                    setStarting(true);
+                    void runNow(routine.id)
+                      .then((result) =>
+                        setAlert(result.error ? errorText(result.error) : null),
+                      )
+                      .finally(() => setStarting(false));
+                  }}
+                />
+              }
+            >
+              <HugeiconsIcon
+                icon={PlayIcon}
+                strokeWidth={2}
+                data-icon="inline-start"
+              />
+              {starting ? "Starting…" : running ? "Running" : "Test"}
+            </TooltipTrigger>
+            <TooltipContent>
+              {running
+                ? "A run is already going"
+                : paused
+                  ? "Routines are paused; resume them to test"
+                  : "Run it once now, whatever the hour"}
+            </TooltipContent>
+          </Tooltip>
         </div>
       </WindowTitlebar>
       <ScrollArea className="min-h-0 flex-1">
@@ -833,6 +876,11 @@ export function RoutineDetail() {
           {alert && (
             <p role="alert" className="text-destructive text-xs/relaxed">
               {alert}
+            </p>
+          )}
+          {paused && (
+            <p role="status" className="text-tone-amber text-xs/relaxed">
+              {paused}. Scheduled runs wait, and Test is off.
             </p>
           )}
           {/* First: it explains why runs may hang. */}

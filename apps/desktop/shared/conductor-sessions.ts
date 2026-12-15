@@ -27,6 +27,7 @@
 // NOTE: Shapes, limits and validators only. Imported by the CLI bundle and
 // the renderer, so no Node or Electron.
 
+import type { RoutineToolFields, RoutineToolView } from "./assistant";
 import { PROFILE_ABOUT } from "./assistant-profile";
 import {
   type CacheTtl,
@@ -90,8 +91,8 @@ import {
  * `--help` lists them. `sessions.*` and `memory.*` (FE-128) are a
  * conductor's own; `conductors.create` (BE-01, PD-04) and `thread.read`
  * (BE-03) any conversation the app started may call; `conductors.stop`,
- * `conductors.reset` and `conductors.update` (BE-21) only the project's
- * Assistant; `loop.*` (FE-172) only
+ * `conductors.reset` and `conductors.update` (BE-21) and `routines.*`
+ * (FE-234) only the project's Assistant; `loop.*` (FE-172) only
  * a self-paced routine's run; `chain.*` (FE-180) a conductor's own.
  */
 export const SESSION_ACTIONS = [
@@ -109,6 +110,10 @@ export const SESSION_ACTIONS = [
   "conductors.stop",
   "conductors.reset",
   "conductors.update",
+  "routines.list",
+  "routines.create",
+  "routines.update",
+  "routines.set_enabled",
   "thread.read",
   "conversations.list",
   "conversations.message",
@@ -373,6 +378,12 @@ export interface SessionInputs {
     permission?: Permission;
     disableConnectors?: string[];
   };
+  /** The project's Assistant only (FE-234): its routines. */
+  "routines.list": Record<string, never>;
+  /** Saved Off whatever is sent (FE-234/D8a). */
+  "routines.create": RoutineToolFields;
+  "routines.update": RoutineToolFields & { id: string };
+  "routines.set_enabled": { id: string; enabled: boolean };
 }
 
 export type SessionCall = {
@@ -722,6 +733,10 @@ export interface SessionResults {
     /** The fields that changed. */
     changed: string[];
   };
+  "routines.list": { routines: RoutineToolView[] };
+  "routines.create": { routine: RoutineToolView; note: string };
+  "routines.update": { routine: RoutineToolView; note: string };
+  "routines.set_enabled": { routine: RoutineToolView; note: string };
 }
 
 /**
@@ -896,6 +911,16 @@ function aboutOf(value: unknown): { about?: typeof PROFILE_ABOUT } {
     fail(`about must be "${PROFILE_ABOUT}" or left out`);
   return { about: PROFILE_ABOUT };
 }
+
+/** The fields `routines.create` and `routines.update` take (FE-234). */
+const ROUTINE_TOOL_FIELDS = [
+  "name",
+  "prompt",
+  "schedule",
+  "timezone",
+  "allowWrites",
+  "enabled",
+] as const;
 
 const SCHEMAS: {
   [A in SessionAction]: { fields: readonly string[]; parse: Parsers[A] };
@@ -1320,7 +1345,67 @@ const SCHEMAS: {
       return out;
     },
   },
+  "routines.list": { fields: [], parse: () => ({}) },
+  "routines.create": {
+    fields: ROUTINE_TOOL_FIELDS,
+    parse: (input) => routineFields(input),
+  },
+  "routines.update": {
+    fields: ["id", ...ROUTINE_TOOL_FIELDS],
+    parse: (input) => ({
+      id: routineTarget(input.id),
+      ...routineFields(input),
+    }),
+  },
+  "routines.set_enabled": {
+    fields: ["id", "enabled"],
+    parse: (input) => {
+      if (typeof input.enabled !== "boolean")
+        fail("enabled must be true or false");
+      return { id: routineTarget(input.id), enabled: input.enabled };
+    },
+  },
 };
+
+const ROUTINE_TARGET = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/;
+
+function routineTarget(value: unknown): string {
+  if (typeof value !== "string" || !ROUTINE_TARGET.test(value))
+    fail("id must be a routine id from routines.list");
+  return value;
+}
+
+/**
+ * The shape of a routine's fields, each only when sent. Their meaning (the
+ * schedule, the zone, the caps) is main's to judge.
+ */
+function routineFields(input: Record<string, unknown>): RoutineToolFields {
+  const out: RoutineToolFields = {};
+  if (input.name !== undefined) {
+    out.name = controlText(input.name, "name", 200);
+    if (/[\r\n]/.test(out.name)) fail("name must be one line");
+  }
+  if (input.prompt !== undefined)
+    out.prompt = controlText(input.prompt, "prompt", 20_000);
+  if (input.schedule !== undefined) {
+    if (
+      !input.schedule ||
+      typeof input.schedule !== "object" ||
+      Array.isArray(input.schedule)
+    )
+      fail("schedule must be an object");
+    out.schedule = input.schedule as Record<string, unknown>;
+  }
+  if (input.timezone !== undefined) {
+    if (typeof input.timezone !== "string" || input.timezone.length > 64)
+      fail("timezone must be an IANA zone such as Asia/Ho_Chi_Minh");
+    out.timezone = input.timezone;
+  }
+  if (input.allowWrites !== undefined)
+    out.allowWrites = flag(input.allowWrites, "allowWrites");
+  if (input.enabled !== undefined) out.enabled = flag(input.enabled, "enabled");
+  return out;
+}
 
 /** A conductor's id or a conductor conversation's id (BE-21). */
 const CONDUCTOR_TARGET = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$/;
@@ -1703,6 +1788,19 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             lowered, and a connector only turned off ("disableConnectors"):
             raising either stays the user's. A repo conductor takes only
             "disableConnectors". icon: ${LEAD_ICONS.join(", ")}.`,
+  "routines.list": `  routines.list {}
+            The project's Assistant only (FE-234). This project's routines.`,
+  "routines.create": `  routines.create {"name":"...","prompt":"...","schedule":{"kind":"preset",
+                   "preset":"weekdays","hour":9,"minute":0},
+                   "timezone":"Asia/Ho_Chi_Minh","allowWrites":false}
+            The project's Assistant only (FE-234). Save a routine, always Off.
+            It first runs at its first slot, never at once.`,
+  "routines.update": `  routines.update {"id":"<routine id>","name":"...","prompt":"...",
+                   "schedule":{...},"timezone":"...","allowWrites":false}
+            The project's Assistant only (FE-234). Edit a routine; send only
+            what changes. Never turns it on or off.`,
+  "routines.set_enabled": `  routines.set_enabled {"id":"<routine id>","enabled":true}
+            The project's Assistant only (FE-234). Turn a routine on or off.`,
 };
 
 /**

@@ -981,8 +981,13 @@ export class ConductorSessions {
       case "conductors.stop":
       case "conductors.reset":
       case "conductors.update":
+      // FE-234: its routines, answered there too.
+      case "routines.list":
+      case "routines.create":
+      case "routines.update":
+      case "routines.set_enabled":
         refuse(
-          "Only the project's Assistant may stop, reset or edit a conductor.",
+          "Only the project's Assistant may stop, reset or edit a conductor, or manage routines.",
         );
     }
   }

@@ -1,7 +1,12 @@
 import { create } from "zustand";
 import { ipcMessage } from "#/lib/ipc-error";
 import { desktopSurface, findDesktopSurface } from "#/server/desktop";
-import type { Routine, RoutineInput, RoutineRun } from "../../shared/routines";
+import type {
+  Routine,
+  RoutineInput,
+  RoutineRun,
+  RoutinesPauseState,
+} from "../../shared/routines";
 
 /** Runs the History table reads per routine. */
 const RUNS_SHOWN = 50;
@@ -26,6 +31,10 @@ interface RoutinesState {
   /** Each routine's runs, newest first; absent until read. */
   runs: Record<string, RoutineRun[]>;
   runsError: Record<string, string>;
+  /** Pause all and the quota pause (FE-234); null until read. */
+  pause: RoutinesPauseState | null;
+  /** @returns The error to show, or nothing. */
+  setPausedAll: (paused: boolean) => Promise<{ error?: string }>;
   /**
    * The New or Edit dialog, when open: the layout draws it, so the list's
    * button, the empty state's and the detail's Edit share one.
@@ -37,6 +46,7 @@ interface RoutinesState {
   /** Read a project's routines; a new slug clears what was there. */
   open: (slug: string) => Promise<void>;
   refresh: () => Promise<void>;
+  refreshPause: () => Promise<void>;
   loadRuns: (id: string) => Promise<void>;
   /**
    * Follow main's changes: the list again, and the runs of the routine
@@ -72,6 +82,16 @@ export const useRoutines = create<RoutinesState>((set, get) => ({
   error: null,
   runs: {},
   runsError: {},
+  pause: null,
+  setPausedAll: async (paused) => {
+    try {
+      const pause = await desktopSurface("routines").setPausedAll(paused);
+      set({ pause });
+      return {};
+    } catch (failure) {
+      return { error: ipcMessage(failure, "Could not change Pause all.") };
+    }
+  },
   editor: null,
   openEditor: (editor) => set({ editor }),
   closeEditor: () => set({ editor: null }),
@@ -86,7 +106,15 @@ export const useRoutines = create<RoutinesState>((set, get) => ({
         runsError: {},
         editor: null,
       });
-    await get().refresh();
+    await Promise.all([get().refresh(), get().refreshPause()]);
+  },
+
+  refreshPause: async () => {
+    try {
+      set({ pause: await desktopSurface("routines").pauseState() });
+    } catch {
+      // Keeps the last state; the pause push or the next focus reads again.
+    }
   },
 
   refresh: async () => {
@@ -128,11 +156,16 @@ export const useRoutines = create<RoutinesState>((set, get) => ({
   watch: () => {
     const surface = findDesktopSurface("routines");
     if (!surface) return () => {};
-    return surface.onChanged((change) => {
+    const stopChanged = surface.onChanged((change) => {
       if (change.project !== get().slug) return;
       void get().refresh();
       if (get().runs[change.routineId]) void get().loadRuns(change.routineId);
     });
+    const stopPause = surface.onPauseChanged((pause) => set({ pause }));
+    return () => {
+      stopChanged();
+      stopPause();
+    };
   },
 
   create: async (input) => {

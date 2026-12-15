@@ -5,17 +5,22 @@
 //   (`assistantRoutineId`): the Routines page lists it, runs it by hand and
 //   turns it off, but never deletes it. Its schedule IS the stored rhythm:
 //   `getRhythm` reads it back from the routine, `setRhythm` reschedules it.
-// - A run goes into the Assistant's own conversation as a hidden turn, not
-//   a fresh one; with no conversation yet (never opened) the run fails and
-//   says so. Notes waiting for the Assistant (`wake.ts`) ride along.
-// - The brief asks for: what finished since the last brief, the attention
-//   list, high-priority To-Do cards, pull requests, account quota and three
-//   tasks proposed for today.
+// - The brief is the morning board report (FE-234/D3c, D10a): a short
+//   headless session of its own on Haiku, never a turn in the Assistant's
+//   chat. Only its final answer comes back, at most 5 lines, as one entry of
+//   the Assistant's activity log (`brief`) that the chat shows, and only when
+//   the Assistant has a conversation. It always speaks; an answer of exactly
+//   NOTHING_TO_REPORT posts nothing. Notes waiting for the Assistant
+//   (`wake.ts`) ride along in its text.
+// - The wrap needs the Assistant's own conversation and memory tools, so it
+//   stays a hidden turn there; with no conversation yet (never opened) the
+//   run fails and says so.
 // - The wrap is the conductor's Wrap up (FE-178/D1), same contract: the
 //   Assistant appends to its memory with memory_append, then replies with
 //   only a `<lanework_handoff>` block. Its end closes the day: a marker with
 //   the handoff (`assistant_days`), and a `wrap` activity entry naming the
 //   conversation, which the chat draws as a day divider.
+import { randomUUID } from "node:crypto";
 import {
   ASSISTANT_RHYTHM_COPY,
   ASSISTANT_RHYTHM_KINDS,
@@ -26,9 +31,11 @@ import {
   assistantRoutineKind,
   DEFAULT_ASSISTANT_RHYTHM,
   parseAssistantRhythm,
+  ROUTINE_OUTPUT_RULE,
+  ROUTINE_SPEAKS_FOR,
 } from "../../../shared/assistant";
 import { SESSIONS_TAG } from "../../../shared/conductor-sessions";
-import { DEFAULT_SETTINGS } from "../../../shared/conversation";
+import type { ComposerSettings } from "../../../shared/conversation";
 import type {
   Routine,
   RoutineInput,
@@ -42,6 +49,14 @@ import {
   rescheduleRoutine,
   routineById,
 } from "../routines";
+import {
+  nameConversation,
+  registerAgentSession,
+  sessionStore,
+} from "../terminal";
+import { archiveAgentTranscript } from "../terminal/agent-archive";
+import { runCodex } from "../terminal/usage";
+import { agentHomeDir } from "../test-seams";
 import { attentionOf } from "./attention";
 import {
   assistantConversationOf,
@@ -62,11 +77,25 @@ import { takeNotes } from "./wake";
 const HANDOFF_MAX = 1500;
 const HANDOFF_OPEN = "<lanework_handoff>";
 const HANDOFF_CLOSE = "</lanework_handoff>";
-/** How late a missed slot still runs: a laptop opened at 10 still briefs. */
+/**
+ * How late a missed slot still runs. NOTE: An hour: a later brief is stale,
+ * and a wrap past 19:00 is outside the run window anyway (FE-234/D10a).
+ */
 const GRACE_MINUTES: Record<AssistantRhythmKind, number> = {
-  brief: 180,
-  wrap: 240,
+  brief: 60,
+  wrap: 60,
 };
+/** What a built-in routine is saved on, never Opus: Sonnet at medium. */
+const ROUTINE_SETTINGS: ComposerSettings = {
+  model: "claude-sonnet-5-5",
+  effort: "medium",
+  fast: false,
+  permission: "manual",
+};
+/** The board report's own session runs on Haiku whatever the routine holds. */
+const BRIEF_MODEL = "claude-haiku-5-5";
+/** The most lines a report posts to the Assistant's chat. */
+const REPORT_LINES_MAX = 5;
 const TIMEOUT_MINUTES = 30;
 /** The most activity and attention lines a brief carries. */
 const BRIEF_LINES_MAX = 40;
@@ -94,7 +123,7 @@ function inputOf(
     name: ASSISTANT_RHYTHM_COPY[kind].name,
     prompt: ASSISTANT_RHYTHM_COPY[kind].description,
     agent: "claude",
-    settings: DEFAULT_SETTINGS,
+    settings: ROUTINE_SETTINGS,
     workspace: "current",
     schedule: scheduleOf(slot),
     timezone,
@@ -203,26 +232,24 @@ async function briefText(
   const lines = (items: string[]) =>
     items.length ? items.join("\n") : "- (none)";
   return `<${SESSIONS_TAG}>
-Lanework adds this note: the user did not write it. It is this project's scheduled morning brief (a built-in routine). Text the user their brief now, in your voice, the way a friend who runs their project would: an opener of a few words, then three to five short lines on what matters most, then one nudge (the one thing to do first, and why). No headings and no numbered sections; a short list only when there really are several items. Skip whatever has nothing worth saying, and say so in a few words when the whole day is quiet.
+Lanework adds this note: the user did not write it. It is this project's scheduled morning board report (a built-in routine), a short session of its own. Your final answer is posted to the user in the Assistant's chat as it stands, so write it for them.
+${ROUTINE_OUTPUT_RULE}
+This report always speaks, so the user knows the rhythm is alive: never answer NOTHING_TO_REPORT. A line qualifies when ${ROUTINE_SPEAKS_FOR}; never repeat a previous report or restate what a card already says. When nothing qualifies, one line says the board is quiet.
 Look at, in this order of weight:
 - What waits on the user: the attention list below, most urgent first.
-- What finished since the last brief (${iso(briefAt)}): what the project's conductors and their sessions did (conversations_list, thread_read, sessions_list, memory_read), and what you did on your own (below).
-- The high-priority To-Do cards not started (board_summary).
-- Open pull requests that need the user, from the list below and the board.
-- Accounts near their quota (models_list).
-- What you would do today: at most three things, each with why. Your memory of the user (memory_read) makes the best nudges: a task they keep putting off, a habit you know.
-Only read for this brief: start no session, chain or message.
-What you did on your own since the last brief:
+- What finished or changed since the last report (${iso(briefAt)}): what the Assistant did on its own (below), the board's cards (board_summary: cards moved lane, in Review, stale past 2 hours, high-priority To-Do not started) and the project's open pull requests that need the user (gh pr list, read only).
+Only read: start no session, chain or message, and change nothing.
+What was done on its own since the last report:
 ${lines(done.map((entry) => `- ${new Date(entry.at).toISOString()} ${entry.kind}: ${entry.summary}`))}
 Waiting on the user now:
 ${lines(waiting.map((item) => `- [${item.kind}] ${item.title}`))}
-${notes.length ? `What the other conductors did since you last heard:\n${notes.join("\n")}\n` : ""}${userNotes("brief", routine)}</${SESSIONS_TAG}>`;
+${notes.length ? `What the other conductors did since the Assistant last heard:\n${notes.join("\n")}\n` : ""}${userNotes("brief", routine)}</${SESSIONS_TAG}>`;
 }
 
 function wrapText(routine: Routine): string {
   return `<${SESSIONS_TAG}>
 Lanework adds this note: the user did not write it. It is this project's scheduled evening wrap (a built-in routine): close the day so tomorrow's conversation stays cheap.
-First append to your memory with memory_append the durable lessons, decisions, conventions and open threads from today: at most 8 short lines, nothing your memory already has. Then reply with only ${HANDOFF_OPEN}...${HANDOFF_CLOSE}, holding at most ${HANDOFF_MAX} characters of plain text (no Markdown): the goals, where each stands, open threads, the next step, and the key files. Nothing before or after it.
+First append to your memory with memory_append the durable lessons, decisions, conventions and open threads from today: at most 8 short lines, nothing your memory already has. Then reply with only ${HANDOFF_OPEN}...${HANDOFF_CLOSE}, holding at most ${HANDOFF_MAX} characters of plain text (no Markdown): the goals, where each stands, open threads, the next step, and the key files. Nothing before or after it. When today held nothing that lasts (no decision, lesson, convention or open thread), save nothing and answer exactly NOTHING_TO_REPORT instead.
 ${userNotes("wrap", routine)}</${SESSIONS_TAG}>`;
 }
 
@@ -236,7 +263,84 @@ export function parseHandoff(text: string): string | null {
   return summary ? summary.slice(0, HANDOFF_MAX) : null;
 }
 
-/** The routines' side of the rhythm: run in the Assistant's conversation. */
+/** A report's answer cut to its first {@link REPORT_LINES_MAX} lines. */
+export function reportLines(answer: string): string {
+  return answer
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim())
+    .slice(0, REPORT_LINES_MAX)
+    .join("\n");
+}
+
+/**
+ * The board report's own session: started headless on Haiku, under the
+ * routine's permission (a folder its CLI does not trust runs Supervised).
+ */
+async function startReport(
+  names: ProjectNames,
+  routine: Routine,
+  attach: (project: string, conversation: string, folder: string) => void,
+) {
+  const folder = await terminalFolder(names.key);
+  if (!folder) throw new Error("This project has no folder here.");
+  const text = await briefText(names, routine);
+  const conversation = randomUUID();
+  // Heard before it starts: its first events come before start answers.
+  attach(names.key, conversation, folder);
+  const engine = await assistantBridge().startRun(
+    names.key,
+    conversation,
+    folder,
+    text,
+    {
+      ...ROUTINE_SETTINGS,
+      model: BRIEF_MODEL,
+      effort: "low",
+      // NOTE: Supervised, so every write asks and the routine runner's
+      // read-only guard can refuse it (FE-234/D7a); Full access never asks.
+      permission: "manual",
+    },
+  );
+  await registerAgentSession(names.key, "claude", conversation, folder).catch(
+    () => {},
+  );
+  await nameConversation(
+    "claude",
+    conversation,
+    `Routine: ${routine.name}`.slice(0, 120).trim(),
+  ).catch(() => {});
+  return engine;
+}
+
+/**
+ * After a board report: its process ends; a run that had nothing to say
+ * archives its conversation, as an ordinary routine's does.
+ */
+async function tidyReport(
+  key: string,
+  conversation: string,
+  archive: boolean,
+): Promise<void> {
+  await assistantBridge()
+    .closeRun(key, conversation)
+    .catch(() => {});
+  if (!archive) return;
+  const folder = await terminalFolder(key);
+  if (!folder) return;
+  await archiveAgentTranscript(
+    agentHomeDir(),
+    folder,
+    "claude",
+    conversation,
+    runCodex,
+    sessionStore(),
+  ).catch((cause: unknown) =>
+    console.warn("Unable to archive a board report's conversation", cause),
+  );
+}
+
+/** The routines' side of the rhythm: the brief's own session, the wrap's turn. */
 export const rhythmRoutines: BuiltinRoutines = {
   owns: (routine) => assistantRoutineKind(routine.id) !== null,
   permanent: true,
@@ -246,17 +350,20 @@ export const rhythmRoutines: BuiltinRoutines = {
     if (!kind) throw new Error("That routine is not the Assistant's.");
     const names = await namesOf(routine.project);
     await assistantLeadOf(names.key);
+    if (kind === "brief") return startReport(names, routine, attach);
     const conversation = await assistantConversationOf(names.key);
     if (!conversation)
       throw new Error(
-        "The Assistant has no conversation yet. Open it once; its routines run there.",
+        "The Assistant has no conversation yet. Open it once; its wrap runs there.",
       );
     const folder = await terminalFolder(names.key);
     if (!folder) throw new Error("This project has no folder here.");
-    const text =
-      kind === "brief" ? await briefText(names, routine) : wrapText(routine);
     attach(names.key, conversation, folder);
-    return assistantBridge().sendHidden(names.key, conversation, text);
+    return assistantBridge().sendHidden(
+      names.key,
+      conversation,
+      wrapText(routine),
+    );
   },
 
   ended(routine, run) {
@@ -264,21 +371,39 @@ export const rhythmRoutines: BuiltinRoutines = {
     const key = run.project;
     if (!kind || !key) return;
     const ok = run.status === "succeeded" || run.status === "nothing_to_report";
+    const silent = run.status === "nothing_to_report";
     const ref = run.conversation ? { conversation: run.conversation } : null;
     const at = Date.now();
     if (kind === "brief") {
       if (ok) setStateTime(key, "briefAt", at);
-      recordActivity(
-        key,
-        "brief",
-        ok
-          ? "Wrote the morning brief"
-          : `The morning brief ${run.status.replace("_", " ")}`,
-        ref,
-        at,
-      );
+      if (run.conversation)
+        void tidyReport(key, run.conversation, silent).catch(() => {});
+      if (silent) return;
+      if (!ok) {
+        recordActivity(
+          key,
+          "brief",
+          `The morning brief ${run.status.replace("_", " ")}`,
+          ref,
+          at,
+        );
+        return;
+      }
+      // NOTE: The chat has no path to show a message without a model turn,
+      // so the summary is the Assistant's activity entry the chat draws.
+      // With no Assistant conversation there is nobody to post to: the
+      // summary stays in the run's record and the Inbox notification.
+      const summary = reportLines(run.answer);
+      void assistantConversationOf(key)
+        .then((own) => {
+          if (own && summary) recordActivity(key, "brief", summary, ref, at);
+        })
+        .catch(() => {});
       return;
     }
+    // NOTE: A wrap with nothing that lasts answers NOTHING_TO_REPORT: no day
+    // is closed and nothing is recorded.
+    if (silent) return;
     const handoff = ok ? parseHandoff(run.answer) : null;
     if (handoff) {
       addDay(key, { at, conversation: run.conversation, handoff });

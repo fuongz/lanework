@@ -53,6 +53,8 @@ const INSTRUCTIONS_CONDUCTOR =
   "lanework-control reaches the Lanework app that started this conversation: sessions_* start and follow separate sessions of your own, memory_* keep what you know of this project across conversations, conductors_create saves a conductor. Lanework tells you when a session's turn ends; do not poll.";
 const INSTRUCTIONS_LEAD =
   "lanework-control reaches the Lanework app that runs this orchestration: run_list, then run_delegate workers, then end your turn. Lanework sends you a turn when a task needs you; unblock it with run_respond or run_answer, steer or message it, run_review it, and run_finish once every task is reviewed or cancelled. Never loop on run_wait.";
+const INSTRUCTIONS_ASSISTANT =
+  "lanework-control reaches the Lanework app that started this conversation: sessions_* start and follow separate sessions of your own, memory_* keep what you know of this project across conversations, conductors_* manage this project's conductors, routines_* define its scheduled routines, which the user approves and which stay Off until they ask. Lanework tells you when a session's turn ends; do not poll.";
 const INSTRUCTIONS_BOTH =
   "lanework-control reaches the Lanework app that started this conversation: sessions_* start and follow separate sessions of your own, memory_* keep what you know of this project across conversations, conductors_create saves a conductor. As this run's lead: run_list, then run_delegate workers, then end your turn. Lanework sends you a turn when a task or session needs you; do not poll, and never loop on run_wait.";
 const INSTRUCTIONS_ANY =
@@ -104,8 +106,8 @@ export function controlEnvOf(env: NodeJS.ProcessEnv): ControlEnv {
  * conductor leading a run); the `any` ones (conductors_create, models_list)
  * on every conversation the app started; the routine's (schedule_next,
  * schedule_stop) on a routine run's process only (FE-172); the Assistant's
- * (conductors_stop, conductors_reset, conductors_update) on its process only
- * (BE-21). The Assistant is also a conductor, so it gets both.
+ * (conductors_stop, conductors_reset, conductors_update, and routines_*
+ * (FE-234)) on its process only (BE-21). The Assistant is also a conductor, so it gets both.
  *
  * NOTE: The role only lists the tools; the app still checks each call
  * against the live run, so a forged env gains nothing.
@@ -159,6 +161,7 @@ export class ControlMcpSession extends McpRpcSession {
     if (!roles) return INSTRUCTIONS_NONE;
     if (roles.conductor && roles.lead) return INSTRUCTIONS_BOTH;
     if (roles.lead) return INSTRUCTIONS_LEAD;
+    if (roles.assistant) return INSTRUCTIONS_ASSISTANT;
     if (roles.conductor) return INSTRUCTIONS_CONDUCTOR;
     if (roles.routine) return INSTRUCTIONS_ROUTINE;
     return INSTRUCTIONS_ANY;

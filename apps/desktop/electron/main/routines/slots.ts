@@ -6,6 +6,7 @@
 
 import { Cron } from "croner";
 import {
+  ROUTINE_RUN_WINDOW,
   ROUTINE_RUNS_KEPT,
   type Routine,
   type RoutineTrigger,
@@ -147,3 +148,86 @@ export function planSlots(
     next,
   };
 }
+
+/**
+ * Whether `at` is inside {@link ROUTINE_RUN_WINDOW} (Mon to Fri, 08:00 up to
+ * 19:00) read in `timezone` (FE-234/D2a).
+ *
+ * @throws When the zone is not one the runtime knows.
+ */
+export function inRunWindow(at: Date, timezone: string): boolean {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "short",
+    hour: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
+  const hour = Number(parts.find((part) => part.type === "hour")?.value);
+  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
+    weekday,
+  );
+  return (
+    (ROUTINE_RUN_WINDOW.weekdays as readonly number[]).includes(day) &&
+    hour >= ROUTINE_RUN_WINDOW.startHour &&
+    hour < ROUTINE_RUN_WINDOW.endHour
+  );
+}
+
+/**
+ * The first slot after `now` that is inside the run window, ISO, or null.
+ * Lets a slot skipped for `outside_hours` move `nextRunAt` past the whole
+ * night or weekend instead of recording every slot in it (the history keeps
+ * only {@link ROUTINE_RUNS_KEPT}).
+ *
+ * NOTE: A loop has no slots: the first quarter hour inside the window.
+ */
+export function nextSlotInWindow(
+  routine: SlotRoutine,
+  now: Date,
+): string | null {
+  if (routine.schedule.kind === "once") return null;
+  if (routine.schedule.kind === "loop") {
+    let at = now.getTime();
+    for (let step = 0; step < 7 * 96; step += 1) {
+      at += 15 * 60_000;
+      if (inRunWindow(new Date(at), routine.timezone))
+        return new Date(at).toISOString();
+    }
+    return null;
+  }
+  const cron = cronOf(routine);
+  let from = now;
+  for (let step = 0; step < 1000; step += 1) {
+    const slot = cron?.nextRun(from) ?? null;
+    if (!slot) return null;
+    if (inRunWindow(slot, routine.timezone)) return slot.toISOString();
+    from = slot;
+  }
+  return null;
+}
+
+/**
+ * The shortest gap, in minutes, between two consecutive runs of `routine`
+ * (FE-234/D4a): a loop's minutes; a cron or preset's smallest gap over the
+ * next {@link GAP_SLOTS} slots after `now`. Null for a `once`, or a schedule
+ * with fewer than two slots.
+ *
+ * @throws When croner refuses the schedule.
+ */
+export function minGapMinutes(routine: SlotRoutine, now: Date): number | null {
+  if (routine.schedule.kind === "loop") return routine.schedule.minutes;
+  if (routine.schedule.kind === "once") return null;
+  const slots = cronOf(routine)?.nextRuns(GAP_SLOTS, now) ?? [];
+  let gap: number | null = null;
+  for (let at = 1; at < slots.length; at += 1) {
+    const step =
+      ((slots[at] as Date).getTime() - (slots[at - 1] as Date).getTime()) /
+      60_000;
+    gap = gap === null ? step : Math.min(gap, step);
+  }
+  return gap;
+}
+
+/** How many slots {@link minGapMinutes} looks at. */
+const GAP_SLOTS = 24;
