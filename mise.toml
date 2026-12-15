@@ -6,6 +6,22 @@
 description = "Desktop app in dev: renderer HMR, main/preload restart; its own data in ~/.lanew-dev (LANEWORK_HOME=~/.lanew for the real data)"
 run = "bun run dev"
 
+[tasks."demo:seed"]
+description = "Seed the demo profile (~/.lanew-demo) and repo (~/lanework-demo/todo-app) for the demo video; idempotent, `-- --reset` wipes and recreates"
+# Never touches ~/.lanew or ~/.lanew-dev. Runs under Bun: it imports the app's own store.
+dir = "apps/desktop"
+run = "bun scripts/demo-seed.mjs"
+
+[tasks."demo:record"]
+description = "One scripted take of the demo video over CDP into .agents/scratch/demo-video/takes/ (run demo:seed -- --reset first). -- --backup / --untrust bracket the agents' trust entries"
+# Boots the dev app on the demo profile itself, or attaches on CDP port 9339.
+dir = "apps/desktop"
+run = "bun scripts/demo-record.mjs"
+
+[tasks."dev:demo"]
+description = "Dev app on the demo profile (run demo:seed first): its own home ~/.lanew-demo and userData, apart from ~/.lanew-dev"
+run = "LANEWORK_HOME=$HOME/.lanew-demo LANEWORK_DEV_USER_DATA=\"$HOME/Library/Application Support/Lanework (Demo)\" bun run dev"
+
 [tasks."dev:updater"]
 description = "Dev run against a pretend update feed: LANEWORK_UPDATER_SIMULATE=available|none|error|download-error (default available)"
 run = "LANEWORK_UPDATER_SIMULATE=${LANEWORK_UPDATER_SIMULATE:-available} bun run dev"
