@@ -176,6 +176,8 @@ function setup(
     boardCards?: Record<string, PhoneCardRead>;
     /** A board read that fails, as an offline cloud does. */
     boardFails?: boolean;
+    /** The engine throws on send, stop and answer, as a crashed one does. */
+    engineFails?: boolean;
   } = {},
 ) {
   const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -244,11 +246,13 @@ function setup(
     refusal: async (_project, conversation) =>
       opts.refusals?.[conversation] ?? null,
     send: async (project, conversation, text) => {
+      if (opts.engineFails) throw new Error("engine down");
       if (opts.sendMs) await wait(opts.sendMs);
       sends.push({ project, conversation, text });
       return { ok: true, engine: { state: "idle" } };
     },
     stop: async (project, conversation) => {
+      if (opts.engineFails) throw new Error("engine down");
       stops.push({ project, conversation });
       return { ok: true, engine: { state: "idle" } };
     },
@@ -262,6 +266,7 @@ function setup(
     adds: async (_project, _conversation, requestId) =>
       opts.adds?.[requestId] ?? null,
     answer: async (project, conversation, requestId, answer) => {
+      if (opts.engineFails) throw new Error("engine down");
       const at = pending.findIndex(
         (entry) =>
           entry.project === project &&
@@ -1279,6 +1284,39 @@ const answerParams = (n = 1, over: Record<string, unknown> = {}) => ({
   requestId: REQ,
   decision: "allow_once",
   ...over,
+});
+
+test("an engine that fails still leaves one internal row for send, stop and answer", async () => {
+  const t = setup({ engineFails: true, cards: [cardOf()] });
+  await hello(t.phone);
+  t.command("sessions.send", sendParams(1, { text: "SECRET-PROMPT" }), "c1");
+  await wait(10);
+  assert.equal(last(t.phone).error?.code, "internal");
+  t.command("sessions.stop", stopParams(2), "c2");
+  await wait(10);
+  assert.equal(last(t.phone).error?.code, "internal");
+  t.command("permission.answer", answerParams());
+  await wait(10);
+  assert.equal(last(t.phone).error?.code, "internal");
+  const sent = rowsOf(t.audit, "session_send");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.project, SHARED);
+  assert.equal(sent[0]?.conversation, "conv-a");
+  assert.deepEqual(detailOf(sent[0]), {
+    method: "sessions.send",
+    result: "internal",
+    clientId: CID(1),
+    replayed: false,
+  });
+  const stopped = rowsOf(t.audit, "session_stop");
+  assert.equal(stopped.length, 1);
+  assert.equal(detailOf(stopped[0]).result, "internal");
+  const answered = rowsOf(t.audit, "permission_answer");
+  assert.equal(answered.length, 1);
+  assert.equal(detailOf(answered[0]).result, "internal");
+  assert.equal(detailOf(answered[0]).requestId, REQ);
+  for (const entry of t.audit)
+    assert.equal(JSON.stringify(entry).includes("SECRET"), false);
 });
 
 test("allow once answers through the bridge once, with an answer main builds", async () => {

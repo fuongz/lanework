@@ -69,7 +69,12 @@ export interface SocketRegistry {
   closeAll(code: number, reason: string): void;
 }
 
-function closeNow(socket: WebSocket, code: number, reason: string): void {
+/** Close one socket with `code`, whatever the registry holds. */
+export function closeNow(
+  socket: WebSocket,
+  code: number,
+  reason: string,
+): void {
   try {
     socket.close(code, reason);
   } catch {

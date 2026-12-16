@@ -7,6 +7,7 @@
 // timeout send it no signal in v1 (it learns from the transcript). The text
 // lives only in memory here, for at most `ttlMs`; it is never audited.
 import type { AuditEntry } from "./audit";
+import type { HeldResult } from "./audit-detail";
 
 /** How long a prompt waits for an answer. */
 export const HELD_TTL_MS = 120_000;
@@ -52,7 +53,8 @@ export interface HeldDeps {
   ttlMs?: number;
 }
 
-export type HeldEnd = "allowed" | "denied" | "expired" | "dropped" | "failed";
+/** How a held send ended: the audit row's `result` (`HELD_RESULTS`). */
+export type HeldEnd = HeldResult;
 
 export interface HeldSends {
   /** Whether `deviceId` may hold one more. */

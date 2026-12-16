@@ -357,6 +357,11 @@ const mobile: DesktopMobileApi = {
   onStatus: (listener) =>
     subscribe<MobileGatewayStatus>(mobileChannels.statusChanged, listener),
   killSwitch: () => ipcRenderer.invoke(mobileChannels.killSwitch),
+  setKeepAwake: (on) => ipcRenderer.invoke(mobileChannels.setKeepAwake, on),
+  auditList: (limit) =>
+    limit === undefined
+      ? ipcRenderer.invoke(mobileChannels.auditList)
+      : ipcRenderer.invoke(mobileChannels.auditList, limit),
   startPairing: (options) =>
     ipcRenderer.invoke(mobileChannels.startPairing, options),
   cancelPairing: () => ipcRenderer.invoke(mobileChannels.cancelPairing),

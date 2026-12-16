@@ -2,6 +2,7 @@ import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import type {
+  MobileAuditRow,
   MobileDevice,
   MobileGatewayReason,
   MobileGatewayStatus,
@@ -15,6 +16,7 @@ import { Switch } from "#/components/ui/switch";
 import { useCopy } from "#/hooks/use-copy";
 import { useHeldSends } from "#/hooks/use-held-sends";
 import { notify } from "#/stores/notify";
+import { MobileAudit } from "./mobile-section.audit";
 import { MobileDevices } from "./mobile-section.devices";
 import { MobileHeldSends } from "./mobile-section.held";
 import { NetworkPicker } from "./mobile-section.network";
@@ -100,6 +102,7 @@ function CopyValue({
 export function MobileSection() {
   const [status, setStatus] = useState<MobileGatewayStatus | null>(null);
   const [devices, setDevices] = useState<MobileDevice[] | null>(null);
+  const [audit, setAudit] = useState<MobileAuditRow[] | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [adopt, setAdopt] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -127,6 +130,17 @@ export function MobileSection() {
       .then(setDevices)
       .catch(() => {});
   }, [status === null, connected, pairingId, status?.enabled]);
+
+  // The audit list has no push: read it when the page opens and again after
+  // every status or device-list change, which is when a row is written.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `devices` is a trigger, not an input.
+  useEffect(() => {
+    if (status === null) return;
+    void window.desktop?.mobile
+      .auditList()
+      .then(setAudit)
+      .catch(() => {});
+  }, [status, devices]);
 
   const act = (
     call: () => Promise<MobileGatewayStatus> | undefined,
@@ -199,6 +213,34 @@ export function MobileSection() {
                       act(
                         () => mobile?.setInterface(next),
                         "That network cannot be used. Pick another.",
+                      )
+                    }
+                  />
+                ),
+              },
+              {
+                label: "Keep this Mac awake while a phone is connected",
+                description:
+                  "Stops this Mac from sleeping while a phone is connected, so the phone keeps its link. It sleeps as usual once the last phone leaves.",
+                byline: status?.awake ? (
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 rounded-full bg-emerald-500"
+                    />
+                    Keeping this Mac awake now.
+                  </span>
+                ) : undefined,
+                keywords: "keep awake sleep caffeinate phone connected",
+                control: (
+                  <Switch
+                    aria-label="Keep this Mac awake while a phone is connected"
+                    checked={status?.keepAwake ?? false}
+                    disabled={!ready}
+                    onCheckedChange={(next) =>
+                      act(
+                        () => mobile?.setKeepAwake(next),
+                        "Couldn't change this setting. Try again.",
                       )
                     }
                   />
@@ -308,6 +350,11 @@ export function MobileSection() {
                 onChange={setDevices}
               />
             ),
+          },
+          {
+            title: "Activity",
+            keywords: "activity audit log history events",
+            content: <MobileAudit rows={audit} devices={devices ?? []} />,
           },
         ]}
       />

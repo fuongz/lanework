@@ -105,6 +105,7 @@ import type {
 } from "../conversation";
 import { isEnvelope } from "../conversation/phone-turn";
 import type { AuditEntry } from "./audit";
+import type { SendResult, StopResult } from "./audit-detail";
 import {
   boardCursorOk,
   boardViewOf,
@@ -1174,7 +1175,7 @@ export function createRpc(deps: RpcDeps): Rpc {
     conn: Conn,
     frame: RequestFrame,
     params: SessionsSendParams | SessionsStopParams,
-    result: string,
+    result: SendResult | StopResult,
     replayed: boolean,
   ): void {
     deps.audit({
@@ -1558,6 +1559,13 @@ export function createRpc(deps: RpcDeps): Rpc {
     }
   }
 
+  /** Methods with one audit row whatever came of them. */
+  const COMMANDS: ReadonlySet<string> = new Set([
+    "sessions.send",
+    "sessions.stop",
+    "permission.answer",
+  ]);
+
   async function handle(conn: Conn, frame: RequestFrame): Promise<void> {
     if (conn.inflight >= INFLIGHT_MAX || !conn.allow("calls")) {
       const error = new RpcError("rate_limited", true);
@@ -1566,8 +1574,12 @@ export function createRpc(deps: RpcDeps): Rpc {
       return;
     }
     conn.inflight += 1;
+    // NOTE: Set once the method itself has answered. A drifted result fails
+    // after that, when a command already wrote its row.
+    let ran = false;
     try {
       const done = await run(conn, frame);
+      ran = true;
       const spec = MOBILE_METHODS[frame.method as MobileMethodName];
       // A drifted result is never sent: the phone is told the desktop failed.
       if (mobileShapeProblems(spec.result, done.result).length > 0) {
@@ -1590,7 +1602,9 @@ export function createRpc(deps: RpcDeps): Rpc {
               return new RpcError("internal");
             })();
       const named = frame.params as Record<string, unknown>;
-      if (error.code !== "internal")
+      // NOTE: A command keeps its one row when the engine fails too
+      // (`internal`, metadata only); other methods log no internal faults.
+      if (error.code !== "internal" || (!ran && COMMANDS.has(frame.method)))
         refuse(conn, frame, error, named.project, named.conversation);
       write(conn, errorFrame(frame.id, error));
       // The phone forgets the pairing on `revoked`; the socket ends with it.

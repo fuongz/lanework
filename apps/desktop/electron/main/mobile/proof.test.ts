@@ -6,6 +6,11 @@
 // at commit bc2922d (public values only; the private key was thrown away).
 // ECDSA signatures are random, so these tests verify the vector's signatures
 // and compare every other byte for byte.
+//
+// `fixtures/command-proof-v1.json` is a copy of the contracts'
+// `fixtures/mobile/vectors/command-proof-v1.json` (BE-07,
+// tag v0.10.1): signed command proofs from a published test key,
+// so the phone and the desktop agree on the same bytes.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -219,9 +224,9 @@ test("canonical JSON sorts keys by UTF-16 code units, not code points", () => {
     "\u00f6",
   ];
   const object = Object.fromEntries(keys.map((key) => [key, 0]));
-  const text = canonicalJson(object);
-  const order = Object.keys(JSON.parse(text));
-  assert.deepEqual(order, [
+  // NOTE: Read the order from the text itself: `Object.keys` of a parsed
+  // object puts an integer-like key ("1") first whatever the text says.
+  const expected = [
     "\r",
     "1",
     "\u0080",
@@ -229,7 +234,11 @@ test("canonical JSON sorts keys by UTF-16 code units, not code points", () => {
     "\u20ac",
     "\ud83d\ude00",
     "\ufb33",
-  ]);
+  ];
+  assert.equal(
+    canonicalJson(object),
+    `{${expected.map((key) => `${JSON.stringify(key)}:0`).join(",")}}`,
+  );
 });
 
 test("canonical JSON keeps unicode text as is and escapes control characters", () => {
@@ -302,7 +311,14 @@ test("a command proof is refused for each thing that is wrong with it", () => {
     check(signed({ payload: { method: "sessions.stop" } })),
     "method",
   );
-  assert.equal(check(signed({ payload: { cid: "x" } })), "client");
+  assert.equal(
+    check(
+      signed({
+        payload: { cid: "00000000-0000-4000-8000-000000000000" },
+      }),
+    ),
+    "client",
+  );
   assert.equal(check(signed({ payload: { ph: paramsHashOf({}) } })), "params");
   assert.equal(
     check(signed({ header: { kid: "BBBBBBBBBBBBBBBBBBBBBB" } })),
@@ -340,3 +356,86 @@ test("a command proof of the wrong shape does not parse", () => {
     null,
   );
 });
+
+// ── Command-proof vectors (contracts BE-07) ──────────────────────────────
+
+const commands = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("./fixtures/command-proof-v1.json", import.meta.url)),
+    "utf8",
+  ),
+);
+const commandKey = {
+  kty: "EC" as const,
+  crv: "P-256" as const,
+  x: commands.key.x,
+  y: commands.key.y,
+};
+
+test("the command vectors' key has the thumbprint they carry", () => {
+  assert.equal(thumbprintOf(commandKey), commands.jkt);
+  assert.equal(commands.vectors.length, 2);
+});
+
+for (const vector of commands.vectors) {
+  test(`command vector "${vector.name}" is the desktop's own bytes and verifies`, () => {
+    assert.equal(canonicalJson(vector.params), vector.canonical);
+    assert.equal(paramsHashOf(vector.params), vector.ph);
+    const parsed = parseCommandProof(vector.compact);
+    assert.ok(parsed);
+    assert.equal(parsed.signingInput, vector.signingInput);
+    assert.deepEqual(parsed.proof, {
+      header: vector.header,
+      payload: vector.payload,
+    });
+    const command = { method: vector.method, params: vector.params };
+    assert.equal(
+      verifyCommandProof(
+        parsed,
+        commandKey,
+        commands.deviceId,
+        vector.payload.iat,
+        command,
+      ),
+      null,
+    );
+    // The same proof for other params, another method or another device is
+    // refused for that reason.
+    assert.equal(
+      verifyCommandProof(
+        parsed,
+        commandKey,
+        commands.deviceId,
+        vector.payload.iat,
+        {
+          ...command,
+          params: { ...vector.params, text: `${vector.params.text}!` },
+        },
+      ),
+      "params",
+    );
+    assert.equal(
+      verifyCommandProof(
+        parsed,
+        commandKey,
+        commands.deviceId,
+        vector.payload.iat,
+        {
+          ...command,
+          method: "sessions.stop",
+        },
+      ),
+      "method",
+    );
+    assert.equal(
+      verifyCommandProof(
+        parsed,
+        commandKey,
+        "b3RoZXItZGV2aWNlLTAwMDE",
+        vector.payload.iat,
+        command,
+      ),
+      "device",
+    );
+  });
+}

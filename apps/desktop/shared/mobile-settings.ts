@@ -69,6 +69,38 @@ export interface MobileGatewayStatus {
   connectedDevices: number;
   /** The open pairing code, or null when none is open or held. */
   pairing: MobilePairingSummary | null;
+  /**
+   * "Keep the Mac awake while a phone is connected" (BE-43): the saved
+   * opt-in switch. Off by default.
+   */
+  keepAwake: boolean;
+  /** True while the gateway holds the Mac awake: the switch is on and a phone is connected. */
+  awake: boolean;
+}
+
+/**
+ * One row of the gateway's audit trail (BE-43), as Settings lists it.
+ * Metadata only: what happened, to which device or project, and a short flat
+ * detail. Never a prompt, code, ticket, proof or key.
+ */
+export interface MobileAuditRow {
+  /** Epoch milliseconds. */
+  at: number;
+  /**
+   * What happened, such as `socket_opened`, `device_revoked`,
+   * `device_expired`, `kill_switch`. A plain string so a newer kind reads
+   * in an older renderer; show unknown kinds as they are.
+   */
+  kind: string;
+  deviceId: string | null;
+  project: string | null;
+  conversation: string | null;
+  /**
+   * Short fixed fields, such as `{ "by": "phone" }` on a revoke the phone
+   * asked for, `{ "idleDays": 91 }` on an expiry or `{ "code": 4403 }` on a
+   * closed socket. Null when there are none.
+   */
+  detail: Record<string, string | number | boolean | null> | null;
 }
 
 export interface MobilePairingSummary {
@@ -173,6 +205,10 @@ export const mobileChannels = {
   statusChanged: "mobile:status",
   /** Disconnect every phone and switch the gateway off. Devices stay paired. */
   killSwitch: "mobile:kill-switch",
+  /** True or false: keep the Mac awake while a phone is connected. */
+  setKeepAwake: "mobile:set-keep-awake",
+  /** The newest audit rows, newest first: an optional count, at most 200. */
+  auditList: "mobile:audit-list",
   /** Open a pairing code: `{ confirmSas? }` in, a link and its QR out. */
   startPairing: "mobile:pairing-start",
   cancelPairing: "mobile:pairing-cancel",
@@ -229,6 +265,17 @@ export interface DesktopMobileApi {
   /** Hear every status change (see `mobileChannels.statusChanged`); returns the unsubscribe. */
   onStatus: (listener: (status: MobileGatewayStatus) => void) => () => void;
   killSwitch: () => Promise<MobileGatewayStatus>;
+  /**
+   * Turn "Keep the Mac awake while a phone is connected" on or off. The Mac
+   * is held awake only while the gateway has a phone socket open; it is let
+   * go on the last disconnect, on the kill switch and at quit.
+   */
+  setKeepAwake: (on: boolean) => Promise<MobileGatewayStatus>;
+  /**
+   * The newest saved audit rows, newest first, across app runs (rows are
+   * kept 90 days, at most 5 000). `limit` is 1 to 200, default 200.
+   */
+  auditList: (limit?: number) => Promise<MobileAuditRow[]>;
   startPairing: (
     options?: MobilePairingStartOptions,
   ) => Promise<MobilePairingStartResult>;

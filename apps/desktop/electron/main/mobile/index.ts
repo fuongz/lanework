@@ -18,7 +18,7 @@ import { X509Certificate } from "node:crypto";
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_MOBILE_PORT, MOBILE_CLOSE_CODES } from "@lanework/contracts";
-import { app, powerMonitor, safeStorage } from "electron";
+import { app, powerMonitor, powerSaveBlocker, safeStorage } from "electron";
 import {
   type MobileGatewayReason,
   type MobileGatewayState,
@@ -35,25 +35,46 @@ import { boardCardForPhone, boardForPhone } from "../projects";
 import { menuBarProjects } from "../projects/session";
 import { onQuit } from "../quit";
 import { isTrustedUrl } from "../security";
-import { pruneAudit, recordAudit } from "./audit";
+import {
+  AUDIT_LIST_MAX,
+  listAudit,
+  pruneAudit,
+  recordAudit,
+  setAuditDeviceNames,
+} from "./audit";
 import { listInterfaces, resolveBinding } from "./bind";
 import { deviceByThumbprint, endOldPairing, revokeDevice } from "./devices";
 import {
   burnTicket,
+  clearDeviceTickets,
   clearTickets,
+  type DeviceRecord,
   getDevice,
   hasRoomForDevice,
   insertDevice,
+  listDevices,
+  markRevoked,
   mintTicket,
   repairDevice,
   touchDevice,
 } from "./devices-store";
+import {
+  createSocketClock,
+  type ExpiryDeps,
+  expireIfIdle,
+  PING_MS,
+  SWEEP_MS,
+  sweepIdle,
+} from "./expiry";
 import type { HeldView } from "./held";
+import { watchStep } from "./interfaces";
 import { createPairing } from "./pairing";
 import { registerPairingIpc } from "./pairing-ipc";
+import { createKeepAwake } from "./power";
 import { defaultRouteInterface } from "./route";
 import { createRpc, fromWebSocket } from "./rpc";
 import {
+  closeNow,
   createSocketRegistry,
   type Gateway,
   type Listener,
@@ -71,6 +92,8 @@ interface MobileSettings {
   interface: string | null;
   port: number;
   desktopId: string | null;
+  /** Keep the Mac awake while a phone is connected (BE-43). Off by default. */
+  keepAwake: boolean;
 }
 
 const DEFAULTS: MobileSettings = {
@@ -78,6 +101,7 @@ const DEFAULTS: MobileSettings = {
   interface: null,
   port: DEFAULT_MOBILE_PORT,
   desktopId: null,
+  keepAwake: false,
 };
 
 const POLL_MS = 10_000;
@@ -102,6 +126,7 @@ function checkSettings(raw: unknown): MobileSettings {
         : DEFAULTS.port,
     desktopId:
       typeof id === "string" && /^[A-Za-z0-9_-]{22}$/.test(id) ? id : null,
+    keepAwake: value.keepAwake === true,
   };
 }
 
@@ -113,6 +138,46 @@ const save = (patch: Partial<MobileSettings>): MobileSettings => {
 };
 
 const registry = createSocketRegistry();
+const keepAwake = createKeepAwake({
+  start: () => powerSaveBlocker.start("prevent-app-suspension"),
+  stop: (id) => powerSaveBlocker.stop(id),
+});
+// Each row with a device carries its name (BE-46/V1), revoked ones too.
+setAuditDeviceNames((id) => getDevice(id)?.name ?? null);
+
+const expiry: ExpiryDeps = {
+  markRevoked,
+  clearTickets: clearDeviceTickets,
+  closeDevice: (id, code, reason) => registry.closeDevice(id, code, reason),
+  audit: recordAudit,
+};
+
+/**
+ * A device as the ticket checks read it, expired first when it has been
+ * idle 90 days (BE-43): it then reads as revoked and is refused until it is
+ * paired again.
+ */
+function currentDevice(id: string): DeviceRecord | null {
+  const device = getDevice(id);
+  if (device && expireIfIdle(expiry, device, Date.now())) {
+    notify();
+    return getDevice(id);
+  }
+  return device;
+}
+
+/**
+ * Hold the Mac awake exactly while the switch is on, the gateway listens and
+ * a phone socket is open (plan 2.6).
+ */
+function syncAwake(): void {
+  const before = keepAwake.held;
+  keepAwake.update({
+    enabled: slot.get().keepAwake && listener !== null,
+    sockets: registry.size,
+  });
+  if (keepAwake.held !== before) notify();
+}
 const pairing = createPairing({
   audit: recordAudit,
   hasRoom: hasRoomForDevice,
@@ -133,7 +198,7 @@ const pairing = createPairing({
 });
 const tickets = createTickets({
   audit: recordAudit,
-  getDevice,
+  getDevice: currentDevice,
   mint: mintTicket,
   burn: burnTicket,
   touch: touchDevice,
@@ -186,12 +251,35 @@ const gateway: Gateway = {
       deviceId,
       detail: detail({ from: source || null }),
     });
+    syncAwake();
+    // NOTE: Plan 4.4: a ping every 60 s, two without a pong close it (1001),
+    // and at 12 h it closes with 4401 so the phone re-authenticates.
+    const clock = createSocketClock(Date.now());
+    socket.on("pong", () => clock.pong());
+    const pinger = setInterval(() => {
+      const step = clock.tick(Date.now());
+      if (step.action === "ping") {
+        try {
+          socket.ping();
+        } catch {
+          // A socket that cannot be pinged is closing already.
+        }
+        return;
+      }
+      clearInterval(pinger);
+      // NOTE: This socket, not the device's: a newer socket may have
+      // replaced it in the registry already.
+      closeNow(socket, step.code, step.reason);
+    }, PING_MS);
+    pinger.unref();
     socket.once("close", (code) => {
+      clearInterval(pinger);
       recordAudit({
         kind: "socket_closed",
         deviceId,
         detail: detail({ code }),
       });
+      syncAwake();
       notify();
     });
   },
@@ -206,6 +294,8 @@ let generation = 0;
 /** Starts and rebinds run one at a time. */
 let chain: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setInterval> | null = null;
+/** The daily idle-device sweep and audit prune, while the gateway is on. */
+let sweeper: ReturnType<typeof setInterval> | null = null;
 /** The last failure audited, so a retry every poll writes one row, not many. */
 let lastFailure = "";
 let lastHostAudit = 0;
@@ -288,10 +378,14 @@ function status(): MobileGatewayStatus {
             pending: pair.request !== null,
           }
         : null,
+    keepAwake: settings.keepAwake,
+    awake: keepAwake.held,
   };
 }
 
-function detail(fields: Record<string, string | number | null>): string {
+function detail(
+  fields: Record<string, string | number | boolean | null>,
+): string {
   return JSON.stringify(fields);
 }
 
@@ -333,6 +427,7 @@ async function closeListener(): Promise<void> {
   // NOTE: The open code's QR names the old address, so it is no use now.
   pairing.close("disabled");
   registry.closeAll(MOBILE_CLOSE_CODES.address_changed, "address changed");
+  syncAwake();
   notify();
   await current.close();
 }
@@ -349,8 +444,13 @@ async function reconcile(gen: number): Promise<void> {
     networkInterfaces(),
     primary,
   );
-  if (!binding.ok) {
-    if (listener) {
+  const step = watchStep(
+    listener ? { name: boundName, host: listener.host } : null,
+    binding,
+  );
+  if (step.kind === "stay") return;
+  if (step.kind === "stop" || step.kind === "wait") {
+    if (step.kind === "stop") {
       const name = boundName;
       await closeListener();
       recordAudit({
@@ -358,12 +458,11 @@ async function reconcile(gen: number): Promise<void> {
         detail: detail({ interface: name }),
       });
     }
-    fail(binding.reason, settings.interface, settings.port);
+    fail(step.reason, settings.interface, settings.port);
     return;
   }
-  const { name, address } = binding.choice;
-  if (listener && listener.host === address && boundName === name) return;
-  if (listener) {
+  const { name, address } = step.choice;
+  if (step.kind === "move") {
     await closeListener();
     recordAudit({
       kind: "interface_changed",
@@ -442,17 +541,29 @@ function poll(): void {
   void rebind();
 }
 
+/** Expire devices idle 90 days and prune the audit table (BE-43). */
+function sweep(): void {
+  const now = Date.now();
+  if (sweepIdle(expiry, listDevices(), now) > 0) notify();
+  pruneAudit(now);
+}
+
 function startWatcher(): void {
   if (timer) return;
   timer = setInterval(poll, POLL_MS);
   timer.unref();
   powerMonitor.on("resume", poll);
   powerMonitor.on("unlock-screen", poll);
+  sweep();
+  sweeper = setInterval(sweep, SWEEP_MS);
+  sweeper.unref();
 }
 
 function stopWatcher(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  if (sweeper) clearInterval(sweeper);
+  sweeper = null;
   powerMonitor.off("resume", poll);
   powerMonitor.off("unlock-screen", poll);
 }
@@ -469,6 +580,7 @@ function disable(kind: "gateway_disabled" | "kill_switch"): void {
   const current = listener;
   current?.disable();
   registry.closeAll(MOBILE_CLOSE_CODES.kill_switch, "disabled");
+  keepAwake.release();
   clearTickets();
   pairing.close("disabled");
   // NOTE: A prompt held for Allow dies with the gateway: nothing is sent
@@ -510,6 +622,7 @@ function shutdown(): void {
   const current = listener;
   current?.disable();
   registry.closeAll(MOBILE_CLOSE_CODES.shutdown, "shutting down");
+  keepAwake.release();
   clearTickets();
   pairing.close("disabled");
   rpc.dropHeld(null);
@@ -586,6 +699,33 @@ export function registerMobile(devUrl?: string): void {
         desktopId,
       };
     },
+  });
+
+  handle(mobileChannels.setKeepAwake, devUrl, (args): MobileGatewayStatus => {
+    const [on] = args;
+    if (args.length !== 1 || typeof on !== "boolean")
+      throw new Error("On or off is required.");
+    if (slot.get().keepAwake !== on) {
+      save({ keepAwake: on });
+      recordAudit({ kind: "keep_awake", detail: detail({ on }) });
+      syncAwake();
+      notify();
+    }
+    return status();
+  });
+
+  handle(mobileChannels.auditList, devUrl, (args) => {
+    const [limit] = args;
+    if (
+      args.length > 1 ||
+      (limit !== undefined &&
+        (typeof limit !== "number" ||
+          !Number.isInteger(limit) ||
+          limit < 1 ||
+          limit > AUDIT_LIST_MAX))
+    )
+      throw new Error(`A count from 1 to ${AUDIT_LIST_MAX} is required.`);
+    return listAudit(limit ?? AUDIT_LIST_MAX);
   });
 
   handle(mobileChannels.killSwitch, devUrl, (args): MobileGatewayStatus => {

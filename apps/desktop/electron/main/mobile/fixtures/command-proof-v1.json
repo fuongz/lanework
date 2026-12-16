@@ -1,0 +1,82 @@
+{
+  "note": "Command-proof test vectors (BE-07). TEST KEY ONLY: the private scalar `d` is published here on purpose so a client can sign the same bytes; never use it for anything else. ECDSA signatures are randomized, so a fresh signature differs from `signature`; both verify with the public key.",
+  "key": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "uPjruzP_WrO8qV-oWbr2CrtAvPSbR5svNKb_Xbv7cA4",
+    "y": "nibevraz6Tf12IyqqurJykhdRGRzEkPq0Br3Yhhmcgc",
+    "d": "eGnC3hFG_pzN6Ii0CxIZNkG-ggiAwAYUZlMfa34yLwo",
+    "dSeed": "SHA-256 of the ASCII text \"lanework command-proof test key v1\""
+  },
+  "thumbprintInput": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"uPjruzP_WrO8qV-oWbr2CrtAvPSbR5svNKb_Xbv7cA4\",\"y\":\"nibevraz6Tf12IyqqurJykhdRGRzEkPq0Br3Yhhmcgc\"}",
+  "jkt": "7qy1TPpnTWjFpQ7T-aBT-NwQNICJ2YMztvZI_YF5IyU",
+  "deviceId": "dGVzdC1kZXZpY2UtMDAwMQ",
+  "vectors": [
+    {
+      "name": "sessions.send, plain",
+      "method": "sessions.send",
+      "params": {
+        "text": "Go on.",
+        "project": "lanework-public",
+        "conversation": "c8f2a4d0-1b3e-4c5d-8e7f-0a1b2c3d4e5f",
+        "clientId": "6F1C2B7E-3D4A-4E5B-9C8D-1A2B3C4D5E6F"
+      },
+      "canonical": "{\"clientId\":\"6F1C2B7E-3D4A-4E5B-9C8D-1A2B3C4D5E6F\",\"conversation\":\"c8f2a4d0-1b3e-4c5d-8e7f-0a1b2c3d4e5f\",\"project\":\"lanework-public\",\"text\":\"Go on.\"}",
+      "ph": "MXl4v65ITGvR7Ntuk2RuV-igYAhN6f4h4dylpVHGYDo",
+      "header": {
+        "alg": "ES256",
+        "typ": "lw-command+jwt",
+        "kid": "dGVzdC1kZXZpY2UtMDAwMQ"
+      },
+      "payload": {
+        "htm": "WS",
+        "htu": "/v1/socket",
+        "iat": 1797413400,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "did": "dGVzdC1kZXZpY2UtMDAwMQ",
+        "jkt": "7qy1TPpnTWjFpQ7T-aBT-NwQNICJ2YMztvZI_YF5IyU",
+        "method": "sessions.send",
+        "cid": "6F1C2B7E-3D4A-4E5B-9C8D-1A2B3C4D5E6F",
+        "ph": "MXl4v65ITGvR7Ntuk2RuV-igYAhN6f4h4dylpVHGYDo"
+      },
+      "headerJson": "{\"alg\":\"ES256\",\"typ\":\"lw-command+jwt\",\"kid\":\"dGVzdC1kZXZpY2UtMDAwMQ\"}",
+      "payloadJson": "{\"htm\":\"WS\",\"htu\":\"/v1/socket\",\"iat\":1797413400,\"jti\":\"AAECAwQFBgcICQoLDA0ODw\",\"did\":\"dGVzdC1kZXZpY2UtMDAwMQ\",\"jkt\":\"7qy1TPpnTWjFpQ7T-aBT-NwQNICJ2YMztvZI_YF5IyU\",\"method\":\"sessions.send\",\"cid\":\"6F1C2B7E-3D4A-4E5B-9C8D-1A2B3C4D5E6F\",\"ph\":\"MXl4v65ITGvR7Ntuk2RuV-igYAhN6f4h4dylpVHGYDo\"}",
+      "signingInput": "eyJhbGciOiJFUzI1NiIsInR5cCI6Imx3LWNvbW1hbmQrand0Iiwia2lkIjoiZEdWemRDMWtaWFpwWTJVdE1EQXdNUSJ9.eyJodG0iOiJXUyIsImh0dSI6Ii92MS9zb2NrZXQiLCJpYXQiOjE3OTc0MTM0MDAsImp0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJkaWQiOiJkR1Z6ZEMxa1pYWnBZMlV0TURBd01RIiwiamt0IjoiN3F5MVRQcG5UV2pGcFE3VC1hQlQtTndRTklDSjJZTXp0dlpJX1lGNUl5VSIsIm1ldGhvZCI6InNlc3Npb25zLnNlbmQiLCJjaWQiOiI2RjFDMkI3RS0zRDRBLTRFNUItOUM4RC0xQTJCM0M0RDVFNkYiLCJwaCI6Ik1YbDR2NjVJVEd2UjdOdHVrMlJ1Vi1pZ1lBaE42ZjRoNGR5bHBWSEdZRG8ifQ",
+      "signature": "ueQCg-uyhTX6KURuBvmNnz_EkSGIhDXbdbfSjRjvcq5u9UIfIKq8g_d25seBqt9Pwnv4YpuHNhyOIc8qeLFERQ",
+      "compact": "eyJhbGciOiJFUzI1NiIsInR5cCI6Imx3LWNvbW1hbmQrand0Iiwia2lkIjoiZEdWemRDMWtaWFpwWTJVdE1EQXdNUSJ9.eyJodG0iOiJXUyIsImh0dSI6Ii92MS9zb2NrZXQiLCJpYXQiOjE3OTc0MTM0MDAsImp0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJkaWQiOiJkR1Z6ZEMxa1pYWnBZMlV0TURBd01RIiwiamt0IjoiN3F5MVRQcG5UV2pGcFE3VC1hQlQtTndRTklDSjJZTXp0dlpJX1lGNUl5VSIsIm1ldGhvZCI6InNlc3Npb25zLnNlbmQiLCJjaWQiOiI2RjFDMkI3RS0zRDRBLTRFNUItOUM4RC0xQTJCM0M0RDVFNkYiLCJwaCI6Ik1YbDR2NjVJVEd2UjdOdHVrMlJ1Vi1pZ1lBaE42ZjRoNGR5bHBWSEdZRG8ifQ.ueQCg-uyhTX6KURuBvmNnz_EkSGIhDXbdbfSjRjvcq5u9UIfIKq8g_d25seBqt9Pwnv4YpuHNhyOIc8qeLFERQ"
+    },
+    {
+      "name": "sessions.send, escapes in text",
+      "method": "sessions.send",
+      "params": {
+        "text": "Say \"hi\" \\ a/b then\n\ttab \u0001  é 漢字 😀  ",
+        "project": "lanework-public",
+        "conversation": "c8f2a4d0-1b3e-4c5d-8e7f-0a1b2c3d4e5f",
+        "clientId": "0B6E1D2C-7A8F-4C3B-9E5D-6F7A8B9C0D1E"
+      },
+      "canonical": "{\"clientId\":\"0B6E1D2C-7A8F-4C3B-9E5D-6F7A8B9C0D1E\",\"conversation\":\"c8f2a4d0-1b3e-4c5d-8e7f-0a1b2c3d4e5f\",\"project\":\"lanework-public\",\"text\":\"Say \\\"hi\\\" \\\\ a/b then\\n\\ttab \\u0001  é 漢字 😀  \"}",
+      "ph": "JSh3zo_2kULGndgwSNjXRQ37ths2eseZZtD8S3C73LM",
+      "header": {
+        "alg": "ES256",
+        "typ": "lw-command+jwt",
+        "kid": "dGVzdC1kZXZpY2UtMDAwMQ"
+      },
+      "payload": {
+        "htm": "WS",
+        "htu": "/v1/socket",
+        "iat": 1797413460,
+        "jti": "EBESExQVFhcYGRobHB0eHw",
+        "did": "dGVzdC1kZXZpY2UtMDAwMQ",
+        "jkt": "7qy1TPpnTWjFpQ7T-aBT-NwQNICJ2YMztvZI_YF5IyU",
+        "method": "sessions.send",
+        "cid": "0B6E1D2C-7A8F-4C3B-9E5D-6F7A8B9C0D1E",
+        "ph": "JSh3zo_2kULGndgwSNjXRQ37ths2eseZZtD8S3C73LM"
+      },
+      "headerJson": "{\"alg\":\"ES256\",\"typ\":\"lw-command+jwt\",\"kid\":\"dGVzdC1kZXZpY2UtMDAwMQ\"}",
+      "payloadJson": "{\"htm\":\"WS\",\"htu\":\"/v1/socket\",\"iat\":1797413460,\"jti\":\"EBESExQVFhcYGRobHB0eHw\",\"did\":\"dGVzdC1kZXZpY2UtMDAwMQ\",\"jkt\":\"7qy1TPpnTWjFpQ7T-aBT-NwQNICJ2YMztvZI_YF5IyU\",\"method\":\"sessions.send\",\"cid\":\"0B6E1D2C-7A8F-4C3B-9E5D-6F7A8B9C0D1E\",\"ph\":\"JSh3zo_2kULGndgwSNjXRQ37ths2eseZZtD8S3C73LM\"}",
+      "signingInput": "eyJhbGciOiJFUzI1NiIsInR5cCI6Imx3LWNvbW1hbmQrand0Iiwia2lkIjoiZEdWemRDMWtaWFpwWTJVdE1EQXdNUSJ9.eyJodG0iOiJXUyIsImh0dSI6Ii92MS9zb2NrZXQiLCJpYXQiOjE3OTc0MTM0NjAsImp0aSI6IkVCRVNFeFFWRmhjWUdSb2JIQjBlSHciLCJkaWQiOiJkR1Z6ZEMxa1pYWnBZMlV0TURBd01RIiwiamt0IjoiN3F5MVRQcG5UV2pGcFE3VC1hQlQtTndRTklDSjJZTXp0dlpJX1lGNUl5VSIsIm1ldGhvZCI6InNlc3Npb25zLnNlbmQiLCJjaWQiOiIwQjZFMUQyQy03QThGLTRDM0ItOUU1RC02RjdBOEI5QzBEMUUiLCJwaCI6IkpTaDN6b18ya1VMR25kZ3dTTmpYUlEzN3RoczJlc2VaWnREOFMzQzczTE0ifQ",
+      "signature": "lJ6xTh56BoYhjf6ow3FqI-0q30OJpxl2FuJ1R1MSNpAJnb5e-diH2Du_OZSEF2oBPtkN8f-tmO684L_I-flbuQ",
+      "compact": "eyJhbGciOiJFUzI1NiIsInR5cCI6Imx3LWNvbW1hbmQrand0Iiwia2lkIjoiZEdWemRDMWtaWFpwWTJVdE1EQXdNUSJ9.eyJodG0iOiJXUyIsImh0dSI6Ii92MS9zb2NrZXQiLCJpYXQiOjE3OTc0MTM0NjAsImp0aSI6IkVCRVNFeFFWRmhjWUdSb2JIQjBlSHciLCJkaWQiOiJkR1Z6ZEMxa1pYWnBZMlV0TURBd01RIiwiamt0IjoiN3F5MVRQcG5UV2pGcFE3VC1hQlQtTndRTklDSjJZTXp0dlpJX1lGNUl5VSIsIm1ldGhvZCI6InNlc3Npb25zLnNlbmQiLCJjaWQiOiIwQjZFMUQyQy03QThGLTRDM0ItOUU1RC02RjdBOEI5QzBEMUUiLCJwaCI6IkpTaDN6b18ya1VMR25kZ3dTTmpYUlEzN3RoczJlc2VaWnREOFMzQzczTE0ifQ.lJ6xTh56BoYhjf6ow3FqI-0q30OJpxl2FuJ1R1MSNpAJnb5e-diH2Du_OZSEF2oBPtkN8f-tmO684L_I-flbuQ"
+    }
+  ]
+}

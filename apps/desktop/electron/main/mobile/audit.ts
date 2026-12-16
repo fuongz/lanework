@@ -6,7 +6,9 @@
 // proof, key, pin or message text, so there is nothing to redact on the way
 // out. A failed write is logged and dropped: the gateway never stops, and a
 // kill switch never fails, because a row could not be saved.
+import type { MobileAuditRow } from "../../../shared/mobile-settings";
 import { appDb } from "../app-db/db";
+import { readDetail, safeDetail, withDeviceName } from "./audit-detail";
 
 export type AuditKind =
   | "gateway_enabled"
@@ -23,7 +25,9 @@ export type AuditKind =
   | "pair_refused"
   | "ticket_refused"
   | "device_revoked"
+  | "device_expired"
   | "device_send_approval"
+  | "keep_awake"
   | "socket_opened"
   | "socket_closed"
   | "session_subscribed"
@@ -56,9 +60,40 @@ const RETAIN_MS = 90 * 24 * 60 * 60 * 1000;
 
 const ring: AuditRow[] = [];
 
+let deviceName: (id: string) => string | null = () => null;
+
+/**
+ * How a row finds its device's name (BE-46/V1): set once by the gateway, so
+ * this file needs no import of the device store.
+ */
+export function setAuditDeviceNames(lookup: (id: string) => string | null) {
+  deviceName = lookup;
+}
+
+/** The device's name, or null when it is unknown or the lookup fails. */
+function nameOf(id: string | undefined): string | null {
+  if (id === undefined) return null;
+  try {
+    return deviceName(id);
+  } catch {
+    return null;
+  }
+}
+
 /** Save one row, synchronously, and keep it in the ring. */
 export function recordAudit(entry: AuditEntry): void {
-  const row: AuditRow = { ...entry, at: Date.now() };
+  // NOTE: Metadata only (BE-43/D4): a detail that is not a flat object of
+  // short scalars is stored as `{"dropped":true}`.
+  // The device's name is copied in at write time, so the row still names the
+  // phone after it is revoked or re-paired.
+  const detail = safeDetail(
+    withDeviceName(entry.detail, nameOf(entry.deviceId)),
+  );
+  const row: AuditRow = {
+    ...entry,
+    ...(detail === undefined ? {} : { detail }),
+    at: Date.now(),
+  };
   ring.push(row);
   if (ring.length > RING_MAX) ring.shift();
   try {
@@ -83,6 +118,46 @@ export function recordAudit(entry: AuditEntry): void {
 /** The newest rows this run wrote, newest last. */
 export function recentAudit(limit = RING_MAX): AuditRow[] {
   return ring.slice(-limit);
+}
+
+/** At most this many rows go to Settings at once. */
+export const AUDIT_LIST_MAX = 200;
+
+interface AuditDbRow {
+  at: number;
+  kind: string;
+  device_id: string | null;
+  project: string | null;
+  conversation: string | null;
+  detail: string | null;
+}
+
+/**
+ * The newest saved rows, newest first, for Settings' audit list. Reads the
+ * table, so it spans earlier runs (up to the 90 day, 5 000 row retention).
+ * An unreadable table answers an empty list.
+ */
+export function listAudit(limit = AUDIT_LIST_MAX): MobileAuditRow[] {
+  const count = Math.max(1, Math.min(AUDIT_LIST_MAX, Math.floor(limit)));
+  try {
+    const rows = appDb()
+      .prepare(
+        `SELECT at, kind, device_id, project, conversation, detail
+         FROM mobile_audit ORDER BY id DESC LIMIT ?`,
+      )
+      .all(count) as unknown as AuditDbRow[];
+    return rows.map((row) => ({
+      at: row.at,
+      kind: row.kind,
+      deviceId: row.device_id,
+      project: row.project,
+      conversation: row.conversation,
+      detail: readDetail(row.detail),
+    }));
+  } catch {
+    console.error("[mobile] audit list not read");
+    return [];
+  }
 }
 
 /** Drop rows older than 90 days, then all but the newest 5 000. */
