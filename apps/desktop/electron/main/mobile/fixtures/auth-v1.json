@@ -1,0 +1,42 @@
+{
+  "note": "Test vectors for pairing and ticket proofs (BE-05). Public data only: the private key was thrown away. ECDSA signatures are random, so a new signature will differ: check that these verify, and compare every other field byte for byte.",
+  "devicePublicKey": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "8utZ8sHtFasV7_F94MlUb0gIq8i_v-H2t4nhzTdvM-o",
+    "y": "ujnNZuPuT3ZhdQ_DzyStxJ5vrHAXMD2hTAD1GH1Dy7s"
+  },
+  "pairing": {
+    "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEE",
+    "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "pin": "-1y9ZOo6XrtI22pybR5gp9pwf9YRAFzFG268Nf855IE",
+    "signingInputHex": "6c772d706169722d76314a425357593344504548504b335058504a425357593344504545000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1ff2eb59f2c1ed15ab15eff17de0c9546f4808abc8bfbfe1f6b789e1cd376f33eaba39cd66e3ee4f7661750fc3cf24adc49e6fac7017303da14c00f5187d43cbbb",
+    "signingInputLength": 132,
+    "signature": "d93oiU65IFJnKDuR3kVYV54sri_1seJoTQwfH4p-diekrty3WOmbJu6KFrIwhNtLoN2TdMGCprGhCIVhYP2wcA"
+  },
+  "sas": {
+    "digestHex": "a302a4db21c19ed7df3c8e0ed60c709c80f5144f82eed36ab59c8cc5388b7dfb",
+    "firstFourBytes": 2734859483,
+    "digits": "859483",
+    "shown": "859 483"
+  },
+  "ticketProof": {
+    "thumbprintInput": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"8utZ8sHtFasV7_F94MlUb0gIq8i_v-H2t4nhzTdvM-o\",\"y\":\"ujnNZuPuT3ZhdQ_DzyStxJ5vrHAXMD2hTAD1GH1Dy7s\"}",
+    "jkt": "qlr29G1jsYAzCHeWP8eAgUYXesv5aHv8Otn1Jl1tWUA",
+    "header": {
+      "alg": "ES256",
+      "typ": "lw-ticket+jwt",
+      "kid": "dGVzdC1kZXZpY2UtMDAwMQ"
+    },
+    "payload": {
+      "htm": "POST",
+      "htu": "/v1/ticket",
+      "iat": 1797379200,
+      "jti": "AAECAwQFBgcICQoLDA0ODw",
+      "did": "dGVzdC1kZXZpY2UtMDAwMQ",
+      "jkt": "qlr29G1jsYAzCHeWP8eAgUYXesv5aHv8Otn1Jl1tWUA"
+    },
+    "signingInput": "eyJhbGciOiJFUzI1NiIsInR5cCI6Imx3LXRpY2tldCtqd3QiLCJraWQiOiJkR1Z6ZEMxa1pYWnBZMlV0TURBd01RIn0.eyJodG0iOiJQT1NUIiwiaHR1IjoiL3YxL3RpY2tldCIsImlhdCI6MTc5NzM3OTIwMCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImRpZCI6ImRHVnpkQzFrWlhacFkyVXRNREF3TVEiLCJqa3QiOiJxbHIyOUcxanNZQXpDSGVXUDhlQWdVWVhlc3Y1YUh2OE90bjFKbDF0V1VBIn0",
+    "compact": "eyJhbGciOiJFUzI1NiIsInR5cCI6Imx3LXRpY2tldCtqd3QiLCJraWQiOiJkR1Z6ZEMxa1pYWnBZMlV0TURBd01RIn0.eyJodG0iOiJQT1NUIiwiaHR1IjoiL3YxL3RpY2tldCIsImlhdCI6MTc5NzM3OTIwMCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImRpZCI6ImRHVnpkQzFrWlhacFkyVXRNREF3TVEiLCJqa3QiOiJxbHIyOUcxanNZQXpDSGVXUDhlQWdVWVhlc3Y1YUh2OE90bjFKbDF0V1VBIn0.kATlz5Lraj13Stp3Fy_GTI1upgXBa8lYBQOiyPIwU3ozWRoNVhTFGPs8Qfx0U7TyFl-NC1I6SKr_vqd4XwLDMQ"
+  }
+}

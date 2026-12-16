@@ -15,6 +15,7 @@ import {
   Mic01Icon,
   Notification01Icon,
   Shield01Icon,
+  SmartPhone01Icon,
   Sun01Icon,
   UserAccountIcon,
 } from "@hugeicons/core-free-icons";
@@ -80,6 +81,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         icon: Notification01Icon,
         keywords:
           "notifications notification notify push alert os agent session sessions finished done pull request pr new",
+      },
+      {
+        to: "/settings/mobile",
+        label: "Mobile",
+        icon: SmartPhone01Icon,
+        keywords:
+          "mobile phone gateway pair paired device tailscale lan network kill switch certificate pin",
       },
       {
         to: "/settings/power",

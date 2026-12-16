@@ -41,6 +41,7 @@ import {
   type SessionCall,
   type SessionInputs,
   type SessionResults,
+  type SessionStatus,
 } from "../../../shared/conductor-sessions";
 import {
   type ContextUsage,
@@ -121,6 +122,7 @@ import {
   readConductorEnvelope,
   readEnvelope,
 } from "../../../shared/orchestration-proposals";
+import type { PermissionPreview } from "../../../shared/permission-preview";
 import {
   isAgentSessionId,
   isAgentSessionIdOf,
@@ -146,6 +148,7 @@ import {
 } from "../antigravity/paths";
 import { settingSlot } from "../app-db/settings";
 import { AssistantProfileStore } from "../assistant/profile";
+import { assistantConversationOf } from "../assistant/project";
 import {
   grantReply,
   hasReply,
@@ -184,6 +187,7 @@ import {
 } from "../orchestration/leads";
 import { readInstances } from "../orchestration/quota";
 import { assistantProfileFile, conductorMemoryFile } from "../paths";
+import { addsOfCard } from "../permission-preview";
 import { setPermissionConductors } from "../permissions/gate";
 import { knownProject, projectFolders, terminalFolder } from "../projects";
 import { watchProjectTurns } from "../projects/move-turns";
@@ -191,6 +195,7 @@ import { accountDir, isSlug } from "../projects/store";
 import { onQuit } from "../quit";
 import { routineFolderOf, routineLoop, routines } from "../routines";
 import {
+  agentSessionsOf,
   bindConductorConversation,
   conductorConversationOf,
   conductorConversationsIn,
@@ -303,6 +308,7 @@ import {
   readOpenCodeConversation,
 } from "./opencode-transcript";
 import { contentOf, isMessageId, sendRequest } from "./outgoing";
+import { createPhoneTurns, isEnvelope } from "./phone-turn";
 import {
   idleLimitMs,
   readPowerSettings,
@@ -580,6 +586,195 @@ let assistantReach: AssistantConversationBridge | null = null;
 export function assistantBridge(): AssistantConversationBridge {
   if (!assistantReach) throw new Error("Conversations are not ready yet.");
   return assistantReach;
+}
+
+// ─── The mobile gateway's reach (BE-39) ─────────────────────────────────────
+//
+// What `mobile/rpc.ts` needs of the chat to show a paired phone its sessions,
+// read only: a project's list, a transcript window with its `seq`, older
+// turns, the events after a cursor, and every numbered event as it happens.
+// User-grade, like the page's own IPC: nothing here sends, stops or answers,
+// and nothing is the conductor's `sendHidden`.
+
+/** An event as the stream numbers it (a thread's events are its head's). */
+export type RemoteEvent = ConversationEvent & { seq: number };
+
+/** One row of a project's session list, named by its thread's head. */
+export interface RemoteSessionRow {
+  conversation: string;
+  agent: ConversationAgent;
+  title: string;
+  model: string;
+  /** ISO. */
+  updatedAt: string;
+  /** A conductor runs it and keeps the user out: view only. */
+  managed: boolean;
+  status: SessionStatus;
+  /** Requests an engine waits on in it, the conductor's included. */
+  waitingCount: number;
+}
+
+/** A conversation read the way `read` answers it, windowed, with its `seq`. */
+export interface RemoteTranscript {
+  /** The thread's head. */
+  conversation: string;
+  /** The newest turns; `earlier` more come before them. */
+  turns: Turn[];
+  earlier: number;
+  /** Taken with nothing awaited after the read: see `read`'s IPC. */
+  seq: number;
+  engine: EngineState;
+  managed: boolean;
+}
+
+/** A conversation an engine waits on a person in. */
+export interface RemoteWaiting {
+  project: string;
+  conversation: string;
+  title: string;
+  /** ISO of its first open request. */
+  since: string;
+  /** Its conductor answers it, not the user. */
+  managed: boolean;
+  count: number;
+}
+
+export interface RemoteConversationBridge {
+  /** Whether `conversation` is a listed session of `project`. */
+  has(project: string, conversation: string): Promise<boolean>;
+  /** The thread's head `conversation` belongs to. */
+  headOf(project: string, conversation: string): Promise<string>;
+  /**
+   * Up to `limit` sessions of `project`, newest first, after the row
+   * (`updatedAt`, `id`) when given; `more` when there are further rows.
+   */
+  list(
+    project: string,
+    after: { updatedAt: string; id: string } | null,
+    limit: number,
+  ): Promise<{ rows: RemoteSessionRow[]; more: boolean }>;
+  read(project: string, conversation: string): Promise<RemoteTranscript>;
+  /**
+   * The turns before `before`, the IPC's `readBefore`; null when `before` is
+   * not in the conversation (it changed: read it again).
+   */
+  earlier(
+    project: string,
+    conversation: string,
+    before: string,
+    limit: number,
+  ): Promise<ConversationPage | null>;
+  /** The events after `after`, or null events when main no longer holds them. */
+  replaySince(
+    project: string,
+    conversation: string,
+    after: number | null,
+  ): Promise<ConversationReplay>;
+  /** Every numbered event, as a window hears it; returns the removal. */
+  addTap(listener: (event: RemoteEvent) => void): () => void;
+  /**
+   * The project Assistant's conversation, as the wire names it (its thread's
+   * head), or null while the user never opened it on the Mac. It never
+   * creates it.
+   */
+  assistant(project: string): Promise<string | null>;
+  /** The conversations of `projects` an engine waits on a person in. */
+  waiting(projects: readonly string[]): Promise<RemoteWaiting[]>;
+  /** The engine's state for the thread `conversation` belongs to. */
+  state(project: string, conversation: string): Promise<EngineState>;
+  /**
+   * Why the user may not send to or stop `conversation` from a phone, or
+   * null when they may: the checks `send` and `stop` run first.
+   */
+  refusal(project: string, conversation: string): Promise<RemoteRefusal | null>;
+  /**
+   * A prompt as the user's own: the page's send path, with the
+   * conversation's last settings and no attachments.
+   */
+  send(
+    project: string,
+    conversation: string,
+    text: string,
+  ): Promise<RemoteOutcome>;
+  /** Stop the conversation's turn as the user; an idle one is fine. */
+  stop(project: string, conversation: string): Promise<RemoteOutcome>;
+  /** The cards still waiting in the thread `conversation` belongs to, oldest first. */
+  permissions(
+    project: string,
+    conversation: string,
+  ): Promise<RemotePermission[]>;
+  /** Every card waiting in `projects`, oldest first, conductors' included. */
+  cards(projects: readonly string[]): Promise<RemotePermission[]>;
+  /**
+   * Whether `requestId` waits in the thread, and what a plain `git add` in
+   * its command would stage (the Mac card's preview); null for none.
+   */
+  adds(
+    project: string,
+    conversation: string,
+    requestId: string,
+  ): Promise<PermissionPreview | null>;
+  /**
+   * Answer a card as the user: the page's `answerAsUser` path with an
+   * answer main builds from `answer`. First answer wins; one that comes
+   * second, or after the Mac's, is `gone`.
+   */
+  answer(
+    project: string,
+    conversation: string,
+    requestId: string,
+    answer: RemoteAnswer,
+  ): Promise<RemoteAnswerOutcome>;
+}
+
+/**
+ * A card that waits on the user in a conversation, as the gateway gets it:
+ * the engine's own request, with where it was asked. The gateway maps it to
+ * the phone's view (`mobile/wire.ts`); this object never leaves main.
+ */
+export interface RemotePermission {
+  /** The engine's project key. */
+  project: string;
+  /** The thread's head, as the page names it. */
+  conversation: string;
+  request: PermissionRequest;
+  /** A conductor answers it: the phone only watches. */
+  managed: boolean;
+  /** ISO of when it was asked. */
+  askedAt: string;
+}
+
+/**
+ * What a phone may answer, already narrowed: allow once or deny, a deny's
+ * words, a question card's answers. Never a mode or a rule.
+ */
+export type RemoteAnswer =
+  | { decision: "allow_once"; answers?: Record<string, string> }
+  | { decision: "deny"; message?: string };
+
+/** What a phone's answer did: applied, or why not. */
+export type RemoteAnswerOutcome =
+  | { ok: true }
+  | { ok: false; refused: "gone" | RemoteRefusal };
+
+/** Why a phone may not drive a session: the contract's `managed`, `worker`, `terminal`. */
+export type RemoteRefusal = "managed" | "worker" | "terminal";
+
+/** What a phone's send or stop did: the engine after it, or why not. */
+export type RemoteOutcome =
+  | { ok: true; engine: EngineState }
+  | { ok: false; refused: RemoteRefusal };
+
+let remoteReach: RemoteConversationBridge | null = null;
+
+/**
+ * The chat's side of the mobile gateway (BE-39).
+ *
+ * @throws Before the conversation view registered.
+ */
+export function remoteBridge(): RemoteConversationBridge {
+  if (!remoteReach) throw new Error("Conversations are not ready yet.");
+  return remoteReach;
 }
 
 type EventListener = (event: ConversationEvent) => void;
@@ -1010,6 +1205,8 @@ function createConversationStream(channel: string) {
   >();
   /** The `engine.state` those windows last heard, per conversation. */
   const heard = new Map<string, EngineState["state"]>();
+  /** What listens to every numbered event, no window involved (BE-39). */
+  const taps = new Set<(event: Numbered) => void>();
 
   const remember = (key: string, event: Numbered) => {
     const ring = rings.get(key) ?? [];
@@ -1155,7 +1352,27 @@ function createConversationStream(channel: string) {
       for (const contents of subscribed.get(key)?.keys() ?? [])
         sendTo(contents, channel, numbered);
       status(key, numbered);
+      // NOTE: After the windows were served, so a slow or failing tap never
+      // delays what the renderer hears.
+      for (const tap of taps) {
+        try {
+          tap(numbered);
+        } catch (error) {
+          console.error("A conversation stream tap failed", error);
+        }
+      }
       return numbered;
+    },
+    /**
+     * Hear every event as it is numbered, for a listener that is not a
+     * window (the mobile gateway). Returns the removal.
+     *
+     * NOTE: `onConversationEvent` listeners hear an event before it has a
+     * `seq`; a tap hears the same one a window does.
+     */
+    addTap(listener: (event: Numbered) => void): () => void {
+      taps.add(listener);
+      return () => taps.delete(listener);
     },
     /** The conversation's last `seq`, 0 before its first event. */
     seq: (project: string, conversation: string): number =>
@@ -1994,7 +2211,22 @@ export function registerConversation(
       launcherOfConversation(conversation);
     return !!launcher && !launcher.userAccess;
   };
+  /**
+   * When each open card was asked, by project and request id, for the mobile
+   * gateway's `askedAt`. The ledger keeps only a conversation's first.
+   */
+  const askedAt = new Map<string, number>();
+  const askedKey = (project: string, id: string) => `${project}\0${id}`;
   const tell = (raw: ConversationEvent) => {
+    if (raw.type === "permission") {
+      const at = askedKey(raw.project, raw.request.id);
+      if (!askedAt.has(at)) {
+        askedAt.set(at, Date.now());
+        if (askedAt.size > 500)
+          askedAt.delete(askedAt.keys().next().value as string);
+      }
+    } else if (raw.type === "permission-done")
+      askedAt.delete(askedKey(raw.project, raw.id));
     // A managed session's request is its conductor's: the island skips it.
     const event =
       raw.type === "permission" && managedNow(raw.conversation)
@@ -2481,6 +2713,324 @@ export function registerConversation(
     const native = await userNativeOf([project, conversation]);
     engines.answer(native.project, native.conversation, id, answer);
   };
+  // BE-39: the mobile gateway's read-only reach, built from the same closures
+  // as the IPC `read`, `readBefore`, `replay` and `awaiting` handlers.
+  const remoteSessions = async (project: string) =>
+    (await agentSessionsOf(project)).filter((row) => !row.chainStep);
+  const remoteHead = (id: string): string => handoffs.now.headOf(id);
+  /**
+   * Why a phone may not send to or stop `conversation`: a conductor runs it,
+   * it is an orchestration worker, or a terminal runs it. The same refusals
+   * the page's send reaches, named for the contract.
+   */
+  const remoteRefusal = async (
+    project: string,
+    conversation: string,
+  ): Promise<RemoteRefusal | null> => {
+    await ready;
+    const thread = await threadOf(project, conversation);
+    if (managedNow(thread.head) || managedNow(thread.newest)) return "managed";
+    try {
+      await assertUserMayAct(thread);
+    } catch {
+      return "managed";
+    }
+    if (
+      workerFolderOf(project, thread.newest) ||
+      workerFolderOf(project, thread.head)
+    )
+      return "worker";
+    const engine = await engines
+      .state(project, thread.newest)
+      .catch(() => null);
+    return engine?.state === "terminal" ? "terminal" : null;
+  };
+  /** The cards a thread's newest session waits on, as the gateway has them. */
+  const remoteCards = async (
+    project: string,
+    thread: { head: string; newest: string },
+  ): Promise<RemotePermission[]> => {
+    // A worker asks its lead, never a person: no card reaches a phone.
+    if (
+      workerFolderOf(project, thread.newest) ||
+      workerFolderOf(project, thread.head)
+    )
+      return [];
+    const managed = managedNow(thread.head) || managedNow(thread.newest);
+    return engines.permissions(project, thread.newest).map((request) => ({
+      project,
+      conversation: thread.head,
+      request,
+      managed,
+      askedAt: new Date(
+        askedAt.get(askedKey(project, request.id)) ?? Date.now(),
+      ).toISOString(),
+    }));
+  };
+  /**
+   * A phone's answer, as the page's `answerAsUser` takes it. Built here from
+   * two words and a few strings: nothing else of a phone reaches the engine.
+   */
+  const remoteAnswerOf = (answer: RemoteAnswer): PermissionAnswer => {
+    if (answer.decision === "allow_once")
+      return answer.answers
+        ? { behavior: "allow", answers: answer.answers }
+        : { behavior: "allow" };
+    const message = answer.message?.trim().slice(0, 1000);
+    return message ? { behavior: "deny", message } : { behavior: "deny" };
+  };
+  remoteReach = {
+    has: async (project, conversation) => {
+      await ready;
+      if (!isConversationId(conversation)) return false;
+      const { head } = await threadOf(project, conversation);
+      return (await remoteSessions(project)).some(
+        (row) => remoteHead(row.id) === head,
+      );
+    },
+    headOf: async (project, conversation) =>
+      (await threadOf(project, conversation)).head,
+    list: async (project, after, limit) => {
+      await ready;
+      const rows = (await remoteSessions(project))
+        .filter(
+          (row) =>
+            !after ||
+            row.updatedAt < after.updatedAt ||
+            (row.updatedAt === after.updatedAt && row.id < after.id),
+        )
+        .sort((a, b) =>
+          a.updatedAt === b.updatedAt
+            ? b.id.localeCompare(a.id)
+            : b.updatedAt.localeCompare(a.updatedAt),
+        );
+      const page = rows.slice(0, limit);
+      const waiting = awaiting
+        .list()
+        .filter((entry) => entry.project === project);
+      const out: RemoteSessionRow[] = [];
+      for (const row of page) {
+        const head = remoteHead(row.id);
+        const native = handoffs.now.newestOf(row.id);
+        const engine = await engines.state(project, native).catch(() => null);
+        const waitingCount = waiting
+          .filter((entry) => remoteHead(entry.conversation) === head)
+          .reduce((sum, entry) => sum + entry.requests.length, 0);
+        const status: SessionStatus =
+          engine?.state === "terminal"
+            ? "terminal"
+            : waitingCount > 0
+              ? "waiting"
+              : engine?.state === "error"
+                ? "failed"
+                : engine?.state === "running" ||
+                    engine?.state === "starting" ||
+                    row.working
+                  ? "working"
+                  : "idle";
+        const settings =
+          engines.settingsOf(native) ??
+          (await store.of(native).catch(() => null));
+        out.push({
+          conversation: head,
+          agent: row.agent as ConversationAgent,
+          title: row.title,
+          model: settings?.model ?? "",
+          updatedAt: row.updatedAt,
+          managed: row.managed === true,
+          status,
+          waitingCount,
+        });
+      }
+      return { rows: out, more: rows.length > page.length };
+    },
+    read: async (project, conversation) => {
+      await ready;
+      const thread = await threadOf(project, conversation);
+      const head = thread.head;
+      const launchedBy = launcherOfConversation(head);
+      const managed = (await managerOf(launchedBy)) !== null;
+      // NOTE: The engine's state is asked before the read, so `seq` can be
+      // taken last with nothing awaited after it. A `state` event numbered in
+      // between is in the ring: it wins over the state read first.
+      const before = stream.seq(project, head);
+      let engine = await engines.state(project, thread.newest);
+      const read = await readWhole(project, head);
+      const seq = stream.seq(project, head);
+      if (seq > before)
+        for (const event of stream.replay(project, head, before).events ?? [])
+          if (event.type === "state") engine = event.engine;
+      const start = windowStart(read.turns);
+      return {
+        conversation: head,
+        turns: read.turns.slice(start),
+        earlier: start,
+        seq,
+        engine,
+        managed,
+      };
+    },
+    earlier: async (project, conversation, before, limit) => {
+      await ready;
+      const { turns } = await readWhole(project, conversation);
+      let end = turns.length - 1;
+      while (end >= 0 && turns[end]?.id !== before) end--;
+      if (end < 0) return null;
+      const start = windowStart(turns, end, limit);
+      return { turns: turns.slice(start, end), earlier: start };
+    },
+    replaySince: async (project, conversation, after) => {
+      const { head } = await threadOf(project, conversation);
+      return stream.replay(project, head, after);
+    },
+    addTap: (listener) => stream.addTap(listener),
+    assistant: async (project) => {
+      await ready;
+      const own = await assistantConversationOf(project);
+      if (!own) return null;
+      const { head } = await threadOf(project, own);
+      // Only one the session list shows: the phone reads it by this id.
+      return (await remoteSessions(project)).some(
+        (row) => remoteHead(row.id) === head,
+      )
+        ? head
+        : null;
+    },
+    waiting: async (projects) => {
+      const out: RemoteWaiting[] = [];
+      for (const project of projects) {
+        const entries = awaiting
+          .list()
+          .filter((entry) => entry.project === project);
+        if (entries.length === 0) continue;
+        const rows = await remoteSessions(project).catch(() => []);
+        for (const entry of entries)
+          out.push({
+            project,
+            conversation: remoteHead(entry.conversation),
+            title:
+              rows.find(
+                (row) => remoteHead(row.id) === remoteHead(entry.conversation),
+              )?.title ?? "",
+            since: entry.since,
+            managed: managedNow(entry.conversation),
+            count: entry.requests.length,
+          });
+      }
+      return out;
+    },
+    state: async (project, conversation) => {
+      await ready;
+      return engines.state(
+        project,
+        (await threadOf(project, conversation)).newest,
+      );
+    },
+    refusal: (project, conversation) => remoteRefusal(project, conversation),
+    send: async (project, conversation, text) => {
+      const refused = await remoteRefusal(project, conversation);
+      if (refused) return { ok: false, refused };
+      const thread = await threadOf(project, conversation);
+      // NOTE: The conversation's last settings, as `sendHidden` and the
+      // usage-limit continue use: a phone sends text only, so it can never
+      // pick a model, an effort or a permission mode.
+      const settings =
+        engines.settingsOf(thread.newest) ??
+        (await store.of(thread.newest)) ??
+        (await store.last());
+      // NOTE: Text already in an envelope is the gateway's to refuse (it
+      // answers `invalid`); this is the second lock, so a conversation is
+      // never handed an envelope a phone wrote.
+      if (isEnvelope(text)) throw new Error("A phone sends plain text only.");
+      // One send at a time per conversation: the second wrap reads what the
+      // first noted, so only one of two quick sends carries the rules.
+      return phoneTurns.serial(
+        `${project}\0${thread.head}`,
+        async (): Promise<RemoteOutcome> => {
+          const wrapped = await phoneWrap(project, thread.head, text);
+          try {
+            const engine = await sendAsUser(
+              sendRequest({
+                project,
+                conversation: thread.head,
+                text: wrapped?.text ?? text,
+                attachments: [],
+                settings,
+              }),
+            );
+            return { ok: true, engine };
+          } catch (error) {
+            wrapped?.undo();
+            throw error;
+          }
+        },
+      );
+    },
+    stop: async (project, conversation) => {
+      const refused = await remoteRefusal(project, conversation);
+      if (refused) return { ok: false, refused };
+      await stopAsUser(project, conversation);
+      const thread = await threadOf(project, conversation);
+      return { ok: true, engine: await engines.state(project, thread.newest) };
+    },
+    permissions: async (project, conversation) => {
+      await ready;
+      return remoteCards(project, await threadOf(project, conversation));
+    },
+    cards: async (projects) => {
+      await ready;
+      const out: RemotePermission[] = [];
+      for (const project of projects) {
+        const heads = new Set<string>();
+        for (const entry of awaiting.list())
+          if (entry.project === project)
+            heads.add(remoteHead(entry.conversation));
+        for (const head of heads)
+          out.push(
+            ...(await remoteCards(project, await threadOf(project, head))),
+          );
+      }
+      return out.sort((a, b) => a.askedAt.localeCompare(b.askedAt));
+    },
+    adds: async (project, conversation, requestId) => {
+      await ready;
+      const thread = await threadOf(project, conversation);
+      return addsOfCard(
+        (await pendingCards?.(project, thread.newest, requestId)) ?? null,
+      );
+    },
+    answer: async (project, conversation, requestId, answer) => {
+      // NOTE: The same gates as a send: a conductor's session is view only,
+      // a worker's is its lead's. A terminal runs no engine, so it has no
+      // card to answer.
+      const refused = await remoteRefusal(project, conversation);
+      if (refused === "managed" || refused === "worker")
+        return { ok: false, refused };
+      const thread = await threadOf(project, conversation);
+      const waiting = () =>
+        engines
+          .permissions(project, thread.newest)
+          .some((request) => request.id === requestId);
+      if (refused === "terminal" || !waiting())
+        return { ok: false, refused: "gone" };
+      try {
+        await answerAsUser(
+          project,
+          thread.head,
+          requestId,
+          remoteAnswerOf(answer),
+        );
+      } catch (error) {
+        // NOTE: The engine answers a card once and throws on the second:
+        // first answer wins, and the loser (the Mac, another phone, a turn
+        // that ended) is told `gone`. Any other failure is the caller's.
+        if (!waiting()) return { ok: false, refused: "gone" };
+        throw error;
+      }
+      return { ok: true };
+    },
+  };
+
   assistantReach = {
     awaiting: (project) =>
       awaiting
@@ -2926,6 +3476,37 @@ export function registerConversation(
     agent: ConversationAgent,
     handoff: string | null = null,
   ): Promise<string> => {
+    const { live, memory, roots, connectors, profile } = await conductorPartsIn(
+      project,
+      lead,
+      agent,
+    );
+    return conductorTurn(
+      request,
+      live,
+      agent,
+      roots.primary,
+      null,
+      memory,
+      roots.others,
+      connectors,
+      handoff,
+      null,
+      null,
+      profile,
+    );
+  };
+  /**
+   * What a conductor's turn is built from, read live in main as the page
+   * reads it: the lead with its context files as they are, its memory, the
+   * checkout, its connectors and, for an Assistant, its profile. A part main
+   * cannot read goes without.
+   */
+  const conductorPartsIn = async (
+    project: string,
+    lead: TeamLead,
+    agent: ConversationAgent,
+  ) => {
     const readConnectors = async () => {
       const folder = await terminalFolder(project);
       if (!folder) return [];
@@ -2944,20 +3525,47 @@ export function registerConversation(
         ? assistantProfile.read().catch(() => null)
         : Promise.resolve(null),
     ]);
-    return conductorTurn(
-      request,
-      live,
+    return { live, memory, roots, connectors, profile };
+  };
+  /**
+   * A phone's message to a conductor's conversation, wrapped as the page
+   * wraps its own (`conversation-view.tsx` `send`): see `phone-turn.ts`.
+   */
+  const phoneTurns = createPhoneTurns();
+  /**
+   * `typed` as a conductor's turn when `head` is a conductor's conversation
+   * (the Assistant included), else null: a plain conversation is sent bare,
+   * as the page sends it.
+   */
+  const phoneWrap = async (
+    project: string,
+    head: string,
+    typed: string,
+  ): Promise<{ text: string; undo: () => void } | null> => {
+    const id = await conductorNow(project, head);
+    if (!id) return null;
+    const lead = await teamLeadOf(project, id).catch(() => null);
+    if (!lead) return null;
+    const native = handoffs.now.newestOf(head);
+    const agent =
+      engines.pending(project, native)?.agent ??
+      (await agentOf(await folderOf(project), native).catch(() => null)) ??
+      "claude";
+    const [parts, whole] = await Promise.all([
+      conductorPartsIn(project, lead, agent),
+      readWhole(project, head).catch(() => null),
+    ]);
+    return phoneTurns.wrap(`${project}\0${head}`, {
+      typed,
+      lead: parts.live,
       agent,
-      roots.primary,
-      null,
-      memory,
-      roots.others,
-      connectors,
-      handoff,
-      null,
-      null,
-      profile,
-    );
+      cwd: parts.roots.primary,
+      others: parts.roots.others,
+      memory: parts.memory,
+      connectors: parts.connectors,
+      profile: parts.profile,
+      turns: whole?.turns ?? [],
+    });
   };
   /**
    * The settings `lead`'s new conversation starts on: its own model and
@@ -5054,6 +5662,33 @@ export function registerConversation(
     );
   }
 
+  /**
+   * The user's send: the page's, and a phone's (`remoteBridge`). The engine
+   * key is the project's slug.
+   *
+   * NOTE: A thread's turn goes to its newest session, the one whose agent
+   * the composer shows (`read` answers its agent and settings). The person
+   * wrote first, so a continue waiting on a usage limit is not needed any
+   * more.
+   */
+  async function sendAsUser(asked: SendRequest): Promise<EngineState> {
+    const request = {
+      ...asked,
+      conversation: await userNewestOf(asked.project, asked.conversation),
+    };
+    limits.sent(request.project, request.conversation);
+    return sendTo(request);
+  }
+
+  /** The user's stop, the page's and a phone's: an idle session is fine. */
+  async function stopAsUser(
+    project: string,
+    conversation: string,
+  ): Promise<void> {
+    const native = await userNativeOf([project, conversation]);
+    await engines.stop(native.project, native.conversation);
+  }
+
   handle(
     conversationChannels.send,
     devUrl,
@@ -5063,17 +5698,7 @@ export function registerConversation(
       await knowModel(
         (args[0] as { settings?: { model?: unknown } } | null)?.settings?.model,
       );
-      const asked = sendRequest(args[0]);
-      // NOTE: A thread's turn goes to its newest session, the one whose
-      // agent the composer shows (`read` answers its agent and settings).
-      const request = {
-        ...asked,
-        conversation: await userNewestOf(asked.project, asked.conversation),
-      };
-      // The person wrote first: a continue waiting on a usage limit is not
-      // needed any more.
-      limits.sent(request.project, request.conversation);
-      return sendTo(request);
+      return sendAsUser(sendRequest(args[0]));
     },
   );
 
@@ -5110,8 +5735,8 @@ export function registerConversation(
   handle(conversationChannels.stop, devUrl, async (args): Promise<void> => {
     if (args.length !== 2)
       throw new Error("A project and a conversation are required");
-    const { project, conversation } = await userNativeOf(args);
-    await engines.stop(project, conversation);
+    // NOTE: `userNativeOf` checks both arguments' types.
+    await stopAsUser(args[0] as string, args[1] as string);
   });
 
   handle(

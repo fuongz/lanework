@@ -31,6 +31,7 @@ import {
 import { isBoardId } from "../../../shared/terminal";
 import type { MachineRecord } from "../auth/store";
 import { broadcast, handle } from "../ipc";
+import type { PhoneBoardRead, PhoneCardRead } from "../mobile/board-view";
 import { onQuit } from "../quit";
 import {
   archiveCard,
@@ -812,6 +813,100 @@ async function board(
 }
 
 /**
+ * A board for `projectId` under `query`: the local board when there is one,
+ * else the cloud's.
+ *
+ * NOTE: The one read behind both the `board` channel and the mobile gateway
+ * (BE-42). The account token stays in `board()`: a caller gets the view, never
+ * the credential. A caller that takes its query from outside (a phone) builds
+ * it itself rather than passing the outside value through.
+ */
+export async function boardView(
+  projectId: string,
+  query: BoardQuery = DEFAULT_BOARD_QUERY,
+): Promise<BoardView> {
+  const local = await localTarget(projectId);
+  if (local) return local.view(query);
+  return board(projectId, query);
+}
+
+/** Pages of one lane a phone read follows on a cloud board, at most. */
+const PHONE_LANE_PAGES = 6;
+
+/**
+ * What the phone's `board.view` reads: the lanes and the cards of the lane
+ * asked for, or the first page of every lane.
+ *
+ * NOTE: The query is fixed here, never taken from the phone: status grouping,
+ * and a `status` filter only when a lane was named. On a cloud board a named
+ * lane is followed through its next pages (at most six); with no lane the
+ * first page of each lane is what is read, and `complete` says whether a lane
+ * has more, which the phone asks for by naming it.
+ */
+export async function boardForPhone(
+  projectId: string,
+  lane: string | null,
+): Promise<PhoneBoardRead> {
+  const filters: BoardQuery["filters"] =
+    lane && lane.length <= 40 ? { status: lane } : {};
+  const query: BoardQuery = { groupBy: "status", filters };
+  const view = await boardView(projectId, query);
+  const cards = [...view.cards];
+  const groups = view.groups ?? {};
+  let complete = Object.values(groups).every((group) => group.cursor === null);
+  const first = lane ? groups[lane] : undefined;
+  if (lane && first?.cursor) {
+    const spec = groupSpecs(query, view.columns, view.categories).find(
+      (entry) => entry.key === lane,
+    );
+    const record = await authorizedRecord();
+    let cursor: string | null = first.cursor;
+    for (let page = 0; spec && cursor && page < PHONE_LANE_PAGES; page += 1) {
+      const next = await fetchGroup(record, projectId, spec, cursor);
+      cards.push(...next.cards);
+      cursor = next.cursor;
+    }
+    complete = cursor === null;
+  }
+  return {
+    columns: view.columns,
+    cards,
+    counts: view.stats?.byColumn ?? null,
+    complete,
+  };
+}
+
+/**
+ * One card and its newest checkpoint for the phone, or null when the card is
+ * not on that board.
+ *
+ * NOTE: A cloud read that fails any other way throws: "not there" and "could
+ * not ask" are different answers.
+ */
+export async function boardCardForPhone(
+  projectId: string,
+  cardId: string,
+): Promise<PhoneCardRead | null> {
+  const local = await localTarget(projectId);
+  if (local) {
+    const card = local.lookup(cardId);
+    return card ? { card, checkpoint: local.checkpoint(card.id) } : null;
+  }
+  const record = await authorizedRecord();
+  let card: BoardCard;
+  try {
+    card = await fetchCard(record, projectId, cardId);
+  } catch (error) {
+    if (error instanceof Error && /HTTP 404\b/.test(error.message)) return null;
+    throw error;
+  }
+  const checkpoint = await fetchCheckpoint(record, projectId, card.id).catch(
+    () => null,
+  );
+  return { card, checkpoint };
+}
+
+/**
  * Whether this project has a folder on this machine, and what is in it.
  *
  * A linked folder that has since moved is `missing`, not `none`. Answering
@@ -1126,9 +1221,7 @@ export function registerProjects(devUrl?: string): void {
       throw new Error("A valid project is required");
     const [projectId] = requireId(args.slice(0, 1), 1);
     const query = requireQuery(args[1]);
-    const local = await localTarget(projectId);
-    if (local) return local.view(query);
-    return board(projectId, query);
+    return boardView(projectId, query);
   });
   handle(projectChannels.search, devUrl, async (args) => {
     // The query is typing, not an id: `..` is a search like any other, so

@@ -1070,7 +1070,9 @@ function storedRail(project: string): AgentSession[] {
  * joins through a Pull. Listing starts the project's watcher, which keeps
  * the rows it has up to date.
  */
-async function agentSessionsOf(project: string): Promise<AgentSession[]> {
+export async function agentSessionsOf(
+  project: string,
+): Promise<AgentSession[]> {
   // A synced board's conversations list under its cloud board (FE-142).
   if (movedProjectTarget(project)) return [];
   const folder = await terminalFolder(project);

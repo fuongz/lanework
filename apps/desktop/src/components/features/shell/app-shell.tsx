@@ -43,6 +43,7 @@ import { BoardNoticeIsland } from "./board-notice-island";
 import { ClaudeAuthIsland } from "./claude-auth-island";
 import { CommandPalette } from "./command-palette";
 import { DictationIsland } from "./dictation-island";
+import { HeldSendsPrompt } from "./held-sends-prompt";
 import { HistoryButtons } from "./history-nav";
 import { IslandHost } from "./island-host";
 import { McpAuthIsland } from "./mcp-auth-island";
@@ -576,6 +577,8 @@ export function AppShell() {
       <QuickOpen slug={slug} />
       <NotifyIsland />
       <IslandHost />
+      {/* FE-239: a prompt held from a paired phone, on every page. */}
+      <HeldSendsPrompt />
       {/* FE-183: asks once at launch to reopen the agent tabs open at quit. */}
       <ReopenTabsPrompt />
     </div>

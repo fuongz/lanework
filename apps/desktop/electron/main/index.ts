@@ -94,6 +94,7 @@ import { registerMemory } from "./memory";
 import { installMenu } from "./menu";
 import { installMenuBar } from "./menu-bar";
 import { registerMetrics } from "./metrics";
+import { registerMobile } from "./mobile";
 import { registerNotifications } from "./notifications";
 import { registerAttention } from "./notifications/attention";
 import { registerNotificationHistory } from "./notifications/history";
@@ -795,6 +796,8 @@ app
     // handlers it takes over.
     registerAssistantFeed(devUrl);
     registerMetrics(devUrl);
+    // BE-39: the opt-in mobile gateway. Off by default: nothing listens.
+    registerMobile(devUrl);
     registerStorage(devUrl);
     // INF-11: what a restart to install an update would stop.
     registerUpdater(devUrl, {

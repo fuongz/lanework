@@ -89,6 +89,12 @@ import {
 } from "../../shared/memory";
 import { type DesktopMetricsApi, metricsChannels } from "../../shared/metrics";
 import {
+  type DesktopMobileApi,
+  type MobileGatewayStatus,
+  type MobileHeldSend,
+  mobileChannels,
+} from "../../shared/mobile-settings";
+import {
   type DesktopNotificationHistoryApi,
   notificationHistoryChannels,
 } from "../../shared/notification-history";
@@ -341,6 +347,34 @@ const updater: DesktopUpdaterApi = {
   onChange: (listener) => subscribe(updaterChannels.changed, listener),
   onShowWhatsNew: (listener) =>
     subscribe(updaterChannels.showWhatsNew, () => listener()),
+};
+
+const mobile: DesktopMobileApi = {
+  status: () => ipcRenderer.invoke(mobileChannels.status),
+  setEnabled: (enabled) =>
+    ipcRenderer.invoke(mobileChannels.setEnabled, enabled),
+  setInterface: (name) => ipcRenderer.invoke(mobileChannels.setInterface, name),
+  onStatus: (listener) =>
+    subscribe<MobileGatewayStatus>(mobileChannels.statusChanged, listener),
+  killSwitch: () => ipcRenderer.invoke(mobileChannels.killSwitch),
+  startPairing: (options) =>
+    ipcRenderer.invoke(mobileChannels.startPairing, options),
+  cancelPairing: () => ipcRenderer.invoke(mobileChannels.cancelPairing),
+  pending: () => ipcRenderer.invoke(mobileChannels.pending),
+  answerPairing: (decision, projects) =>
+    ipcRenderer.invoke(mobileChannels.answerPairing, decision, projects),
+  listDevices: () => ipcRenderer.invoke(mobileChannels.listDevices),
+  revokeDevice: (id) => ipcRenderer.invoke(mobileChannels.revokeDevice, id),
+  revokeAll: () => ipcRenderer.invoke(mobileChannels.revokeAll),
+  setDeviceProjects: (id, projects) =>
+    ipcRenderer.invoke(mobileChannels.setDeviceProjects, id, projects),
+  setDeviceSendApproval: (id, on) =>
+    ipcRenderer.invoke(mobileChannels.setDeviceSendApproval, id, on),
+  heldSends: () => ipcRenderer.invoke(mobileChannels.heldSends),
+  onHeldSends: (listener) =>
+    subscribe<MobileHeldSend[]>(mobileChannels.heldSendsChanged, listener),
+  answerHeldSend: (id, decision) =>
+    ipcRenderer.invoke(mobileChannels.answerHeldSend, id, decision),
 };
 
 const metrics: DesktopMetricsApi = {
@@ -1509,6 +1543,7 @@ const desktop: DesktopApi = {
   notificationHistory,
   attention,
   metrics,
+  mobile,
   storage,
   reports,
   routines,

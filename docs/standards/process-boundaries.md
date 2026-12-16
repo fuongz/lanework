@@ -104,7 +104,7 @@ Current exceptions, each with what removes it:
 
 | `index.ts` | Imported by | Goes away when |
 | --- | --- | --- |
-| `projects` (re-exports `session.ts`) | agent-setup, conversation, git, instructions, memory, orchestration, readiness, terminal | Those import `projects/session.ts` and the re-export is dropped |
+| `projects` (re-exports `session.ts`) | agent-setup, conversation, git, instructions, memory, mobile (the phone's read-only board), orchestration, readiness, terminal | Those import `projects/session.ts` and the re-export is dropped |
 | `auth` (`currentSession`) | agent-setup, `projects/session.ts` | `currentSession` moves to its own auth service file |
 | `handoff` (`forgetHookCredential`, `forgetBoardsCache`, `syncHandoff`) | auth | Those move to a handoff service file |
 | `terminal` (`onRunningChanged`, `runningProjects`, `sendTerminalCommand`) | menu-bar | The running-project registry moves out of `index.ts` |

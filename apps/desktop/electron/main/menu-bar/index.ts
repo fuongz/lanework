@@ -12,6 +12,8 @@ export interface MenuBarItem {
 let tray: Tray | null = null;
 let openWindow: () => void = () => {};
 let items: MenuBarItem[] = [];
+/** The mobile gateway's row, or null while it is off (BE-42). */
+let mobileRow: string | null = null;
 
 function buildMenu(): Menu {
   return Menu.buildFromTemplate([
@@ -23,9 +25,21 @@ function buildMenu(): Menu {
         ]
       : []),
     { label: "Open Lanework", click: openWindow },
+    ...(mobileRow ? [{ label: mobileRow, enabled: false }] : []),
     { type: "separator" },
     { label: "Quit Lanework", role: "quit" },
   ]);
+}
+
+/**
+ * Say the mobile gateway is on (a short label, such as `Mobile on`), or null
+ * when it is off. A row to read, never a control: the switch lives in
+ * Settings.
+ */
+export function setMobileRow(label: string | null): void {
+  if (label === mobileRow) return;
+  mobileRow = label;
+  tray?.setContextMenu(buildMenu());
 }
 
 /** Replace the list of what needs the person. */

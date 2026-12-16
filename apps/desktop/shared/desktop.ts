@@ -14,6 +14,7 @@ import type { DesktopHarnessApi } from "./harness";
 import type { DesktopInstructionsApi } from "./instructions";
 import type { DesktopMemoryApi } from "./memory";
 import type { DesktopMetricsApi } from "./metrics";
+import type { DesktopMobileApi } from "./mobile-settings";
 import type { DesktopNotificationHistoryApi } from "./notification-history";
 import type { DesktopNotificationsApi } from "./notifications";
 import type {
@@ -154,6 +155,8 @@ export interface DesktopApi {
   attention: DesktopAttentionApi;
   /** Settings → About: the resource log, off until switched on (FE-115). */
   metrics: DesktopMetricsApi;
+  /** Settings → Mobile: the opt-in gateway a phone pairs with (BE-39). */
+  mobile: DesktopMobileApi;
   /** Settings → Storage: the app folder's size, and clearing its cache. */
   storage: DesktopStorageApi;
   /** Agent runs on a schedule, and their history (FE-99). */

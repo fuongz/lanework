@@ -17,7 +17,8 @@ import { trace } from "./startup-trace";
  *    reports scan, a dictation.
  * 3. Live work: terminals, agent engines, run ownership, board move locks.
  * 4. What is left to save: usage history, pending permissions.
- * 5. What serves other processes: the control server, the kit socket, lwk.
+ * 5. What serves other processes: the mobile gateway (its sockets close
+ *    first), the control server, the kit socket, lwk.
  * 6. Files and storage, last, once nothing above writes: preview folders,
  *    then the app database.
  */
@@ -34,6 +35,7 @@ export const QUIT_ORDER = [
   "projects",
   "usage-history",
   "permissions",
+  "mobile-gateway",
   "control-server",
   "kit-socket",
   "lwk-serve",

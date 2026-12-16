@@ -117,6 +117,44 @@ const MIGRATIONS: readonly string[] = [
     scanned_at  INTEGER NOT NULL
   );
   `,
+  // 5: the mobile gateway's devices and audit trail (BE-39;
+  // `mobile/devices-store.ts`, `mobile/audit.ts`). `scopes` and `projects`
+  // are JSON (`projects` an array of ids or "all"); `public_key` is a JWK.
+  // Only the public key and the hash of the pairing code are kept: the
+  // device's private key never leaves the phone. `revoked_at` is a soft
+  // revoke, so the audit trail stays readable. `mobile_audit` is metadata
+  // only, never a code, ticket, proof, key or message text. Times are epoch
+  // milliseconds.
+  `
+  CREATE TABLE mobile_devices (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    public_key      TEXT NOT NULL,
+    scopes          TEXT NOT NULL,
+    projects        TEXT NOT NULL,
+    created_at      INTEGER NOT NULL,
+    last_seen_at    INTEGER,
+    last_ip         TEXT,
+    revoked_at      INTEGER,
+    pair_code_hash  TEXT
+  );
+  CREATE TABLE mobile_audit (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    at            INTEGER NOT NULL,
+    device_id     TEXT,
+    kind          TEXT NOT NULL,
+    project       TEXT,
+    conversation  TEXT,
+    detail        TEXT
+  );
+  CREATE INDEX mobile_audit_at ON mobile_audit(at);
+  `,
+  // 6: per-device "Sending requires approval on the Mac" (BE-39 slice 4's
+  // switch, stored ahead of it so Settings can show it). 0 or 1, off by
+  // default.
+  `
+  ALTER TABLE mobile_devices ADD COLUMN send_needs_approval INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** The schema this build writes. */

@@ -167,6 +167,56 @@ async function previewOf(
   };
 }
 
+/**
+ * What a pending card's `git add` steps would stage, by the step's offset in
+ * the command; null for a card that is no Claude Bash card, has no plain
+ * `git add`, or whose folder git settings could run a program.
+ *
+ * NOTE: One body for the page's IPC and the mobile gateway, so a phone sees
+ * what the Mac shows and neither names a path.
+ */
+export async function addsOfCard(
+  card: PendingPermissionCard | null,
+): Promise<PermissionPreview | null> {
+  if (card?.agent !== "claude" || card.request.tool !== "Bash") return null;
+  let command: unknown;
+  try {
+    command = (JSON.parse(card.request.input) as { command?: unknown }).command;
+  } catch {
+    return null;
+  }
+  if (typeof command !== "string") return null;
+  const shown = displayCommand(command);
+  if (!shown.ok) return null;
+  const adds = shown.steps.filter((step) => step.add);
+  if (!adds.length) return null;
+  // NOTE: Load-bearing, not redundant with `gitRead`'s own flags.
+  // `git diff HEAD` runs a `filter.<name>.clean` command that
+  // `.gitattributes` names, and `--no-ext-diff --no-textconv` do not stop
+  // it. A repo-local filter in the git config is what makes the repo
+  // risky here, so such a repo gets no preview. A folder whose git
+  // settings could run a program is not read without the user's say-so;
+  // this never asks.
+  const trust = await trustState(card.folder);
+  if (trust.state !== "safe" && trust.state !== "allowed") return null;
+  const out: PermissionPreview = {};
+  await Promise.all(
+    adds.map(async (step) => {
+      // `step.add` only: the parser leaves it off a step after a `cd`,
+      // whose paths are not this folder's. Never re-derive it from text.
+      const target = step.add;
+      if (!target) return;
+      try {
+        const preview = await previewOf(card.folder, target);
+        if (preview) out[step.start] = preview;
+      } catch {
+        // No preview for this step: its plain path list shows.
+      }
+    }),
+  );
+  return Object.keys(out).length ? out : null;
+}
+
 export function registerPermissionPreview(
   devUrl: string | undefined,
   deps: PermissionPreviewDeps,
@@ -180,49 +230,9 @@ export function registerPermissionPreview(
         3,
         "A project, a conversation and a request are required",
       );
-      const card = await deps.pendingPermission(
-        project,
-        conversation,
-        id(requestId),
+      return addsOfCard(
+        await deps.pendingPermission(project, conversation, id(requestId)),
       );
-      if (card?.agent !== "claude" || card.request.tool !== "Bash") return null;
-      let command: unknown;
-      try {
-        command = (JSON.parse(card.request.input) as { command?: unknown })
-          .command;
-      } catch {
-        return null;
-      }
-      if (typeof command !== "string") return null;
-      const shown = displayCommand(command);
-      if (!shown.ok) return null;
-      const adds = shown.steps.filter((step) => step.add);
-      if (!adds.length) return null;
-      // NOTE: Load-bearing, not redundant with `gitRead`'s own flags.
-      // `git diff HEAD` runs a `filter.<name>.clean` command that
-      // `.gitattributes` names, and `--no-ext-diff --no-textconv` do not stop
-      // it. A repo-local filter in the git config is what makes the repo
-      // risky here, so such a repo gets no preview. A folder whose git
-      // settings could run a program is not read without the user's say-so;
-      // this never asks.
-      const trust = await trustState(card.folder);
-      if (trust.state !== "safe" && trust.state !== "allowed") return null;
-      const out: PermissionPreview = {};
-      await Promise.all(
-        adds.map(async (step) => {
-          // `step.add` only: the parser leaves it off a step after a `cd`,
-          // whose paths are not this folder's. Never re-derive it from text.
-          const target = step.add;
-          if (!target) return;
-          try {
-            const preview = await previewOf(card.folder, target);
-            if (preview) out[step.start] = preview;
-          } catch {
-            // No preview for this step: its plain path list shows.
-          }
-        }),
-      );
-      return Object.keys(out).length ? out : null;
     },
   );
 }
