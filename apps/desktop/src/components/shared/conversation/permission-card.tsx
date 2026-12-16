@@ -19,11 +19,14 @@ import {
 } from "#/../shared/conversation";
 import { maskToolNames } from "#/../shared/tool-names";
 import { PermissionAlwaysAllow } from "#/components/features/conversation/permission-always-allow";
+import logo from "#/components/shared/common/lanework-logo.png";
+import { laneworkPrompt } from "#/components/shared/conversation/lanework-prompt";
 import {
   CommandBlock,
   CopyCommand,
 } from "#/components/shared/conversation/permission-card.command";
 import { JsonCode } from "#/components/shared/conversation/permission-card.json-code";
+import { LanePromptBody } from "#/components/shared/conversation/permission-card.lanework";
 import { Button } from "#/components/ui/button";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { canBeRule, seededAskFor, seededReason } from "#/lib/permission-rules";
@@ -197,7 +200,13 @@ function ToolPermissionCard({
     const shown = displayCommand(command);
     return shown.ok ? gitTitle(shown.steps) : null;
   }, [command]);
-  const open = chosen ?? (command !== null ? false : inputOpen);
+  // FE-237: one of Lanework's own tools, readable; same rules as the command.
+  const lane = useMemo(
+    () =>
+      agent === "Claude" ? laneworkPrompt(request.tool, request.input) : null,
+    [agent, request.tool, request.input],
+  );
+  const open = chosen ?? (command !== null || lane ? false : inputOpen);
   const card = (
     <section
       aria-label={`Permission for ${request.tool}`}
@@ -207,14 +216,22 @@ function ToolPermissionCard({
           then the answers at the bottom right. */}
       <div className="flex min-w-0 flex-col gap-0.5">
         <h3 className="flex min-w-0 items-start gap-2 text-[14px] leading-snug font-medium text-pretty">
-          <HugeiconsIcon
-            icon={git ? GitCommitIcon : SquareUnlock02Icon}
-            className="text-tone-amber mt-[0.2em] size-4 shrink-0"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
+          {lane ? (
+            <img
+              src={logo}
+              alt=""
+              className="mt-[0.2em] size-4 shrink-0 rounded-[4px]"
+            />
+          ) : (
+            <HugeiconsIcon
+              icon={git ? GitCommitIcon : SquareUnlock02Icon}
+              className="text-tone-amber mt-[0.2em] size-4 shrink-0"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          )}
           <span className="min-w-0 flex-1">
-            {git ?? (
+            {lane?.title ?? git ?? (
               <>
                 {agent} wants to use <ToolName tool={request.tool} />
               </>
@@ -226,9 +243,16 @@ function ToolPermissionCard({
               className="-my-1 shrink-0 self-center"
             />
           )}
+          {lane && (
+            <CopyCommand
+              command={request.input}
+              tip="Copy the raw input"
+              className="-my-1 shrink-0 self-center"
+            />
+          )}
           <Pending>{pending}</Pending>
         </h3>
-        {(bare || summary) && !git && (
+        {(bare || summary) && !git && !lane && (
           <p className="text-muted-foreground ps-6 text-[13px] [overflow-wrap:anywhere]">
             {bare ? "Called with no arguments." : summary}
           </p>
@@ -244,6 +268,7 @@ function ToolPermissionCard({
           }
         />
       )}
+      {lane && <LanePromptBody prompt={lane} />}
       {open && (
         <pre className="bg-foreground/[0.04] max-h-64 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
           <code>

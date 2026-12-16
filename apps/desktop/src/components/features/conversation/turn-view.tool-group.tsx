@@ -32,6 +32,11 @@ import { maskToolNames } from "#/../shared/tool-names";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { ImageThumb } from "#/components/shared/common/markdown-body";
 import { ImageViewerContext } from "#/components/shared/common/markdown-body.context";
+import {
+  LaneworkBody,
+  LaneworkLine,
+} from "#/components/shared/conversation/lanework-row";
+import { laneworkRow } from "#/components/shared/conversation/lanework-tools";
 import { ToolName } from "#/components/shared/conversation/tool-name";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { Badge } from "#/components/ui/badge";
@@ -41,6 +46,11 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { commandProgram, commandText } from "#/lib/command-label";
 import {
@@ -251,13 +261,17 @@ function FileChip({ path }: { path: string }) {
   const view = useContext(ImageViewerContext);
   const image = isImagePath(path);
   const chip = (
-    <span
-      title={path}
-      className="text-foreground/80 inline-flex min-w-0 items-center gap-1.5 font-mono text-[12px]"
-    >
-      <FileTypeIcon path={path} className="size-3.5 shrink-0" />
-      <span className="truncate">{path}</span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span className="text-foreground/80 inline-flex min-w-0 items-center gap-1.5 font-mono text-[12px]" />
+        }
+      >
+        <FileTypeIcon path={path} className="size-3.5 shrink-0" />
+        <span className="truncate">{path}</span>
+      </TooltipTrigger>
+      <TooltipContent className="break-all">{path}</TooltipContent>
+    </Tooltip>
   );
   if (!image || !view) return chip;
   const onClick = (event: MouseEvent) => {
@@ -320,22 +334,35 @@ function recipient(to: string): string {
 }
 
 /** What one row says after its icon: a command, `Read <file>`, a pattern. */
-function CallLine({ call }: { call: ToolCall }) {
+function CallLine({
+  call,
+  lanework,
+}: {
+  call: ToolCall;
+  lanework: ReturnType<typeof laneworkRow>;
+}) {
+  if (lanework) return <LaneworkLine row={lanework} />;
   const sent = sentMessage(call);
   if (sent)
     return (
       <span className="flex min-w-0 items-center gap-2">
         <span className="shrink-0">Messaged</span>
         {sent.to && (
-          <span
-            className={cn(
-              "text-foreground/80 shrink-0",
-              !sent.to.startsWith("uds:") && "font-mono text-[12px]",
-            )}
-            title={sent.to}
-          >
-            {recipient(sent.to)}
-          </span>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  className={cn(
+                    "text-foreground/80 shrink-0",
+                    !sent.to.startsWith("uds:") && "font-mono text-[12px]",
+                  )}
+                />
+              }
+            >
+              {recipient(sent.to)}
+            </TooltipTrigger>
+            <TooltipContent className="break-all">{sent.to}</TooltipContent>
+          </Tooltip>
         )}
         {(sent.summary || call.summary) && (
           <span className="text-muted-foreground min-w-0 truncate">
@@ -409,10 +436,13 @@ function CallRow({
   conversation,
   atOnce,
   live,
+  agent,
 }: {
   call: ToolCall;
   slug: string;
   conversation: string;
+  /** Which CLI ran it: Lanework's tool rows read for Claude Code (FE-236). */
+  agent: ConversationAgent;
   /** The turn streams: open and close without easing the height. */
   atOnce: boolean;
   /** The group is the one still running: only then may an unanswered call tick. */
@@ -421,6 +451,10 @@ function CallRow({
   const running = call.output === null;
   const image = madeImage(call);
   const sent = sentMessage(call);
+  const lanework = useMemo(
+    () => (agent === "claude" ? laneworkRow(call) : null),
+    [agent, call],
+  );
   // NOTE: Only a result longer than the read sends (`outputCut`) is read
   // whole, when asked: the chat never holds every long output at once.
   const [full, setFull] = useState<ToolOutput | null>(null);
@@ -441,33 +475,41 @@ function CallRow({
         className="border-foreground/15 absolute top-0 -left-3 h-3 w-2.5 rounded-bl-md border-b border-l"
       />
       <div className="flex min-w-0 items-center gap-1">
-        <Collapsible.Trigger
-          title={
-            call.kind === "command" && call.summary
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Collapsible.Trigger
+                className={cn(
+                  "hover:bg-foreground/[0.04] flex h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[13px] transition-colors",
+                  call.error ? "text-destructive" : "text-muted-foreground",
+                  // Breathes, not shimmers: several calls may run at once.
+                  running && "text-breathe",
+                )}
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={KIND_ICONS[call.kind]}
+              className="size-3.5 shrink-0"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <CallLine call={call} lanework={lanework} />
+            {call.filePath && call.kind !== "read" && call.kind !== "edit" && (
+              <span className="shrink-0 text-xs">
+                {baseName(call.filePath)}
+              </span>
+            )}
+            {elapsed !== null && Number.isFinite(elapsed) && (
+              <Elapsed ms={elapsed} className="ms-auto" />
+            )}
+          </TooltipTrigger>
+          <TooltipContent className="max-w-md break-all">
+            {call.kind === "command" && call.summary
               ? commandText(call.summary)
-              : call.summary || call.tool
-          }
-          className={cn(
-            "hover:bg-foreground/[0.04] flex h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[13px] transition-colors",
-            call.error ? "text-destructive" : "text-muted-foreground",
-            // Breathes, not shimmers: several calls may run at once.
-            running && "text-breathe",
-          )}
-        >
-          <HugeiconsIcon
-            icon={KIND_ICONS[call.kind]}
-            className="size-3.5 shrink-0"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          <CallLine call={call} />
-          {call.filePath && call.kind !== "read" && call.kind !== "edit" && (
-            <span className="shrink-0 text-xs">{baseName(call.filePath)}</span>
-          )}
-          {elapsed !== null && Number.isFinite(elapsed) && (
-            <Elapsed ms={elapsed} className="ms-auto" />
-          )}
-        </Collapsible.Trigger>
+              : call.summary || call.tool}
+          </TooltipContent>
+        </Tooltip>
         {(call.kind === "agent" || call.kind === "message") &&
           call.subagent && (
             <Link
@@ -483,6 +525,13 @@ function CallRow({
       <Collapsible.Panel className={atOnce ? PANEL_AT_ONCE : PANEL}>
         {/* Wide output scrolls inside its own box; the page never scrolls sideways. */}
         <div className="bg-foreground/[0.04] my-1 ms-6 flex max-h-96 flex-col gap-2 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed">
+          {lanework && (
+            <>
+              <LaneworkBody row={lanework} />
+              <div className="border-border border-t" />
+              <p className="text-muted-foreground font-sans text-xs">Input</p>
+            </>
+          )}
           {sent ? (
             // A message reads as prose: who it went to, its title, its text.
             <div className="flex flex-col gap-1.5 font-sans text-[12.5px] leading-relaxed">
@@ -518,6 +567,11 @@ function CallRow({
           {call.output !== null && (
             <>
               <div className="border-border border-t" />
+              {lanework && (
+                <p className="text-muted-foreground font-sans text-xs">
+                  Output
+                </p>
+              )}
               <pre
                 className={cn(
                   "whitespace-pre-wrap break-all",
@@ -685,6 +739,7 @@ export const ToolGroup = memo(function ToolGroup({
               conversation={conversation}
               atOnce={running}
               live={running}
+              agent={kind}
             />
           ))}
         </ul>

@@ -45,6 +45,9 @@ function hint(label: string): string {
     "clean -f": "Deletes untracked files.",
     "branch delete": "Deletes a branch.",
     "rewrites history": "Changes commits that already exist.",
+    "deletes card": "Removes the card from its board.",
+    "moves repo link": "Unlinks the repo from the board it is on now.",
+    "replaces notes": "The old notes are gone once this runs.",
   };
   return hints[label] ?? label;
 }
@@ -69,7 +72,7 @@ function Spans({ command, spans }: { command: string; spans: MessageSpan[] }) {
   ));
 }
 
-function CopyButton({
+export function CopyButton({
   text,
   label,
   className,
@@ -103,7 +106,7 @@ function CopyButton({
   );
 }
 
-function Risk({ labels }: { labels: string[] }) {
+export function Risk({ labels }: { labels: string[] }) {
   if (!labels.length) return null;
   return (
     <span className="flex shrink-0 flex-wrap justify-end gap-1 font-sans">
@@ -166,9 +169,12 @@ const MUTED = "text-muted-foreground";
 export function CopyCommand({
   command,
   className,
+  tip = "Copy the full command",
 }: {
   command: string;
   className?: string;
+  /** What the hover hint says is copied. */
+  tip?: string;
 }) {
   const [copied, copy] = useCopy();
   const done = copied === "command";
@@ -192,7 +198,7 @@ export function CopyCommand({
         />
         {done ? "Copied" : "Copy"}
       </TooltipTrigger>
-      <TooltipContent>Copy the full command</TooltipContent>
+      <TooltipContent>{tip}</TooltipContent>
     </Tooltip>
   );
 }
