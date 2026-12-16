@@ -154,6 +154,33 @@ export function insertDevice(device: NewDevice): DeviceRecord {
   return saved;
 }
 
+/**
+ * Pair an active device again (BE-45/D3): the same key came back through a
+ * new code, SAS and Allow. Its row is kept, with its id, name, approval
+ * switch and pairing date; key, scopes, projects, address and code hash are
+ * the new pairing's. False when it is gone or revoked.
+ */
+export function repairDevice(
+  id: string,
+  device: NewDevice,
+): DeviceRecord | null {
+  const result = appDb()
+    .prepare(
+      `UPDATE mobile_devices
+         SET public_key = ?, scopes = ?, projects = ?, last_ip = ?, pair_code_hash = ?
+       WHERE id = ? AND revoked_at IS NULL`,
+    )
+    .run(
+      JSON.stringify(device.key),
+      JSON.stringify(device.scopes),
+      JSON.stringify(device.projects),
+      device.ip,
+      device.codeHash,
+      id,
+    );
+  return Number(result.changes) > 0 ? getDevice(id) : null;
+}
+
 /** Set the device's "Sending requires approval" switch. False when it is gone or revoked. */
 export function setSendNeedsApproval(id: string, on: boolean): boolean {
   const result = appDb()

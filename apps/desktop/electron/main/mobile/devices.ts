@@ -19,6 +19,7 @@ import {
   setProjects,
   setSendNeedsApproval,
 } from "./devices-store";
+import { thumbprintOf } from "./proof";
 import type { SocketRegistry } from "./server";
 
 const PROJECTS_MAX = 200;
@@ -47,20 +48,45 @@ export function deviceList(registry: SocketRegistry): MobileDevice[] {
 }
 
 /**
- * Revoke one device.
+ * Revoke one device, from Settings on the Mac or by the phone itself
+ * (`device.revoke`, BE-45/D1). The audit row says which.
  *
  * @returns false when it is unknown or already revoked.
  */
 export function revokeDevice(
   registry: SocketRegistry,
   id: string,
+  by: "mac" | "phone" = "mac",
   now = Date.now(),
 ): boolean {
   if (!markRevoked(id, now)) return false;
   clearDeviceTickets(id);
   registry.closeDevice(id, MOBILE_CLOSE_CODES.revoked, "revoked");
-  recordAudit({ kind: "device_revoked", deviceId: id });
+  recordAudit({
+    kind: "device_revoked",
+    deviceId: id,
+    ...(by === "phone" ? { detail: JSON.stringify({ by }) } : {}),
+  });
   return true;
+}
+
+/** The active device paired with the key of this thumbprint (BE-45/D3). */
+export function deviceByThumbprint(thumbprint: string): DeviceRecord | null {
+  return (
+    listDevices().find((device) => thumbprintOf(device.key) === thumbprint) ??
+    null
+  );
+}
+
+/**
+ * A device was paired again in place (BE-45/D3): what its old pairing left
+ * open goes. Its tickets are deleted and a socket still up closes with 4409,
+ * as a newer socket of the same device does. The pairing's own audit row
+ says it replaced the row.
+ */
+export function endOldPairing(registry: SocketRegistry, id: string): void {
+  clearDeviceTickets(id);
+  registry.closeDevice(id, MOBILE_CLOSE_CODES.replaced, "replaced");
 }
 
 /** Revoke every device that is not revoked yet. */

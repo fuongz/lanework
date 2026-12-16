@@ -1,5 +1,6 @@
 import { SmartPhone01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { MOBILE_LIMITS } from "@lanework/contracts";
 import { useState } from "react";
 import type { MobileDevice } from "#/../shared/mobile-settings";
 import { SETTINGS_BUTTON } from "#/components/shared/settings/settings-page";
@@ -38,7 +39,8 @@ import { notify } from "#/stores/notify";
 import { ProjectChecklist } from "./mobile-section.projects";
 
 /**
- * "Pair a phone". Disabled, with a tooltip, until the gateway listens.
+ * "Pair a phone". Disabled, with a tooltip, until the gateway listens or
+ * while every device slot is taken.
  *
  * A disabled button takes no pointer events, so the tooltip hangs on a span
  * around it.
@@ -47,33 +49,41 @@ export function PairPhoneButton({
   ready,
   onPair,
   label = "Pair a phone",
+  full = false,
 }: {
   ready: boolean;
   onPair: () => void;
   label?: string;
+  /** Every device slot is taken: pairing is refused until one is revoked. */
+  full?: boolean;
 }) {
+  const hint = full
+    ? "Revoke a phone first"
+    : ready
+      ? null
+      : "Turn on the gateway first";
   const button = (
     <Button
       size="lg"
       variant="outline"
       className={SETTINGS_BUTTON}
-      disabled={!ready}
+      disabled={hint !== null}
       onClick={onPair}
     >
       {label}
     </Button>
   );
-  if (ready) return button;
+  if (hint === null) return button;
   return (
     <Tooltip>
       <TooltipTrigger
         render={<span className="inline-flex" />}
         tabIndex={0}
-        aria-label="Turn on the gateway first"
+        aria-label={hint}
       >
         {button}
       </TooltipTrigger>
-      <TooltipContent>Turn on the gateway first</TooltipContent>
+      <TooltipContent>{hint}</TooltipContent>
     </Tooltip>
   );
 }
@@ -221,6 +231,7 @@ export function MobileDevices({
   };
 
   if (devices === null) return null;
+  const full = devices.length >= MOBILE_LIMITS.devices;
 
   if (devices.length === 0)
     return (
@@ -313,13 +324,16 @@ export function MobileDevices({
       </ul>
       <div className="flex items-center justify-between gap-6 pt-1">
         <span className="text-muted-foreground text-[13px]">
-          Revoking drops the phone at once. It has to pair again to return.
+          {full
+            ? `${devices.length} phones are paired, the most this Mac allows. Revoke one to pair another.`
+            : "Revoking drops the phone at once. It has to pair again to return."}
         </span>
         <span className="flex shrink-0 items-center gap-2">
           <PairPhoneButton
             ready={canPair}
             onPair={onPair}
             label="Pair another phone"
+            full={full}
           />
           <Button
             size="lg"

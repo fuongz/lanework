@@ -289,6 +289,8 @@ function setup(
     ...opts.device,
   };
   let ids = 0;
+  /** The self-revokes asked for, with the last frame on the socket then. */
+  const revokes: { id: string; lastFrame: Frame | undefined }[] = [];
   const boardReads: { key: string; lane: string | null }[] = [];
   const rpc = createRpc({
     board: {
@@ -314,6 +316,12 @@ function setup(
         { id: HIDDEN, name: "Hidden", key: HIDDEN },
       ],
     audit: (entry) => audit.push(entry),
+    // As main does: mark the row, then close the device's socket with 4403.
+    revoke: (id) => {
+      revokes.push({ id, lastFrame: phone.frames().at(-1) });
+      record = record && { ...record, revokedAt: 1 };
+      phone.socket.close(4403, "revoked");
+    },
     desktop: () => ({ id: "B".repeat(22), name: "Mac", version: "0.0.0" }),
     epoch: "epoch-0001",
     newId: () => `sub${++ids}`,
@@ -369,6 +377,7 @@ function setup(
     answered,
     pending,
     held,
+    revokes,
     proofFor,
     /** Make one signed command call with its own fresh proof. */
     command(
@@ -435,6 +444,7 @@ test("hello answers a result that fits the contract and names only what works", 
     "permissions.answer",
     "assistant",
     "board.read",
+    "device.revoke",
   ]);
   assert.equal(result.epoch, "epoch-0001");
 });
@@ -2194,4 +2204,64 @@ test("no board write method exists on the wire", () => {
       name !== "board.card",
   );
   assert.deepEqual(writes, []);
+});
+
+// ── device.revoke (BE-45/D1) ──────────────────────────────────────────────
+
+test("device.revoke answers {} first, then revokes only this device and closes 4403", async () => {
+  const t = setup({ device: { sendNeedsApproval: true }, heldMs: 1_000 });
+  await hello(t.phone);
+  t.command("sessions.send", sendParams());
+  await wait(10);
+  assert.equal(t.rpc.heldSends().length, 1);
+  t.command("device.revoke", { clientId: CLIENT }, "r1");
+  await wait(10);
+  assert.equal(t.revokes.length, 1);
+  assert.equal(t.revokes[0]?.id, DEVICE);
+  // The answer was on the socket before the revoke closed it.
+  assert.equal(t.revokes[0]?.lastFrame?.id, "r1");
+  assert.equal(t.revokes[0]?.lastFrame?.ok, true);
+  assert.deepEqual(t.revokes[0]?.lastFrame?.result, {});
+  assert.deepEqual(t.phone.socket.closed, { code: 4403, reason: "revoked" });
+  assert.equal(t.rpc.heldSends().length, 0);
+  assert.equal(t.sends.length, 0);
+});
+
+test("device.revoke naming another device is invalid and revokes nothing", async () => {
+  const t = setup();
+  await hello(t.phone);
+  const params = { clientId: CLIENT, device: "D".repeat(22) };
+  t.command("device.revoke", params, "r1");
+  await wait(10);
+  assert.equal(last(t.phone).error?.code, "invalid");
+  assert.equal(t.revokes.length, 0);
+  assert.equal(t.phone.socket.closed, null);
+});
+
+test("device.revoke without a good proof is refused and revokes nothing", async () => {
+  const t = setup();
+  await hello(t.phone);
+  t.command("device.revoke", { clientId: CLIENT }, "r1", null);
+  await wait(10);
+  assert.equal(last(t.phone).error?.code, "unauthorized");
+  assert.equal(t.phone.socket.closed?.code, 4401);
+  assert.equal(t.revokes.length, 0);
+
+  const u = setup();
+  await hello(u.phone);
+  const signed = u.proofFor("sessions.stop", { clientId: CLIENT });
+  u.command("device.revoke", { clientId: CLIENT }, "r1", signed);
+  await wait(10);
+  assert.equal(last(u.phone).error?.code, "unauthorized");
+  assert.equal(u.revokes.length, 0);
+});
+
+test("a proof used twice for device.revoke is a replay and revokes once", async () => {
+  const t = setup();
+  await hello(t.phone);
+  const proof = t.proofFor("device.revoke", { clientId: CLIENT });
+  t.command("device.revoke", { clientId: CLIENT }, "r1", proof);
+  t.command("device.revoke", { clientId: CLIENT }, "r2", proof);
+  await wait(10);
+  assert.equal(t.revokes.length, 1);
 });

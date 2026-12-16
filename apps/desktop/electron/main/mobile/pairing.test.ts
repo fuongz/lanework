@@ -16,7 +16,7 @@ import {
 import type { AuditEntry } from "./audit";
 import type { DeviceRecord, NewDevice } from "./devices-store";
 import { createPairing, showSas } from "./pairing";
-import { pairProofMessage, sasOf } from "./proof";
+import { pairProofMessage, sasOf, thumbprintOf } from "./proof";
 
 const PIN = Buffer.alloc(32, 7).toString("base64url");
 const DESKTOP_ID = "A".repeat(22);
@@ -26,26 +26,41 @@ function setup(options: { devices?: number; holdMs?: number } = {}) {
   let counter = 0;
   const saved: NewDevice[] = [];
   const audit: AuditEntry[] = [];
+  /** The active rows, as the store keeps them. */
+  const rows: DeviceRecord[] = [];
+  const repaired: string[] = [];
+  const recordOf = (device: NewDevice): DeviceRecord => ({
+    id: device.id,
+    name: device.name,
+    key: device.key,
+    scopes: [...device.scopes],
+    projects: [...device.projects],
+    createdAt: device.now,
+    lastSeenAt: null,
+    lastIp: device.ip,
+    revokedAt: null,
+    sendNeedsApproval: false,
+  });
   const pairing = createPairing({
     now: () => at,
     audit: (entry) => audit.push(entry),
-    hasRoom: () =>
-      (options.devices ?? 0) + saved.length < MOBILE_LIMITS.devices,
+    hasRoom: () => (options.devices ?? 0) + rows.length < MOBILE_LIMITS.devices,
     saveDevice: (device) => {
       saved.push(device);
-      return {
-        id: device.id,
-        name: device.name,
-        key: device.key,
-        scopes: [...device.scopes],
-        projects: [...device.projects],
-        createdAt: device.now,
-        lastSeenAt: null,
-        lastIp: device.ip,
-        revokedAt: null,
-        sendNeedsApproval: false,
-      } satisfies DeviceRecord;
+      const record = recordOf(device);
+      rows.push(record);
+      return record;
     },
+    sameKey: (thumbprint) =>
+      rows.find((row) => thumbprintOf(row.key) === thumbprint) ?? null,
+    repairDevice: (id, device) => {
+      const index = rows.findIndex((row) => row.id === id);
+      if (index < 0) return null;
+      const old = rows[index] as DeviceRecord;
+      rows[index] = { ...recordOf(device), createdAt: old.createdAt };
+      return rows[index] as DeviceRecord;
+    },
+    repaired: (id) => repaired.push(id),
     desktop: () => ({ id: DESKTOP_ID, name: "Mac", version: "0.0.0" }),
     newId: () => {
       counter += 1;
@@ -69,6 +84,8 @@ function setup(options: { devices?: number; holdMs?: number } = {}) {
   return {
     pairing,
     saved,
+    rows,
+    repaired,
     audit,
     open,
     tick: (ms: number) => {
@@ -77,11 +94,9 @@ function setup(options: { devices?: number; holdMs?: number } = {}) {
   };
 }
 
-/** A phone with a fresh P-256 key. */
-function phone() {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", {
-    namedCurve: "P-256",
-  });
+/** A phone with a fresh P-256 key, or the key pair it kept. */
+function phone(pair = generateKeyPairSync("ec", { namedCurve: "P-256" })) {
+  const { publicKey, privateKey } = pair;
   const jwk = publicKey.export({ format: "jwk" });
   const key: DeviceKey = {
     kty: "EC",
@@ -117,6 +132,7 @@ function phone() {
         ...overrides,
       };
     },
+    pair,
   };
 }
 
@@ -368,4 +384,107 @@ test("the audit rows name the codeId and never the secret or the SAS", async () 
     audit.map((entry) => entry.kind),
     ["pairing_opened", "pair_requested", "pairing_closed", "pair_allowed"],
   );
+});
+
+/** A source per pairing: five attempts a minute each (see above). */
+let sources = 0;
+const source = () => `10.0.1.${++sources}`;
+
+/** Pair `device` through a fresh code, held for the SAS, then Allow. */
+async function pairOnce(
+  env: ReturnType<typeof setup>,
+  device: ReturnType<typeof phone>,
+  projects: string[] = [],
+  name = "Test phone",
+) {
+  const { link } = env.open();
+  const pending = env.pairing.handle(
+    device.request(link.secret, link.codeId, env.pairing.issueNonce(), {
+      deviceName: name,
+    }),
+    source(),
+    never,
+  );
+  // BE-45/D3: the SAS is still shown and the Allow still asked.
+  assert.ok(env.pairing.state().request?.sas);
+  assert.equal(env.pairing.answer("allow", projects), true);
+  return pending;
+}
+
+test("BE-45: the same key paired again replaces its row, keeping name and projects", async () => {
+  const env = setup();
+  const device = phone();
+  const first = await pairOnce(env, device, ["project-a"], "iPhone");
+  assert.equal(first.status, 200);
+  assert.equal(env.rows.length, 1);
+  const id = env.rows[0]?.id;
+
+  // Unpaired on the phone while the Mac was away; the same key pairs again.
+  const again = phone(device.pair);
+  const second = await pairOnce(env, again, [], "iPhone (2)");
+  assert.equal(second.status, 200);
+  assert.equal(env.rows.length, 1);
+  assert.equal(env.rows[0]?.id, id);
+  assert.equal(env.rows[0]?.name, "iPhone");
+  assert.deepEqual(env.rows[0]?.projects, ["project-a"]);
+  assert.deepEqual(env.repaired, [id]);
+  assert.equal((second.body as { device?: { id?: string } }).device?.id, id);
+  const allowed = env.audit.filter((row) => row.kind === "pair_allowed");
+  assert.equal(allowed.length, 2);
+  assert.equal(JSON.parse(String(allowed[1]?.detail)).replaced, true);
+});
+
+test("BE-45: projects picked on the new pairing replace the old ones", async () => {
+  const env = setup();
+  const device = phone();
+  await pairOnce(env, device, ["project-a"]);
+  await pairOnce(env, phone(device.pair), ["project-b"]);
+  assert.equal(env.rows.length, 1);
+  assert.deepEqual(env.rows[0]?.projects, ["project-b"]);
+});
+
+test("BE-45: another key is another device", async () => {
+  const env = setup();
+  await pairOnce(env, phone());
+  await pairOnce(env, phone());
+  assert.equal(env.rows.length, 2);
+  assert.deepEqual(env.repaired, []);
+});
+
+test("BE-45: at the cap, the same key pairs again in its own slot; a new key is refused", async () => {
+  const env = setup();
+  const device = phone();
+  for (let i = 0; i < MOBILE_LIMITS.devices - 1; i++)
+    await pairOnce(env, phone());
+  await pairOnce(env, device);
+  assert.equal(env.rows.length, MOBILE_LIMITS.devices);
+
+  // Opening a code needs room (unchanged): free it the way the Mac would
+  // see it, then fill it again before the phone answers.
+  const extra = env.rows.pop() as DeviceRecord;
+  const { link } = env.open();
+  env.rows.push(extra);
+  const refused = await env.pairing.handle(
+    phone().request(link.secret, link.codeId, env.pairing.issueNonce()),
+    source(),
+    never,
+  );
+  assert.equal(refused.status, 409);
+  assert.equal(env.rows.length, MOBILE_LIMITS.devices);
+
+  env.rows.pop();
+  const opened = env.open();
+  env.rows.push(extra);
+  const pending = env.pairing.handle(
+    phone(device.pair).request(
+      opened.link.secret,
+      opened.link.codeId,
+      env.pairing.issueNonce(),
+    ),
+    source(),
+    never,
+  );
+  assert.equal(env.pairing.answer("allow", []), true);
+  assert.equal((await pending).status, 200);
+  assert.equal(env.rows.length, MOBILE_LIMITS.devices);
 });

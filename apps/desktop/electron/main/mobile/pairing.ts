@@ -71,6 +71,16 @@ export interface PairingDeps {
   audit: (entry: AuditEntry) => void;
   hasRoom: () => boolean;
   saveDevice: (device: NewDevice) => DeviceRecord;
+  /**
+   * The active device paired with the key of this thumbprint, if any
+   * (BE-45/D3). A phone that unpaired while the Mac was away and pairs
+   * again with the same key gets its row back instead of a second one.
+   */
+  sameKey: (thumbprint: string) => DeviceRecord | null;
+  /** Pair that row again in place; null when it went meanwhile. */
+  repairDevice: (id: string, device: NewDevice) => DeviceRecord | null;
+  /** Told after a row was paired again: its old tickets and socket go. */
+  repaired?: (id: string) => void;
   desktop: () => DesktopInfo;
   newId: () => string;
   /** Called after the open code or the held request changes. */
@@ -399,7 +409,10 @@ export function createPairing(deps: PairingDeps) {
         return bad("signature");
       const sas = sasOf(request.secret, request.devicePublicKey, code.pin);
       if (!sas) return bad("key");
-      if (!deps.hasRoom()) {
+      // A key already paired takes no new slot: its row is replaced on Allow.
+      const thumbprint = thumbprintOf(request.devicePublicKey);
+      const room = () => deps.hasRoom() || deps.sameKey(thumbprint) !== null;
+      if (!room()) {
         refuse("device_limit", code.codeId);
         return fail(409, "device_limit");
       }
@@ -460,21 +473,41 @@ export function createPairing(deps: PairingDeps) {
 
       code.held = null;
       end(code, "allowed");
-      if (!deps.hasRoom()) {
+      if (!room()) {
         refuse("device_limit", code.codeId);
         return fail(409, "device_limit");
       }
       const scopes: Scope[] = [...SCOPES];
-      const saved = deps.saveDevice({
-        id: deps.newId(),
-        name,
+      // BE-45/D3: the SAS and the Allow above were never skipped; only the
+      // row is reused. It keeps its name, and its projects unless this
+      // pairing picked some.
+      const previous = deps.sameKey(thumbprint);
+      const fields = {
         key: request.devicePublicKey,
         scopes,
         projects: decision.projects,
         codeHash: code.hashText,
         ip: source || null,
         now: now(),
-      });
+      };
+      const replaced = previous
+        ? deps.repairDevice(previous.id, {
+            ...fields,
+            id: previous.id,
+            name: previous.name,
+            projects: decision.projects.length
+              ? decision.projects
+              : previous.projects,
+          })
+        : null;
+      if (replaced) deps.repaired?.(replaced.id);
+      else if (previous && !deps.hasRoom()) {
+        // The row went while the request was held: a new one needs a slot.
+        refuse("device_limit", code.codeId);
+        return fail(409, "device_limit");
+      }
+      const saved =
+        replaced ?? deps.saveDevice({ ...fields, id: deps.newId(), name });
       const result: PairResult = {
         device: viewOf(saved),
         desktop: deps.desktop(),
@@ -486,7 +519,7 @@ export function createPairing(deps: PairingDeps) {
         codeId: code.codeId,
         hash: code.hash,
         clientId: request.clientId,
-        thumbprint: thumbprintOf(request.devicePublicKey),
+        thumbprint,
         result,
         until: now() + RETRY_MS,
       };
@@ -497,6 +530,7 @@ export function createPairing(deps: PairingDeps) {
           codeId: code.codeId,
           auto: !code.confirmSas,
           projects: saved.projects.length,
+          replaced: replaced !== null,
         }),
       });
       return ok(result);

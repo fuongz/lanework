@@ -37,6 +37,7 @@ import { onQuit } from "../quit";
 import { isTrustedUrl } from "../security";
 import { pruneAudit, recordAudit } from "./audit";
 import { listInterfaces, resolveBinding } from "./bind";
+import { deviceByThumbprint, endOldPairing, revokeDevice } from "./devices";
 import {
   burnTicket,
   clearTickets,
@@ -44,6 +45,7 @@ import {
   hasRoomForDevice,
   insertDevice,
   mintTicket,
+  repairDevice,
   touchDevice,
 } from "./devices-store";
 import type { HeldView } from "./held";
@@ -115,6 +117,12 @@ const pairing = createPairing({
   audit: recordAudit,
   hasRoom: hasRoomForDevice,
   saveDevice: insertDevice,
+  sameKey: deviceByThumbprint,
+  repairDevice,
+  repaired: (id) => {
+    endOldPairing(registry, id);
+    rpc.dropHeld(id);
+  },
   desktop: () => ({
     id: slot.get().desktopId ?? "",
     name: hostname(),
@@ -140,6 +148,10 @@ const rpc = createRpc({
     card: boardCardForPhone,
   },
   audit: recordAudit,
+  revoke: (id) => {
+    revokeDevice(registry, id, "phone");
+    notify();
+  },
   heldChanged: tellHeldSends,
   desktop: () => ({
     id: slot.get().desktopId ?? "",

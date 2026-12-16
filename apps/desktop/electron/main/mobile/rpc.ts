@@ -273,6 +273,11 @@ export interface RpcDeps {
     card: (key: string, card: string) => Promise<PhoneCardRead | null>;
   };
   audit: (entry: AuditEntry) => void;
+  /**
+   * The phone revoked its own pairing (`device.revoke`): the Mac's Revoke,
+   * audited as the phone's. Called once the answer is on the socket.
+   */
+  revoke: (deviceId: string) => void;
   /** The held prompts changed: Settings shows them (`MobileHeldSend`). */
   heldChanged?: (list: HeldView[]) => void;
   /** How long a held prompt waits for the Mac, in ms (a test shortens it). */
@@ -1406,6 +1411,27 @@ export function createRpc(deps: RpcDeps): Rpc {
     return view;
   }
 
+  /**
+   * The phone unpairs itself (BE-45/D1). The params name no device: only the
+   * socket's own can go, so a phone can never revoke another one.
+   *
+   * NOTE: The answer goes first. `handle` writes it with `socket.send`, which
+   * queues the frame on the socket before `afterSend` runs; the revoke then
+   * closes the socket with 4403 and the close frame goes out behind it, so
+   * the phone reads `{}` and then the close. Its held prompts are dropped
+   * before the revoke, which marks the row, deletes the tickets, closes every
+   * socket of the device and writes the audit row.
+   */
+  function selfRevoke(conn: Conn): Done {
+    return {
+      result: {},
+      afterSend: () => {
+        held.drop(conn.deviceId);
+        deps.revoke(conn.deviceId);
+      },
+    };
+  }
+
   // ── Dispatch ────────────────────────────────────────────────────────────
 
   async function run(conn: Conn, frame: RequestFrame): Promise<Done> {
@@ -1525,6 +1551,8 @@ export function createRpc(deps: RpcDeps): Rpc {
           frame,
           params as unknown as SessionsStopParams,
         );
+      case "device.revoke":
+        return selfRevoke(conn);
       default:
         throw new RpcError("unsupported_capability");
     }

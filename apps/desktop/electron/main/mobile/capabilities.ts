@@ -13,6 +13,8 @@
 //
 // - `board.read`: `board.view` and `board.card`, the board read only (slice
 //   7). No lane move, tick, edit or comment: board writes stay on the Mac.
+// - `device.revoke`: the phone unpairs itself, signed (BE-45). The socket's
+//   own device only; it closes with 4403 after the answer.
 import type { Capability } from "@lanework/contracts";
 
 export const SUPPORTED_CAPABILITIES: readonly Capability[] = [
@@ -24,4 +26,5 @@ export const SUPPORTED_CAPABILITIES: readonly Capability[] = [
   "permissions.answer",
   "assistant",
   "board.read",
+  "device.revoke",
 ];
