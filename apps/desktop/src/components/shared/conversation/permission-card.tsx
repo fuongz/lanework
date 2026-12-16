@@ -3,11 +3,13 @@ import {
   ArrowRight01Icon,
   ArrowUp01Icon,
   Cancel01Icon,
+  GitCommitIcon,
   SquareUnlock02Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { displayCommand, gitTitle } from "#/../shared/command-display";
 import {
   ANSWER_MAX,
   type AskQuestion,
@@ -17,6 +19,10 @@ import {
 } from "#/../shared/conversation";
 import { maskToolNames } from "#/../shared/tool-names";
 import { PermissionAlwaysAllow } from "#/components/features/conversation/permission-always-allow";
+import {
+  CommandBlock,
+  CopyCommand,
+} from "#/components/shared/conversation/permission-card.command";
 import { JsonCode } from "#/components/shared/conversation/permission-card.json-code";
 import { Button } from "#/components/ui/button";
 import { readProjectRoots } from "#/hooks/use-project-folders";
@@ -58,6 +64,7 @@ export function PermissionCard({
   pending,
   project = null,
   conductor = null,
+  conversation = null,
 }: {
   request: PermissionRequest;
   /** Who asks, by name: Claude, Codex or OpenCode. */
@@ -71,6 +78,8 @@ export function PermissionCard({
   project?: string | null;
   /** The conductor whose conversation this is, for "Only for this conductor". */
   conductor?: string | null;
+  /** The conversation this card belongs to: where a `git add` is previewed. */
+  conversation?: string | null;
 }) {
   if (request.questions)
     return (
@@ -91,8 +100,23 @@ export function PermissionCard({
       pending={pending}
       project={project}
       conductor={conductor}
+      conversation={conversation}
     />
   );
+}
+
+/** A Bash request's `command`, or null when the input holds none. */
+function bashCommand(input: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(input);
+    const command =
+      parsed && typeof parsed === "object"
+        ? (parsed as { command?: unknown }).command
+        : null;
+    return typeof command === "string" && command !== "" ? command : null;
+  } catch {
+    return null;
+  }
 }
 
 function ToolPermissionCard({
@@ -103,6 +127,7 @@ function ToolPermissionCard({
   pending,
   project,
   conductor,
+  conversation,
 }: {
   request: PermissionRequest;
   agent: string;
@@ -111,11 +136,12 @@ function ToolPermissionCard({
   pending: ReactNode;
   project: string | null;
   conductor: string | null;
+  conversation: string | null;
 }) {
   // The Input follows `inputOpen` (open alone, closed in a stack) until the
-  // user opens or closes it; then it stays as they left it.
+  // user opens or closes it; then it stays as they left it. A Bash command
+  // shown readably (FE-235) keeps its raw JSON closed: one click away.
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? inputOpen;
   // FE-176: an agent may call a tool before loading its schema (a deferred
   // MCP tool, same turn as its ToolSearch), so the CLI asks with an empty
   // input. Said in words, not as a bare `{}`.
@@ -155,6 +181,23 @@ function ToolPermissionCard({
   const summary = /^\s*["{[]/.test(request.summary ?? "")
     ? null
     : request.summary;
+  // FE-235: Claude Code's Bash command, readable. Display only: the raw
+  // Input below stays as it was.
+  const command = useMemo(
+    () =>
+      agent === "Claude" && request.tool === "Bash"
+        ? bashCommand(request.input)
+        : null,
+    [agent, request.tool, request.input],
+  );
+  // A git command reads as what it does ("Add, commit and push"), under a git
+  // icon; the full command is in the block below, so no subtitle repeats it.
+  const git = useMemo(() => {
+    if (command === null) return null;
+    const shown = displayCommand(command);
+    return shown.ok ? gitTitle(shown.steps) : null;
+  }, [command]);
+  const open = chosen ?? (command !== null ? false : inputOpen);
   const card = (
     <section
       aria-label={`Permission for ${request.tool}`}
@@ -165,22 +208,42 @@ function ToolPermissionCard({
       <div className="flex min-w-0 flex-col gap-0.5">
         <h3 className="flex min-w-0 items-start gap-2 text-[14px] leading-snug font-medium text-pretty">
           <HugeiconsIcon
-            icon={SquareUnlock02Icon}
+            icon={git ? GitCommitIcon : SquareUnlock02Icon}
             className="text-tone-amber mt-[0.2em] size-4 shrink-0"
             strokeWidth={1.8}
             aria-hidden="true"
           />
           <span className="min-w-0 flex-1">
-            {agent} wants to use <ToolName tool={request.tool} />
+            {git ?? (
+              <>
+                {agent} wants to use <ToolName tool={request.tool} />
+              </>
+            )}
           </span>
+          {command !== null && (
+            <CopyCommand
+              command={command}
+              className="-my-1 shrink-0 self-center"
+            />
+          )}
           <Pending>{pending}</Pending>
         </h3>
-        {(bare || summary) && (
+        {(bare || summary) && !git && (
           <p className="text-muted-foreground ps-6 text-[13px] [overflow-wrap:anywhere]">
             {bare ? "Called with no arguments." : summary}
           </p>
         )}
       </div>
+      {command !== null && (
+        <CommandBlock
+          command={command}
+          source={
+            project && conversation
+              ? { project, conversation, requestId: request.id }
+              : null
+          }
+        />
+      )}
       {open && (
         <pre className="bg-foreground/[0.04] max-h-64 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
           <code>

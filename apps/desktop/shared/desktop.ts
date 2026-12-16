@@ -21,6 +21,7 @@ import type {
   DesktopLeadsApi,
   DesktopOrchestrationApi,
 } from "./orchestration";
+import type { DesktopPermissionPreviewApi } from "./permission-preview";
 import type { DesktopPermissionsApi } from "./permissions";
 import type { DesktopProjectsApi } from "./projects";
 import type { DesktopReadinessApi } from "./readiness";
@@ -192,6 +193,8 @@ export interface DesktopApi {
   conductors: DesktopConductorsApi;
   /** Always-allow / Ask-first rules for agent permission requests (FE-165). */
   permissions: DesktopPermissionsApi;
+  /** FE-235: what a Bash card's `git add` would stage; read-only. */
+  permissionPreview: DesktopPermissionPreviewApi;
   /** The MCP servers each agent reaches, per conductor (FE-166). */
   connectors: DesktopConnectorsApi;
 }

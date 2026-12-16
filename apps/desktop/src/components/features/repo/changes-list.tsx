@@ -39,6 +39,7 @@ import {
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { splitPath } from "#/components/shared/diff/patch-view-file-header.utils";
+import { Counts } from "#/components/shared/repo/change-counts";
 import {
   buildTree,
   entryName,
@@ -59,28 +60,6 @@ import { cn } from "#/lib/utils";
 import { type DiffStyle, useWorktree } from "#/stores/worktree";
 import { isFolderEntry, type WorktreeFile } from "../../../../shared/worktree";
 import { ChangeAgents } from "./change-agents";
-
-function Counts({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}) {
-  return (
-    <span className="shrink-0 font-mono text-[11px] tabular-nums">
-      {additions > 0 && (
-        <span className="text-emerald-600 dark:text-emerald-400">
-          +{additions}
-        </span>
-      )}
-      {additions > 0 && deletions > 0 && " "}
-      {deletions > 0 && (
-        <span className="text-rose-600 dark:text-rose-400">−{deletions}</span>
-      )}
-    </span>
-  );
-}
 
 /** How many files a change list stands for: a folded folder is all of its. */
 function fileCount(files: WorktreeFile[]): number {

@@ -59,6 +59,19 @@
       }
     },
     {
+      // FE-235: a unit test of a `shared/` function runs under Bun/Node and
+      // is excluded from the renderer program (tsconfig.json), so it may
+      // import `node:test`; the file it tests may not.
+      "includes": ["apps/desktop/shared/**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/desktop/src/components/ui/field.tsx"],
       "linter": {
         "rules": {

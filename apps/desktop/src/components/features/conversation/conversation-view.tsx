@@ -1949,6 +1949,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                     onAnswer={answer}
                     project={project}
                     conductor={conductorId}
+                    conversation={id}
                   />
                 )}
                 {asWorker && (

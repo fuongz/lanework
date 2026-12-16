@@ -110,6 +110,10 @@ import {
   orchestrationChannels,
 } from "../../shared/orchestration";
 import {
+  type DesktopPermissionPreviewApi,
+  permissionPreviewChannels,
+} from "../../shared/permission-preview";
+import {
   type DesktopPermissionsApi,
   type PermissionsEvent,
   permissionsChannels,
@@ -1418,6 +1422,17 @@ const permissions: DesktopPermissionsApi = {
     ),
 };
 
+/** FE-235: a Bash card's `git add` preview: three ids, nothing else. */
+const permissionPreview: DesktopPermissionPreviewApi = {
+  adds: (project, conversation, requestId) =>
+    ipcRenderer.invoke(
+      permissionPreviewChannels.adds,
+      project,
+      conversation,
+      requestId,
+    ),
+};
+
 /** The autonomy dial (PD-08): a project slug and its settings, nothing else. */
 const autonomy: DesktopAutonomyApi = {
   get: (project) => ipcRenderer.invoke(autonomyChannels.get, project),
@@ -1512,6 +1527,7 @@ const desktop: DesktopApi = {
   conductors,
   fsSearch,
   permissions,
+  permissionPreview,
   connectors,
   autonomy,
   assistant,

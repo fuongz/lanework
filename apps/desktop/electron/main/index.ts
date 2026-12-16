@@ -106,6 +106,7 @@ import {
   moveConductors,
 } from "./orchestration/leads";
 import { moveLegacyProjectsDir } from "./paths";
+import { registerPermissionPreview } from "./permission-preview";
 import { flushPermissions, registerPermissions } from "./permissions";
 import {
   adoptMovedProjects,
@@ -691,6 +692,8 @@ app
     startReportsRollup();
     // FE-165: no work until a project's first permission request.
     registerPermissions(devUrl, { pendingPermission });
+    // FE-235: a Bash card's `git add` preview; read-only, decides nothing.
+    registerPermissionPreview(devUrl, { pendingPermission });
     // PD-08: no work until a project's first get.
     registerAutonomy(devUrl);
     registerHandoff(devUrl);

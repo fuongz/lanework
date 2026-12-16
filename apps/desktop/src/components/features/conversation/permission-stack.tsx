@@ -36,6 +36,7 @@ export function PermissionStack({
   onAnswer,
   project = null,
   conductor = null,
+  conversation = null,
 }: {
   /** Oldest first: the last one is the front card. */
   requests: PermissionRequest[];
@@ -46,6 +47,8 @@ export function PermissionStack({
   project?: string | null;
   /** The conductor whose conversation this is. */
   conductor?: string | null;
+  /** The conversation's id, for a card's `git add` preview (FE-235). */
+  conversation?: string | null;
 }) {
   const stack = useRef<HTMLDivElement>(null);
   /** Show all: the stack spread out, every card answerable. */
@@ -131,6 +134,7 @@ export function PermissionStack({
               onAnswer={onAnswer}
               project={project}
               conductor={conductor}
+              conversation={conversation}
               inputOpen={false}
               pending={index === count - 1 ? header : undefined}
             />
@@ -208,6 +212,7 @@ export function PermissionStack({
                 onAnswer={onAnswer}
                 project={project}
                 conductor={conductor}
+                conversation={conversation}
                 // The card to answer now shows what it would run.
                 inputOpen={depth === 0}
                 pending={depth === 0 ? header : undefined}
