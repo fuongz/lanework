@@ -381,6 +381,16 @@ export const ASSISTANT_DEFAULT_NAME = "Assistant";
 /** Its id when that is free in the project. */
 export const ASSISTANT_DEFAULT_ID = "assistant";
 
+/**
+ * BE-38: whether `lead` reports to the project's Assistant. Absent is on; the
+ * Assistant itself is never switched off.
+ */
+export function reportsToAssistant(
+  lead: Pick<TeamLead, "assistant" | "reportsToAssistant"> | null | undefined,
+): boolean {
+  return lead?.assistant === true || lead?.reportsToAssistant !== false;
+}
+
 /** Whether `lead` is its project's Assistant. */
 export function isAssistantLead(
   lead: Pick<TeamLead, "assistant"> | null | undefined,

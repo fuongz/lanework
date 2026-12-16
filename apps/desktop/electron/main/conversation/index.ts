@@ -19,6 +19,7 @@ import {
   conductorRole,
   DEFAULT_ASSISTANT_POLICY,
   isAssistantLead,
+  reportsToAssistant,
 } from "../../../shared/assistant";
 import {
   type ChainInfo,
@@ -145,6 +146,12 @@ import {
 } from "../antigravity/paths";
 import { settingSlot } from "../app-db/settings";
 import { AssistantProfileStore } from "../assistant/profile";
+import {
+  grantReply,
+  hasReply,
+  markTold,
+  spendReply,
+} from "../assistant/reports";
 import { routineToolCall } from "../assistant/routine-tools";
 import { assistantPolicyOf } from "../autonomy/service";
 import { activeClaude } from "../connectors/active-claude";
@@ -3031,8 +3038,11 @@ export function registerConversation(
       );
       // NOTE: A user turn, so the chat and the next send read its context;
       // the first line says who wrote it, which the user did not.
+      // BE-38: a conductor that does not report is not told to answer.
       const request = [
-        `From ${assistantName}, the project's Assistant, not the user. Answer it with conversation_message, "to":"${assistant}".`,
+        reportsToAssistant(lead)
+          ? `From ${assistantName}, the project's Assistant, not the user. Answer it with conversation_message, "to":"${assistant}".`
+          : `From ${assistantName}, the project's Assistant, not the user.`,
         withSummary(input.summary, input.text),
       ].join("\n\n");
       const text = await conductorFirstTurnIn(project, lead, request, agent);
@@ -3050,6 +3060,7 @@ export function registerConversation(
       );
       started.add(conversation);
       assistantStarts.set(project, started);
+      grantReply(project, handoffs.now.headOf(conversation));
       return {
         to: input.to,
         name: lead.name,
@@ -3097,6 +3108,22 @@ export function registerConversation(
       ).then((name) => endpointOf(project, native, name)),
       endpointOf(project, handoffs.now.newestOf(target.head), target.name),
     ]);
+    // BE-38: a conductor switched off may answer the Assistant only once per
+    // message the Assistant wrote to it; anything else is refused here.
+    const senderHead = handoffs.now.headOf(native);
+    const reporting =
+      !assistant &&
+      conductor !== null &&
+      isAssistantLead(
+        await teamLeadOf(project, target.conductor).catch(() => null),
+      );
+    if (reporting && conductor !== null) {
+      const own = await teamLeadOf(project, conductor).catch(() => null);
+      if (!reportsToAssistant(own) && !hasReply(project, senderHead))
+        throw new MessagingError(
+          "refused: this conductor does not report to the Assistant (its setting is off); answer only when the Assistant writes to you.",
+        );
+    }
     // BE-17/D6: the Assistant's pair is keyed by the two conductors, so the
     // user's answer holds for that conductor's later conversations too.
     await messagingPolicy.admit(
@@ -3113,6 +3140,10 @@ export function registerConversation(
       text: input.text,
       ...(input.summary ? { summary: input.summary } : {}),
     });
+    if (reporting) {
+      spendReply(project, senderHead);
+      markTold(project, senderHead);
+    } else if (assistant) grantReply(project, handoffs.now.headOf(target.head));
     return delivery.status === "send-it"
       ? {
           to: input.to,

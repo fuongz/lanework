@@ -679,6 +679,10 @@ function conductorRules(
     connectorsBlock(connectors),
     specialistsBlock(lead),
     toolPolicyBlock(lead),
+    // BE-38: the Assistant itself never has this setting.
+    !lead.assistant && lead.reportsToAssistant === false
+      ? "<assistant_reports>\nDo not message the Assistant unless it writes to you; it reads your chat when it needs to.\n</assistant_reports>"
+      : null,
     `<conversation_rules>\nDelegate reads that return large output (transcripts, logs, reports, whole folders, images) to a session or sub-agent and keep only its summary. View a screenshot or other image through the lanework-kit \`read_image\` tool (or \`lwk image <path>\` from your shell), not a plain Read: a full-size PNG costs about 4.4k tokens. When a stretch of work is done and this conversation has grown long, suggest the user run Wrap up and start a fresh conversation. ${askRule(leadAgent)}\n</conversation_rules>`,
     // Its context files stand for every answer, not only for a proposal.
     contextBlock(lead, leadAgent),

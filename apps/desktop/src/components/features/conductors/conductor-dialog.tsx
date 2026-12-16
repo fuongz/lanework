@@ -38,6 +38,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import { Switch } from "#/components/ui/switch";
 import {
   Tooltip,
   TooltipContent,
@@ -89,7 +90,8 @@ const PAGES = [
     icon: Settings01Icon,
     description: "Who it is, and what it runs on.",
     // Personality and Appearance: the Assistant's only (FE-212, FE-216).
-    sections: ["Identity", "Model", "Personality", "Appearance"],
+    // Reporting: every conductor's but the Assistant's own (BE-38).
+    sections: ["Identity", "Model", "Reporting", "Personality", "Appearance"],
   },
   {
     key: "instructions",
@@ -243,6 +245,35 @@ export function ConductorDialog({
   const sections = [
     { title: "Identity", hideTitle: true, content: identity },
     ...editor.sections,
+    // BE-38: whether it tells the Assistant when a turn ends. Not shown on
+    // the Assistant, which it would tell about itself. Unset reads as on.
+    ...(draft.input.assistant
+      ? []
+      : [
+          {
+            title: "Reporting",
+            rows: [
+              {
+                label: "Report to the Assistant",
+                description:
+                  "Tells the Assistant when it finishes a turn. Off: it stays quiet unless it waits on you.",
+                keywords: "assistant report notify quiet",
+                control: (
+                  <Switch
+                    aria-label="Report to the Assistant"
+                    checked={draft.input.reportsToAssistant !== false}
+                    onCheckedChange={(on) =>
+                      setDraft({
+                        ...draft,
+                        input: { ...draft.input, reportsToAssistant: on },
+                      })
+                    }
+                  />
+                ),
+              },
+            ],
+          },
+        ]),
     ...(assistant
       ? [
           ...personalitySections(draft.input.voice, (voice) =>

@@ -1812,6 +1812,13 @@ export interface TeamLead {
   /** The parts of its memory turned off (FE-222); absent: all on. */
   memory?: LeadMemory;
   /**
+   * BE-38: whether it reports to the project's Assistant: Lanework's note
+   * when its turn ends, and its own conversation_message to it. Absent is on;
+   * false stops both, except a wait on the user and a failed turn. Ignored
+   * on the Assistant itself.
+   */
+  reportsToAssistant?: boolean;
+  /**
    * 0-{@link LEAD_WORKERS_MAX} distinct agent/model pairs. None (FE-95): it
    * picks from every model the app offers, as a run without a lead does, and
    * the Decision judge picks the tier when one is set.
@@ -2378,6 +2385,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "contextFiles",
       "notes",
       "memory",
+      "reportsToAssistant",
       "workers",
       "maxWorkers",
       "checks",
@@ -2472,6 +2480,10 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       const memory = leadMemory(input.memory);
       return memory ? { memory } : {};
     })(),
+    // NOTE: only a boolean is kept: anything else reads as the default (on).
+    ...(typeof input.reportsToAssistant === "boolean"
+      ? { reportsToAssistant: input.reportsToAssistant }
+      : {}),
     workers: leadWorkers(input.workers),
     maxWorkers: input.maxWorkers as number,
     checks: [

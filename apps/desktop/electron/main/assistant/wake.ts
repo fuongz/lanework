@@ -11,10 +11,14 @@
 //   never ran (the user has not opened it since the app started) is never
 //   started for a note: the notes wait for its next turn, and go once that
 //   turn ends. One that is busy hears at its next idle.
+// - A conductor switched off (BE-38) is noted only when it waits on the user
+//   or its turn fails; one that already answered the Assistant itself in a
+//   turn is not noted for that turn's end.
 // - No loops: the Assistant's own turns and requests are never noted to
 //   itself, and a conductor's turn the Assistant's message started is noted
 //   once, as its turn's end, without what the Assistant wrote.
 
+import { reportsToAssistant } from "../../../shared/assistant";
 import { SESSIONS_TAG } from "../../../shared/conductor-sessions";
 import type {
   ConversationEvent,
@@ -25,11 +29,13 @@ import { latestReadyProposal } from "../../../shared/orchestration-proposals";
 import { quoteReply } from "../../../shared/quote-reply";
 import { assistantBridge, onConversationEvent } from "../conversation";
 import { isWorkerConversation } from "../orchestration";
+import { teamLeadOf } from "../orchestration/leads";
 import {
   assistantConversationOf,
   assistantLeadOf,
   conductorConversation,
 } from "./project";
+import { takeTold } from "./reports";
 
 /** How long notes gather before they go, so a burst is one turn. */
 const GATHER_MS = 20_000;
@@ -159,6 +165,8 @@ async function turnEnded(
 ): Promise<void> {
   const conductor = conductorConversation(project, head);
   if (!conductor) return;
+  // NOTE: Taken at every end, whatever follows, so it never outlives its turn.
+  const answered = takeTold(project, head);
   const lead = await assistantLeadOf(project).catch(() => null);
   if (!lead) return;
   // The Assistant itself: its idle is when what waits for it goes.
@@ -167,6 +175,17 @@ async function turnEnded(
     return;
   }
   if (!(await assistantConversationOf(project))) return;
+  if (!error) {
+    // BE-38: a normal end is not reported when the conductor is switched off
+    // (a ready plan is a normal end: the user sees its card in the chat), nor
+    // when it already answered the Assistant itself this turn. A failed turn
+    // always is.
+    if (answered) return;
+    const own = await teamLeadOf(project, conductor.conductor).catch(
+      () => null,
+    );
+    if (!reportsToAssistant(own)) return;
+  }
   const read = await assistantBridge()
     .read(project, head)
     .catch(() => null);
