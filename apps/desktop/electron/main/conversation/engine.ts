@@ -344,7 +344,7 @@ interface Control {
 }
 
 /** One Claude conversation's headless `claude`, and the turn it runs. */
-class Engine implements ConversationEngine {
+export class Engine implements ConversationEngine {
   readonly agent = "claude" as const;
   child: ChildProcess | null = null;
   /** The process's settings: as started, then as control requests changed. */
@@ -366,8 +366,16 @@ class Engine implements ConversationEngine {
    * one left the page on "Working…" forever, with Stop unable to end it.
    */
   settleTimer: ReturnType<typeof setTimeout> | null = null;
-  /** When the CLI last wrote a line that starts or carries a turn. */
-  lastLineAt = 0;
+  /**
+   * The CLI wrote a line that starts or carries a turn, or asked for a
+   * permission, since the last `result` (BE-44).
+   *
+   * NOTE: A flag, not a time: the next turn's replay can come in the same
+   * millisecond as the `result`, and a `lastLineAt > resultAt` check then
+   * read it as nothing queued. The settle timer cleared the queue and
+   * dropped the new turn's card while the CLI sat waiting on it.
+   */
+  sinceResult = false;
   /** What waits to be written. */
   held = new Held();
   /**
@@ -834,9 +842,10 @@ class Engine implements ConversationEngine {
       line.type === "assistant" ||
       line.type === "stream_event" ||
       (line.type === "user" && line.isReplay === true) ||
-      (line.type === "system" && line.subtype === "init")
+      (line.type === "system" && line.subtype === "init") ||
+      line.type === "control_request"
     )
-      this.lastLineAt = Date.now();
+      this.sinceResult = true;
     switch (line.type) {
       case "system": {
         if (line.subtype === "init") {
@@ -1349,17 +1358,19 @@ class Engine implements ConversationEngine {
       this.emitState();
       return;
     }
+    this.sinceResult = false;
     if (this.inflight.length) {
       // Written while text streamed: the CLI runs it as the next turn.
       // NOTE: A slash command the CLI runs itself (`/compact`, `/model`) is
       // never replayed back, so it stays "not taken in" forever and the
       // page sat on "Working…" after its `result`. Nothing more from the CLI
       // within the grace means nothing is queued: drop it and end the work.
-      const resultAt = Date.now();
+      // BE-44/D3: a card up now was raised after the `result` (that one
+      // dropped the turn's own): the CLI is running the next turn.
       if (this.settleTimer) clearTimeout(this.settleTimer);
       this.settleTimer = setTimeout(() => {
         this.settleTimer = null;
-        if (!this.busy || this.lastLineAt > resultAt) return;
+        if (!this.busy || this.sinceResult || this.permissions.size) return;
         this.inflight = [];
         this.onResult();
       }, SETTLE_MS);
