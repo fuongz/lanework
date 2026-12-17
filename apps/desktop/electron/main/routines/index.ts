@@ -225,6 +225,12 @@ export interface BuiltinRoutines {
    * (the wrap's answer opens with blocks main takes out, BE-37).
    */
   notice?(routine: Routine, answer: string): string;
+  /**
+   * The conversation a run's notification opens, when not the run's own;
+   * null sends none. The Assistant's runs are archived when they end, so
+   * theirs opens the Assistant's chat.
+   */
+  noticeTarget?(routine: Routine): Promise<string | null>;
   /** A run ended: how, and the agent's last answer. */
   ended(
     routine: Routine,
@@ -381,7 +387,11 @@ async function notifyEnd(
   status: RoutineRunStatus,
   detail: string,
 ): Promise<void> {
-  if (!run.conversation) return;
+  const owner = run.builtin ? ownerOf(run.routine) : null;
+  const conversation = owner?.noticeTarget
+    ? await owner.noticeTarget(run.routine).catch(() => null)
+    : run.conversation;
+  if (!conversation) return;
   const { project: found } = await knownProject(run.routine.project);
   const name = run.routine.name;
   const title =
@@ -397,7 +407,7 @@ async function notifyEnd(
     target: {
       kind: "session",
       slug: found.slug,
-      conversation: run.conversation,
+      conversation,
     },
   });
 }
@@ -1058,7 +1068,7 @@ function onPermission(run: Live, request: PermissionRequest): void {
     answerLater(run, request, isReadOnlyAsk(request));
     return;
   }
-  if (run.autoAllow && !request.questions && !alwaysAsks(request)) {
+  if (answersAlone(run, request)) {
     answerLater(run, request, true);
     return;
   }
@@ -1082,6 +1092,22 @@ function onPermission(run: Live, request: PermissionRequest): void {
   changed(run.routine.project, run.routine.id);
 }
 
+/** Whether `run` answers `request` itself, at once: no person is asked. */
+function answersAlone(run: Live, request: PermissionRequest): boolean {
+  if (!run.unattended) return false;
+  if (run.readOnly) return true;
+  return run.autoAllow && !request.questions && !alwaysAsks(request);
+}
+
+/** The live run `event`'s conversation is, if any. */
+function runOf(event: ConversationEvent): Live | undefined {
+  if (typeof event.conversation !== "string" || !byConversation.size)
+    return undefined;
+  const runId = byConversation.get(keyOf(event.project, event.conversation));
+  const run = runId ? live.get(runId) : undefined;
+  return run && !run.ending ? run : undefined;
+}
+
 /** A request was answered, here or by the person: the last one stops the clock. */
 function onPermissionDone(run: Live, id: string): void {
   if (!run.asking.delete(id) || run.asking.size > 0) return;
@@ -1095,11 +1121,20 @@ function onPermissionDone(run: Live, id: string): void {
 
 /** What `conversation/index.ts` tells of every engine event. */
 export const routines = {
+  /**
+   * Whether `event` asks something a routine's run answers itself at once
+   * (read-only, or allowed without asking): no island, notification or
+   * phone card is due for it.
+   */
+  answersAlone(event: ConversationEvent): boolean {
+    if (event.type !== "permission") return false;
+    const run = runOf(event);
+    return run !== undefined && answersAlone(run, event.request);
+  },
+
   onEvent(event: ConversationEvent): void {
-    if (typeof event.conversation !== "string" || !byConversation.size) return;
-    const runId = byConversation.get(keyOf(event.project, event.conversation));
-    const run = runId ? live.get(runId) : undefined;
-    if (!run || run.ending) return;
+    const run = runOf(event);
+    if (!run) return;
     if (event.type === "permission" && run.unattended) {
       onPermission(run, event.request);
       return;

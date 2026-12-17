@@ -2218,6 +2218,12 @@ export function registerConversation(
   const askedAt = new Map<string, number>();
   const askedKey = (project: string, id: string) => `${project}\0${id}`;
   const tell = (raw: ConversationEvent) => {
+    // A routine's run answers this ask itself, at once: nobody is waited
+    // on, so no window, island, notification or phone hears of it.
+    if (routines.answersAlone(raw)) {
+      routines.onEvent(raw);
+      return;
+    }
     if (raw.type === "permission") {
       const at = askedKey(raw.project, raw.request.id);
       if (!askedAt.has(at)) {

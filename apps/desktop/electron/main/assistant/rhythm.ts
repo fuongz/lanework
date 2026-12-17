@@ -446,6 +446,13 @@ export const rhythmRoutines: BuiltinRoutines = {
       : answer;
   },
 
+  // NOTE: The run's own conversation is archived when it ends: its
+  // notification opens the Assistant's chat, or is not sent without one.
+  async noticeTarget(routine) {
+    const { key } = await namesOf(routine.project);
+    return assistantConversationOf(key);
+  },
+
   ended(routine, run) {
     const kind = assistantRoutineKind(routine.id);
     const key = run.project;
