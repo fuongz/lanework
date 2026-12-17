@@ -1,12 +1,21 @@
 import {
   ArrowDown01Icon,
   BubbleChatAddIcon,
+  Cancel01Icon,
   Clock01Icon,
   Folder01Icon,
   GitBranchIcon,
+  UnfoldMoreIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { assistantRoutineKind } from "#/../shared/assistant";
 import { effectiveKnobs } from "#/../shared/autonomy";
 import {
@@ -55,6 +64,13 @@ import {
 import { RoutineTrust } from "#/components/shared/routines/routine-trust";
 import { SettingsPage } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "#/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import {
   DropdownMenu,
@@ -64,6 +80,11 @@ import {
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { Input } from "#/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "#/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -144,6 +165,8 @@ interface Draft {
   enabled: boolean;
   /** FE-234: off is read-only. */
   allowWrites: boolean;
+  /** BE-53: Bash rules a run uses without asking; the Assistant sets them. */
+  allowCommands: string[];
 }
 
 function pad(value: number): string {
@@ -178,6 +201,7 @@ function blankDraft(): Draft {
     // FE-234: a new routine is Off until the person turns it on.
     enabled: false,
     allowWrites: false,
+    allowCommands: [],
   };
 }
 
@@ -196,6 +220,7 @@ function draftFrom(routine: Routine): Draft {
     timeout: String(routine.timeoutMinutes),
     enabled: routine.enabled,
     allowWrites: routine.allowWrites === true,
+    allowCommands: routine.allowCommands ?? [],
   };
   const schedule = routine.schedule;
   if (schedule.kind === "cron") draft.cron = schedule.expr;
@@ -367,10 +392,46 @@ function readDraft(draft: Draft): { input: RoutineInput } | Problem {
     timeoutMinutes: timeout,
     enabled: draft.enabled,
     allowWrites: draft.allowWrites,
+    allowCommands: draft.allowCommands,
   } satisfies RoutineInput);
   return input
     ? { input }
     : { problem: "Pick a model this agent offers, then save.", field: "model" };
+}
+
+/** A routine's allowed commands (BE-53), each with its remove button. */
+function AllowedCommands({
+  rules,
+  onChange,
+}: {
+  rules: string[];
+  onChange: (rules: string[]) => void;
+}) {
+  return (
+    <ul className="flex min-w-0 flex-col items-end gap-1">
+      {rules.map((rule) => (
+        <li key={rule} className="flex min-w-0 max-w-full items-center gap-1">
+          <code className="bg-muted min-w-0 truncate rounded px-1.5 py-0.5 font-mono text-xs">
+            {rule}
+          </code>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="shrink-0"
+            aria-label={`Remove ${rule}`}
+            onClick={() => onChange(rules.filter((entry) => entry !== rule))}
+          >
+            <HugeiconsIcon
+              icon={Cancel01Icon}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** A label above its field, for the fields too wide for a settings row. */
@@ -589,20 +650,13 @@ function ScheduleEditor({
           hint="The clock the schedule is read in."
           htmlFor={`${id}-zone`}
         >
-          <Input
+          <TimeZoneCombobox
             id={`${id}-zone`}
-            list={`${id}-zones`}
             value={draft.timezone}
-            spellCheck={false}
-            aria-invalid={invalid("timezone") || undefined}
-            onChange={(event) => update({ timezone: event.target.value })}
-            className="w-56"
+            zones={zones}
+            invalid={invalid("timezone")}
+            onPick={(timezone) => update({ timezone })}
           />
-          <datalist id={`${id}-zones`}>
-            {zones.map((zone) => (
-              <option key={zone} value={zone} />
-            ))}
-          </datalist>
         </Field>
       )}
       <p className="flex items-center gap-1.5 border-t pt-3 text-xs">
@@ -866,6 +920,23 @@ export function RoutineForm({
                         />
                       ),
                     },
+                    ...(draft.allowCommands.length
+                      ? [
+                          {
+                            label: "Allowed commands",
+                            description:
+                              "A run uses these without asking. Remove one to make it ask again.",
+                            control: (
+                              <AllowedCommands
+                                rules={draft.allowCommands}
+                                onChange={(allowCommands) =>
+                                  update({ allowCommands })
+                                }
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
                     {
                       label: "Timeout",
                       description: "A run still going after this is stopped.",
@@ -1137,5 +1208,135 @@ function WorkspaceMenu({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function normalizeZoneSearch(text: string): string {
+  return text.trim().toLowerCase().replaceAll("_", " ");
+}
+
+/** Filterable IANA time zone picker for the routine schedule. */
+function TimeZoneCombobox({
+  id,
+  value,
+  zones,
+  invalid,
+  onPick,
+}: {
+  id: string;
+  value: string;
+  zones: readonly string[];
+  invalid: boolean;
+  onPick: (zone: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeZone, setActiveZone] = useState(value);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const allZones = useMemo(
+    () => (value && !zones.includes(value) ? [value, ...zones] : zones),
+    [value, zones],
+  );
+  const needle = normalizeZoneSearch(query);
+  const matched = useMemo(
+    () =>
+      needle
+        ? allZones.filter((zone) => normalizeZoneSearch(zone).includes(needle))
+        : allZones,
+    [allZones, needle],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      const checked = listRef.current?.querySelector<HTMLElement>(
+        '[data-slot="command-item"][data-checked="true"]',
+      );
+      checked?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const handleQueryChange = (nextQuery: string) => {
+    setQuery(nextQuery);
+    const nextNeedle = normalizeZoneSearch(nextQuery);
+    const nextMatched = nextNeedle
+      ? allZones.filter((zone) =>
+          normalizeZoneSearch(zone).includes(nextNeedle),
+        )
+      : allZones;
+    if (nextMatched.length > 0 && !nextMatched.includes(activeZone)) {
+      setActiveZone(nextMatched[0]);
+    }
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          setQuery("");
+          setActiveZone(value);
+        }
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <button
+            id={id}
+            type="button"
+            role="combobox"
+            aria-expanded={open}
+            aria-invalid={invalid || undefined}
+            data-slot="select-trigger"
+            data-size="default"
+            className="border-input bg-input/20 focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 flex h-7 w-56 items-center justify-between gap-1.5 rounded-md border px-2 py-1.5 text-xs/relaxed whitespace-nowrap transition-colors outline-none focus-visible:ring-2 aria-invalid:ring-2 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5"
+          >
+            <span className="truncate">{value}</span>
+            <HugeiconsIcon
+              icon={UnfoldMoreIcon}
+              strokeWidth={2}
+              className="text-muted-foreground pointer-events-none size-3.5"
+              aria-hidden="true"
+            />
+          </button>
+        }
+      />
+      <PopoverContent
+        align="start"
+        className="flex max-h-(--available-height) w-64 flex-col gap-0 overflow-hidden p-0"
+      >
+        <Command
+          shouldFilter={false}
+          value={activeZone}
+          onValueChange={setActiveZone}
+          className="min-h-0 flex-1"
+        >
+          <CommandInput
+            placeholder="Search time zone…"
+            value={query}
+            onValueChange={handleQueryChange}
+          />
+          <CommandList ref={listRef} className="max-h-80 min-h-0 flex-1">
+            <CommandEmpty>No time zone found.</CommandEmpty>
+            {matched.map((zone) => (
+              <CommandItem
+                key={zone}
+                value={zone}
+                data-checked={zone === value ? "true" : undefined}
+                onSelect={() => {
+                  onPick(zone);
+                  setOpen(false);
+                }}
+              >
+                <span className="truncate">{zone}</span>
+              </CommandItem>
+            ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }

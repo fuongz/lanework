@@ -6,7 +6,6 @@ import {
   Folder01Icon,
   GitBranchIcon,
   MoreHorizontalIcon,
-  PauseIcon,
   PencilEdit02Icon,
   PlayIcon,
   SecurityCheckIcon,
@@ -75,7 +74,10 @@ import {
   useFolderTrust,
 } from "#/components/shared/routines/routine-trust";
 import { pauseReason } from "#/components/shared/routines/routines-caps";
-import { useNow } from "#/components/shared/routines/routines-list";
+import {
+  EnabledSwitch,
+  useNow,
+} from "#/components/shared/routines/routines-list";
 import { nextRunText } from "#/components/shared/routines/routines-list.utils";
 import {
   AlertDialog,
@@ -358,6 +360,21 @@ function Summary({
         <Fact label="Limits" title={limits} className="col-span-full">
           {limits}
         </Fact>
+        {/* BE-53: what a run may use without asking, one rule a line. */}
+        {!!routine.allowCommands?.length && (
+          <Fact label="Allowed commands" className="col-span-full">
+            <span className="flex min-w-0 flex-col items-start gap-1">
+              {routine.allowCommands.map((rule) => (
+                <code
+                  key={rule}
+                  className="max-w-full truncate font-mono text-xs font-normal"
+                >
+                  {rule}
+                </code>
+              ))}
+            </span>
+          </Fact>
+        )}
       </dl>
     </div>
   );
@@ -704,7 +721,6 @@ export function RoutineDetail() {
   const runs = useRoutines((state) => state.runs[id]);
   const loadRuns = useRoutines((state) => state.loadRuns);
   const runNow = useRoutines((state) => state.runNow);
-  const setEnabled = useRoutines((state) => state.setEnabled);
   const openEditor = useRoutines((state) => state.openEditor);
   const leads = useRoutineLeads(slug);
   const running = useRoutines((state) =>
@@ -714,7 +730,6 @@ export function RoutineDetail() {
   );
   const paused = pauseReason(useRoutines((state) => state.pause));
   const [starting, setStarting] = useState(false);
-  const [pausing, setPausing] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   // One read for the notice and the summary's folder cell.
@@ -785,33 +800,22 @@ export function RoutineDetail() {
           <RoutineStateMark state={state} className="text-xs" />
         </div>
         <div className="window-no-drag flex shrink-0 items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={pausing}
-            onClick={() => {
-              setPausing(true);
-              void setEnabled(routine.id, !routine.enabled)
-                .then((result) => setAlert(result.error ?? null))
-                .finally(() => setPausing(false));
-            }}
-          >
-            <HugeiconsIcon
-              icon={routine.enabled ? PauseIcon : PlayIcon}
-              strokeWidth={1.8}
-              data-icon="inline-start"
-            />
-            {routine.enabled ? "Pause" : "Resume"}
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Edit routine"
-            title="Edit"
-            onClick={() => openEditor({ kind: "edit", id: routine.id })}
-          >
-            <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={1.8} />
-          </Button>
+          <EnabledSwitch routine={routine} labelled onError={setAlert} />
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Edit routine"
+                  onClick={() => openEditor({ kind: "edit", id: routine.id })}
+                />
+              }
+            >
+              <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={1.8} />
+            </TooltipTrigger>
+            <TooltipContent>Edit</TooltipContent>
+          </Tooltip>
           {/* The Assistant's brief and wrap (FE-206) are built in: turn them off, never delete them. */}
           {assistantRoutineKind(routine.id) === null && (
             <DropdownMenu>

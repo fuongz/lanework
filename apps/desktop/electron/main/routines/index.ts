@@ -42,8 +42,10 @@ import type {
   Turn,
 } from "../../../shared/conversation";
 import {
+  type AllowedCommand,
   checkRoutineInput,
   NOTHING_TO_REPORT,
+  parseAllowCommand,
   ROUTINE_APPROVAL_EXPIRY_MINUTES,
   ROUTINE_CAPS,
   ROUTINE_ERROR_CODES,
@@ -89,7 +91,7 @@ import {
 import { archiveAgentTranscript } from "../terminal/agent-archive";
 import { runCodex, usageWindowsOf } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
-import { alwaysAsks, isReadOnlyAsk } from "./read-only";
+import { alwaysAsks, isAllowedAsk, isReadOnlyAsk } from "./read-only";
 import {
   inRunWindow,
   minGapMinutes,
@@ -1065,7 +1067,7 @@ function answerLater(
  */
 function onPermission(run: Live, request: PermissionRequest): void {
   if (run.readOnly) {
-    answerLater(run, request, isReadOnlyAsk(request));
+    answerLater(run, request, isReadOnlyAsk(request, allowedOf(run.routine)));
     return;
   }
   if (answersAlone(run, request)) {
@@ -1096,7 +1098,16 @@ function onPermission(run: Live, request: PermissionRequest): void {
 function answersAlone(run: Live, request: PermissionRequest): boolean {
   if (!run.unattended) return false;
   if (run.readOnly) return true;
+  if (!request.questions && isAllowedAsk(request, allowedOf(run.routine)))
+    return true;
   return run.autoAllow && !request.questions && !alwaysAsks(request);
+}
+
+/** `routine`'s allowed commands (BE-53/D3), read; a bad rule is dropped. */
+function allowedOf(routine: Routine): AllowedCommand[] {
+  return (routine.allowCommands ?? [])
+    .map(parseAllowCommand)
+    .filter((rule): rule is AllowedCommand => rule !== null);
 }
 
 /** The live run `event`'s conversation is, if any. */
@@ -1516,6 +1527,8 @@ function updateRoutine(idArgValue: unknown, value: unknown): Routine {
       ...input,
       // Writes stay as they were unless the edit says.
       allowWrites: input.allowWrites ?? before.allowWrites ?? false,
+      // BE-53: so are the allowed commands; [] clears them.
+      allowCommands: input.allowCommands ?? before.allowCommands ?? [],
       id: before.id,
       project: before.project,
       // An edit that says nothing of it keeps the conductor it belongs

@@ -149,6 +149,9 @@ const SHOWN: Record<string, string[]> = {
     "schedule",
     "timezone",
     "allowWrites",
+    "model",
+    "effort",
+    "allowCommands",
     "enabled",
   ],
   routines_update: [
@@ -158,6 +161,9 @@ const SHOWN: Record<string, string[]> = {
     "schedule",
     "timezone",
     "allowWrites",
+    "model",
+    "effort",
+    "allowCommands",
   ],
   routines_set_enabled: ["id", "enabled"],
   conductors_create: [

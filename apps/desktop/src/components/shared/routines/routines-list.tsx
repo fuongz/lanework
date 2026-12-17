@@ -49,21 +49,58 @@ export function useNow(every = 30_000): number {
   return now;
 }
 
-/** The enabled switch, on a row and on the detail's header. */
-export function EnabledSwitch({ routine }: { routine: Routine }) {
+/**
+ * The enabled switch, on a row and on the detail's header. `labelled` adds
+ * On/Off beside it; `onError` lets the header show a refusal as its alert.
+ */
+export function EnabledSwitch({
+  routine,
+  labelled = false,
+  onError,
+}: {
+  routine: Routine;
+  labelled?: boolean;
+  onError?: (error: string | null) => void;
+}) {
   const setEnabled = useRoutines((state) => state.setEnabled);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const toggle = (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Switch
+            aria-label={`${routine.enabled ? "Pause" : "Resume"} ${routine.name}`}
+            checked={routine.enabled}
+            disabled={saving}
+            onCheckedChange={(enabled) => {
+              setSaving(true);
+              void setEnabled(routine.id, enabled)
+                .then((result) => {
+                  setError(result.error ?? null);
+                  onError?.(result.error ?? null);
+                })
+                .finally(() => setSaving(false));
+            }}
+          />
+        }
+      />
+      <TooltipContent>
+        {error ??
+          (routine.enabled
+            ? "On. It runs on its schedule."
+            : "Off. Scheduled runs skip it.")}
+      </TooltipContent>
+    </Tooltip>
+  );
+  if (!labelled) return toggle;
   return (
-    <Switch
-      aria-label={`${routine.enabled ? "Pause" : "Resume"} ${routine.name}`}
-      title={error ?? (routine.enabled ? "On" : "Paused")}
-      checked={routine.enabled}
-      onCheckedChange={(enabled) =>
-        void setEnabled(routine.id, enabled).then((result) =>
-          setError(result.error ?? null),
-        )
-      }
-    />
+    <span className="me-1.5 flex items-center gap-1.5 text-xs">
+      <span aria-hidden="true" className="text-muted-foreground w-5 text-end">
+        {routine.enabled ? "On" : "Off"}
+      </span>
+      {toggle}
+    </span>
   );
 }
 

@@ -210,6 +210,11 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX routine_run_started ON routine_run(started_at)
     WHERE started_at IS NOT NULL;
   `,
+  // 13: a routine's allowed Bash commands (BE-53/D3), a JSON list of rules;
+  // NULL is none.
+  `
+  ALTER TABLE routine ADD COLUMN allow_commands TEXT;
+  `,
 ];
 
 /** The version a fully migrated database reports. */

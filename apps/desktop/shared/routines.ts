@@ -91,6 +91,14 @@ export interface RoutineInput {
    */
   allowWrites?: boolean;
   /**
+   * Bash commands an unattended run may use without asking (BE-53/D3), in
+   * Claude Code's rule syntax: `Bash(<prefix>:*)` for a prefix, `Bash(<command>)`
+   * for one exact command. At most {@link ROUTINE_ALLOW_COMMANDS_MAX}. They
+   * stay with this routine (D6): no Claude settings file is written. Absent
+   * or empty: none; on an edit, absent keeps them and [] clears them.
+   */
+  allowCommands?: string[];
+  /**
    * The conductor (a team lead, by id) it is the routine of (FE-211): a run
    * is a hidden turn in that conductor's own chat, which says what it runs
    * on, rather than a fresh conversation. Absent or null for a project's
@@ -415,6 +423,48 @@ export function isTimeZone(zone: unknown): zone is string {
   }
 }
 
+/** How many allowed commands a routine may carry (BE-53/D3). */
+export const ROUTINE_ALLOW_COMMANDS_MAX = 5;
+
+/** One allowed command, read: a prefix rule or one exact command. */
+export interface AllowedCommand {
+  /** The command text, single spaces. */
+  command: string;
+  /** `Bash(<command>:*)`: the command, then anything after a space. */
+  prefix: boolean;
+}
+
+/** Characters that chain, redirect, substitute or expand: never in a rule. */
+const RULE_UNSAFE = /[;&|<>`$\\\n\r(){}*]/;
+
+/**
+ * `rule` read as a Claude Code Bash rule, `Bash(<command>:*)` or
+ * `Bash(<command>)`; null when it is not one, or its command could chain,
+ * redirect or expand (BE-53/D3).
+ */
+export function parseAllowCommand(rule: unknown): AllowedCommand | null {
+  if (typeof rule !== "string" || rule.length > 300) return null;
+  const match = /^Bash\((.*)\)$/.exec(rule.trim());
+  if (!match) return null;
+  let body = match[1] ?? "";
+  const prefix = body.endsWith(":*");
+  if (prefix) body = body.slice(0, -2);
+  const command = body.trim().split(/\s+/).filter(Boolean).join(" ");
+  if (!command || RULE_UNSAFE.test(command)) return null;
+  return { command, prefix };
+}
+
+/** Why `value` is not a list of allowed commands, or null when it is. */
+export function allowCommandsError(value: unknown): string | null {
+  if (!Array.isArray(value)) return "allowCommands must be a list of rules";
+  if (value.length > ROUTINE_ALLOW_COMMANDS_MAX)
+    return `allowCommands takes at most ${ROUTINE_ALLOW_COMMANDS_MAX} rules`;
+  for (const rule of value)
+    if (!parseAllowCommand(rule))
+      return `${typeof rule === "string" ? rule.slice(0, 120) : "A rule"} is not a Bash prefix rule such as Bash(python3 -I tool.py scan:*); no ; & | < > $ \` ( ) or * inside`;
+  return null;
+}
+
 /**
  * An input from the page, checked field by field.
  *
@@ -444,6 +494,7 @@ export function checkRoutineInput(value: unknown): RoutineInput | null {
     !isInt(v.timeoutMinutes, 1, 24 * 60) ||
     typeof v.enabled !== "boolean" ||
     (v.allowWrites !== undefined && typeof v.allowWrites !== "boolean") ||
+    (v.allowCommands !== undefined && allowCommandsError(v.allowCommands)) ||
     (v.conductor !== undefined &&
       v.conductor !== null &&
       (typeof v.conductor !== "string" || !LEAD_REF_PATTERN.test(v.conductor)))
@@ -462,6 +513,14 @@ export function checkRoutineInput(value: unknown): RoutineInput | null {
     enabled: v.enabled,
     ...(typeof v.allowWrites === "boolean"
       ? { allowWrites: v.allowWrites }
+      : {}),
+    // Kept when empty: [] on an edit clears them, absent keeps them.
+    ...(Array.isArray(v.allowCommands)
+      ? {
+          allowCommands: (v.allowCommands as string[]).map((rule) =>
+            rule.trim(),
+          ),
+        }
       : {}),
     ...(typeof v.conductor === "string" || v.conductor === null
       ? { conductor: v.conductor }

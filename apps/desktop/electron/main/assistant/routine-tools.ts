@@ -24,7 +24,9 @@ import type {
   SessionInputs,
   SessionResults,
 } from "../../../shared/conductor-sessions";
+import { allModels, type ComposerSettings } from "../../../shared/conversation";
 import {
+  allowCommandsError,
   checkRoutineInput,
   isTimeZone,
   ROUTINE_DEFAULTS,
@@ -54,13 +56,68 @@ export function setRoutineAdmin(next: RoutineAdmin | null): void {
   admin = next;
 }
 
-/** Sonnet at medium: what a routine made here runs on, never Opus. */
+/** Sonnet at medium: what a routine made here runs on unless named. */
 const ROUTINE_SETTINGS = {
   model: "claude-sonnet-5-5",
   effort: "medium",
   fast: false,
   permission: "manual",
 } as const;
+
+/** The efforts a routine made here may name (BE-53). */
+const ROUTINE_EFFORTS = ["low", "medium", "high"] as const;
+
+/** Models a routine never runs on (BE-53/D1): routines stay cheap. */
+const COSTLY_MODEL = /opus|fable/i;
+
+/**
+ * `model`, checked for a routine (BE-53/D1): one of the current Claude
+ * models `models_list` offers, but never Opus or Fable.
+ */
+function modelChecked(model: string): string {
+  if (COSTLY_MODEL.test(model))
+    throw new Error(
+      `${model} is not allowed for a routine: Opus and Fable are left out so routines stay cheap. Use claude-sonnet-5-5 or claude-haiku-5-5.`,
+    );
+  const offered = allModels()
+    .filter((entry) => entry.agent === "claude" && !entry.legacy)
+    .map((entry) => entry.id)
+    .filter((id) => !COSTLY_MODEL.test(id));
+  if (!offered.includes(model))
+    throw new Error(
+      `${model} is not a model models_list offers for Claude. Use one of: ${offered.join(", ")}.`,
+    );
+  return model;
+}
+
+function effortChecked(effort: string): ComposerSettings["effort"] {
+  if (!(ROUTINE_EFFORTS as readonly string[]).includes(effort))
+    throw new Error(`effort must be one of ${ROUTINE_EFFORTS.join(", ")}.`);
+  return effort as ComposerSettings["effort"];
+}
+
+/** `base` with the model and effort the call names, checked. */
+function settingsOf(
+  base: ComposerSettings,
+  fields: { model?: string; effort?: string },
+): ComposerSettings {
+  return {
+    ...base,
+    ...(fields.model !== undefined
+      ? { model: modelChecked(fields.model) }
+      : {}),
+    ...(fields.effort !== undefined
+      ? { effort: effortChecked(fields.effort) }
+      : {}),
+  };
+}
+
+/** The allowed commands, checked (BE-53/D3); the refusal says why. */
+function allowChecked(rules: string[]): string[] {
+  const error = allowCommandsError(rules);
+  if (error) throw new Error(`${error}.`);
+  return rules.map((rule) => rule.trim());
+}
 
 const WEEKDAYS = [
   "Sunday",
@@ -102,6 +159,9 @@ function viewOf(routine: Routine): RoutineToolView {
     timezone: routine.timezone,
     enabled: routine.enabled,
     allowWrites: routine.allowWrites === true,
+    model: routine.settings.model,
+    effort: routine.settings.effort,
+    allowCommands: routine.allowCommands ?? [],
     nextRunAt: routine.enabled ? routine.nextRunAt : null,
   };
 }
@@ -203,7 +263,7 @@ export async function routineToolCall(
         name: fields.name,
         prompt: withRules(fields.prompt),
         agent: "claude",
-        settings: { ...ROUTINE_SETTINGS },
+        settings: settingsOf({ ...ROUTINE_SETTINGS }, fields),
         workspace: "current",
         schedule: fields.schedule as unknown as RoutineSchedule,
         timezone: zoneChecked(fields.timezone, slug),
@@ -211,6 +271,7 @@ export async function routineToolCall(
         timeoutMinutes: ROUTINE_DEFAULTS.timeoutMinutes,
         enabled: false,
         allowWrites: fields.allowWrites === true,
+        allowCommands: allowChecked(fields.allowCommands ?? []),
       });
       const routine = routines.create(slug, input);
       return {
@@ -243,6 +304,13 @@ export async function routineToolCall(
           : {}),
         ...(fields.allowWrites !== undefined
           ? { allowWrites: fields.allowWrites }
+          : {}),
+        ...(fields.model !== undefined || fields.effort !== undefined
+          ? { settings: settingsOf(before.settings, fields) }
+          : {}),
+        // [] clears them.
+        ...(fields.allowCommands !== undefined
+          ? { allowCommands: allowChecked(fields.allowCommands) }
           : {}),
       });
       const routine = routines.update(before.id, input);

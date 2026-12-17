@@ -245,6 +245,22 @@ const ROUTINE_FIELDS: Record<string, ToolParam> = {
     description:
       "Only when the user named write kinds it may use; left out, read-only. Commit, push, release and moving a card to done always ask",
   },
+  model: {
+    type: "string",
+    maxLength: 100,
+    description:
+      "A Claude model id from models_list, never Opus or Fable; left out, claude-sonnet-5-5",
+  },
+  effort: {
+    type: "string",
+    enum: ["low", "medium", "high"],
+    description: "Left out, medium",
+  },
+  allowCommands: {
+    type: "string[]",
+    description:
+      "At most 5 Bash rules a run may use without asking, e.g. Bash(python3 -I .claude/tools/x/main.py scan:*) for that command and its arguments; only commands the user named. Never chained, redirected or substituted; [] on an update clears them",
+  },
 };
 
 const ROUTINE_TOOLS: ControlToolContract[] = [
@@ -253,7 +269,7 @@ const ROUTINE_TOOLS: ControlToolContract[] = [
     action: "routines.list" as ControlToolContract["action"],
     role: "assistant",
     description:
-      "This project's routines: id, name, schedule, zone, on or off, allowWrites and next run.",
+      "This project's routines: id, name, schedule, zone, on or off, allowWrites, model, effort, allowCommands and next run.",
     readOnly: true,
     properties: {},
   },

@@ -2,7 +2,11 @@
 // permission request: no Electron, no store, so a script can call them.
 //
 // NOTE: Anything not clearly a read is no. A command is read only when every
-// segment of it is, and it has no redirection and no substitution.
+// segment of it is, and it has no redirection and no substitution. A
+// routine's allowed commands (BE-53/D3) pass only as a whole command of one
+// segment: never chained, redirected or substituted.
+
+import type { AllowedCommand } from "../../../shared/routines";
 
 /** The parts of a permission request the classifiers read. */
 export interface AskedTool {
@@ -87,12 +91,58 @@ function readSegment(segment: string): boolean {
   return false;
 }
 
+/** Chains, redirects, substitutes or expands: what no allowed command has. */
+const SHELL_SPECIAL = /[;&|<>`$\\\n\r(){}]/;
+
+/**
+ * Whether `command` is one of `allowed`, whole: one segment, nothing that
+ * chains, redirects or expands, and the rule's words then a space or the end.
+ */
+export function isAllowedCommand(
+  command: string,
+  allowed: readonly AllowedCommand[],
+): boolean {
+  if (!allowed.length || SHELL_SPECIAL.test(command)) return false;
+  const said = command.trim().split(/\s+/).filter(Boolean).join(" ");
+  return allowed.some((rule) =>
+    rule.prefix
+      ? said === rule.command || said.startsWith(`${rule.command} `)
+      : said === rule.command,
+  );
+}
+
 /** Whether `command` only reads: see the file's NOTE. */
 export function isReadOnlyCommand(command: string): boolean {
   // `$` also covers ${...} and $VAR: nothing may expand into a command.
   if (/[>`$<]/.test(command)) return false;
   const segments = command.split(/&&|\|\||;|\||\n/);
   return segments.every((segment) => readSegment(segment));
+}
+
+/** The Bash command `asked` runs, or null when it is not Bash or cut short. */
+function commandOf(asked: AskedTool): string | null {
+  if (asked.tool !== "Bash") return null;
+  try {
+    const input = JSON.parse(asked.input) as { command?: unknown };
+    return typeof input.command === "string" ? input.command : null;
+  } catch {
+    // Cut short, so not read whole: no.
+    return null;
+  }
+}
+
+/**
+ * Whether `asked` is one of a routine's allowed commands (BE-53/D3), and not
+ * one of what {@link alwaysAsks}.
+ */
+export function isAllowedAsk(
+  asked: AskedTool,
+  allowed: readonly AllowedCommand[],
+): boolean {
+  const command = commandOf(asked);
+  return (
+    command !== null && isAllowedCommand(command, allowed) && !alwaysAsks(asked)
+  );
 }
 
 /** Whether `tool` is an MCP tool that only reads. */
@@ -104,18 +154,18 @@ export function isReadOnlyMcpTool(tool: string): boolean {
   return READ_MCP_TOOLS[server]?.includes(name) ?? false;
 }
 
-/** Whether a read-only run may be let do what `asked` asks. */
-export function isReadOnlyAsk(asked: AskedTool): boolean {
+/**
+ * Whether a read-only run may be let do what `asked` asks: a read, or one of
+ * the routine's `allowed` commands.
+ */
+export function isReadOnlyAsk(
+  asked: AskedTool,
+  allowed: readonly AllowedCommand[] = [],
+): boolean {
   if (asked.tool === "Bash") {
-    try {
-      const input = JSON.parse(asked.input) as { command?: unknown };
-      return (
-        typeof input.command === "string" && isReadOnlyCommand(input.command)
-      );
-    } catch {
-      // Cut short, so not read whole: no.
-      return false;
-    }
+    const command = commandOf(asked);
+    if (command === null) return false;
+    return isReadOnlyCommand(command) || isAllowedAsk(asked, allowed);
   }
   return isReadOnlyMcpTool(asked.tool);
 }

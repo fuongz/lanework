@@ -919,6 +919,9 @@ const ROUTINE_TOOL_FIELDS = [
   "schedule",
   "timezone",
   "allowWrites",
+  "model",
+  "effort",
+  "allowCommands",
   "enabled",
 ] as const;
 
@@ -1403,6 +1406,22 @@ function routineFields(input: Record<string, unknown>): RoutineToolFields {
   }
   if (input.allowWrites !== undefined)
     out.allowWrites = flag(input.allowWrites, "allowWrites");
+  // BE-53: their meaning (which model, which rule) is main's to judge.
+  if (input.model !== undefined)
+    out.model = controlText(input.model, "model", 100);
+  if (input.effort !== undefined)
+    out.effort = controlText(input.effort, "effort", 20);
+  if (input.allowCommands !== undefined) {
+    if (
+      !Array.isArray(input.allowCommands) ||
+      input.allowCommands.length > 5 ||
+      input.allowCommands.some(
+        (rule) => typeof rule !== "string" || rule.length > 300,
+      )
+    )
+      fail("allowCommands must be a list of at most 5 Bash rules");
+    out.allowCommands = input.allowCommands as string[];
+  }
   if (input.enabled !== undefined) out.enabled = flag(input.enabled, "enabled");
   return out;
 }

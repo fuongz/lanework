@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { ScrollArea } from "#/components/ui/scroll-area";
 import { cn } from "#/lib/utils";
 import type { LaneworkRow } from "./lanework-tools";
 
@@ -26,6 +27,35 @@ export function LaneworkLine({ row }: { row: LaneworkRow }) {
 }
 
 /**
+ * The tallest a long field grows before it scrolls inside itself: a routine's
+ * or a session's prompt can run to pages, and a card that grows with it runs
+ * off the bottom of the chat (or of the docked permission prompt).
+ */
+const TALL = "max-h-72";
+
+/** A long field's text, scrolling inside itself past {@link TALL}. */
+function Scrolling({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <ScrollArea className="w-full" viewportClassName={cn("h-auto", TALL)}>
+      <div
+        className={cn(
+          "w-full min-w-0 whitespace-pre-wrap break-words pr-2.5",
+          className,
+        )}
+      >
+        {children}
+      </div>
+    </ScrollArea>
+  );
+}
+
+/**
  * A long text cut to a few lines, with a control to read all of it: nothing
  * is dropped, only folded.
  */
@@ -47,16 +77,19 @@ export function Clamp({
   }, [open, text]);
   return (
     <div className="flex flex-col items-start gap-1">
-      <div
-        ref={ref}
-        className={cn(
-          "w-full min-w-0 whitespace-pre-wrap break-words",
-          !open && "line-clamp-6",
-          className,
-        )}
-      >
-        {text}
-      </div>
+      {open ? (
+        <Scrolling className={className}>{text}</Scrolling>
+      ) : (
+        <div
+          ref={ref}
+          className={cn(
+            "w-full min-w-0 whitespace-pre-wrap break-words line-clamp-6",
+            className,
+          )}
+        >
+          {text}
+        </div>
+      )}
       {(over || open) && (
         <button
           type="button"
@@ -96,10 +129,15 @@ export function LaneworkBody({
             className={cn(
               "text-foreground/90 min-w-0 break-words",
               entry.mono && "font-mono text-[11.5px]",
-              entry.block && !clamp && "whitespace-pre-wrap",
             )}
           >
-            {clamp && entry.block ? <Clamp text={entry.value} /> : entry.value}
+            {!entry.block ? (
+              entry.value
+            ) : clamp ? (
+              <Clamp text={entry.value} />
+            ) : (
+              <Scrolling>{entry.value}</Scrolling>
+            )}
           </dd>
         </div>
       ))}

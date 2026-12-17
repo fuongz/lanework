@@ -654,6 +654,12 @@ export interface RoutineToolFields {
   schedule?: Record<string, unknown>;
   timezone?: string;
   allowWrites?: boolean;
+  /** A Claude model models_list offers, never Opus or Fable (BE-53/D1). */
+  model?: string;
+  /** low, medium or high. */
+  effort?: string;
+  /** Bash prefix rules (BE-53/D3); [] on an update clears them. */
+  allowCommands?: string[];
   /** Refused on create: a new routine is always Off. */
   enabled?: boolean;
 }
@@ -666,6 +672,9 @@ export interface RoutineToolView {
   timezone: string;
   enabled: boolean;
   allowWrites: boolean;
+  model: string;
+  effort: string;
+  allowCommands: string[];
   /** The next slot, ISO; null when Off. */
   nextRunAt: string | null;
 }

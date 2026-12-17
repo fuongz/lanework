@@ -121,6 +121,21 @@ export function field(
   return shown ? [{ label, value: shown, ...extra }] : [];
 }
 
+/**
+ * A routine tool's allowed commands (BE-53), one field each; an update that
+ * sends [] says it clears them.
+ */
+function allowedCommandFields(value: unknown, tool: string): LaneworkField[] {
+  if (!Array.isArray(value)) return [];
+  if (!value.length)
+    return tool === "routines_update"
+      ? field("Allowed commands", "none (cleared)")
+      : [];
+  return value.flatMap((rule) =>
+    field("Allowed command", str(rule), { mono: true }),
+  );
+}
+
 /** A routine's schedule as a short phrase, from the tool's input object. */
 export function scheduleText(schedule: unknown): string {
   const s = obj(schedule);
@@ -492,6 +507,22 @@ export function controlRow(
                 : "read-only"
               : "",
           ),
+          // BE-53: what it runs on and every command it may run unasked,
+          // one line each, so the approval shows all of it. A create that
+          // names none runs on main's default, Sonnet at medium.
+          ...field(
+            "Model",
+            str(input.model) ||
+              str(routine?.model) ||
+              (tool === "routines_create" ? "claude-sonnet-5-5" : ""),
+          ),
+          ...field(
+            "Effort",
+            str(input.effort) ||
+              str(routine?.effort) ||
+              (tool === "routines_create" ? "medium" : ""),
+          ),
+          ...allowedCommandFields(input.allowCommands, tool),
           ...field("Next run", routine?.nextRunAt),
           ...field("Prompt", input.prompt, { block: true }),
         ],
