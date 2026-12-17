@@ -175,7 +175,7 @@ interface Live {
   costUSD: number | null;
   /**
    * FE-234/D7a: nobody answers its asks, so the guards apply: an ordinary
-   * run and the Assistant's morning brief (its own session). Not the wrap or
+   * run and the Assistant's brief and wrap (their own sessions, BE-37). Not
    * a conductor's routine: hidden turns in a chat the user answers in.
    */
   unattended: boolean;
@@ -220,6 +220,11 @@ export interface BuiltinRoutines {
     runId: string,
     attach: (project: string, conversation: string, folder: string) => void,
   ): Promise<EngineState>;
+  /**
+   * What a run's notification says of `answer`, when not the answer itself
+   * (the wrap's answer opens with blocks main takes out, BE-37).
+   */
+  notice?(routine: Routine, answer: string): string;
   /** A run ended: how, and the agent's last answer. */
   ended(
     routine: Routine,
@@ -488,8 +493,11 @@ async function finish(run: Live, error: string | null): Promise<void> {
     });
     reschedule(run, endedAt);
     changed(project, run.routine.id);
-    if (status !== "nothing_to_report")
-      void notifyEnd(run, status, error ?? answer).catch(() => {});
+    if (status !== "nothing_to_report") {
+      const owner = run.builtin ? ownerOf(run.routine) : null;
+      const said = owner?.notice ? owner.notice(run.routine, answer) : answer;
+      void notifyEnd(run, status, error ?? said).catch(() => {});
+    }
   }
   pump();
 }
@@ -587,10 +595,11 @@ function launch(routine: Routine, runId: string): void {
     asking: new Set(),
     approvalTimer: null,
   };
-  // NOTE: The brief runs in a session of its own; only that is unattended.
-  const brief = assistantRoutineKind(routine.id) === "brief";
-  run.unattended = !run.builtin || brief;
-  run.readOnly = brief && !routine.allowWrites;
+  // NOTE: The Assistant's brief and wrap (BE-37) run in sessions of their
+  // own; of the built-ins only those are unattended.
+  const own = assistantRoutineKind(routine.id) !== null;
+  run.unattended = !run.builtin || own;
+  run.readOnly = own && !routine.allowWrites;
   live.set(runId, run);
   store().updateRoutineRun(runId, {
     status: "running",

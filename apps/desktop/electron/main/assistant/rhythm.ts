@@ -12,14 +12,16 @@
 //   the Assistant has a conversation. It always speaks; an answer of exactly
 //   NOTHING_TO_REPORT posts nothing. Notes waiting for the Assistant
 //   (`wake.ts`) ride along in its text.
-// - The wrap needs the Assistant's own conversation and memory tools, so it
-//   stays a hidden turn there; with no conversation yet (never opened) the
-//   run fails and says so.
-// - The wrap is the conductor's Wrap up (FE-178/D1), same contract: the
-//   Assistant appends to its memory with memory_append, then replies with
-//   only a `<lanework_handoff>` block. Its end closes the day: a marker with
-//   the handoff (`assistant_days`), and a `wrap` activity entry naming the
-//   conversation, which the chat draws as a day divider.
+// - The wrap closes the day (BE-37): a session of its own too, on Sonnet
+//   medium, read-only like the brief, with the day's activity, what waits on
+//   the user, the Assistant's notes and the last handoff in its prompt. It
+//   needs no Assistant conversation. Main reads its answer: a
+//   `<lanework_facts>` block it appends to the Assistant's notes (the store
+//   memory_append writes, D1a), a `<lanework_handoff>` block that closes the
+//   day (`assistant_days`, on the Assistant's conversation so the chat draws
+//   the divider there), and at most 5 lines posted as a `brief` entry (D2).
+//   NOTHING_TO_REPORT writes and posts nothing. Its conversation is always
+//   archived: what lasts was taken out of it.
 import { randomUUID } from "node:crypto";
 import {
   ASSISTANT_RHYTHM_COPY,
@@ -36,12 +38,13 @@ import {
 } from "../../../shared/assistant";
 import { SESSIONS_TAG } from "../../../shared/conductor-sessions";
 import type { ComposerSettings } from "../../../shared/conversation";
+import { remembersOn } from "../../../shared/orchestration";
 import type {
   Routine,
   RoutineInput,
   RoutineSchedule,
 } from "../../../shared/routines";
-import { assistantBridge } from "../conversation";
+import { assistantBridge, conductorMemory } from "../conversation";
 import { terminalFolder } from "../projects";
 import {
   type BuiltinRoutines,
@@ -67,6 +70,7 @@ import {
 import {
   addDay,
   listActivity,
+  listDays,
   recordActivity,
   setStateTime,
   stateOf,
@@ -77,6 +81,10 @@ import { takeNotes } from "./wake";
 const HANDOFF_MAX = 1500;
 const HANDOFF_OPEN = "<lanework_handoff>";
 const HANDOFF_CLOSE = "</lanework_handoff>";
+const FACTS_OPEN = "<lanework_facts>";
+const FACTS_CLOSE = "</lanework_facts>";
+/** The most lasting facts one wrap adds to the Assistant's notes. */
+const FACTS_MAX = 8;
 /**
  * How late a missed slot still runs. NOTE: An hour: a later brief is stale,
  * and a wrap past 19:00 is outside the run window anyway (FE-234/D10a).
@@ -94,6 +102,8 @@ const ROUTINE_SETTINGS: ComposerSettings = {
 };
 /** The board report's own session runs on Haiku whatever the routine holds. */
 const BRIEF_MODEL = "claude-haiku-5-5";
+/** The wrap's own session: Sonnet medium whatever the routine holds (D6a). */
+const WRAP_MODEL = "claude-sonnet-5-5";
 /** The most lines a report posts to the Assistant's chat. */
 const REPORT_LINES_MAX = 5;
 const TIMEOUT_MINUTES = 30;
@@ -246,10 +256,43 @@ ${lines(waiting.map((item) => `- [${item.kind}] ${item.title}`))}
 ${notes.length ? `What the other conductors did since the Assistant last heard:\n${notes.join("\n")}\n` : ""}${userNotes("brief", routine)}</${SESSIONS_TAG}>`;
 }
 
-function wrapText(routine: Routine): string {
+async function wrapText(
+  names: ProjectNames,
+  routine: Routine,
+): Promise<string> {
+  const { wrapAt } = stateOf(names.key);
+  const done = listActivity(names.key, BRIEF_LINES_MAX).filter(
+    (entry) => wrapAt === null || entry.at > wrapAt,
+  );
+  const waiting = (await attentionOf(names).catch(() => [])).slice(
+    0,
+    BRIEF_LINES_MAX,
+  );
+  const lead = await assistantLeadOf(names.key).catch(() => null);
+  const notes =
+    lead && remembersOn(lead)
+      ? ((await conductorMemory.read(names.key, lead.id).catch(() => null))
+          ?.notes ?? "")
+      : "";
+  const last = listDays(names.key)[0]?.handoff ?? null;
+  const lines = (items: string[]) =>
+    items.length ? items.join("\n") : "- (none)";
   return `<${SESSIONS_TAG}>
-Lanework adds this note: the user did not write it. It is this project's scheduled evening wrap (a built-in routine): close the day so tomorrow's conversation stays cheap.
-First append to your memory with memory_append the durable lessons, decisions, conventions and open threads from today: at most 8 short lines, nothing your memory already has. Then reply with only ${HANDOFF_OPEN}...${HANDOFF_CLOSE}, holding at most ${HANDOFF_MAX} characters of plain text (no Markdown): the goals, where each stands, open threads, the next step, and the key files. Nothing before or after it. When today held nothing that lasts (no decision, lesson, convention or open thread), save nothing and answer exactly NOTHING_TO_REPORT instead.
+Lanework adds this note: the user did not write it. It is this project's scheduled evening wrap (a built-in routine), a short session of its own that closes the Assistant's day so tomorrow's conversation stays cheap. Lanework reads your final answer: it saves the facts and the handoff to the Assistant's memory and posts the summary to the user in the Assistant's chat.
+Only read: start no session, chain or message, and change nothing. Weigh what was done today (below), what waits on the user (below) and the board (board_summary).
+Answer with these three parts and nothing else:
+1. ${FACTS_OPEN}...${FACTS_CLOSE}: the durable lessons, decisions, conventions and open threads from today, one per line, at most ${FACTS_MAX} short lines, none the Assistant's notes below already hold. Leave it empty when there is none.
+2. ${HANDOFF_OPEN}...${HANDOFF_CLOSE}: at most ${HANDOFF_MAX} characters of plain text (no Markdown): the goals, where each stands, open threads, the next step, and the key files.
+3. The summary for the user, after both blocks. ${ROUTINE_OUTPUT_RULE}
+When today held nothing that lasts (no decision, lesson, convention or open thread), answer exactly NOTHING_TO_REPORT instead.
+What was done since the last wrap (${iso(wrapAt)}):
+${lines(done.map((entry) => `- ${new Date(entry.at).toISOString()} ${entry.kind}: ${entry.summary}`))}
+Waiting on the user now:
+${lines(waiting.map((item) => `- [${item.kind}] ${item.title}`))}
+The Assistant's notes now:
+${notes.trim() || "(empty)"}
+The last handoff:
+${last ?? "(none)"}
 ${userNotes("wrap", routine)}</${SESSIONS_TAG}>`;
 }
 
@@ -263,6 +306,45 @@ export function parseHandoff(text: string): string | null {
   return summary ? summary.slice(0, HANDOFF_MAX) : null;
 }
 
+/**
+ * The lasting facts a wrap's answer holds (D1a): one `- ` line each, at most
+ * {@link FACTS_MAX}; null for none.
+ */
+export function parseFacts(text: string): string | null {
+  const end = text.lastIndexOf(FACTS_CLOSE);
+  if (end === -1) return null;
+  const start = text.lastIndexOf(FACTS_OPEN, end);
+  if (start === -1) return null;
+  const facts = text
+    .slice(start + FACTS_OPEN.length, end)
+    .split("\n")
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^[-*•]\s*/, "")
+        .trim(),
+    )
+    .filter(Boolean)
+    .slice(0, FACTS_MAX)
+    .map((line) => `- ${line}`);
+  return facts.length ? facts.join("\n") : null;
+}
+
+/** A wrap's answer without its facts and handoff blocks: the summary. */
+export function wrapSummary(text: string): string {
+  let rest = text;
+  for (const [open, close] of [
+    [FACTS_OPEN, FACTS_CLOSE],
+    [HANDOFF_OPEN, HANDOFF_CLOSE],
+  ] as const) {
+    const start = rest.indexOf(open);
+    const end = start === -1 ? -1 : rest.indexOf(close, start);
+    if (end !== -1)
+      rest = rest.slice(0, start) + rest.slice(end + close.length);
+  }
+  return reportLines(rest);
+}
+
 /** A report's answer cut to its first {@link REPORT_LINES_MAX} lines. */
 export function reportLines(answer: string): string {
   return answer
@@ -274,17 +356,21 @@ export function reportLines(answer: string): string {
 }
 
 /**
- * The board report's own session: started headless on Haiku, under the
- * routine's permission (a folder its CLI does not trust runs Supervised).
+ * A report's own session (the brief on Haiku, the wrap on Sonnet medium),
+ * started headless and Supervised.
  */
 async function startReport(
+  kind: AssistantRhythmKind,
   names: ProjectNames,
   routine: Routine,
   attach: (project: string, conversation: string, folder: string) => void,
 ) {
   const folder = await terminalFolder(names.key);
   if (!folder) throw new Error("This project has no folder here.");
-  const text = await briefText(names, routine);
+  const text =
+    kind === "brief"
+      ? await briefText(names, routine)
+      : await wrapText(names, routine);
   const conversation = randomUUID();
   // Heard before it starts: its first events come before start answers.
   attach(names.key, conversation, folder);
@@ -295,8 +381,9 @@ async function startReport(
     text,
     {
       ...ROUTINE_SETTINGS,
-      model: BRIEF_MODEL,
-      effort: "low",
+      ...(kind === "brief"
+        ? { model: BRIEF_MODEL, effort: "low" }
+        : { model: WRAP_MODEL, effort: "medium" }),
       // NOTE: Supervised, so every write asks and the routine runner's
       // read-only guard can refuse it (FE-234/D7a); Full access never asks.
       permission: "manual",
@@ -314,8 +401,8 @@ async function startReport(
 }
 
 /**
- * After a board report: its process ends; a run that had nothing to say
- * archives its conversation, as an ordinary routine's does.
+ * After a report: its process ends; a brief that had nothing to say, and
+ * every wrap, archives its conversation.
  */
 async function tidyReport(
   key: string,
@@ -336,11 +423,11 @@ async function tidyReport(
     runCodex,
     sessionStore(),
   ).catch((cause: unknown) =>
-    console.warn("Unable to archive a board report's conversation", cause),
+    console.warn("Unable to archive a report's conversation", cause),
   );
 }
 
-/** The routines' side of the rhythm: the brief's own session, the wrap's turn. */
+/** The routines' side of the rhythm: the brief's and the wrap's own sessions. */
 export const rhythmRoutines: BuiltinRoutines = {
   owns: (routine) => assistantRoutineKind(routine.id) !== null,
   permanent: true,
@@ -350,20 +437,13 @@ export const rhythmRoutines: BuiltinRoutines = {
     if (!kind) throw new Error("That routine is not the Assistant's.");
     const names = await namesOf(routine.project);
     await assistantLeadOf(names.key);
-    if (kind === "brief") return startReport(names, routine, attach);
-    const conversation = await assistantConversationOf(names.key);
-    if (!conversation)
-      throw new Error(
-        "The Assistant has no conversation yet. Open it once; its wrap runs there.",
-      );
-    const folder = await terminalFolder(names.key);
-    if (!folder) throw new Error("This project has no folder here.");
-    attach(names.key, conversation, folder);
-    return assistantBridge().sendHidden(
-      names.key,
-      conversation,
-      wrapText(routine),
-    );
+    return startReport(kind, names, routine, attach);
+  },
+
+  notice(routine, answer) {
+    return assistantRoutineKind(routine.id) === "wrap"
+      ? wrapSummary(answer)
+      : answer;
   },
 
   ended(routine, run) {
@@ -401,30 +481,69 @@ export const rhythmRoutines: BuiltinRoutines = {
         .catch(() => {});
       return;
     }
+    if (run.conversation)
+      void tidyReport(key, run.conversation, true).catch(() => {});
     // NOTE: A wrap with nothing that lasts answers NOTHING_TO_REPORT: no day
-    // is closed and nothing is recorded.
+    // is closed and nothing is written or posted.
     if (silent) return;
-    const handoff = ok ? parseHandoff(run.answer) : null;
-    if (handoff) {
-      addDay(key, { at, conversation: run.conversation, handoff });
-      // NOTE: The day divider the chat draws: kind `wrap`, the conversation
-      // in `ref`, `at` the time the day closed.
+    if (!ok) {
       recordActivity(
         key,
         "wrap",
-        "Closed the day: memory saved, handoff written",
+        `The evening wrap ${run.status.replace("_", " ")}`,
         ref,
         at,
       );
-    } else
-      recordActivity(
-        key,
-        "wrap",
-        ok
-          ? "The evening wrap ended without a handoff"
-          : `The evening wrap ${run.status.replace("_", " ")}`,
-        null,
-        at,
-      );
+      return;
+    }
+    void closeDay(key, run.answer, ref, at).catch((cause: unknown) =>
+      console.warn("Unable to close the Assistant's day", cause),
+    );
   },
 };
+
+/**
+ * What a wrap that spoke leaves (BE-37): its facts appended to the
+ * Assistant's notes, unless the user turned them off; the handoff as a day
+ * marker on the Assistant's conversation; its summary as a `brief` entry,
+ * when the Assistant has a conversation to show it in.
+ */
+async function closeDay(
+  key: string,
+  answer: string,
+  ref: { conversation: string } | null,
+  at: number,
+): Promise<void> {
+  const facts = parseFacts(answer);
+  const handoff = parseHandoff(answer);
+  const summary = wrapSummary(answer);
+  const lead = await assistantLeadOf(key).catch(() => null);
+  if (facts && lead && remembersOn(lead))
+    await conductorMemory
+      .appendNotes(key, lead.id, facts)
+      .catch((cause: unknown) => {
+        console.warn("The evening wrap could not save to memory", cause);
+        recordActivity(
+          key,
+          "wrap",
+          String(cause).includes("more than")
+            ? "The evening wrap could not save today's facts: the Assistant's notes are full. Shorten them in its settings."
+            : "The evening wrap could not save today's facts to the Assistant's memory.",
+          null,
+          at,
+        );
+      });
+  if (!facts && !handoff && !summary) {
+    recordActivity(
+      key,
+      "wrap",
+      "The evening wrap ended without a handoff",
+      null,
+      at,
+    );
+    return;
+  }
+  const own = await assistantConversationOf(key).catch(() => null);
+  addDay(key, { at, conversation: own, handoff });
+  if (own && summary) recordActivity(key, "brief", summary, ref, at);
+}
