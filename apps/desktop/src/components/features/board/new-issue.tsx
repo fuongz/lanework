@@ -48,7 +48,6 @@ export function NewIssue() {
   const filters = parseIssueSearch(useSearch({ from: "/_app/w/$slug/issues" }));
   const navigate = useNavigate();
   const view = useBoard((state) => state.view);
-  const active = useBoard((state) => state.active);
   const busy = useBoard((state) => state.busy);
   const createCard = useBoard((state) => state.createCard);
 
@@ -131,10 +130,6 @@ export function NewIssue() {
             Escape still reach the form's handler, because React bubbles a
             portal's events through the tree it was rendered from. */}
         <WindowTitlebar>
-          <span className="bg-foreground/[0.06] text-muted-foreground truncate rounded px-1.5 py-0.5 text-xs">
-            {active?.name ?? "Project"}
-          </span>
-          <span className="text-muted-foreground text-xs">›</span>
           <h1 className={WINDOW_TITLE}>New issue</h1>
 
           <div className="ml-auto flex items-center gap-1.5">
