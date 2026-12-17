@@ -503,6 +503,18 @@ export function boardHint(board: { id: string; name: string }): string {
   return `Lanework: this conversation runs in the project ${JSON.stringify(board.name)}; its Lanework board is board_id ${JSON.stringify(board.id)}. Use that board for every Lanework board tool; do not look it up from git remote or ask which board.`;
 }
 
+/**
+ * BE-51 (FE-244 D14): how to put a choice or an approval to the user, by
+ * the harness's own ask tool when it has one. Not on a routine's run, which
+ * nobody watches.
+ */
+export function askToolHint(tool: string | null): string {
+  const how = tool
+    ? `ask with your ${tool} tool: at most 4 questions a turn, the recommended option first and marked as recommended. Never end a reply on "see below" instead.`
+    : "list every option in full in your reply, the recommended one first and marked as recommended.";
+  return `Lanework: when you need the user to choose or approve something, ${how}`;
+}
+
 /** The hints a process starts with, joined; null when there are none. */
 export function joinHints(...hints: (string | null)[]): string | null {
   const kept = hints.filter((hint): hint is string => !!hint);

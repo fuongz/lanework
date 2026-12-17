@@ -128,6 +128,7 @@ import type { ConversationEngine } from "./conversation-engine";
 import {
   acpControlAllowed,
   acpMcpServers,
+  askToolHint,
   boardHint,
   CONTROL_ROLE_ENV,
   CONTROL_SERVER,
@@ -715,6 +716,7 @@ export class AntigravityEngine implements ConversationEngine {
       asConductor ? CREATE_CONDUCTOR_HINT : null,
       board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
       toolPolicyHint(this.denied),
+      asRoutine ? null : askToolHint("ask_question"),
     );
     // An agy that ends while it starts fails the start instead: its exit
     // is only this engine's once it has started.

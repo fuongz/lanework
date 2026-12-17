@@ -83,6 +83,7 @@ import { CodexEngine } from "./codex-engine";
 import type { ConversationEngine } from "./conversation-engine";
 import { engineArgs } from "./engine-args";
 import {
+  askToolHint,
   boardHint,
   CONTROL_ROLE_ENV,
   claudeWorkerEntry,
@@ -703,6 +704,7 @@ export class Engine implements ConversationEngine {
           asConductor ? CREATE_CONDUCTOR_HINT : null,
           board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
           toolPolicyHint(denied),
+          asRoutine ? null : askToolHint("AskUserQuestion"),
         ),
         guarded,
         controlMcpFor(env),

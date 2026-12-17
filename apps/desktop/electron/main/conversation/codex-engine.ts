@@ -75,6 +75,7 @@ import { assistantCommandAsks } from "./assistant-gate";
 import type { ClaudeCli } from "./claude-cli";
 import type { ConversationEngine } from "./conversation-engine";
 import {
+  askToolHint,
   boardHint,
   CONTROL_ROLE_ENV,
   codexControlArgs,
@@ -694,6 +695,7 @@ export class CodexEngine implements ConversationEngine {
       asConductor ? CREATE_CONDUCTOR_HINT : null,
       board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
       toolPolicyHint(this.denied),
+      asRoutine ? null : askToolHint(null),
     );
     if (
       hint &&
