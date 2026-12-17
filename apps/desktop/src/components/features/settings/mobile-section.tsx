@@ -16,7 +16,7 @@ import { useCopy } from "#/hooks/use-copy";
 import { useHeldSends } from "#/hooks/use-held-sends";
 import { notify } from "#/stores/notify";
 import { MobileAudit } from "./mobile-section.audit";
-import { MobileDevices } from "./mobile-section.devices";
+import { MobileDevices, MobileDevicesActions } from "./mobile-section.devices";
 import { MobileHeldSends } from "./mobile-section.held";
 import { NetworkPicker } from "./mobile-section.network";
 import { PairDialog } from "./mobile-section.pair-dialog";
@@ -329,6 +329,14 @@ export function MobileSection() {
           {
             title: "Devices",
             keywords: "devices phones paired pair revoke",
+            actions: (
+              <MobileDevicesActions
+                devices={devices}
+                canPair={listening}
+                onPair={openPair}
+                onChange={setDevices}
+              />
+            ),
             content: (
               <MobileDevices
                 devices={devices}
@@ -340,8 +348,15 @@ export function MobileSection() {
           },
           {
             title: "Activity",
-            keywords: "activity audit log history events",
-            content: <MobileAudit devices={devices ?? []} />,
+            rows: [
+              {
+                label: "Activity log",
+                description:
+                  "Pairing, connections and requests from your phones.",
+                keywords: "activity audit log history events",
+                control: <MobileAudit devices={devices ?? []} />,
+              },
+            ],
           },
         ]}
       />

@@ -285,21 +285,19 @@ export function MobileAudit({ devices }: { devices: MobileDevice[] }) {
 
   return (
     <>
-      <div>
-        <Button
-          size="lg"
-          variant="outline"
-          className={SETTINGS_BUTTON}
-          onClick={() => setOpen(true)}
-        >
-          <HugeiconsIcon
-            icon={Clock01Icon}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          View activity
-        </Button>
-      </div>
+      <Button
+        size="lg"
+        variant="outline"
+        className={SETTINGS_BUTTON}
+        onClick={() => setOpen(true)}
+      >
+        <HugeiconsIcon
+          icon={Clock01Icon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        Open activity
+      </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="flex max-h-[min(640px,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
           <DialogHeader className="border-border shrink-0 border-b px-4 py-3">

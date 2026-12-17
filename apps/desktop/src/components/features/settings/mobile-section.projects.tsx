@@ -1,38 +1,46 @@
-import { Search01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "#/../shared/projects";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "#/components/ui/input-group";
-import { ScrollArea } from "#/components/ui/scroll-area";
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "#/components/ui/command";
+import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
 
 /** The key the gateway stores a project under: its cloud id, else its slug. */
 export const projectKey = (project: Project) => project.id ?? project.slug;
 
-/** Below this many projects the list is short enough to scan, so no filter row. */
-const FILTER_FROM = 8;
-
 /**
- * The app's projects as a column of checkboxes, for choosing which ones a
- * phone may see. Used by the pairing dialog and by a device's row.
+ * The app's projects as a searchable multi-select, for choosing which ones a
+ * phone may see. Used by the pairing dialog and by a device's popover.
  *
- * It scrolls on its own, so a parent that caps its height (a dialog, a
- * popover) keeps the filter row in view and only the rows move.
+ * A `Command` (cmdk) as the time zone picker is, filtered here rather than by
+ * cmdk: the search matches a project's name in any case. Each row is a
+ * checkbox, and Select all / Clear in the search row act on the rows in view.
+ * A project the search hides keeps its tick.
+ *
+ * The list scrolls on its own, so a parent that caps its height (a dialog, a
+ * popover) keeps the search row in view and only the rows move.
  */
 export function ProjectChecklist({
   value,
   onChange,
   disabled,
+  className,
+  autoFocus,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
+  /** The frame around it: a border in a dialog, none in a popover. */
+  className?: string;
+  /** Puts the caret in the search box on mount: a popover, not the pairing dialog. */
+  autoFocus?: boolean;
 }) {
   const projects = useBoard((state) => state.projects);
   const loaded = useBoard((state) => state.listLoaded);
@@ -69,88 +77,66 @@ export function ProjectChecklist({
   const shownKeys = shown.map(projectKey);
   const allShownOn =
     shownKeys.length > 0 && shownKeys.every((key) => value.includes(key));
-  // Applies to the rows in view only, so a filter narrows what it touches.
+  // Applies to the rows in view only, so a search narrows what it touches.
   const toggleShown = () =>
     onChange(
       allShownOn
         ? value.filter((key) => !shownKeys.includes(key))
         : [...value, ...shownKeys.filter((key) => !value.includes(key))],
     );
+  const toggle = (key: string) =>
+    onChange(
+      value.includes(key)
+        ? value.filter((item) => item !== key)
+        : [...value, key],
+    );
   return (
-    <div className="flex min-h-0 flex-col gap-1.5">
-      {projects.length >= FILTER_FROM && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          <InputGroup className="flex-1">
-            <InputGroupAddon>
-              <HugeiconsIcon
-                icon={Search01Icon}
-                className="size-3.5"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </InputGroupAddon>
-            <InputGroupInput
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              placeholder="Filter"
-              aria-label="Filter projects"
-              className="text-xs"
-            />
-          </InputGroup>
+    <Command shouldFilter={false} className={cn("min-h-0 flex-1", className)}>
+      <CommandInput
+        value={filter}
+        onValueChange={setFilter}
+        autoFocus={autoFocus}
+        placeholder="Search projects…"
+        aria-label="Search projects"
+        trailing={
           <Button
             variant="ghost"
-            size="default"
+            size="sm"
             disabled={disabled || shownKeys.length === 0}
             onClick={toggleShown}
           >
             {allShownOn ? "Clear" : "Select all"}
           </Button>
-        </div>
-      )}
+        }
+      />
       <div
         ref={rows}
         className="flex min-h-0 flex-col"
         style={height === null ? undefined : { height }}
       >
-        {shown.length === 0 ? (
-          <p className="text-muted-foreground px-1.5 py-1.5 text-xs">
-            No project matches.
-          </p>
-        ) : (
-          <ScrollArea
-            className="flex flex-col"
-            viewportClassName="h-auto min-h-0 flex-1"
-          >
-            <div className="flex shrink-0 flex-col">
-              {shown.map((project) => {
-                const key = projectKey(project);
-                const checked = value.includes(key);
-                return (
-                  <label
-                    key={key}
-                    htmlFor={`mobile-project-${key}`}
-                    className="hover:bg-muted/50 flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 text-[13px]"
-                  >
-                    <Checkbox
-                      id={`mobile-project-${key}`}
-                      checked={checked}
-                      disabled={disabled}
-                      onCheckedChange={(on) =>
-                        onChange(
-                          on
-                            ? [...value, key]
-                            : value.filter((item) => item !== key),
-                        )
-                      }
-                    />
-                    <span className="min-w-0 truncate">{project.name}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </ScrollArea>
-        )}
+        <CommandList className="min-h-0 flex-1">
+          <CommandEmpty>No project found.</CommandEmpty>
+          {shown.map((project) => {
+            const key = projectKey(project);
+            return (
+              <CommandItem
+                key={key}
+                value={key}
+                disabled={disabled}
+                onSelect={() => toggle(key)}
+              >
+                {/* Drawn only: the row takes the click and the keyboard. */}
+                <Checkbox
+                  checked={value.includes(key)}
+                  tabIndex={-1}
+                  className="bg-background pointer-events-none"
+                />
+                <span className="min-w-0 truncate">{project.name}</span>
+              </CommandItem>
+            );
+          })}
+        </CommandList>
       </div>
-    </div>
+    </Command>
   );
 }

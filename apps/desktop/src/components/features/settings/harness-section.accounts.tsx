@@ -244,6 +244,8 @@ export function useHarnessInstancesCard(
       <Button
         variant="outline"
         size="sm"
+        // On the tray's muted footer: the page's own surface lifts it off.
+        className="bg-background dark:bg-background"
         disabled={busy}
         onClick={() => {
           setAddRound((round) => round + 1);

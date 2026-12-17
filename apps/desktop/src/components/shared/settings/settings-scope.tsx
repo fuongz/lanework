@@ -185,7 +185,7 @@ export function SettingsScope({
           className="w-72 p-1"
         >
           {projects.length > 0 && (
-            <div className="border-foreground/10 mb-1 flex h-8 shrink-0 items-center gap-2 border-b px-2 pb-1">
+            <div className="mb-1 flex h-8 shrink-0 items-center gap-2 px-2 pb-1">
               <HugeiconsIcon
                 icon={Search01Icon}
                 className="text-muted-foreground size-3.5 shrink-0"

@@ -1,4 +1,8 @@
-import { SmartPhone01Icon } from "@hugeicons/core-free-icons";
+import {
+  QrCodeIcon,
+  SmartPhone01Icon,
+  Unlink02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MOBILE_LIMITS } from "@lanework/contracts";
 import { useState } from "react";
@@ -70,6 +74,7 @@ export function PairPhoneButton({
       disabled={hint !== null}
       onClick={onPair}
     >
+      <HugeiconsIcon icon={QrCodeIcon} strokeWidth={1.8} aria-hidden="true" />
       {label}
     </Button>
   );
@@ -123,7 +128,7 @@ function DeviceProjects({
         render={
           <Button
             size="lg"
-            variant="outline"
+            variant="ghost"
             className={SETTINGS_BUTTON}
             aria-label={`Projects shared with ${device.name}`}
           />
@@ -137,13 +142,14 @@ function DeviceProjects({
         side="left"
         align="center"
         sideOffset={8}
-        className="max-h-[min(420px,var(--available-height))] w-64"
+        className="flex max-h-[min(420px,var(--available-height))] w-64 flex-col gap-0 overflow-hidden p-0"
       >
         {/* Many projects: the popover stops at the window and the checklist scrolls its rows, as in the pairing dialog. */}
         <ProjectChecklist
           value={device.projects}
           onChange={save}
           disabled={busy}
+          autoFocus
         />
       </PopoverContent>
     </Popover>
@@ -184,7 +190,7 @@ function DeviceApproval({
       });
   };
   return (
-    <div className="flex items-start justify-between gap-6 pl-7">
+    <div className="bg-foreground/[0.02] border-border flex items-center justify-between gap-6 border-t py-3 pr-4 pl-11">
       <div className="flex min-w-0 flex-col gap-0.5">
         <span id={`approval-${device.id}`} className="text-[13px] font-medium">
           Sending requires approval on the Mac
@@ -203,9 +209,151 @@ function DeviceApproval({
   );
 }
 
-type Confirm = { kind: "one"; device: MobileDevice } | { kind: "all" } | null;
+/** Said on every Revoke button: what revoking does to the phone. */
+const REVOKE_HINT = "Drops the phone at once. It has to pair again to return.";
 
-/** The paired phones, or the empty state, and "Revoke all devices" below. */
+/**
+ * Asks before revoking one phone, or every phone, then calls main. Each
+ * caller keeps its own, so Revoke all in the Devices heading needs no state
+ * shared with the list.
+ */
+function RevokeDialog({
+  target,
+  onClose,
+  onChange,
+}: {
+  /** A phone, every phone ("all"), or nothing: closed. */
+  target: MobileDevice | "all" | null;
+  onClose: () => void;
+  onChange: (devices: MobileDevice[]) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const one = target !== null && target !== "all" ? target : null;
+
+  const run = (call: () => Promise<MobileDevice[]> | undefined) => {
+    setBusy(true);
+    void call()
+      ?.then((next) => {
+        onChange(next);
+        onClose();
+      })
+      .catch(() => notify("error", "Could not revoke"))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <AlertDialog
+      open={target !== null}
+      onOpenChange={(open) => (open ? null : onClose())}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {one ? `Revoke ${one.name}?` : "Revoke all devices?"}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {one
+              ? "This phone is disconnected now and loses access. It has to pair again to come back."
+              : "Every phone is disconnected now and loses access. Each one has to pair again."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Keep</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            className="border-0"
+            disabled={busy}
+            onClick={(event) => {
+              event.preventDefault();
+              if (one) {
+                const { id } = one;
+                run(() => window.desktop?.mobile.revokeDevice(id));
+              } else run(() => window.desktop?.mobile.revokeAll());
+            }}
+          >
+            {one ? "Revoke" : "Revoke all"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** A destructive Revoke button: the unlink mark, and what it does in a tooltip. */
+function RevokeButton({
+  label,
+  hint,
+  onClick,
+}: {
+  label: string;
+  hint: string;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="lg"
+            variant="destructive"
+            className={`${SETTINGS_BUTTON} border-0`}
+            onClick={onClick}
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={Unlink02Icon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        {label}
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The Devices heading's buttons: "Pair another phone" and "Revoke all
+ * devices". Nothing while no phone is paired: the empty state has its own
+ * Pair button.
+ */
+export function MobileDevicesActions({
+  devices,
+  canPair,
+  onPair,
+  onChange,
+}: {
+  devices: MobileDevice[] | null;
+  canPair: boolean;
+  onPair: () => void;
+  onChange: (devices: MobileDevice[]) => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  if (devices === null || devices.length === 0) return null;
+  return (
+    <>
+      <PairPhoneButton
+        ready={canPair}
+        onPair={onPair}
+        label="Pair another phone"
+        full={devices.length >= MOBILE_LIMITS.devices}
+      />
+      <RevokeButton
+        label="Revoke all devices"
+        hint="Drops every phone at once. Each has to pair again to return."
+        onClick={() => setConfirm(true)}
+      />
+      <RevokeDialog
+        target={confirm ? "all" : null}
+        onClose={() => setConfirm(false)}
+        onChange={onChange}
+      />
+    </>
+  );
+}
+
+/** The paired phones, or the empty state. Its buttons sit in the heading. */
 export function MobileDevices({
   devices,
   canPair,
@@ -217,22 +365,9 @@ export function MobileDevices({
   onPair: () => void;
   onChange: (devices: MobileDevice[]) => void;
 }) {
-  const [confirm, setConfirm] = useState<Confirm>(null);
-  const [busy, setBusy] = useState(false);
-
-  const run = (call: () => Promise<MobileDevice[]> | undefined) => {
-    setBusy(true);
-    void call()
-      ?.then((next) => {
-        onChange(next);
-        setConfirm(null);
-      })
-      .catch(() => notify("error", "Could not revoke"))
-      .finally(() => setBusy(false));
-  };
+  const [revoking, setRevoking] = useState<MobileDevice | null>(null);
 
   if (devices === null) return null;
-  const full = devices.length >= MOBILE_LIMITS.devices;
 
   if (devices.length === 0)
     return (
@@ -252,12 +387,16 @@ export function MobileDevices({
       </Empty>
     );
 
+  const saved = (next: MobileDevice) =>
+    onChange(devices.map((item) => (item.id === next.id ? next : item)));
+
   return (
     <>
-      <ul className="border-border divide-border flex flex-col divide-y rounded-xl border">
+      {/* One frame, rounded outside only: each phone is its details over its approval strip. */}
+      <ul className="border-border divide-border flex flex-col divide-y overflow-hidden rounded-xl border">
         {devices.map((device) => (
-          <li key={device.id} className="flex flex-col gap-3 px-4 py-3.5">
-            <div className="flex items-center justify-between gap-6">
+          <li key={device.id} className="flex flex-col">
+            <div className="flex items-center justify-between gap-6 px-4 py-3.5">
               <div className="flex min-w-0 items-start gap-3">
                 <HugeiconsIcon
                   icon={SmartPhone01Icon}
@@ -292,97 +431,23 @@ export function MobileDevices({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <DeviceProjects
-                  device={device}
-                  onSaved={(next) =>
-                    onChange(
-                      devices.map((item) =>
-                        item.id === next.id ? next : item,
-                      ),
-                    )
-                  }
+                <DeviceProjects device={device} onSaved={saved} />
+                <RevokeButton
+                  label="Revoke"
+                  hint={REVOKE_HINT}
+                  onClick={() => setRevoking(device)}
                 />
-                <Button
-                  size="lg"
-                  variant="destructive"
-                  className={`${SETTINGS_BUTTON} border-0`}
-                  onClick={() => setConfirm({ kind: "one", device })}
-                >
-                  Revoke
-                </Button>
               </div>
             </div>
-            <DeviceApproval
-              device={device}
-              onSaved={(next) =>
-                onChange(
-                  devices.map((item) => (item.id === next.id ? next : item)),
-                )
-              }
-            />
+            <DeviceApproval device={device} onSaved={saved} />
           </li>
         ))}
       </ul>
-      <div className="flex items-center justify-between gap-6 pt-1">
-        <span className="text-muted-foreground text-[13px]">
-          {full
-            ? `${devices.length} phones are paired, the most this Mac allows. Revoke one to pair another.`
-            : "Revoking drops the phone at once. It has to pair again to return."}
-        </span>
-        <span className="flex shrink-0 items-center gap-2">
-          <PairPhoneButton
-            ready={canPair}
-            onPair={onPair}
-            label="Pair another phone"
-            full={full}
-          />
-          <Button
-            size="lg"
-            variant="destructive"
-            className={`${SETTINGS_BUTTON} border-0`}
-            onClick={() => setConfirm({ kind: "all" })}
-          >
-            Revoke all devices
-          </Button>
-        </span>
-      </div>
-
-      <AlertDialog
-        open={confirm !== null}
-        onOpenChange={(open) => (open ? null : setConfirm(null))}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirm?.kind === "one"
-                ? `Revoke ${confirm.device.name}?`
-                : "Revoke all devices?"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirm?.kind === "one"
-                ? "This phone is disconnected now and loses access. It has to pair again to come back."
-                : "Every phone is disconnected now and loses access. Each one has to pair again."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Keep</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              className="border-0"
-              disabled={busy}
-              onClick={(event) => {
-                event.preventDefault();
-                if (confirm?.kind === "one") {
-                  const { id } = confirm.device;
-                  run(() => window.desktop?.mobile.revokeDevice(id));
-                } else run(() => window.desktop?.mobile.revokeAll());
-              }}
-            >
-              {confirm?.kind === "one" ? "Revoke" : "Revoke all"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RevokeDialog
+        target={revoking}
+        onClose={() => setRevoking(null)}
+        onChange={onChange}
+      />
     </>
   );
 }

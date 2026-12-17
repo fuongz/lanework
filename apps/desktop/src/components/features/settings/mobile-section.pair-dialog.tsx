@@ -233,7 +233,11 @@ export function PairDialog({
                   : `${projects.length} selected.`}{" "}
                 You can change this later.
               </span>
-              <ProjectChecklist value={projects} onChange={setProjects} />
+              <ProjectChecklist
+                value={projects}
+                onChange={setProjects}
+                className="border-border mt-1 rounded-lg border"
+              />
             </div>
             <DialogFooter>
               <Button

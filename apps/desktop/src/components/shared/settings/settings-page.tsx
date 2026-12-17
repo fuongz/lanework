@@ -57,6 +57,8 @@ export interface SettingsSectionSpec {
   hideTitle?: boolean;
   /** A heading in the destructive tone: Danger zone. */
   destructive?: boolean;
+  /** Beside the heading, on its right: the section's own buttons (Devices). */
+  actions?: ReactNode;
 }
 
 /**
@@ -160,19 +162,26 @@ export function SettingsPage({
               compact ? "mt-5 gap-2" : "mt-9 gap-3",
             )}
           >
-            <h2
-              className={cn(
-                compact
-                  ? "text-muted-foreground text-xs font-medium"
-                  : "text-[15px] font-medium",
-                section.icon && "flex items-center gap-2",
-                section.hideTitle && "sr-only",
-                section.destructive && "text-destructive",
+            <div className="flex items-center justify-between gap-4">
+              <h2
+                className={cn(
+                  compact
+                    ? "text-muted-foreground text-xs font-medium"
+                    : "text-[15px] font-medium",
+                  section.icon && "flex items-center gap-2",
+                  section.hideTitle && "sr-only",
+                  section.destructive && "text-destructive",
+                )}
+              >
+                {section.icon}
+                {section.title}
+              </h2>
+              {section.actions && (
+                <div className="flex shrink-0 items-center gap-2">
+                  {section.actions}
+                </div>
               )}
-            >
-              {section.icon}
-              {section.title}
-            </h2>
+            </div>
             {section.content ?? (
               <SettingsCard>
                 {section.rows.map((row) => (
