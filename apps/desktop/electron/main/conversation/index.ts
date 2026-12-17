@@ -85,6 +85,7 @@ import {
   type LinkPreview,
   limitOver,
   type OutgoingAttachment,
+  type PeerTurn,
   type PermissionAnswer,
   type PermissionRequest,
   type PowerSettings,
@@ -127,6 +128,7 @@ import {
   isAgentSessionId,
   isAgentSessionIdOf,
   isCardRef,
+  SESSION_AGENTS,
   type SessionLauncher,
 } from "../../../shared/terminal";
 import { controlCliPath } from "../../control/install";
@@ -308,6 +310,7 @@ import {
   readOpenCodeConversation,
 } from "./opencode-transcript";
 import { contentOf, isMessageId, sendRequest } from "./outgoing";
+import { reportOf } from "./peer-report";
 import { createPhoneTurns, isEnvelope } from "./phone-turn";
 import {
   idleLimitMs,
@@ -1479,6 +1482,22 @@ function anchorOf(turns: readonly Turn[], id: string): Turn[] {
   return out;
 }
 const EARLIER_PROPOSALS_MAX = 32;
+
+/** A board card's task id, e.g. `BE-50`; a uuid is not one. */
+const TASK_ID = /^[A-Z][A-Z0-9]*-\d+$/;
+
+/**
+ * The task id of the card the agent of `heads` last named to the Lanework
+ * MCP, as the rail has it (the first with one), or null for none.
+ */
+function cardOfConversation(...heads: string[]): string | null {
+  for (const id of heads)
+    for (const agent of SESSION_AGENTS) {
+      const card = sessionStore().getSession(sessionKey(agent, id))?.card?.card;
+      if (card && TASK_ID.test(card)) return card;
+    }
+  return null;
+}
 
 /**
  * What a chat holding only `turns[start…]` would miss of the rest: see
@@ -4468,6 +4487,43 @@ export function registerConversation(
   });
 
   /**
+   * Set `report` on each peer turn of the Assistant's own conversation that
+   * a conductor's conversation sent (FE-244). Any other receiver, and any
+   * other sender, leaves its turns as they are.
+   */
+  const tagReports = async (
+    project: string,
+    agent: ConversationAgent,
+    conversation: string,
+    turns: Turn[],
+  ): Promise<void> => {
+    const senders = turns.filter(
+      (turn): turn is PeerTurn =>
+        turn.role === "peer" && !turn.report && turn.sender !== null,
+    );
+    if (!senders.length) return;
+    const own = await conductorOfThread(project, agent, conversation).catch(
+      () => null,
+    );
+    if (
+      !own ||
+      !isAssistantLead(await teamLeadOf(project, own).catch(() => null))
+    )
+      return;
+    const conductors = conductorConversationsIn(project);
+    for (const turn of senders) {
+      const head = turn.sender?.conversation ?? "";
+      const from = conductors.find((entry) => entry.id === head);
+      if (!from || from.conductor === own) continue;
+      turn.report = reportOf(
+        await conductorName(project, from.conductor, from.title),
+        cardOfConversation(head, handoffs.now.newestOf(head)),
+        turn.text,
+      );
+    }
+  };
+
+  /**
    * Native session `conversation` of `project` with every turn main holds:
    * one session of a thread, or a conversation in none.
    */
@@ -4545,6 +4601,10 @@ export function registerConversation(
           };
       }
     }
+    // FE-244: a conductor's message to the Assistant carries its report
+    // line, set here from the sender's own name and card, never the text.
+    if (read.turns.some((turn) => turn.role === "peer" && !turn.report))
+      await tagReports(project, agent ?? "claude", conversation, read.turns);
     // OpenCode's running turn, newer than its database (FE-104); agy's,
     // whose log has its assistant turns only once they end (BE-25).
     if ((agent === "opencode" || agent === "antigravity") && pending?.working)

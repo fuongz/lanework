@@ -4,7 +4,8 @@
 // Read fresh on every ask from where each kind already lives; nothing is
 // copied or kept here but when a proposal was first seen:
 // - permission and question cards: the chat's awaiting ledger (a session a
-//   conductor manages is its conductor's, so it is left out);
+//   conductor manages is its conductor's, so it is left out; the Assistant
+//   chat's own asks stay in, and the page tells them by `source.conversation`);
 // - proposals awaiting approval: what the pages last sent
 //   (`notifications/attention.ts`);
 // - chains waiting on a paid step, a check's approval or more rounds, and a
@@ -12,6 +13,8 @@
 // - pull requests new to the user or asking their review;
 // - unread Inbox entries of the project (FE-200), but those that only
 //   repeat a card or a pull request listed here already.
+//
+// Each item carries its strip group and `askedAt` (`attention-group.ts`).
 //
 // An answer goes through the very call the page's own control makes:
 // `answerPermission`, `orchestration.approve`, `chain:approve-check`,
@@ -46,6 +49,7 @@ import { markPullSeen, pullsNeedingYou } from "../notifications/unseen-pulls";
 import { orchestrationMain } from "../orchestration";
 import { leadsMain } from "../orchestration/leads";
 import { conductorConversationsIn, sessionTitleOf } from "../terminal";
+import { withGroup } from "./attention-group";
 import { conductorConversation, type ProjectNames } from "./project";
 
 /** The longest tool input an item carries. */
@@ -392,7 +396,7 @@ export async function attentionOf(
       },
     });
 
-  return items.sort((a, b) => a.createdAt - b.createdAt);
+  return items.map(withGroup).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 /**

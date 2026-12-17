@@ -61,7 +61,7 @@ function changed(project: string, what: AssistantEvent["what"]): void {
 }
 
 const signatureOf = (items: readonly AttentionItem[]) =>
-  items.map((item) => `${item.id}\0${item.title}`).join("\n");
+  items.map((item) => `${item.id}\0${item.group}\0${item.title}`).join("\n");
 
 /** Read every watched project's list again, and tell of those that moved. */
 function feedMoved(): void {

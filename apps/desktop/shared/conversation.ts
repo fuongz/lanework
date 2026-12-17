@@ -804,8 +804,27 @@ export interface PeerTurn {
   text: string;
   /** When it arrived, as an ISO timestamp. */
   at: string;
+  /**
+   * Set by main when the message is a conductor's report to the Assistant
+   * chat (FE-244): the chat folds it to one line from these, and never reads
+   * the text for them. Absent for any other peer message.
+   */
+  report?: PeerReport;
   /** The session of a thread it came from ({@link TurnSession}). */
   session?: TurnSession;
+}
+
+/** A conductor's report to the Assistant, as its one folded line (FE-244). */
+export interface PeerReport {
+  /** The conductor's name, as its mark and the line read it. */
+  conductor: string;
+  /** The board card it is about, e.g. `BE-50`; null for none. */
+  card: string | null;
+  /**
+   * The line: the sender's `summary`, else the message's first line cut to
+   * 80 characters.
+   */
+  summary: string;
 }
 
 export type Turn =

@@ -465,6 +465,20 @@ export const ATTENTION_KINDS = [
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 
+/**
+ * The rows of the Assistant chat's "Waiting on you" strip (FE-244), in the
+ * order they show: questions to answer, permissions to allow, cards to
+ * review, and what ships (a commit, push or release prompt, or a card in the
+ * review lane waiting for its move to done).
+ */
+export const ATTENTION_GROUPS = [
+  "question",
+  "permission",
+  "review",
+  "ship",
+] as const;
+export type AttentionGroup = (typeof ATTENTION_GROUPS)[number];
+
 /** What the page needs to approve or deny each kind of item. */
 export type AttentionPayload =
   | {
@@ -543,6 +557,16 @@ export interface AttentionItem {
   /** Epoch ms. */
   createdAt: number;
   payload: AttentionPayload;
+  /**
+   * The strip row it counts in (FE-244). Main sets it on every item; absent
+   * only from an older main, which the strip reads by `kind`.
+   */
+  group?: AttentionGroup;
+  /**
+   * When the question or prompt was put to the user, epoch ms; a docked
+   * question counts "left long" from it (FE-244/D11). Absent: `createdAt`.
+   */
+  askedAt?: number;
 }
 
 /** The user's answer to one item. */

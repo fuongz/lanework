@@ -40,11 +40,12 @@ import {
 } from "#/../shared/conversation";
 import { canLead, type TeamLead } from "#/../shared/orchestration";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
+import { useAssistantDock } from "#/components/features/assistant/assistant-dock";
 import {
-  AssistantAttention,
   AssistantNeedsYou,
   AssistantUpdates,
 } from "#/components/features/assistant/assistant-panels";
+import { AssistantStrip } from "#/components/features/assistant/assistant-strip";
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
 import {
   type TurnHandlers,
@@ -61,6 +62,10 @@ import {
   newDay,
   TypingBubble,
 } from "#/components/features/conversation/turn-view.messenger";
+import {
+  foldReports,
+  ReportBlock,
+} from "#/components/features/conversation/turn-view.reports";
 import { promptLines } from "#/components/features/conversation/turn-view.utils";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { ContextButton } from "#/components/shared/agents/conversation-facts";
@@ -593,6 +598,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     () => (firstShown > 0 ? shown.slice(firstShown) : shown),
     [shown, firstShown],
   );
+  // FE-244/D6: reports that arrived back to back, one block.
+  const rows = useMemo(() => foldReports(visible), [visible]);
   const awaiting = useAwaitingProposal(orchestration);
   // A settled run, after the reply that proposed it (FE-134).
   const runsInPlace = useRunsInPlace(orchestration);
@@ -1432,7 +1439,22 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   // What waits on the user, drawn in the composer's place, not the turn: a
   // question (AskUserQuestion) or a tool's permission, as the CLI asks both
   // at its own prompt.
-  const asking = permissions;
+  // FE-244/D11: the Assistant's own question folds into its strip when left
+  // long; what is docked here is what the card stack draws.
+  const dock = useAssistantDock({
+    enabled: Boolean(conductor?.assistant),
+    project,
+    conversation: id,
+    requests: permissions,
+    turns,
+  });
+  const asking = dock.docked;
+  const dockedIds = new Set(asking.map((request) => request.id));
+  const dockRef = useRef<HTMLDivElement>(null);
+  const flashed = dock.flash > 0;
+  useEffect(() => {
+    if (flashed) dockRef.current?.scrollIntoView({ block: "nearest" });
+  }, [flashed]);
   // Streamed text before the turn has a line of its own.
   const stream: AssistantTurn | null =
     !lastOpen && delta
@@ -1458,7 +1480,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     !delta &&
     !toolRunning &&
     waiting.length === 0 &&
-    asking.length === 0;
+    permissions.length === 0;
   // Docked, the Sessions panel takes its width from the header and the chat
   // rather than covering them (FE-128).
   const dockedPx = project && sessionsPanel.open ? sessionsPanel.width : 0;
@@ -1759,36 +1781,53 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                                 />
                               </div>
                             )}
-                            {visible.map((turn, index) => (
-                              <Fragment key={turn.id}>
-                                {messenger
-                                  ? newDay(
-                                      visible[index - 1]?.at ?? null,
-                                      turn.at,
-                                    ) && <MessengerDay at={turn.at} />
-                                  : dayBreaks.has(turn.id) &&
-                                    turn.role === "user" && (
-                                      <DayDivider at={turn.at} />
-                                    )}
-                                <TurnView
-                                  turn={turn}
-                                  delta={turn === lastOpen ? delta : ""}
-                                  slug={slug}
-                                  conversation={id}
-                                  handlers={handlers}
-                                  forking={forking}
-                                  anchor={anchor}
-                                  compacted={
-                                    firstShown + index < compactedBefore
-                                  }
-                                />
-                                <RunsAfterTurn
-                                  slug={slug}
-                                  orchestration={orchestration}
-                                  placed={runsInPlace.get(turn.id)}
-                                />
-                              </Fragment>
-                            ))}
+                            {rows.map((row) => {
+                              const first =
+                                row.kind === "turn" ? row.turn : row.turns[0];
+                              if (!first) return null;
+                              const placed =
+                                row.kind === "turn" ? [row.turn] : row.turns;
+                              return (
+                                <Fragment key={first.id}>
+                                  {messenger
+                                    ? newDay(
+                                        visible[row.index - 1]?.at ?? null,
+                                        first.at,
+                                      ) && <MessengerDay at={first.at} />
+                                    : dayBreaks.has(first.id) &&
+                                      first.role === "user" && (
+                                        <DayDivider at={first.at} />
+                                      )}
+                                  {row.kind === "reports" ? (
+                                    <ReportBlock
+                                      turns={row.turns}
+                                      slug={slug}
+                                    />
+                                  ) : (
+                                    <TurnView
+                                      turn={row.turn}
+                                      delta={row.turn === lastOpen ? delta : ""}
+                                      slug={slug}
+                                      conversation={id}
+                                      handlers={handlers}
+                                      forking={forking}
+                                      anchor={anchor}
+                                      compacted={
+                                        firstShown + row.index < compactedBefore
+                                      }
+                                    />
+                                  )}
+                                  {placed.map((turn) => (
+                                    <RunsAfterTurn
+                                      key={turn.id}
+                                      slug={slug}
+                                      orchestration={orchestration}
+                                      placed={runsInPlace.get(turn.id)}
+                                    />
+                                  ))}
+                                </Fragment>
+                              );
+                            })}
                             {stream && (
                               <TurnView
                                 turn={stream}
@@ -1936,21 +1975,31 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                 {/* What waits on the user anywhere in the project, in the
                     Assistant's chat, where its own permission cards stand. */}
                 {!readOnly && project && conductor?.assistant && (
-                  <AssistantAttention
+                  <AssistantStrip
                     project={project}
                     slug={slug}
-                    except={id}
+                    conversation={id}
+                    docked={dockedIds}
+                    onReveal={dock.reveal}
                   />
                 )}
                 {!readOnly && (
-                  <PermissionStack
-                    requests={asking}
-                    agent={label}
-                    onAnswer={answer}
-                    project={project}
-                    conductor={conductorId}
-                    conversation={id}
-                  />
+                  <div
+                    ref={dockRef}
+                    className={cn(
+                      "rounded-xl transition-shadow motion-reduce:transition-none",
+                      dock.flash > 0 && "ring-accent-brand/50 ring-2",
+                    )}
+                  >
+                    <PermissionStack
+                      requests={asking}
+                      agent={label}
+                      onAnswer={answer}
+                      project={project}
+                      conductor={conductorId}
+                      conversation={id}
+                    />
+                  </div>
                 )}
                 {asWorker && (
                   <p className="text-muted-foreground border-border rounded-xl border px-4 py-3 text-[13px]">
