@@ -31,11 +31,13 @@ import {
   requestNotificationPermission,
 } from "./permission";
 import {
+  muteKind,
   muteProject,
   projectPrefs,
   readProjectPrefs,
   resumeProject,
   setProjectDisabled,
+  unmuteKind,
 } from "./project-prefs";
 import { seenAt, unseenPullCounts } from "./unseen-pulls";
 
@@ -123,6 +125,12 @@ interface NotifyOptions {
    * the OS banner's alone: the chat already shows it.
    */
   inbox?: boolean;
+  /**
+   * Answer the permission prompt this is about, once (BE-50/D3): the
+   * banner's Allow and Deny actions call it. Absent on anything else, a
+   * question card included.
+   */
+  respond?: (allow: boolean) => Promise<void>;
 }
 
 /**
@@ -154,7 +162,10 @@ export async function notify(options: NotifyOptions): Promise<void> {
     shown.includes(location)
   )
     return;
-  deliver(options.title, options.body, options.target);
+  deliver(options.title, options.body, options.target, {
+    kind: options.kind,
+    respond: options.respond,
+  });
 }
 
 /** Add an OS notification to the Inbox's history (FE-200). */
@@ -198,13 +209,26 @@ function deliver(
   title: string,
   body: string,
   target: NotificationTarget | null,
+  extra: {
+    kind: NotificationKind;
+    respond?: (allow: boolean) => Promise<void>;
+  } | null = null,
 ): boolean {
   try {
+    const actions = target && extra ? actionsOf(target, extra) : [];
     const notification = new Notification({
       title,
       body,
       // One sound, owned by the OS (and subject to its notification settings).
       silent: false,
+      ...(actions.length
+        ? {
+            actions: actions.map(({ text }) => ({
+              type: "button" as const,
+              text,
+            })),
+          }
+        : {}),
     });
     active.add(notification);
     // An OS does not always emit `close`, so cap the native objects kept.
@@ -230,12 +254,64 @@ function deliver(
       release();
       if (target) openTarget(target);
     });
+    // NOTE: An action fires once; the banner is gone after it. Another click
+    // on the same notification in Notification Center finds it released.
+    let acted = false;
+    notification.on("action", (details) => {
+      if (acted) return;
+      acted = true;
+      release();
+      const action = actions[details.actionIndex];
+      if (action) void action.run().catch(() => {});
+    });
     notification.show();
     return true;
   } catch {
     // An unsupported or denied native notification must not break its caller.
     return false;
   }
+}
+
+/** One of a banner's actions: its label, and what it does. */
+interface BannerAction {
+  text: string;
+  run: () => Promise<void>;
+}
+
+/** The hours a banner's Mute action silences its kind for (BE-50/D1). */
+const ACTION_MUTE_HOURS = 1;
+
+/**
+ * A banner's actions (BE-50), macOS only: Open, Mute 1 hour, and on a
+ * permission prompt Allow and Deny. macOS shows them under Options.
+ *
+ * Allow answers once, through the same path as the in-app Allow; a prompt
+ * already answered or gone makes it do nothing.
+ */
+function actionsOf(
+  target: NotificationTarget,
+  extra: {
+    kind: NotificationKind;
+    respond?: (allow: boolean) => Promise<void>;
+  },
+): BannerAction[] {
+  if (process.platform !== "darwin") return [];
+  const { kind, respond } = extra;
+  const actions: BannerAction[] = [
+    { text: "Open", run: async () => openTarget(target) },
+    {
+      text: "Mute 1 hour",
+      run: async () => {
+        muteKind(target.slug, kind, ACTION_MUTE_HOURS);
+      },
+    },
+  ];
+  if (respond)
+    actions.push(
+      { text: "Allow", run: () => respond(true) },
+      { text: "Deny", run: () => respond(false) },
+    );
+  return actions;
 }
 
 /**
@@ -368,6 +444,18 @@ function registerProjectChannels(devUrl: string | undefined): void {
     (args): ProjectNotificationPrefsMap => {
       const [slug] = check.arity(args, 1);
       return resumeProject(check.slug(slug));
+    },
+  );
+
+  handle(
+    notificationChannels.unmuteKind,
+    devUrl,
+    (args): ProjectNotificationPrefsMap => {
+      const [slug, kind] = check.arity(args, 2);
+      return unmuteKind(
+        check.slug(slug),
+        check.oneOf(kind, NOTIFICATION_KINDS, "That is not a notification."),
+      );
     },
   );
 

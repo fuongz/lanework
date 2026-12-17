@@ -104,6 +104,11 @@ export interface ProjectNotificationPrefs {
    * however late it is reported (FE-201/D1).
    */
   resumedAt?: number;
+  /**
+   * Kinds muted until an epoch ms, from a notification's Mute 1 hour action
+   * (BE-50). A time in the past is not muted any more.
+   */
+  mutedKinds?: Partial<Record<NotificationKind, number>>;
 }
 
 /** Every project's choices, by project slug. */
@@ -132,6 +137,16 @@ function checkProjectPrefs(value: unknown): ProjectNotificationPrefs | null {
   if (record.mutedUntil === null || isTime(record.mutedUntil))
     prefs.mutedUntil = record.mutedUntil;
   if (isTime(record.resumedAt)) prefs.resumedAt = record.resumedAt;
+  const kinds = record.mutedKinds;
+  if (kinds && typeof kinds === "object" && !Array.isArray(kinds)) {
+    const muted = Object.fromEntries(
+      NOTIFICATION_KINDS.flatMap((kind) => {
+        const until = (kinds as Record<string, unknown>)[kind];
+        return isTime(until) ? [[kind, until]] : [];
+      }),
+    );
+    if (Object.keys(muted).length) prefs.mutedKinds = muted;
+  }
   return prefs;
 }
 
@@ -180,6 +195,7 @@ export function bannerAllowed(
   if (delivery !== "push") return false;
   if (!prefs) return true;
   if (prefs.disabled.includes(kind) || isProjectMuted(prefs, now)) return false;
+  if ((prefs.mutedKinds?.[kind] ?? 0) > now) return false;
   const quietUntil = Math.max(
     prefs.resumedAt ?? 0,
     typeof prefs.mutedUntil === "number" ? prefs.mutedUntil : 0,
@@ -231,6 +247,8 @@ export const notificationChannels = {
   mute: "notifications:mute",
   /** End one project's mute. */
   resume: "notifications:resume",
+  /** End one kind's mute in one project (BE-50: Mute 1 hour). */
+  unmuteKind: "notifications:unmute-kind",
   /** Main → renderer: the per-project choices changed. */
   projectsChanged: "notifications:projects-changed",
   /** Whether the OS lets Lanework show banners, as last seen. */
@@ -283,6 +301,14 @@ export interface DesktopNotificationsApi {
    * when it is reported later.
    */
   resume: (slug: string) => Promise<ProjectNotificationPrefsMap>;
+  /**
+   * End one kind's mute in one project, as a notification's Mute 1 hour set
+   * it (BE-50). The project's own mute is left alone.
+   */
+  unmuteKind: (
+    slug: string,
+    kind: NotificationKind,
+  ) => Promise<ProjectNotificationPrefsMap>;
   onProjects: (
     listener: (prefs: ProjectNotificationPrefsMap) => void,
   ) => () => void;

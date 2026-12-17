@@ -44,7 +44,8 @@ function updateProject(
   if (
     prefs.disabled.length === 0 &&
     prefs.mutedUntil === undefined &&
-    prefs.resumedAt === undefined
+    prefs.resumedAt === undefined &&
+    prefs.mutedKinds === undefined
   )
     delete next[slug];
   else next[slug] = prefs;
@@ -79,6 +80,41 @@ export function muteProject(
     ...prefs,
     mutedUntil: hours === null ? null : now + hours * HOUR_MS,
   }));
+}
+
+/**
+ * Mute one kind of this project's banners for `hours` (BE-50: a
+ * notification's Mute 1 hour). Mutes that ended are dropped.
+ */
+export function muteKind(
+  slug: string,
+  kind: NotificationKind,
+  hours: number,
+  now = Date.now(),
+): ProjectNotificationPrefsMap {
+  return updateProject(slug, ({ mutedKinds, ...prefs }) => {
+    const kept = Object.entries(mutedKinds ?? {}).filter(
+      ([, until]) => until !== undefined && until > now,
+    );
+    return {
+      ...prefs,
+      mutedKinds: Object.fromEntries([...kept, [kind, now + hours * HOUR_MS]]),
+    };
+  });
+}
+
+/**
+ * End one kind's mute (BE-50). `mutedKinds` goes when nothing is left in
+ * it; the project's own mute and Resume time stay.
+ */
+export function unmuteKind(
+  slug: string,
+  kind: NotificationKind,
+): ProjectNotificationPrefsMap {
+  return updateProject(slug, ({ mutedKinds, ...prefs }) => {
+    const { [kind]: _ended, ...rest } = mutedKinds ?? {};
+    return Object.keys(rest).length ? { ...prefs, mutedKinds: rest } : prefs;
+  });
 }
 
 /**

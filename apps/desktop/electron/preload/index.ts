@@ -301,6 +301,8 @@ const notifications: DesktopNotificationsApi = {
   mute: (slug, hours) =>
     ipcRenderer.invoke(notificationChannels.mute, slug, hours),
   resume: (slug) => ipcRenderer.invoke(notificationChannels.resume, slug),
+  unmuteKind: (slug, kind) =>
+    ipcRenderer.invoke(notificationChannels.unmuteKind, slug, kind),
   onProjects: (listener) =>
     subscribe<ProjectNotificationPrefsMap>(
       notificationChannels.projectsChanged,

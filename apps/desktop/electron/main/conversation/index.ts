@@ -2394,8 +2394,39 @@ export function registerConversation(
       kind: "input",
       ...awaitingNotice(still.agent, request),
       target: { kind: "session", slug: found.slug, conversation },
+      // BE-50: the banner's Allow and Deny answer once, as the in-app card
+      // does. A question card has answers to pick, not a yes or no.
+      ...(request.questions
+        ? {}
+        : { respond: answerFromBanner(project, conversation, request.id) }),
     }).catch(() => {});
   };
+  /**
+   * The banner's Allow or Deny of one request (BE-50/D3): one time only,
+   * through {@link answerAsUser} like the in-app card. A request no longer
+   * waiting, answered or expired, is left alone.
+   */
+  const answerFromBanner =
+    (project: string, conversation: string, id: string) =>
+    async (allow: boolean): Promise<void> => {
+      const waiting = awaiting
+        .list()
+        .some(
+          (entry) =>
+            entry.project === project &&
+            entry.conversation === conversation &&
+            entry.requests.some((request) => request.id === id),
+        );
+      if (!waiting) return;
+      await answerAsUser(
+        project,
+        conversation,
+        id,
+        allow ? { behavior: "allow" } : { behavior: "deny" },
+      ).catch((cause: unknown) =>
+        console.warn("A notification's answer was refused", cause),
+      );
+    };
   /**
    * Requests the person was notified of, by project, conversation and id:
    * one {@link notifyHandedBack} goes over again is not notified twice.
