@@ -45,8 +45,14 @@ function schedule(prefs: ProjectNotificationPrefsMap): void {
   const now = Date.now();
   let next = Number.POSITIVE_INFINITY;
   for (const project of Object.values(prefs)) {
-    const until = project.mutedUntil;
-    if (typeof until === "number" && until > now && until < next) next = until;
+    // A kind's mute (BE-50) ends on its own too.
+    const ends = [
+      project.mutedUntil,
+      ...Object.values(project.mutedKinds ?? {}),
+    ];
+    for (const until of ends)
+      if (typeof until === "number" && until > now && until < next)
+        next = until;
   }
   if (next === Number.POSITIVE_INFINITY) return;
   timer = window.setTimeout(
@@ -150,6 +156,17 @@ export function resumeNotificationProject(slug: string): Promise<void> {
   return change(
     () => findDesktopSurface("notifications")?.resume(slug),
     "Could not resume the project's notifications.",
+  );
+}
+
+/** End one kind's mute for a project (BE-50). */
+export function unmuteNotificationKind(
+  slug: string,
+  kind: NotificationKind,
+): Promise<void> {
+  return change(
+    () => findDesktopSurface("notifications")?.unmuteKind(slug, kind),
+    "Could not unmute this kind of notification.",
   );
 }
 

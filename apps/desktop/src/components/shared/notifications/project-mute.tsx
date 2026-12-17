@@ -17,6 +17,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
 import {
@@ -51,19 +56,28 @@ export function MutedMark({
   const label = useMutedLabel(slug);
   if (!label) return null;
   return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      className={cn("text-muted-foreground inline-flex shrink-0", className)}
-    >
-      <HugeiconsIcon
-        icon={NotificationOff02Icon}
-        className="size-3.5"
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={label}
+            className={cn(
+              "text-muted-foreground inline-flex shrink-0",
+              className,
+            )}
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={NotificationOff02Icon}
+          className="size-3.5"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -154,26 +168,27 @@ export function ProjectMuteMenu({
   const title = label ?? "Mute notifications";
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            aria-label={label ? `${label}. Notification options` : title}
-            title={title}
-            className={cn(
-              "text-muted-foreground hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150",
-              className,
-            )}
-          >
-            <HugeiconsIcon
-              icon={label ? NotificationOff02Icon : NotificationSnooze01Icon}
-              className="size-3.5"
-              strokeWidth={1.8}
-              aria-hidden="true"
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              aria-label={label ? `${label}. Notification options` : title}
+              className={cn(
+                "text-muted-foreground hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150",
+                className,
+              )}
             />
-          </button>
-        }
-      />
+          }
+        >
+          <HugeiconsIcon
+            icon={label ? NotificationOff02Icon : NotificationSnooze01Icon}
+            className="size-3.5"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </TooltipTrigger>
+        <TooltipContent>{title}</TooltipContent>
+      </Tooltip>
       <DropdownMenuContent align="end" className="w-auto min-w-44">
         {groups.map((group, index) => (
           <Fragment key={group[0]?.key ?? index}>

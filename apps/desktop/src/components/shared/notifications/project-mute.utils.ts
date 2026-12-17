@@ -1,5 +1,6 @@
 import {
   isProjectMuted,
+  type NotificationKind,
   type ProjectNotificationPrefs,
 } from "../../../../shared/notifications";
 
@@ -19,6 +20,24 @@ export function mutedLabel(
   if (!isProjectMuted(prefs, now)) return null;
   const until = prefs?.mutedUntil;
   if (typeof until !== "number") return "Muted until you resume";
+  return untilWords(until, now);
+}
+
+/**
+ * How long one kind stays muted (BE-50, a banner's Mute 1 hour), in the same
+ * words as `mutedLabel`. Null when that kind is not muted.
+ */
+export function kindMutedLabel(
+  prefs: ProjectNotificationPrefs | undefined,
+  kind: NotificationKind,
+  now: number,
+): string | null {
+  const until = prefs?.mutedKinds?.[kind];
+  return until !== undefined && until > now ? untilWords(until, now) : null;
+}
+
+/** "Muted until 3:45 PM", with the weekday when it is not today. */
+function untilWords(until: number, now: number): string {
   const end = new Date(until);
   const time = end.toLocaleTimeString(undefined, {
     hour: "numeric",

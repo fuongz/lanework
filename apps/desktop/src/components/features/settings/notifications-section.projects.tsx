@@ -9,6 +9,7 @@ import {
   ProjectMuteMenu,
   useMutedLabel,
 } from "#/components/shared/notifications/project-mute";
+import { kindMutedLabel } from "#/components/shared/notifications/project-mute.utils";
 import {
   SETTINGS_BUTTON,
   type SettingsSectionSpec,
@@ -19,6 +20,7 @@ import { ipcMessage } from "#/lib/ipc-error";
 import {
   resumeNotificationProject,
   setNotificationProjectDisabled,
+  unmuteNotificationKind,
   useNotificationProjects,
   useNotificationProjectsWatch,
   useProjectNotificationPrefs,
@@ -87,6 +89,7 @@ export function useProjectNotificationSections(
   const slug = project.slug;
   const prefs = useProjectNotificationPrefs(slug);
   const loaded = useNotificationProjects((state) => state.prefs !== null);
+  const now = useNotificationProjects((state) => state.now);
   const muted = useMutedLabel(slug);
   const disabled = prefs?.disabled ?? [];
 
@@ -120,22 +123,42 @@ export function useProjectNotificationSections(
       rows: NOTIFICATION_KINDS.map((kind) => {
         const global = settings?.[kind] ?? null;
         const push = global === "push";
-        const description = push
-          ? KIND_DESCRIPTIONS[kind]
-          : global === "inbox"
-            ? "Inbox only for all projects: no banner to switch here."
-            : "Off for all projects.";
+        // A banner's Mute 1 hour (BE-50) silences one kind for a while.
+        const kindMuted = push ? kindMutedLabel(prefs, kind, now) : null;
+        const description = kindMuted
+          ? `${kindMuted}. The Inbox still keeps them.`
+          : push
+            ? KIND_DESCRIPTIONS[kind]
+            : global === "inbox"
+              ? "Inbox only for all projects: no banner to switch here."
+              : "Off for all projects.";
         return {
           label: NOTIFICATION_KIND_LABELS[kind],
           description,
-          keywords: `${kind} banner push project`,
+          keywords: `${kind} banner push project mute muted`,
           control: (
-            <Switch
-              aria-label={`${NOTIFICATION_KIND_LABELS[kind]} banners for ${project.name}`}
-              checked={push && !disabled.includes(kind)}
-              disabled={!push || !loaded}
-              onCheckedChange={(on) => toggle(kind, on)}
-            />
+            <span className="flex shrink-0 items-center gap-3">
+              {kindMuted && (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className={SETTINGS_BUTTON}
+                  onClick={() =>
+                    void unmuteNotificationKind(slug, kind).catch(
+                      failed("Could not unmute"),
+                    )
+                  }
+                >
+                  Unmute
+                </Button>
+              )}
+              <Switch
+                aria-label={`${NOTIFICATION_KIND_LABELS[kind]} banners for ${project.name}`}
+                checked={push && !disabled.includes(kind)}
+                disabled={!push || !loaded}
+                onCheckedChange={(on) => toggle(kind, on)}
+              />
+            </span>
           ),
         };
       }),
