@@ -25,3 +25,16 @@ description = "Fake Authorization header the redact unit test builds to prove re
 condition = "AND"
 paths = ['''apps/desktop/electron/hook/redact\.test\.ts''']
 regexes = ['''abcdefgh12345''']
+
+[[allowlists]]
+description = "Mobile gateway test vectors: signed JWTs whose private key was thrown away (BE-05), public data only"
+paths = [
+  '''apps/desktop/electron/main/mobile/fixtures/auth-v1\.json''',
+  '''apps/desktop/electron/main/mobile/fixtures/command-proof-v1\.json''',
+]
+
+[[allowlists]]
+description = "A board UUID in the mobile wire test that the generic-api-key rule takes for a key"
+condition = "AND"
+paths = ['''apps/desktop/electron/main/mobile/wire\.test\.ts''']
+regexes = ['''01a27e82-8f54-7d11-a83b-ea6468f6aee1''']
