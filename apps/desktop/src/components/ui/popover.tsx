@@ -2,6 +2,8 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "cn";
 import type * as React from "react";
 // NOTE: Local edit, see `menu-surface.ts`. A shadcn re-add removes it.
+// Also local: `PopoverContent` takes `anchor`, so a popover can open against a
+// wider element than its trigger and size itself by `--anchor-width`.
 import { MENU_MOTION, MENU_SURFACE } from "./menu-surface";
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
@@ -19,11 +21,12 @@ function PopoverContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 4,
+  anchor,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
   > & {
     /**
      * The popup's look.
@@ -41,6 +44,7 @@ function PopoverContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        anchor={anchor}
         className="isolate z-50"
       >
         <PopoverPrimitive.Popup

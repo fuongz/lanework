@@ -1,9 +1,20 @@
-import { Clock01Icon } from "@hugeicons/core-free-icons";
+import {
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  Clock01Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MobileAuditRow, MobileDevice } from "#/../shared/mobile-settings";
+import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { SETTINGS_BUTTON } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "#/components/ui/dialog";
 import {
   Empty,
   EmptyDescription,
@@ -11,6 +22,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
+import { ScrollArea } from "#/components/ui/scroll-area";
 import {
   Tooltip,
   TooltipContent,
@@ -20,7 +32,14 @@ import { relativeTime } from "#/lib/relative-time";
 
 type Detail = NonNullable<MobileAuditRow["detail"]>;
 
-const PAGE = 20;
+const TH =
+  "border-border text-muted-foreground h-8 border-b px-3 text-left text-[11px] font-medium whitespace-nowrap first:pl-4 last:pr-4";
+const TD =
+  "border-border border-b px-3 py-2 align-top first:pl-4 last:pr-4 [tr:last-child>&]:border-b-0";
+
+// NOTE: Main answers at most AUDIT_LIST_MAX (200) rows, newest first, so the
+// pages are cut here from the one list (2026-12-17).
+const PAGE_SIZE = 25;
 
 const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
@@ -187,12 +206,12 @@ function describe(
     case "proof_refused":
       return {
         event: "Request refused, bad proof",
-        note: word(d.fault) ?? undefined,
+        note: result(d.fault)?.replaceAll("_", " "),
       };
     case "rpc_refused":
       return {
         event: "Request refused",
-        note: word(d.code) ?? undefined,
+        note: result(d.code)?.replaceAll("_", " "),
       };
     default:
       return { event: kind };
@@ -214,88 +233,200 @@ function whoOf(row: MobileAuditRow, devices: MobileDevice[]): string | null {
 
 /**
  * "Activity": what the gateway did, newest first (BE-43). Metadata only.
- * Shows the first page of rows, with "Show more" for the rest.
+ * Opens in a dialog and reads the list only when opened.
  */
-export function MobileAudit({
-  rows,
-  devices,
-}: {
-  rows: MobileAuditRow[] | null;
-  devices: MobileDevice[];
-}) {
-  const [shown, setShown] = useState(PAGE);
-  if (rows === null) return null;
-  if (rows.length === 0)
-    return (
-      <Empty className="border border-dashed">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <HugeiconsIcon icon={Clock01Icon} strokeWidth={1.8} />
-          </EmptyMedia>
-          <EmptyTitle>No activity yet</EmptyTitle>
-          <EmptyDescription>
-            Pairing, connections and revokes show up here.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
+export function MobileAudit({ devices }: { devices: MobileDevice[] }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<MobileAuditRow[] | null>(null);
+  const [page, setPage] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setRows(null);
+    setPage(0);
+    const mobile = window.desktop?.mobile;
+    if (!mobile) {
+      setRows([]);
+      return;
+    }
+    void mobile
+      .auditList()
+      .then((next) => {
+        if (!cancelled) setRows(next);
+      })
+      .catch(() => {
+        if (!cancelled) setRows([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
   // NOTE: Rows have no id: the time, kind and device name a row, and a
   // counter tells apart two that share all three.
   const seen = new Map<string, number>();
-  const keyed = rows.slice(0, shown).map((row) => {
+  const keyed = (rows ?? []).map((row) => {
     const base = `${row.at}-${row.kind}-${row.deviceId ?? ""}`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     return { row, key: `${base}-${n}` };
   });
+
+  const pages = Math.max(1, Math.ceil(keyed.length / PAGE_SIZE));
+  const current = Math.min(page, pages - 1);
+  const first = current * PAGE_SIZE;
+  const shown = keyed.slice(first, first + PAGE_SIZE);
+  const turn = (next: number) => {
+    setPage(next);
+    body.current?.scrollTo({ top: 0 });
+  };
+
   return (
     <>
-      <ul className="border-border divide-border flex flex-col divide-y rounded-xl border">
-        {keyed.map(({ row, key }) => {
-          const { event, note } = describe(row.kind, row.detail);
-          const who = whoOf(row, devices);
-          const second = [who, note].filter(Boolean).join(", ");
-          return (
-            <li
-              key={key}
-              className="flex items-start justify-between gap-6 px-4 py-3"
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[13px] font-medium">{event}</span>
-                {second && (
-                  <span className="text-muted-foreground truncate text-xs">
-                    {second}
+      <div>
+        <Button
+          size="lg"
+          variant="outline"
+          className={SETTINGS_BUTTON}
+          onClick={() => setOpen(true)}
+        >
+          <HugeiconsIcon
+            icon={Clock01Icon}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          View activity
+        </Button>
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[min(640px,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+          <DialogHeader className="border-border shrink-0 border-b px-4 py-3">
+            <DialogTitle>Activity</DialogTitle>
+          </DialogHeader>
+          {rows === null ? (
+            <ListSkeleton
+              label="Reading activity"
+              rows={6}
+              lines={1}
+              icon={false}
+              className="px-4 py-3"
+            />
+          ) : rows.length === 0 ? (
+            <div className="p-4">
+              <Empty className="border border-dashed">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon icon={Clock01Icon} strokeWidth={1.8} />
+                  </EmptyMedia>
+                  <EmptyTitle>No activity yet</EmptyTitle>
+                  <EmptyDescription>
+                    Pairing, connections and revokes show up here.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </div>
+          ) : (
+            <>
+              <ScrollArea
+                className="flex min-h-0 flex-1 flex-col"
+                viewportClassName="h-auto min-h-0 flex-1"
+                viewportRef={body}
+              >
+                <table className="w-full border-separate border-spacing-0 text-left">
+                  <thead className="bg-popover sticky top-0 z-10">
+                    <tr>
+                      <th scope="col" className={TH}>
+                        Event
+                      </th>
+                      <th scope="col" className={TH}>
+                        Detail
+                      </th>
+                      <th scope="col" className={`${TH} text-right`}>
+                        Time
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map(({ row, key }) => {
+                      const { event, note } = describe(row.kind, row.detail);
+                      const who = whoOf(row, devices);
+                      const detail = [who, note].filter(Boolean).join(", ");
+                      return (
+                        <tr key={key}>
+                          <td
+                            className={`${TD} text-[13px] font-medium whitespace-nowrap`}
+                          >
+                            {event}
+                          </td>
+                          <td
+                            className={`${TD} text-muted-foreground text-xs leading-relaxed`}
+                          >
+                            {detail}
+                          </td>
+                          <td
+                            className={`${TD} text-muted-foreground text-right text-xs tabular-nums whitespace-nowrap`}
+                          >
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={<span className="cursor-default" />}
+                              >
+                                {relativeTime(
+                                  new Date(row.at).toISOString(),
+                                  Date.now(),
+                                )}
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {new Date(row.at).toLocaleString()}
+                              </TooltipContent>
+                            </Tooltip>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </ScrollArea>
+              {pages > 1 && (
+                <div className="border-border flex shrink-0 items-center justify-between gap-3 border-t px-4 py-2">
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {first + 1}-{first + shown.length} of {keyed.length}
                   </span>
-                )}
-              </div>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums" />
-                  }
-                >
-                  {relativeTime(new Date(row.at).toISOString(), Date.now())}
-                </TooltipTrigger>
-                <TooltipContent>
-                  {new Date(row.at).toLocaleString()}
-                </TooltipContent>
-              </Tooltip>
-            </li>
-          );
-        })}
-      </ul>
-      {rows.length > shown && (
-        <div className="flex justify-center pt-1">
-          <Button
-            size="lg"
-            variant="outline"
-            className={SETTINGS_BUTTON}
-            onClick={() => setShown(shown + PAGE)}
-          >
-            Show more
-          </Button>
-        </div>
-      )}
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={current === 0}
+                      onClick={() => turn(current - 1)}
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowLeft01Icon}
+                        strokeWidth={1.8}
+                        data-icon="inline-start"
+                      />
+                      Newer
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={current === pages - 1}
+                      onClick={() => turn(current + 1)}
+                    >
+                      Older
+                      <HugeiconsIcon
+                        icon={ArrowRight01Icon}
+                        strokeWidth={1.8}
+                        data-icon="inline-end"
+                      />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

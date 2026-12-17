@@ -2,7 +2,6 @@ import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import type {
-  MobileAuditRow,
   MobileDevice,
   MobileGatewayReason,
   MobileGatewayStatus,
@@ -102,7 +101,6 @@ function CopyValue({
 export function MobileSection() {
   const [status, setStatus] = useState<MobileGatewayStatus | null>(null);
   const [devices, setDevices] = useState<MobileDevice[] | null>(null);
-  const [audit, setAudit] = useState<MobileAuditRow[] | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [adopt, setAdopt] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -130,17 +128,6 @@ export function MobileSection() {
       .then(setDevices)
       .catch(() => {});
   }, [status === null, connected, pairingId, status?.enabled]);
-
-  // The audit list has no push: read it when the page opens and again after
-  // every status or device-list change, which is when a row is written.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `devices` is a trigger, not an input.
-  useEffect(() => {
-    if (status === null) return;
-    void window.desktop?.mobile
-      .auditList()
-      .then(setAudit)
-      .catch(() => {});
-  }, [status, devices]);
 
   const act = (
     call: () => Promise<MobileGatewayStatus> | undefined,
@@ -354,7 +341,7 @@ export function MobileSection() {
           {
             title: "Activity",
             keywords: "activity audit log history events",
-            content: <MobileAudit rows={audit} devices={devices ?? []} />,
+            content: <MobileAudit devices={devices ?? []} />,
           },
         ]}
       />

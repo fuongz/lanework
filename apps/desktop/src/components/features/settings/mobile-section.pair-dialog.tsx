@@ -201,7 +201,9 @@ export function PairDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? null : close())}>
-      <DialogContent className="sm:max-w-sm">
+      {/* Many projects: the dialog stops at the window and only the list
+          scrolls, so the title and the buttons stay in view. */}
+      <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-sm">
         {phase.kind === "request" ? (
           <>
             <DialogHeader>
@@ -221,12 +223,15 @@ export function PairDialog({
                 {phase.request.deviceName}
               </span>
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="flex min-h-0 flex-col gap-1">
               <span className="text-[13px] font-medium">
                 Projects this phone may see
               </span>
               <span className="text-muted-foreground text-xs">
-                None are selected. You can change this later.
+                {projects.length === 0
+                  ? "None are selected."
+                  : `${projects.length} selected.`}{" "}
+                You can change this later.
               </span>
               <ProjectChecklist value={projects} onChange={setProjects} />
             </div>

@@ -137,8 +137,9 @@ function DeviceProjects({
         side="left"
         align="center"
         sideOffset={8}
-        className="w-64"
+        className="max-h-[min(420px,var(--available-height))] w-64"
       >
+        {/* Many projects: the popover stops at the window and the checklist scrolls its rows, as in the pairing dialog. */}
         <ProjectChecklist
           value={device.projects}
           onChange={save}
