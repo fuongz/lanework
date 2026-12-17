@@ -196,6 +196,9 @@ export function PermissionStack({
               className={cn(
                 "rounded-xl shadow-xs",
                 stacked && [
+                  // Opaque: a card's translucent "Always allow" tray must not
+                  // show the card behind it through (FE-246).
+                  "bg-background rounded-2xl",
                   "origin-top transition-[transform,opacity,clip-path]",
                   MOTION,
                   // In the flow only until the front card is measured.

@@ -17,6 +17,8 @@ import type {
 import { parsePullSearch } from "#/lib/pull-search";
 
 const CHAT = "/w/$slug/agents/chat/$conversation" as const;
+/** A card's task id, e.g. `FE-206`; a local card without one has a UUID. */
+const TASK_ID = /^[A-Z][A-Z0-9]*-\d+$/i;
 
 export const KIND_ICON: Record<AttentionKind, IconSvgElement> = {
   permission: Shield01Icon,
@@ -55,7 +57,11 @@ export function detailOf(payload: PromptAsk["payload"]): string {
         ? `${CHAIN_REASON[payload.reason]} Step: ${payload.step}.`
         : CHAIN_REASON[payload.reason];
     case "card_review":
-      return `${payload.card} is in ${payload.lane}.`;
+      // A card with no task id has only its UUID: the title above says
+      // which card it is (FE-246).
+      return TASK_ID.test(payload.card)
+        ? `${payload.card} is in ${payload.lane}.`
+        : `In ${payload.lane}.`;
     case "pull_request":
       return `${payload.repo} #${payload.number}`;
     case "session_waiting":
