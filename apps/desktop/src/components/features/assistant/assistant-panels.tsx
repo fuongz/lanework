@@ -17,22 +17,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { ActivityEntry } from "#/../shared/assistant";
 import {
   LinkedText,
   type LinkRenderer,
 } from "#/components/shared/common/markdown-body";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "#/components/ui/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "#/components/ui/tooltip";
 import { useClock } from "#/hooks/use-clock";
 import { shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
@@ -50,9 +40,9 @@ const CHAT = "/w/$slug/agents/chat/$conversation" as const;
  * The Assistant's extras (FE-206), drawn by the conversation view of the
  * Assistant's own chat only:
  *
- * - {@link AssistantUpdates}: a chip in its header, "N updates", whose
- *   popover lists what was done since the user last looked. Opening it is
- *   looking: no Dismiss.
+ * - {@link AssistantUpdates}: "Updates" in the details panel's Assistant
+ *   tab, under Needs you: what was done since the user last looked. Showing
+ *   it is looking: no Dismiss.
  *
  * What waits on the user stands above the prompt as the "Waiting on you"
  * strip (`assistant-strip.tsx`).
@@ -63,73 +53,33 @@ const CHAT = "/w/$slug/agents/chat/$conversation" as const;
 export function AssistantUpdates({
   project,
   slug,
+  frame,
 }: {
   project: string;
   slug: string;
+  /** Draws the group around the rows, as {@link AssistantNeedsYou}'s. */
+  frame: (count: number, rows: ReactNode) => ReactNode;
 }) {
   const entries = useActivity(project);
-  // When the user last looked: read once per mount, moved on when they open
-  // the popover, so the count goes to zero as they read.
-  const [since, setSince] = useState(() => lastAssistantVisit(project));
-  const [open, setOpen] = useState(false);
+  // When the user last looked: read once per mount, so the list stays what
+  // was new while the panel is up. The visit is marked when it goes away.
+  const [since] = useState(() => lastAssistantVisit(project));
+  useEffect(() => () => markAssistantVisit(project), [project]);
   const fresh =
     !entries || since === null
       ? (entries ?? [])
       : entries.filter((entry) => entry.at > since);
-  // The list shown stays what was new when it opened, even as the count
-  // goes to zero on close.
-  const [shown, setShown] = useState<ActivityEntry[]>([]);
-  const onOpenChange = (next: boolean) => {
-    setOpen(next);
-    if (next) {
-      setShown(fresh.length ? fresh : (entries ?? []).slice(0, 10));
-      return;
-    }
-    markAssistantVisit(project);
-    setSince(Date.now());
-  };
-  if (fresh.length === 0 && !open) return null;
-  const label = fresh.length === 1 ? "1 update" : `${fresh.length} updates`;
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={`${label} while you were away`}
-                  className="hover:bg-foreground/[0.06] text-foreground flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="bg-primary size-1.5 rounded-full"
-                  />
-                  {fresh.length ? label : "Updates"}
-                </button>
-              }
-            />
-          }
-        />
-        <TooltipContent>What was done while you were away</TooltipContent>
-      </Tooltip>
-      <PopoverContent
-        variant="menu"
-        align="end"
-        sideOffset={6}
-        className="flex max-h-[min(480px,70vh,var(--available-height))] w-[420px] max-w-[420px] flex-col gap-1 p-2"
-      >
-        <h2 className="text-muted-foreground px-1.5 pt-1 pb-0.5 text-xs font-medium">
-          While you were away
-        </h2>
-        <AwayList
-          entries={shown}
-          slug={slug}
-          onOpened={() => onOpenChange(false)}
-        />
-      </PopoverContent>
-    </Popover>
+  // Nothing new: the latest ten, so the section is never a blank.
+  const shown = fresh.length ? fresh : (entries ?? []).slice(0, 10);
+  return frame(
+    shown.length,
+    shown.length === 0 ? (
+      <li className="text-muted-foreground px-3 py-2 text-[13px]">
+        Nothing new.
+      </li>
+    ) : (
+      <AwayRows entries={shown} slug={slug} />
+    ),
   );
 }
 
@@ -215,16 +165,16 @@ const ACTIVITY_LOOK: Record<
   edit: { verb: "Edited", icon: PencilEdit02Icon },
 };
 
-/** What the Assistant and its conductors did since the user last looked. */
-function AwayList({
+/**
+ * What the Assistant and its conductors did since the user last looked, one
+ * `li` each, for the group's list.
+ */
+function AwayRows({
   entries,
   slug,
-  onOpened,
 }: {
   entries: ActivityEntry[];
   slug: string;
-  /** A row was followed: the popover closes. */
-  onOpened: () => void;
 }) {
   const navigate = useNavigate();
   const now = useClock();
@@ -232,7 +182,6 @@ function AwayList({
   const open = (entry: ActivityEntry) => {
     const ref = entry.ref;
     if (!ref) return;
-    onOpened();
     if (ref.conversation)
       void navigate({
         to: CHAT,
@@ -245,14 +194,8 @@ function AwayList({
       });
   };
 
-  if (entries.length === 0)
-    return (
-      <p className="text-muted-foreground px-1.5 py-2 text-xs">
-        Nothing new since you last looked.
-      </p>
-    );
   return (
-    <ul className="flex min-h-0 flex-col overflow-y-auto">
+    <>
       {entries.map((entry, index) => {
         const age = shortAge(new Date(entry.at).toISOString(), now);
         const look = ACTIVITY_LOOK[entry.kind] ?? {
@@ -291,8 +234,7 @@ function AwayList({
         );
         // Entries carry no id: two alike in one moment are told apart by place.
         const key = `${entry.at}:${entry.kind}:${index}`;
-        const row =
-          "flex w-full items-start gap-2.5 rounded-md px-1.5 py-1.5 text-left";
+        const row = "flex w-full items-start gap-2.5 px-3 py-1.5 text-left";
         return (
           <li key={key}>
             {openable ? (
@@ -324,7 +266,7 @@ function AwayList({
           </li>
         );
       })}
-    </ul>
+    </>
   );
 }
 

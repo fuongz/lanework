@@ -1,8 +1,10 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useState } from "react";
-import type { TeamLead } from "#/../shared/orchestration";
+import { useContext, useState } from "react";
+import { MessengerContext } from "#/components/features/conversation/turn-view.context";
 import { toneOf } from "#/components/shared/conversation/turn-view.peer.utils";
+import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
+import { ScrollArea } from "#/components/ui/scroll-area";
 import { clock } from "#/lib/conversation-format";
 import { cn } from "#/lib/utils";
 import type {
@@ -63,68 +65,44 @@ function byConductor(turns: ReportTurn[]): Conductor[] {
   return groups;
 }
 
-const ROW =
-  "hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex min-h-8 w-full min-w-0 items-start gap-2 px-3 py-1.5 text-left text-[13px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-inset";
-
-function Chevron({ open }: { open: boolean }) {
-  return (
-    <HugeiconsIcon
-      icon={ArrowRight01Icon}
-      className={cn(
-        "text-muted-foreground/80 size-4 shrink-0 self-center transition-transform motion-reduce:transition-none",
-        open && "rotate-90",
-      )}
-      strokeWidth={1.8}
-      aria-hidden="true"
-    />
-  );
-}
-
-/** One report: its line, and its full message when opened. */
-function ReportLine({
-  turn,
-  slug,
-  lead,
-  named,
-}: {
-  turn: ReportTurn;
-  slug: string;
-  lead: TeamLead | null;
-  /** Show the conductor's mark and name: a line of its own, not under a header. */
-  named: boolean;
-}) {
+/**
+ * One conductor's reports as a single folded line: its mark, name and the
+ * latest summary, the time and a chevron, all on the line's middle. A click
+ * opens a dialog shaped like a small chat: the sender in its header, its
+ * messages (the same bubbles the chat draws for a peer) in a scrolling body.
+ */
+function ConductorLine({ group, slug }: { group: Conductor; slug: string }) {
   const [open, setOpen] = useState(false);
-  const tone = toneOf(lead?.id ?? turn.report.conductor);
-  const time = clock(turn.at);
+  const first = group.turns[0];
+  const lead = useConductorOf(slug, first?.sender?.conversation ?? null);
+  if (!first) return null;
+  const last = group.turns[group.turns.length - 1] ?? first;
+  const tone = toneOf(lead?.id ?? group.name);
+  const many = group.turns.length > 1;
+  const time = clock(last.at);
   return (
-    <li>
+    <>
       <button
         type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={cn(ROW, !named && "pl-10")}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        className="border-border/60 bg-foreground/[0.02] hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex min-h-8 w-full min-w-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-[13px] leading-5 outline-none focus-visible:ring-2"
       >
-        {named && (
-          <span className="shrink-0">
-            <PeerAvatar
-              lead={lead}
-              name={turn.report.conductor}
-              toneKey={turn.report.conductor}
-              size="sm"
-            />
-          </span>
-        )}
+        <PeerAvatar
+          lead={lead}
+          name={group.name}
+          toneKey={group.name}
+          size="sm"
+        />
         <span className="min-w-0 flex-1 truncate">
-          {named && (
-            <span className={cn("mr-2 font-medium", tone.name)}>
-              {turn.report.conductor}
-            </span>
-          )}
-          <span className="text-muted-foreground">{turn.report.summary}</span>
+          <span className={cn("mr-2 font-medium", tone.name)}>
+            {many ? `${group.name}, ${group.turns.length} reports` : group.name}
+          </span>
+          <span className="text-muted-foreground">{last.report.summary}</span>
         </span>
-        {turn.report.card && (
+        {!many && last.report.card && (
           <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded-md px-1.5 text-[11px]">
-            {turn.report.card}
+            {last.report.card}
           </span>
         )}
         {time && (
@@ -132,72 +110,43 @@ function ReportLine({
             {time}
           </span>
         )}
-        <Chevron open={open} />
+        <HugeiconsIcon
+          icon={ArrowRight01Icon}
+          className="text-muted-foreground/80 size-4 shrink-0"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
       </button>
-      {open && (
-        <div className="px-3 pt-1 pb-3 pl-10">
-          <PeerTurnView turn={turn} slug={slug} />
-        </div>
-      )}
-    </li>
-  );
-}
-
-/** One conductor's reports: a line, or a header over its lines. */
-function ConductorLines({ group, slug }: { group: Conductor; slug: string }) {
-  const [open, setOpen] = useState(false);
-  const first = group.turns[0];
-  const lead = useConductorOf(slug, first?.sender?.conversation ?? null);
-  if (!first) return null;
-  if (group.turns.length === 1)
-    return <ReportLine turn={first} slug={slug} lead={lead} named />;
-  const tone = toneOf(lead?.id ?? group.name);
-  const last = group.turns[group.turns.length - 1] ?? first;
-  return (
-    <li>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={ROW}
-      >
-        <span className="shrink-0">
-          <PeerAvatar
-            lead={lead}
-            name={group.name}
-            toneKey={group.name}
-            size="sm"
-          />
-        </span>
-        <span className="min-w-0 flex-1 truncate">
-          <span className={cn("mr-2 font-medium", tone.name)}>
-            {group.name}, {group.turns.length} reports
-          </span>
-          <span className="text-muted-foreground">{last.report.summary}</span>
-        </span>
-        <Chevron open={open} />
-      </button>
-      {open && (
-        <ul className="flex flex-col">
-          {group.turns.map((turn) => (
-            <ReportLine
-              key={turn.id}
-              turn={turn}
-              slug={slug}
-              lead={lead}
-              named={false}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[min(640px,85vh)] flex-col gap-0 p-0 sm:max-w-xl">
+          {/* No header row: each message already names its sender. The title
+              stays for screen readers; the dialog's own X floats top right. */}
+          <DialogTitle className="sr-only">{group.name}</DialogTitle>
+          {/* NOTE: The dialog has a max height, not a height, so a viewport
+              at 100% of it would not resolve and never scroll: the viewport
+              takes the leftover space as a flex item instead. */}
+          <ScrollArea
+            className="flex min-h-0 flex-1 flex-col"
+            viewportClassName="h-auto min-h-0 flex-1"
+          >
+            <div className="flex min-w-0 flex-col gap-4 py-4 ps-4 pe-10">
+              {group.turns.map((turn) => (
+                <PeerTurnView key={turn.id} turn={turn} slug={slug} />
+              ))}
+            </div>
+          </ScrollArea>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
 /**
  * Conductor reports that arrived back to back (FE-244/D6), folded: one line
- * per conductor, each opening to the full message. The block keeps the
- * place of its first report, so a later report joins it without moving it.
+ * per conductor, each opening to its full messages in a dialog. The block
+ * keeps the place of its first report, so a later report joins it without
+ * moving it. In the Assistant's messenger the line is as wide as a bubble
+ * and starts where one does, after the mark's column.
  */
 export function ReportBlock({
   turns,
@@ -206,9 +155,24 @@ export function ReportBlock({
   turns: ReportTurn[];
   slug: string;
 }) {
+  const messenger = useContext(MessengerContext) !== null;
   const first = turns[0];
   if (!first) return null;
   const groups = byConductor(turns);
+  const lines = (
+    <ul
+      className={cn(
+        "flex min-w-0 flex-col gap-1.5",
+        messenger && "w-full max-w-[78%]",
+      )}
+    >
+      {groups.map((group) => (
+        <li key={group.name} className="min-w-0">
+          <ConductorLine group={group} slug={slug} />
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <section
       data-turn={first.id}
@@ -217,13 +181,10 @@ export function ReportBlock({
           ? "Report from a conductor"
           : `${turns.length} reports from conductors`
       }
-      className="border-border/60 bg-foreground/[0.02] overflow-hidden rounded-xl border"
+      className={messenger ? "flex min-w-0 items-start gap-2" : undefined}
     >
-      <ul className="divide-border/60 flex flex-col divide-y">
-        {groups.map((group) => (
-          <ConductorLines key={group.name} group={group} slug={slug} />
-        ))}
-      </ul>
+      {messenger && <span aria-hidden="true" className="size-7 shrink-0" />}
+      {lines}
     </section>
   );
 }

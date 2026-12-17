@@ -1,6 +1,6 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useMemo, useState } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 import {
   ATTENTION_GROUPS,
   type AttentionGroup,
@@ -61,6 +61,7 @@ export function AssistantStrip({
   );
   const reviewCards = useReviewCards(project, slug);
   const [openGroup, setOpenGroup] = useState<AttentionGroup | null>(null);
+  const strip = useRef<HTMLElement>(null);
   const groups = useMemo(() => {
     const byGroup = new Map<AttentionGroup, PromptAsk[]>();
     for (const item of all ?? []) {
@@ -95,6 +96,7 @@ export function AssistantStrip({
     ) : null;
   return (
     <section
+      ref={strip}
       aria-label="Waiting on you"
       className="bg-background flex flex-col overflow-hidden rounded-xl border shadow-xs"
     >
@@ -110,6 +112,7 @@ export function AssistantStrip({
               slug={slug}
               conversation={conversation}
               onReveal={onReveal}
+              anchor={strip}
             />
           </li>
         ))}
@@ -127,9 +130,12 @@ function StripRow({
   slug,
   conversation,
   onReveal,
+  anchor,
 }: {
   group: AttentionGroup;
   items: PromptAsk[];
+  /** The strip itself: the popover opens against it, at its width. */
+  anchor: RefObject<HTMLElement | null>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   project: string;
@@ -180,7 +186,9 @@ function StripRow({
         side="top"
         align="start"
         sideOffset={6}
-        className="flex max-h-[min(420px,60vh,var(--available-height))] w-[460px] max-w-[min(460px,90vw)] flex-col"
+        // As wide as the strip, the composer's width, not its row's trigger.
+        anchor={anchor}
+        className="flex max-h-[min(420px,60vh,var(--available-height))] w-(--anchor-width) max-w-none min-w-0 flex-col"
       >
         <ul className="divide-border/60 flex min-h-0 flex-col divide-y overflow-y-auto">
           {items.map((item) => (

@@ -2,6 +2,7 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
+  Clock01Icon,
   Flowchart01Icon,
   InboxIcon,
   MessageMultiple01Icon,
@@ -1655,10 +1656,6 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
             {title}
           </h1>
           <span className="ml-auto" />
-          {/* What the Assistant did while the user was away (FE-206). */}
-          {project && conductor?.assistant && (
-            <AssistantUpdates project={project} slug={slug} />
-          )}
           {/* A conductor's own sessions (FE-128): hidden from the rail, so
               its chat is where they are found, in a panel beside it. */}
           {project && (
@@ -2148,11 +2145,11 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
               self={conductorSelf}
               needsYou={
                 conductor?.assistant && (
-                  <AssistantNeedsYou
-                    project={project}
-                    slug={slug}
-                    frame={(count, rows) => (
-                      <PanelSection label="Assistant">
+                  <PanelSection label="Assistant">
+                    <AssistantNeedsYou
+                      project={project}
+                      slug={slug}
+                      frame={(count, rows) => (
                         <PanelGroup
                           icon={InboxIcon}
                           label="Needs you"
@@ -2161,9 +2158,24 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                         >
                           {rows}
                         </PanelGroup>
-                      </PanelSection>
-                    )}
-                  />
+                      )}
+                    />
+                    {/* What was done since the user last looked (FE-206),
+                        its own group: not a kind of Needs you. */}
+                    <AssistantUpdates
+                      project={project}
+                      slug={slug}
+                      frame={(count, rows) => (
+                        <PanelGroup
+                          icon={Clock01Icon}
+                          label="Updates"
+                          count={count}
+                        >
+                          {rows}
+                        </PanelGroup>
+                      )}
+                    />
+                  </PanelSection>
                 )
               }
               routines={
