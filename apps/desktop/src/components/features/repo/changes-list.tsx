@@ -48,9 +48,11 @@ import {
   MARK,
   visibleRows,
 } from "#/components/shared/repo/file-tree";
+import { PathMenu } from "#/components/shared/repo/path-menu";
 import { RestoreDialog } from "#/components/shared/repo/restore-dialog";
 import { StageBox } from "#/components/shared/repo/stage-box";
 import { Button } from "#/components/ui/button";
+import { ContextMenu, ContextMenuTrigger } from "#/components/ui/context-menu";
 import {
   Tooltip,
   TooltipContent,
@@ -80,7 +82,12 @@ function FolderEntryRow({ file, pad }: { file: WorktreeFile; pad: number }) {
   const mark = MARK[file.status];
   const count = file.contents === undefined ? null : filesLabel(file.contents);
   return (
-    <div className="hover:bg-foreground/[0.04] flex h-[22px] min-w-0 items-center gap-1.5 rounded pr-1.5">
+    <div
+      data-path={file.path}
+      data-folder="true"
+      data-deleted={file.status === "deleted" || undefined}
+      className="hover:bg-foreground/[0.04] flex h-[22px] min-w-0 items-center gap-1.5 rounded pr-1.5"
+    >
       <div
         title={
           count
@@ -136,6 +143,8 @@ function FileRow({
     // inside it. A checkbox nested in a button is not something assistive
     // tech can reach, and a click on it would also open the diff.
     <div
+      data-path={file.path}
+      data-deleted={file.status === "deleted" || undefined}
       data-active={active || undefined}
       className="group hover:bg-foreground/[0.04] data-active:bg-foreground/[0.06] flex h-[22px] min-w-0 items-center gap-1.5 rounded pr-1.5"
     >
@@ -210,8 +219,14 @@ function FolderRow({
   shut: boolean;
   onToggle: () => void;
 }) {
+  const deleted = folder.files.every((file) => file.status === "deleted");
   return (
-    <div className="hover:bg-foreground/[0.04] flex h-[22px] min-w-0 items-center gap-1.5 rounded pr-1.5">
+    <div
+      data-path={folder.path}
+      data-folder="true"
+      data-deleted={deleted || undefined}
+      className="hover:bg-foreground/[0.04] flex h-[22px] min-w-0 items-center gap-1.5 rounded pr-1.5"
+    >
       <button
         type="button"
         aria-expanded={!shut}
@@ -412,6 +427,15 @@ function toggled(set: Set<string>, key: string): Set<string> {
 }
 
 export function ChangesList({ files }: { files: WorktreeFile[] }) {
+  const slug = useWorktree((state) => state.slug);
+  const root = useWorktree((state) =>
+    state.state?.kind === "ready" ? state.state.folder : null,
+  );
+  const [menuTarget, setMenuTarget] = useState<{
+    path: string;
+    isFolder: boolean;
+    deleted: boolean;
+  } | null>(null);
   const [restoring, setRestoring] = useState<WorktreeFile[] | null>(null);
   // Sections folded shut, by title, and folders folded shut, by section and
   // path. Open by default: a change list is read whole.
@@ -466,54 +490,96 @@ export function ChangesList({ files }: { files: WorktreeFile[] }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
-        <div className="relative" style={{ height: rows.length * ROW }}>
-          <div
-            className="absolute inset-x-0 top-0 flex flex-col"
-            style={{ transform: `translateY(${start * ROW}px)` }}
-          >
-            {rows.slice(start, end).map((row) => {
-              if (row.kind === "section")
-                return (
-                  <SectionRow
-                    key={`section:${row.title}`}
-                    title={row.title}
-                    files={row.files}
-                    open={row.open}
-                    onToggle={() =>
-                      setClosed((current) => toggled(current, row.title))
-                    }
-                  />
-                );
-              // One level in from the Tracked and Untracked headers, so a
-              // file at the root reads as theirs, not as a header's sibling.
-              const pad = 6 + (row.depth + 1) * INDENT;
-              if (row.kind === "folder") {
-                const key = `${row.section}:${row.folder.path}`;
-                return (
-                  <FolderRow
-                    key={`folder:${key}`}
-                    folder={row.folder}
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={
+            <div
+              ref={scroller}
+              className="min-h-0 flex-1 overflow-y-auto px-1 py-1"
+            />
+          }
+          onContextMenuCapture={(event) => {
+            const row =
+              event.target instanceof Element
+                ? event.target.closest<HTMLElement>("[data-path]")
+                : null;
+            const path = row?.dataset.path;
+            if (!path) {
+              event.preventDefault();
+              event.stopPropagation();
+              setMenuTarget(null);
+              return;
+            }
+            setMenuTarget({
+              path,
+              isFolder: row.dataset.folder === "true",
+              deleted: row.dataset.deleted === "true",
+            });
+          }}
+        >
+          <div className="relative" style={{ height: rows.length * ROW }}>
+            <div
+              className="absolute inset-x-0 top-0 flex flex-col"
+              style={{ transform: `translateY(${start * ROW}px)` }}
+            >
+              {rows.slice(start, end).map((row) => {
+                if (row.kind === "section")
+                  return (
+                    <SectionRow
+                      key={`section:${row.title}`}
+                      title={row.title}
+                      files={row.files}
+                      open={row.open}
+                      onToggle={() =>
+                        setClosed((current) => toggled(current, row.title))
+                      }
+                    />
+                  );
+                // One level in from the Tracked and Untracked headers, so a
+                // file at the root reads as theirs, not as a header's sibling.
+                const pad = 6 + (row.depth + 1) * INDENT;
+                if (row.kind === "folder") {
+                  const key = `${row.section}:${row.folder.path}`;
+                  return (
+                    <FolderRow
+                      key={`folder:${key}`}
+                      folder={row.folder}
+                      pad={pad}
+                      shut={shut.has(key)}
+                      onToggle={() =>
+                        setShut((current) => toggled(current, key))
+                      }
+                    />
+                  );
+                }
+                return isFolderEntry(row.file) ? (
+                  <FolderEntryRow
+                    key={row.file.path}
+                    file={row.file}
                     pad={pad}
-                    shut={shut.has(key)}
-                    onToggle={() => setShut((current) => toggled(current, key))}
+                  />
+                ) : (
+                  <FileRow
+                    key={row.file.path}
+                    file={row.file}
+                    pad={pad}
+                    onRestore={onRestore}
                   />
                 );
-              }
-              return isFolderEntry(row.file) ? (
-                <FolderEntryRow key={row.file.path} file={row.file} pad={pad} />
-              ) : (
-                <FileRow
-                  key={row.file.path}
-                  file={row.file}
-                  pad={pad}
-                  onRestore={onRestore}
-                />
-              );
-            })}
+              })}
+            </div>
           </div>
-        </div>
-      </div>
+        </ContextMenuTrigger>
+        {menuTarget && (
+          <PathMenu
+            path={menuTarget.path}
+            root={root}
+            slug={slug}
+            isFolder={menuTarget.isFolder}
+            exists={!menuTarget.deleted}
+          />
+        )}
+      </ContextMenu>
       <RestoreDialog files={restoring} onClose={() => setRestoring(null)} />
     </div>
   );

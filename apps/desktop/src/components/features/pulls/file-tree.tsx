@@ -13,6 +13,8 @@ import {
   rollUpFolders,
   treeHostStyle,
 } from "#/components/shared/diff/tree-style";
+import { PathMenu, rowPath } from "#/components/shared/repo/path-menu";
+import { ContextMenu, ContextMenuTrigger } from "#/components/ui/context-menu";
 import { useDark } from "#/hooks/use-dark";
 import { diffSource, usePulls } from "#/stores/pulls";
 import type { PullFile, PullFileStatus } from "../../../../shared/git";
@@ -57,8 +59,60 @@ function toGitStatus(status: PullFileStatus): GitStatus | null {
 function Tree({ files }: { files: PullFile[] }) {
   const dark = useDark();
   const [query, setQuery] = useState("");
+  const [menuPath, setMenuPath] = useState<string | null>(null);
+  // Where `locate` found the row: the project-relative path the worktree
+  // calls take, or null while asking or when it is not in this checkout.
+  const [located, setLocated] = useState<string | null>(null);
+  const [root, setRoot] = useState<string | null>(null);
+  const slug = usePulls((state) => state.slug);
+  const repo = usePulls((state) => state.repo);
+  const prRepo = usePulls((state) => state.detail?.repo ?? null);
   const focusFile = usePulls((state) => state.focusFile);
   const paths = useMemo(() => files.map((file) => file.path), [files]);
+
+  const sameRepo = Boolean(
+    slug &&
+      repo?.kind === "detected" &&
+      prRepo &&
+      repo.repo.owner.toLowerCase() === prRepo.owner.toLowerCase() &&
+      repo.repo.repo.toLowerCase() === prRepo.repo.toLowerCase(),
+  );
+
+  useEffect(() => {
+    setRoot(null);
+    const api = window.desktop?.projects.folder;
+    if (!slug || !api) return;
+    let cancelled = false;
+    void api
+      .list(slug)
+      .then((folders) => {
+        if (!cancelled) setRoot(folders[0]?.path ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setRoot(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    setLocated(null);
+    const surface = window.desktop?.worktree;
+    if (!menuPath || !sameRepo || !slug || !surface) return;
+    let cancelled = false;
+    void surface
+      .locate(slug, menuPath.replace(/\/+$/, ""))
+      .then((found) => {
+        if (!cancelled) setLocated(found);
+      })
+      .catch(() => {
+        if (!cancelled) setLocated(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [menuPath, sameRepo, slug]);
 
   const gitStatus = useMemo<GitStatusEntry[]>(() => {
     const entries: GitStatusEntry[] = [];
@@ -138,14 +192,39 @@ function Tree({ files }: { files: PullFile[] }) {
         placeholder={`Filter ${files.length} ${files.length === 1 ? "file" : "files"}…`}
         className="shrink-0 px-2 pt-2 pb-1.5"
       />
-      <FileTree
-        model={model}
-        className="min-h-0 flex-1"
-        style={{
-          ...treeHostStyle(dark, "var(--color-background)"),
-          ...COMPACT_TREE_STYLE,
-        }}
-      />
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={<div className="flex min-h-0 flex-1 flex-col" />}
+          onContextMenuCapture={(event) => {
+            const path = rowPath(event.nativeEvent);
+            if (!path) {
+              event.preventDefault();
+              event.stopPropagation();
+              setMenuPath(null);
+              return;
+            }
+            setLocated(null);
+            setMenuPath(path);
+          }}
+        >
+          <FileTree
+            model={model}
+            className="min-h-0 flex-1"
+            style={{
+              ...treeHostStyle(dark, "var(--color-background)"),
+              ...COMPACT_TREE_STYLE,
+            }}
+          />
+        </ContextMenuTrigger>
+        {menuPath && (
+          <PathMenu
+            path={(sameRepo && located) || menuPath}
+            root={root}
+            slug={slug}
+            exists={sameRepo && located !== null}
+          />
+        )}
+      </ContextMenu>
     </>
   );
 }

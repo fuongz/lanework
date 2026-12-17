@@ -50,6 +50,7 @@ import {
   rollUpFolders,
   treeHostStyle,
 } from "#/components/shared/diff/tree-style";
+import { PathMenuItems, rowPath } from "#/components/shared/repo/path-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -86,11 +87,10 @@ import {
   useFiles,
 } from "#/stores/files";
 import { useTerminal } from "#/stores/terminal";
-import {
-  type FileListing,
-  opensByDefault,
-  type WorktreeFile,
-  type WorktreeFileStatus,
+import type {
+  FileListing,
+  WorktreeFile,
+  WorktreeFileStatus,
 } from "../../../../shared/worktree";
 
 /** Changes, in the tree's vocabulary (FE-66/D7). */
@@ -123,17 +123,6 @@ function folder(
 
 /** What New File or New Folder makes. */
 type NewKind = "file" | "folder";
-
-/** The tree row an event happened on; its path crosses the shadow root. */
-function rowPath(event: Event): string | undefined {
-  const row = event
-    .composedPath()
-    .find(
-      (node): node is HTMLElement =>
-        node instanceof HTMLElement && node.dataset.itemPath !== undefined,
-    );
-  return row?.dataset.itemPath;
-}
 
 /**
  * Select `path` alone. The library's `select()` ADDS to the selection: a
@@ -1122,9 +1111,6 @@ export function FilesTree({
               handoff.current = true;
               pendingNew.current = { type: "rename", path: menuPath };
             }}
-            onOpenTerminal={
-              terminalKey ? () => openInTerminal(menuPath) : undefined
-            }
             onDelete={() => {
               handoff.current = true;
               setDeleting(deleteTargets(menuPath));
@@ -1194,7 +1180,6 @@ function RowMenu({
   root,
   onNew,
   onRename,
-  onOpenTerminal,
   onDelete,
   handsOff,
 }: {
@@ -1204,8 +1189,6 @@ function RowMenu({
   onNew: (kind: NewKind) => void;
   /** Rename this row in the tree. */
   onRename: () => void;
-  /** A shell in this folder, or this file's; absent without a project. */
-  onOpenTerminal?: () => void;
   /** Ask whether to delete this row. */
   onDelete: () => void;
   /** Whether focus went on elsewhere: it then stays off the tree's row. */
@@ -1213,14 +1196,7 @@ function RowMenu({
 }) {
   const slug = useFiles((state) => state.slug);
   const folder = useFiles((state) => state.folder);
-  const relative = path.replace(/\/+$/, "");
-  const absolute = `${root.replace(/\/+$/, "")}/${relative}`;
   const surface = window.desktop?.worktree;
-  // Failures (the file went away, a refused executable) have no row to show
-  // on; the menu has already closed. Logged, never thrown into the tree.
-  const run = (action: () => Promise<void>) =>
-    void action().catch((error: unknown) => console.warn(error));
-  const copy = (text: string) => run(() => navigator.clipboard.writeText(text));
 
   return (
     <ContextMenuContent finalFocus={() => !handsOff()}>
@@ -1237,36 +1213,13 @@ function RowMenu({
         New Folder…
       </ContextMenuItem>
       <ContextMenuSeparator />
-      <ContextMenuItem
-        disabled={!surface || !slug}
-        onClick={() =>
-          slug && surface && run(() => surface.reveal(slug, relative, folder))
-        }
-      >
-        Reveal in Finder
-      </ContextMenuItem>
-      <ContextMenuItem disabled={!onOpenTerminal} onClick={onOpenTerminal}>
-        Open in Terminal
-      </ContextMenuItem>
-      <ContextMenuItem
-        // Opening an app or a script runs it; main refuses those too. A
-        // folder is refused as well (files only): Reveal in Finder opens it.
-        disabled={!surface || !slug || !opensByDefault(path)}
-        onClick={() =>
-          slug &&
-          surface &&
-          run(() => surface.openDefault(slug, relative, folder))
-        }
-      >
-        Open in Default App
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem onClick={() => copy(absolute)}>
-        Copy Path
-      </ContextMenuItem>
-      <ContextMenuItem onClick={() => copy(relative)}>
-        Copy Relative Path
-      </ContextMenuItem>
+      <PathMenuItems
+        path={path}
+        root={root}
+        slug={slug}
+        folder={folder}
+        showOpenInFiles={false}
+      />
       <ContextMenuSeparator />
       <ContextMenuItem
         disabled={!surface || !slug || inGit(path)}
