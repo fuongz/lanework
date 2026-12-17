@@ -102,9 +102,11 @@ write package.json. Details: [docs/releasing.md](docs/releasing.md).
 
 ## Git commits
 
-- After completing and verifying a code task, create a local commit for the
-  task's changes unless the user explicitly asks not to commit. No reminder or
-  extra confirmation is needed. Do not push unless the user requests it.
+- **Commit only when the user asks** (e.g. "commit"). Finishing and verifying
+  a task is not a request to commit: leave the changes uncommitted and say so
+  plainly in the handoff. Do not push unless the user asks for that too.
+- Once asked, put the session's related changes in one commit; amend your own
+  unpushed commit rather than adding small follow-ups.
 - Use **Conventional Commits**: `<type>(<scope>): <short imperative summary>`.
   Examples: `feat(desktop): initialize Electron app`,
   `fix(ipc): reject untrusted senders`, `docs(agents): document commit rules`.
@@ -114,9 +116,10 @@ write package.json. Details: [docs/releasing.md](docs/releasing.md).
 - Review the staged diff before committing. Stage only task-related files;
   preserve unrelated user changes. Never commit secrets, dependencies, generated
   builds, installers, or temporary verification artifacts.
-- Prefer one coherent commit per logical change. Report the commit hash and
-  verification results in the final handoff. Never amend or rewrite existing
-  commits unless explicitly requested.
+- Prefer one coherent commit per logical change. Report the commit hash (or
+  "uncommitted") and the verification results in the final handoff. Never
+  amend or rewrite a pushed commit, or one you did not make, unless explicitly
+  requested.
 - **Co-author trailers name the agent, never the model.** End the message with
   one line per agent that wrote part of the change, and nothing else:
   `Co-Authored-By: Claude <noreply@anthropic.com>` for Claude Code,
