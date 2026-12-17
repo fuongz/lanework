@@ -84,6 +84,7 @@ import {
   isPermission,
   type LinkPreview,
   limitOver,
+  type McpServersResult,
   type OutgoingAttachment,
   type PeerTurn,
   type PermissionAnswer,
@@ -285,6 +286,7 @@ import {
   codexLaneworkTakesHeaders,
   localMcpFor,
 } from "./mcp-binding";
+import { describeServers, userMcpEntries } from "./mcp-probe";
 import {
   claudePeerAdapter,
   type Endpoint,
@@ -6003,6 +6005,37 @@ export function registerConversation(
       // FE-158: the search engine's mode applies at once, no restart.
       setLwkMode(saved.lwkMode);
       return saved;
+    },
+  );
+
+  // FE-245: read-only. Main asks each server itself and strips every token,
+  // header and env value, so the page gets names, states and text only.
+  handle(
+    conversationChannels.mcpServers,
+    devUrl,
+    async (args): Promise<McpServersResult> => {
+      if (args.length !== 3)
+        throw new Error("A project, an agent and a conversation are required");
+      const [project, agent, conversation] = args;
+      if (typeof project !== "string" || typeof conversation !== "string")
+        throw new Error("A project and a conversation are required");
+      // Only Claude lists its servers (D3); the others have no such list.
+      if (agent !== "claude") return { started: false, servers: [] };
+      const native = await nativeOf([project, conversation]);
+      const session = engines.mcpSession(native.project, native.conversation);
+      if (!session?.init) return { started: false, servers: [] };
+      const user = await userMcpEntries(
+        claudeJsonFor(session.env, agentHome()),
+        session.folder,
+      );
+      return {
+        started: true,
+        servers: await describeServers(
+          session.init,
+          { ...user, ...session.config },
+          session.env,
+        ),
+      };
     },
   );
 

@@ -175,6 +175,7 @@ import {
 } from "./conversation-view.earlier";
 import { HandoffLine, useHandoffLinks } from "./conversation-view.handoff";
 import { ManagedNotice } from "./conversation-view.managed";
+import { useMcpPanel } from "./conversation-view.mcp";
 import { OutdatedNotice, useOutdated } from "./conversation-view.outdated";
 import { RollingText } from "./conversation-view.rolling";
 import { useStopShortcut } from "./conversation-view.stop";
@@ -700,6 +701,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     session: listed,
     running,
   });
+  // The composer's `/mcp` (FE-245): Claude only.
+  const mcp = useMcpPanel({ project, agent, id });
   // `@id` in a prompt shows the conductor's name (FE-95).
   const conductorNames = useMemo(
     () =>
@@ -2098,6 +2101,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       onOrchestrate={canLead(agent) ? orchestrate : undefined}
                       onClear={clearing.onClear}
                       onWrap={conductor ? wrap.start : undefined}
+                      onMcp={mcp.onMcp}
                       mentions={mentions}
                       onStop={stop}
                       onEditLastQueued={() => {
@@ -2112,6 +2116,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       }}
                     />
                     {clearing.dialog}
+                    {mcp.dialog}
                     {wrap.dialog}
                     <ModelSwitchDialog
                       tokens={switchAsk?.tokens ?? null}

@@ -495,6 +495,8 @@ const conversation: DesktopConversationApi = {
     ipcRenderer.invoke(conversationChannels.takeOver, project, id),
   release: (project, id) =>
     ipcRenderer.invoke(conversationChannels.release, project, id),
+  mcpServers: (project, agent, id) =>
+    ipcRenderer.invoke(conversationChannels.mcpServers, project, agent, id),
   close: (project, id) =>
     ipcRenderer.invoke(conversationChannels.close, project, id),
   alive: (project) => ipcRenderer.invoke(conversationChannels.alive, project),

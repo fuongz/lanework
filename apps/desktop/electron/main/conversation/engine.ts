@@ -93,6 +93,7 @@ import {
   joinHints,
   kitMcpFor,
 } from "./mcp-args";
+import { type McpInit, mcpConfigOf, readInit } from "./mcp-probe";
 import { OpenCodeEngine, type OpenCodeEngineDeps } from "./opencode-engine";
 import { Held, type Outgoing, sameSettings } from "./queue";
 import {
@@ -350,6 +351,21 @@ export class Engine implements ConversationEngine {
   child: ChildProcess | null = null;
   /** The process's settings: as started, then as control requests changed. */
   applied: ComposerSettings | null = null;
+  /**
+   * FE-245: what `/mcp` reads. The last init's MCP servers and tools, the
+   * `--mcp-config` this process was started with and its environment, all
+   * kept in memory only; the config and the environment hold secrets, which
+   * only `mcp-probe.ts` uses (to ask a server) and never returns.
+   */
+  private mcp: {
+    init: McpInit | null;
+    config: ReturnType<typeof mcpConfigOf>;
+    env: Record<string, string | undefined>;
+  } | null = null;
+  /** What `/mcp` needs; null before this engine has started a process. */
+  mcpSession() {
+    return this.mcp ? { ...this.mcp, folder: this.folder } : null;
+  }
   /** The Assistant's ask plan (FE-206), as its process started; null otherwise. */
   private asks: AssistantAskPlan | null = null;
   busy = false;
@@ -691,36 +707,38 @@ export class Engine implements ConversationEngine {
               null,
           )
         : null;
-    const child = spawn(
-      cli.file,
-      engineArgs(
-        this.conversation,
-        settings,
-        this.fresh,
-        trusted,
-        localMcp,
-        joinHints(
-          // FE-227/D11: a conductor's (or the Assistant's) process only.
-          asConductor ? CREATE_CONDUCTOR_HINT : null,
-          board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
-          toolPolicyHint(denied),
-          asRoutine ? null : askToolHint("AskUserQuestion"),
-        ),
-        guarded,
-        controlMcpFor(env),
-        kit,
-        asConductor,
-        connectors,
-        asRoutine,
-        denied,
-        asks?.ask ?? [],
-        cloudWorker,
-        worker,
-        asAssistant,
-        workerToolDeny(target),
+    const args = engineArgs(
+      this.conversation,
+      settings,
+      this.fresh,
+      trusted,
+      localMcp,
+      joinHints(
+        // FE-227/D11: a conductor's (or the Assistant's) process only.
+        asConductor ? CREATE_CONDUCTOR_HINT : null,
+        board && env[SESSIONS_ENV.token] ? boardHint(board) : null,
+        toolPolicyHint(denied),
+        asRoutine ? null : askToolHint("AskUserQuestion"),
       ),
-      { cwd: this.folder, env, stdio: ["pipe", "pipe", "pipe"] },
+      guarded,
+      controlMcpFor(env),
+      kit,
+      asConductor,
+      connectors,
+      asRoutine,
+      denied,
+      asks?.ask ?? [],
+      cloudWorker,
+      worker,
+      asAssistant,
+      workerToolDeny(target),
     );
+    this.mcp = { init: null, config: mcpConfigOf(args), env };
+    const child = spawn(cli.file, args, {
+      cwd: this.folder,
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     this.child = child;
     this.costSeen = 0;
     this.applied = settings;
@@ -851,6 +869,7 @@ export class Engine implements ConversationEngine {
     switch (line.type) {
       case "system": {
         if (line.subtype === "init") {
+          if (this.mcp) this.mcp.init = readInit(line);
           this.starting = false;
           if (this.busy) this.emitState();
         }
@@ -2198,6 +2217,11 @@ export function createEngines(input: EngineDeps) {
     ): Promise<Record<string, unknown> | null> {
       const engine = engines.get(keyOf(project, conversation));
       return (await engine?.contextUsage?.()) ?? null;
+    },
+
+    /** FE-245: what `/mcp` reads of a running Claude engine, else null. */
+    mcpSession(project: string, conversation: string) {
+      return engines.get(keyOf(project, conversation))?.mcpSession?.() ?? null;
     },
 
     /**

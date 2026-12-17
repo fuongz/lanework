@@ -1107,6 +1107,41 @@ export type ReferenceKind = "file" | "folder";
 /** What a `/` suggestion is (FE-92): a skill, a command file, or the CLI's own. */
 export type CommandKind = "skill" | "command" | "builtin";
 
+/** What Claude's `system`/`init` says of one MCP server (FE-245). */
+export type McpServerState =
+  | "connected"
+  | "failed"
+  | "needs-auth"
+  | "pending"
+  | "disabled"
+  | "unknown";
+
+/**
+ * One MCP server of a session, as `/mcp` shows it (FE-245). Nothing here
+ * can carry a secret: `where` is a command's file name or a URL's bare host,
+ * and `error` is scrubbed in main.
+ */
+export interface McpServerInfo {
+  name: string;
+  transport: "stdio" | "http" | "unknown";
+  /** A stdio server's command (file name only), or an HTTP server's host. */
+  where: string | null;
+  state: McpServerState;
+  /** Tools the session lists for it; null when neither the init nor the server says. */
+  tools: number | null;
+  toolNames: string[];
+  /** The text the server's `initialize` answered with; null when it sent none. */
+  instructions: string | null;
+  /** Why the server could not be asked, scrubbed. */
+  error: string | null;
+}
+
+/** `started` is false until the session's process has said what it loaded. */
+export interface McpServersResult {
+  started: boolean;
+  servers: McpServerInfo[];
+}
+
 /** Where a `/` suggestion comes from (FE-92): the project, the user, the CLI. */
 export type CommandSource = "project" | "personal" | "builtin";
 
@@ -2339,6 +2374,8 @@ export const conversationChannels = {
   release: "conversation:release",
   /** The rail's Stop: end the engine, cutting off a running turn. */
   close: "conversation:close",
+  /** FE-245: the MCP servers a Claude session got, read-only (`/mcp`). */
+  mcpServers: "conversation:mcp-servers",
   /** A project's conversations whose engine process is alive (Running). */
   alive: "conversation:alive",
   /** Keep one chat's engine past the idle limit, or let it go (FE-126). */
@@ -2515,6 +2552,16 @@ export interface DesktopConversationApi {
   fork: (project: string, conversation: string) => Promise<string>;
   takeOver: (project: string, conversation: string) => Promise<EngineState>;
   release: (project: string, conversation: string) => Promise<void>;
+  /**
+   * FE-245: the MCP servers a Claude session got: state, tool count and each
+   * server's Instructions. Read-only; main strips every token, header and
+   * env value before the answer leaves it.
+   */
+  mcpServers: (
+    project: string,
+    agent: ConversationAgent,
+    conversation: string,
+  ) => Promise<McpServersResult>;
   close: (project: string, conversation: string) => Promise<void>;
   alive: (project: string) => Promise<string[]>;
   /** Exempt one chat from the idle limit, until it is stopped (FE-126). */

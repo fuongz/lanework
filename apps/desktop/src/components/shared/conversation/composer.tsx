@@ -5,6 +5,7 @@ import {
   EraserIcon,
   Folder01Icon,
   NoteEditIcon,
+  Plug01Icon,
   SlashIcon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
@@ -308,6 +309,19 @@ const WRAP: Suggestion = {
   source: "builtin",
 };
 
+/**
+ * `/mcp`, offered on a Claude conversation (FE-245): the page shows the
+ * servers the session got, read-only. Caught here, never sent: in `-p` mode
+ * Claude Code's own `/mcp` does not run.
+ */
+const MCP: Suggestion = {
+  value: "/mcp",
+  detail: "Show this session's MCP servers and their instructions",
+  label: "MCP",
+  kind: "command",
+  source: "builtin",
+};
+
 const SOURCE_LABELS: Record<CommandSource, string> = {
   project: "Project",
   personal: "Personal",
@@ -319,6 +333,7 @@ function commandIcon(item: Suggestion) {
   if (item.value === ORCHESTRATE.value) return UserGroupIcon;
   if (item.value === CLEAR.value) return EraserIcon;
   if (item.value === WRAP.value) return NoteEditIcon;
+  if (item.value === MCP.value) return Plug01Icon;
   if (item.kind === "skill") return CubeIcon;
   if (item.kind === "builtin") return CommandLineIcon;
   return SlashIcon;
@@ -693,6 +708,11 @@ export const Composer = forwardRef<
      */
     onWrap?: () => void;
     /**
+     * `/mcp`, sent alone (FE-245): called instead of `onSend`. Absent
+     * (any agent but Claude): `/mcp` is neither offered nor caught.
+     */
+    onMcp?: () => void;
+    /**
      * Hand the thread to another CLI in place: the model menu offers every
      * CLI's models, and once one of another CLI than `agent` is picked
      * (`settings.model`), the next message goes here instead of `onSend`.
@@ -738,6 +758,7 @@ export const Composer = forwardRef<
     onOrchestrate,
     onClear,
     onWrap,
+    onMcp,
     onHandoff,
     instance,
     onInstance,
@@ -902,7 +923,9 @@ export const Composer = forwardRef<
           ? CLEAR
           : token === WRAP.value && onWrap
             ? WRAP
-            : (known.get(token) ?? null);
+            : token === MCP.value && onMcp
+              ? MCP
+              : (known.get(token) ?? null);
     return item ? chipSpec(item) : null;
   };
   // Leads read after the text was drawn: drawn again, so `@lead` is a chip.
@@ -937,6 +960,7 @@ export const Composer = forwardRef<
       token !== ORCHESTRATE.value &&
       !(onClear && token === CLEAR.value) &&
       !(onWrap && token === WRAP.value) &&
+      !(onMcp && token === MCP.value) &&
       !leadFor(token) &&
       !known.has(token) &&
       !looked.has(token),
@@ -1142,6 +1166,9 @@ export const Composer = forwardRef<
       ...(onWrap && kind === "command" && WRAP.value.slice(1).startsWith(query)
         ? [WRAP]
         : []),
+      ...(onMcp && kind === "command" && MCP.value.slice(1).startsWith(query)
+        ? [MCP]
+        : []),
     ];
     void surface
       .suggest(project, kind, found.query, agent, { supersede: true })
@@ -1157,7 +1184,8 @@ export const Composer = forwardRef<
             (item) =>
               item.value !== ORCHESTRATE.value &&
               !(onClear && item.value === CLEAR.value) &&
-              !(onWrap && item.value === WRAP.value),
+              !(onWrap && item.value === WRAP.value) &&
+              !(onMcp && item.value === MCP.value),
           ),
         ];
         setSuggest((current) =>
@@ -1406,6 +1434,13 @@ export const Composer = forwardRef<
       setSuggest(null);
       setError(null);
       onWrap();
+      return;
+    }
+    if (onMcp && text.trim() === MCP.value && attachments.length === 0) {
+      setText("");
+      setSuggest(null);
+      setError(null);
+      onMcp();
       return;
     }
     // A model whose harness is turned off (a saved one, FE-202) runs nowhere:

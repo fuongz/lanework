@@ -13,6 +13,7 @@ import type {
   PermissionRequest,
   Turn,
 } from "../../../shared/conversation";
+import type { McpInit } from "./mcp-probe";
 import type { Held, Outgoing } from "./queue";
 
 export interface ConversationEngine {
@@ -68,6 +69,17 @@ export interface ConversationEngine {
    */
   alive(): boolean;
   state(): EngineState;
+  /**
+   * FE-245: what `/mcp` reads of a Claude process: its last init's MCP
+   * servers and tools, and the config and environment it started with. Only
+   * Claude's engine has it.
+   */
+  mcpSession?(): {
+    init: McpInit | null;
+    config: Record<string, Record<string, unknown>>;
+    env: Record<string, string | undefined>;
+    folder: string;
+  } | null;
   /** What the engine holds of the conversation before its CLI wrote it. */
   turns(): Turn[];
   /** Tell the page the state, unless it is the one told last. */
