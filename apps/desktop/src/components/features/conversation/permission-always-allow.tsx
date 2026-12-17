@@ -6,6 +6,10 @@ import { Switch } from "#/components/ui/switch";
 import { ipcMessage } from "#/lib/ipc-error";
 import { draftProblem, suggestRule } from "#/lib/permission-rules";
 
+// NOTE: The form sits on a grey panel; the stock translucent input fill sank
+// into it, so these take the page background (2026-12-17).
+const FIELD = "bg-background dark:bg-background font-mono";
+
 /**
  * "Always allow…" on a permission card (FE-165): the rule this request
  * suggests, ready to edit, and Save and allow.
@@ -82,7 +86,7 @@ export function PermissionAlwaysAllow({
             value={name}
             disabled={busy}
             onChange={(event) => setName(event.target.value)}
-            className="font-mono"
+            className={FIELD}
             spellCheck={false}
           />
         </div>
@@ -95,7 +99,7 @@ export function PermissionAlwaysAllow({
             value={pattern}
             disabled={busy}
             onChange={(event) => setPattern(event.target.value)}
-            className="font-mono"
+            className={FIELD}
             spellCheck={false}
             placeholder="Any use of the tool"
           />
