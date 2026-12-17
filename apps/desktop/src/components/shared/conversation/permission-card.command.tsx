@@ -20,6 +20,7 @@ import {
 } from "#/components/shared/conversation/permission-card.files";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
+import { ScrollArea } from "#/components/ui/scroll-area";
 import {
   Tooltip,
   TooltipContent,
@@ -28,9 +29,12 @@ import {
 import { useCopy } from "#/hooks/use-copy";
 import { cn } from "#/lib/utils";
 
-/** The same muted surface as the raw Input. */
-const SURFACE =
-  "bg-foreground/[0.04] max-h-[min(26rem,50vh)] overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed";
+/** The same muted surface as the raw Input, uncapped. */
+const SURFACE_BASE =
+  "bg-foreground/[0.04] rounded-lg p-3 font-mono text-[11px] leading-relaxed";
+
+/** A surface standing alone: it scrolls inside itself past half the window. */
+const SURFACE = `${SURFACE_BASE} max-h-[min(26rem,50vh)] overflow-auto`;
 
 const WRAP = "whitespace-pre-wrap break-all";
 
@@ -138,11 +142,14 @@ function MessageBlock({
   command,
   spans,
   flags,
+  capped,
 }: {
   command: string;
   spans: MessageSpan[];
   /** What the commit does beyond `-m`: amend, no-verify… */
   flags: string[];
+  /** Scrolls inside itself: off when the whole command body scrolls. */
+  capped: boolean;
 }) {
   const text = command.slice(spans[0].start, spans[spans.length - 1].end);
   return (
@@ -153,7 +160,15 @@ function MessageBlock({
         <span className="ml-auto" />
         <CopyButton text={text} label="Copy message" className="size-5" />
       </div>
-      <div className={`px-2.5 pt-0.5 pb-2 font-sans text-[12px] ${WRAP}`}>
+      {/* A long message scrolls inside its block, so the card's answer
+          buttons stay on screen. */}
+      <div
+        className={cn(
+          "px-2.5 pt-0.5 pb-2 font-sans text-[12px]",
+          WRAP,
+          capped && "max-h-[min(16rem,30vh)] overflow-y-auto",
+        )}
+      >
         <Spans command={command} spans={spans} />
       </div>
     </div>
@@ -245,6 +260,10 @@ export function CommandBlock({
       </div>
     );
   const steps = shown.steps;
+  // Several blocks (commits, adds, lines): the body scrolls as one, so the
+  // card never outgrows the window, and the blocks inside it are not capped
+  // again (FE-235). A lone block scrolls inside itself.
+  const many = items.length > 1;
   const files = (index: number) => {
     const step = steps[index];
     if (!step.add || !step.flags) return null;
@@ -254,6 +273,7 @@ export function CommandBlock({
         target={step.add}
         preview={preview?.[step.start] ?? null}
         flags={step.flags}
+        capped={!many}
       />
     );
   };
@@ -261,7 +281,12 @@ export function CommandBlock({
     const step = steps[index];
     if (!step.spans || !step.flags) return null;
     return (
-      <MessageBlock command={command} spans={step.spans} flags={step.flags} />
+      <MessageBlock
+        command={command}
+        spans={step.spans}
+        flags={step.flags}
+        capped={!many}
+      />
     );
   };
   const out: ReactNode[] = [];
@@ -271,7 +296,10 @@ export function CommandBlock({
     const own = lines;
     lines = [];
     out.push(
-      <div key={`lines-${key}`} className={`${SURFACE} flex flex-col gap-1.5`}>
+      <div
+        key={`lines-${key}`}
+        className={cn(many ? SURFACE_BASE : SURFACE, "flex flex-col gap-1.5")}
+      >
         {own.map((index) => (
           <div key={steps[index].start} className="flex items-start gap-2">
             <div className={`min-w-0 flex-1 ${WRAP}`}>
@@ -330,5 +358,11 @@ export function CommandBlock({
     );
   });
   flush(items.length);
-  return <div className="flex flex-col gap-2">{out}</div>;
+  const body = <div className="flex flex-col gap-2">{out}</div>;
+  if (!many) return body;
+  return (
+    <ScrollArea viewportClassName="h-auto max-h-[min(36rem,50vh)]">
+      {body}
+    </ScrollArea>
+  );
 }

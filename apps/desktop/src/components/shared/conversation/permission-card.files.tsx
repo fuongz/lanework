@@ -172,7 +172,7 @@ function FolderRow({
       aria-label={`${shut ? "Expand" : "Collapse"} ${folder.path}`}
       onClick={onToggle}
       style={{ paddingLeft: depth * INDENT }}
-      className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-[22px] w-full min-w-0 items-center gap-[5px] rounded pr-1.5 text-left text-xs outline-none focus-visible:ring-2"
+      className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-[22px] w-full min-w-0 items-center gap-[5px] rounded pr-1.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
     >
       <HugeiconsIcon
         icon={ArrowRight01Icon}
@@ -211,11 +211,14 @@ export function FilesBlock({
   target,
   preview,
   flags,
+  capped = true,
 }: {
   target: AddTarget;
   preview: AddPreview | null;
   /** What the add does beyond naming paths: force (-f), all (-A)… */
   flags: string[];
+  /** Scrolls inside itself: off when the whole command body scrolls. */
+  capped?: boolean;
 }) {
   const files = useMemo<RowFile[]>(() => {
     if (preview) return preview.files;
@@ -276,7 +279,13 @@ export function FilesBlock({
           <Counts additions={totals.additions} deletions={totals.deletions} />
         )}
       </div>
-      <div className="-ms-1 font-sans">
+      {/* A long list scrolls inside the block, like the message below it. */}
+      <div
+        className={cn(
+          "-ms-1 font-sans",
+          capped && "max-h-[min(14rem,25vh)] overflow-y-auto",
+        )}
+      >
         {rows.map((row) =>
           row.kind === "folder" ? (
             <FolderRow
