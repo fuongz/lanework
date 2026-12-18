@@ -11,8 +11,8 @@ user's latest explicit instructions. Desktop rules are indexed in
 
 Cards for this repo live on Lanework, through the `lanework` MCP server.
 Follow its instructions for finding the board, writing cards and working
-them. If the server is not connected, say so and stop rather than tracking
-the work another way (never as a local file).
+them. If the server is not connected, say so and don't track card work
+another way (never as a local file); work that needs no card goes ahead.
 
 What only this repo adds:
 
@@ -22,7 +22,8 @@ What only this repo adds:
   [lanes](docs/agents/lanes.md). Streams: [docs/agents/streams.md](docs/agents/streams.md).
 - **Resuming:** `nextStep` may come from an older checkpoint than the newest
   (`nextStepFrom` says which): the Stop hook writes after every turn but never
-  states a next step. Tick boxes only for what YOU verified.
+  states a next step. Tick a box only for a check you ran yourself in this
+  session: a checkpoint's claims are not evidence.
 - **Checkpoint hook:** Claude Code and Codex checkpoint after every turn
   through the Stop hook the app installs (**Settings → Agents**) or the Claude
   Code plugin, which lives in [lanework-dev/plugins](https://github.com/lanework-dev/plugins)
@@ -31,8 +32,8 @@ What only this repo adds:
   changes; `bun run build:plugin` does the same by hand into a clone
   (`--out`, `LANEWORK_PLUGINS_DIR`, or `../lanework-dev/plugins`). This repo carries no copy of
   the hook. Details: [docs/agents/checkpoint-hook.md](docs/agents/checkpoint-hook.md).
-- `.agents/reviews/` is gone (BE-09): cards used to be files there; do not
-  recreate the folder.
+- Cards exist only on the board: never write them as files under `.agents/`
+  (no `.agents/reviews/` folder).
 
 ## Two boards since the repo split (2026-10-14)
 
@@ -70,7 +71,7 @@ Before writing a one-off script for a mechanical task (CSV/JSON conversion,
 a data reshape, a repetitive transform), check `.claude/tools/` — each
 subfolder is a small script someone already wrote for exactly this kind of
 job. Its `TOOL.md` frontmatter names the `runtime` and `entrypoint` to run,
-e.g. `python3 main.py <args>`. Prefer running one of these over writing new
+e.g. `python3 -I main.py <args>`. Prefer running one of these over writing new
 code from scratch; add a new one there yourself if the task is likely to
 recur.
 

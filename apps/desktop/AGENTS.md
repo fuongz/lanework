@@ -4,9 +4,11 @@ The index of every desktop rule: one line each, the gate that enforces it, and
 where the details live. Follow the repository root AGENTS.md for planning,
 review cards and commits.
 
-`bun run gate` (root) runs, in order: `build`, `scripts/audit-electron.mjs`,
+`bun run gate` (root) runs, in order: `build`, `check-lwk-contract.mjs`,
+`mcp-parity.mjs`, `scripts/audit-electron.mjs`, `scripts/audit-agents-size.mjs`,
 `lint` (Biome with `--error-on-warnings`, then `audit-layout.mjs`,
-`audit-loading.mjs`, `audit-sinks.mjs`) and `typecheck`. CI runs the same command
+`audit-loading.mjs`, `audit-sinks.mjs`), `typecheck` and `test:load` (lists the
+Playwright specs without running them). CI runs the same command
 (`.github/workflows/gate.yml`).
 
 Details: [process boundaries](../../docs/standards/process-boundaries.md),
@@ -32,7 +34,7 @@ Details: [process boundaries](../../docs/standards/process-boundaries.md),
 | --- | --- | --- |
 | The credential lives only in main (`electron/main/auth/`); the renderer gets a redacted session. Only `auth/store.ts` and `auth/index.ts` import Electron. | Not gated | [What each side may import](../../docs/standards/process-boundaries.md#what-each-side-may-import) |
 | `shared/policy.ts` `can()` is the authorization rule. Main enforces it on cloud and credential operations; local surfaces (terminal, conversation, worktree, agent-config, dictation, local boards) are intentionally not session-gated. The renderer calls it only to hide what would be refused. | Not gated | [Authorization](../../docs/standards/process-boundaries.md#authorization) |
-| The app home is named once, in `electron/main/paths.ts` (`~/.lanew`, overridden by `LANEWORK_HOME`), and so is its `projects/` state folder, moved from `workspaces/` at startup (FE-107). | Not gated | `paths.ts` |
+| The app home is named once, in `electron/main/paths.ts` (`~/.lanew`, overridden by `LANEWORK_HOME`), and so is its `projects/` state folder. | Not gated | `paths.ts` |
 | A config file another tool owns is written through `electron/main/config-file.ts` (atomic, keeps mode and symlinks). | Not gated | `config-file.ts` |
 
 ## Renderer

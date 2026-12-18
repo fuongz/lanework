@@ -66,6 +66,8 @@ What setup does (skip with `--no-setup`):
 | `fill "<label>" <value>` | type into a labelled field |
 | `size <w> <h>` | resize the window, to check a narrow layout |
 | `press <key>` | e.g. `ControlOrMeta+n` |
+| `drag <x1> <y1> <x2> <y2>` | press at one point, move to the other, release; window coordinates (a 1x screenshot's, half a 2x one's) |
+| `mclick <x> <y> [mods]` | click at window coordinates, holding e.g. `Shift` or `Meta+Shift` |
 | `wait <ms>` | `gh` reads take seconds; wait before `shot` |
 | `shot <name>` | screenshot to `--shots` (default `.agents/scratch/shots`, git-ignored). View it with lanework-kit `read_image` (it reads only inside the repo), not a plain Read |
 | `text [after]` | window text, from the last match of `after` (1500 chars) |
