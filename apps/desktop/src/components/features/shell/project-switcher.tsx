@@ -331,14 +331,14 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
             role="option"
             aria-selected={project.slug === active?.slug}
             onClick={() => go(project.slug)}
-            className={`${RAIL_ROW} relative aria-selected:bg-foreground/[0.08] focus-visible:bg-foreground/[0.08] flex h-6.5 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] focus:outline-none`}
+            className={`${RAIL_ROW} relative aria-selected:bg-foreground/[0.08] focus-visible:bg-foreground/[0.08] flex h-6.5 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none`}
           />
         }
       >
         <span className="relative shrink-0">
           <ProjectTile
             project={project}
-            className="size-4.5 rounded-[5px] text-[9.5px]"
+            className="size-4.5 rounded-[5px] text-[length:calc(9.5px*var(--lw-font-scale,1))]"
           />
           <RunningDot agents={runningIn(project)} />
         </span>
@@ -440,8 +440,8 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                 project={active}
                 className={
                   compact
-                    ? "size-6 text-[11px] [html[data-vibrancy=true]_.mini-project-switcher_&]:size-4 [html[data-vibrancy=true]_.mini-project-switcher_&]:rounded-[4px] [html[data-vibrancy=true]_.mini-project-switcher_&]:text-[8.5px]"
-                    : "size-4 rounded-[4px] text-[8.5px]"
+                    ? "size-6 text-[length:calc(11px*var(--lw-font-scale,1))] [html[data-vibrancy=true]_.mini-project-switcher_&]:size-4 [html[data-vibrancy=true]_.mini-project-switcher_&]:rounded-[4px] [html[data-vibrancy=true]_.mini-project-switcher_&]:text-[length:calc(8.5px*var(--lw-font-scale,1))]"
+                    : "size-4 rounded-[4px] text-[length:calc(8.5px*var(--lw-font-scale,1))]"
                 }
               />
               {!compact && (
@@ -450,7 +450,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                       narrow, and the part after the slash is what tells
                       projects apart. The whole name is in the tooltip. */}
                   <span
-                    className="truncate text-[13px] font-medium"
+                    className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
                     title={active?.name}
                   >
                     {active
@@ -485,7 +485,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
         >
           {reordering && (
             <div className="mb-1 flex h-7 shrink-0 items-center gap-2 px-1.5">
-              <span className="text-muted-foreground min-w-0 flex-1 truncate text-[12px]">
+              <span className="text-muted-foreground min-w-0 flex-1 truncate text-[length:calc(12px*var(--lw-font-scale,1))]">
                 Drag to reorder
               </span>
               <button
@@ -494,14 +494,14 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                   setReordering(false);
                   setReorderFailed(null);
                 }}
-                className="hover:bg-foreground/[0.05] focus-visible:bg-foreground/[0.08] -mr-1 h-6 shrink-0 rounded-md px-2 text-[12px] font-medium transition-colors duration-150 focus:outline-none"
+                className="hover:bg-foreground/[0.05] focus-visible:bg-foreground/[0.08] -mr-1 h-6 shrink-0 rounded-md px-2 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium transition-colors duration-150 focus:outline-none"
               >
                 Done
               </button>
             </div>
           )}
           {reordering && reorderFailed && (
-            <p className="text-destructive px-2 pb-1 text-[12px]">
+            <p className="text-destructive px-2 pb-1 text-[length:calc(12px*var(--lw-font-scale,1))]">
               {reorderFailed}
             </p>
           )}
@@ -535,7 +535,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                 aria-label="Search projects"
                 autoComplete="off"
                 spellCheck={false}
-                className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+                className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
               />
             </div>
           )}
@@ -621,7 +621,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                         }}
                         // Folded over the open project, the header stands in for
                         // its row and is lit the way that row would be.
-                        className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] focus:outline-none ${!expanded && holdsActive ? "bg-foreground/[0.08]" : ""}`}
+                        className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none ${!expanded && holdsActive ? "bg-foreground/[0.08]" : ""}`}
                       >
                         <span className="relative grid size-4.5 shrink-0 place-items-center">
                           <HugeiconsIcon
@@ -645,7 +645,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                           />
                         )}
                         {!expanded && (
-                          <span className="text-foreground/75 bg-foreground/[0.08] dark:bg-foreground/[0.12] ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full px-1.5 text-[10.5px] leading-none font-medium tabular-nums">
+                          <span className="text-foreground/75 bg-foreground/[0.08] dark:bg-foreground/[0.12] ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full px-1.5 text-[length:calc(10.5px*var(--lw-font-scale,1))] leading-none font-medium tabular-nums">
                             {entry.projects.length}
                           </span>
                         )}
@@ -682,7 +682,7 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                 setOpen(false);
                 setCreating(true);
               }}
-              className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[13px] focus:outline-none`}
+              className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none`}
             >
               <HugeiconsIcon
                 icon={Add01Icon}

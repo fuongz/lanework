@@ -267,7 +267,7 @@ export function PlacedChip({ file }: { file: Placed }) {
       {size !== undefined && (
         <span
           data-bubble-ink="dim"
-          className="text-muted-foreground text-[11px] font-normal tabular-nums"
+          className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] font-normal tabular-nums"
         >
           {fileSize(size)}
         </span>

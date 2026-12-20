@@ -2,7 +2,10 @@ import { ArrowLeft02Icon, Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { CSSProperties, ReactNode } from "react";
-import { WindowTitlebarHost } from "#/components/shared/navigation/window-titlebar";
+import {
+  BroadcastBadge,
+  WindowTitlebarHost,
+} from "#/components/shared/navigation/window-titlebar";
 import { SettingsHeader } from "#/components/shared/settings/settings-header";
 import { Input } from "#/components/ui/input";
 import { useSettingsSearch } from "#/stores/settings-search";
@@ -53,12 +56,13 @@ export function SettingsShell({ children }: { children: ReactNode }) {
         className="settings-titlebar absolute top-0 left-0 z-10 w-60"
         style={{ "--titlebar-split": "15rem" } as CSSProperties}
       />
+      <BroadcastBadge className="absolute top-3 right-5 z-20" />
       <div className="flex min-h-0 flex-1">
         {/* Only the nav scrolls: "Back to app" and the search stay put. */}
         <aside className="settings-sidebar flex min-h-0 w-60 shrink-0 flex-col px-2.5 pt-11">
           <Link
             to="/"
-            className="hover:bg-rail-hover mt-2 flex h-[30px] shrink-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]"
+            className="hover:bg-rail-hover mt-2 flex h-[30px] shrink-0 items-center gap-2.5 rounded-md px-2 text-[length:calc(13px*var(--lw-font-scale,1))] transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]"
           >
             <HugeiconsIcon
               icon={ArrowLeft02Icon}
@@ -82,7 +86,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
               // - `border-0`, not a transparent border: the base Input's
               //   `border-input` wins the colour, and a transparent border
               //   still leaves a 1px gap under `bg-clip-padding`.
-              className="bg-foreground/[0.035] h-[30px] rounded-md border-0 pl-7.5 text-[13px] md:text-[13px]"
+              className="bg-foreground/[0.035] h-[30px] rounded-md border-0 pl-7.5 text-[length:calc(13px*var(--lw-font-scale,1))] md:text-[length:calc(13px*var(--lw-font-scale,1))]"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />

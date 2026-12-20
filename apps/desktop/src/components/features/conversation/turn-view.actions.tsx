@@ -15,6 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { compact } from "#/lib/conversation-format";
 import { cn } from "#/lib/utils";
 
@@ -65,6 +66,7 @@ function Action({
 /** Copy, with a tick for a moment once it has copied. */
 function CopyAction({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
+  const { maskText } = useBroadcast();
   useEffect(() => {
     if (!done) return;
     const timer = setTimeout(() => setDone(false), 1200);
@@ -75,7 +77,9 @@ function CopyAction({ text, label }: { text: string; label: string }) {
       label={done ? "Copied" : label}
       icon={done ? Tick02Icon : Copy01Icon}
       onClick={() =>
-        void navigator.clipboard.writeText(text).then(() => setDone(true))
+        void navigator.clipboard
+          .writeText(maskText(text))
+          .then(() => setDone(true))
       }
     />
   );

@@ -3,6 +3,7 @@ import type { DesktopAgentSetupApi } from "./agent-setup";
 import type { DesktopAssistantApi } from "./assistant";
 import type { DesktopAuthApi, DesktopLaneworkMcpApi } from "./auth";
 import type { DesktopAutonomyApi } from "./autonomy";
+import type { DesktopBroadcastApi } from "./broadcast";
 import type { DesktopConductorsApi } from "./conductor-sessions";
 import type { DesktopConnectorsApi } from "./connectors";
 import type { DesktopConversationApi } from "./conversation";
@@ -132,6 +133,8 @@ export interface DesktopApi {
    * everything placed by it.
    */
   zoomFactor: () => number;
+  /** Set the page's zoom factor (1 is 100%). */
+  setZoomFactor: (factor: number) => void;
   auth: DesktopAuthApi;
   projects: DesktopProjectsApi;
   git: DesktopGitApi;
@@ -198,6 +201,8 @@ export interface DesktopApi {
   permissions: DesktopPermissionsApi;
   /** FE-235: what a Bash card's `git add` would stage; read-only. */
   permissionPreview: DesktopPermissionPreviewApi;
+  /** FE-247: Broadcast mode (render-time masking of sensitive info). */
+  broadcast: DesktopBroadcastApi;
   /** The MCP servers each agent reaches, per conductor (FE-166). */
   connectors: DesktopConnectorsApi;
 }

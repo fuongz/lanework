@@ -85,18 +85,18 @@ export function SourcesList({
             onClick={() =>
               void window.desktop?.conversation.openLink(source.url)
             }
-            className="group/source hover:bg-foreground/[0.04] flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors"
+            className="group/source hover:bg-foreground/[0.04] flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
           >
             <SourceMark host={source.host} className="text-muted-foreground" />
             <span className="text-foreground/85 min-w-0 flex-1 truncate underline-offset-[3px] group-hover/source:underline">
               {source.title ?? source.host}
             </span>
             {source.fetched && (
-              <span className="bg-foreground/[0.05] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[11px]">
+              <span className="bg-foreground/[0.05] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[length:calc(11px*var(--lw-font-scale,1))]">
                 Read
               </span>
             )}
-            <span className="text-muted-foreground max-w-48 shrink-0 truncate font-mono text-[11px]">
+            <span className="text-muted-foreground max-w-48 shrink-0 truncate font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
               {source.host}
             </span>
           </button>

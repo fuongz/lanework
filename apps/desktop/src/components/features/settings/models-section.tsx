@@ -170,8 +170,10 @@ function ModelRow({
         />
       </button>
       <span className="ml-1 flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="shrink-0 truncate text-[13px]">{entry.label}</span>
-        <span className="text-muted-foreground min-w-0 truncate font-mono text-[12px]">
+        <span className="shrink-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
+          {entry.label}
+        </span>
+        <span className="text-muted-foreground min-w-0 truncate font-mono text-[length:calc(12px*var(--lw-font-scale,1))]">
           {entry.agent === "antigravity"
             ? antigravityModelName(entry.id)
             : entry.id}
@@ -266,7 +268,7 @@ function GroupList({
       size="sm"
       variant="ghost"
       onClick={() => setOrder(group.key, null)}
-      className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[12px]"
+      className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[length:calc(12px*var(--lw-font-scale,1))]"
     >
       Reset order
     </Button>
@@ -289,7 +291,7 @@ function GroupList({
               strokeWidth={2}
               aria-hidden="true"
             />
-            <span className="truncate text-[13px] font-medium">
+            <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
               {group.title}
             </span>
             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
@@ -400,14 +402,14 @@ export function HarnessModels({ agent }: { agent: ConversationAgent }) {
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search models"
           aria-label="Search models"
-          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
         />
         {count > 0 && (
           <Button
             size="sm"
             variant="ghost"
             onClick={() => setModelsShown(allEntries, !noneHidden)}
-            className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[12px]"
+            className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[length:calc(12px*var(--lw-font-scale,1))]"
           >
             {noneHidden ? "Disable all" : "Enable all"}
           </Button>
@@ -416,7 +418,7 @@ export function HarnessModels({ agent }: { agent: ConversationAgent }) {
           size="sm"
           variant="outline"
           onClick={() => setAdding(true)}
-          className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[12px]"
+          className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[length:calc(12px*var(--lw-font-scale,1))]"
         >
           <HugeiconsIcon
             icon={Add01Icon}

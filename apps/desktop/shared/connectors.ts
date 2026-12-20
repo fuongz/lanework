@@ -3,7 +3,13 @@
 //
 // Contracts and constants only: no I/O, no Node or Electron.
 
-export const CONNECTOR_AGENTS = ["claude", "codex", "opencode"] as const;
+export const CONNECTOR_AGENTS = [
+  "claude",
+  "codex",
+  "opencode",
+  // FE-249: read from `~/.gemini/config`, never written.
+  "antigravity",
+] as const;
 export type ConnectorAgent = (typeof CONNECTOR_AGENTS)[number];
 
 export const CONNECTOR_SOURCES = [
@@ -15,14 +21,33 @@ export const CONNECTOR_SOURCES = [
 ] as const;
 export type ConnectorSource = (typeof CONNECTOR_SOURCES)[number];
 
+/** Where else a connector is set up (FE-249): another agent, or scope. */
+export type ConnectorPlace = { agent: ConnectorAgent; source: ConnectorSource };
+
 export type Connector = {
   name: string;
   agent: ConnectorAgent;
   source: ConnectorSource;
   transport?: "stdio" | "http" | "sse";
-  auth?: "ok" | "needs-auth" | "unknown";
+  /**
+   * A claude.ai connector's state from the last account scan: `failed` when
+   * it could not connect (FE-249), `unknown` before any scan or for a status
+   * the scan could not read.
+   */
+  auth?: "ok" | "needs-auth" | "failed" | "unknown";
+  /**
+   * The status `claude mcp list` gave when it is not `ok`, as it said it
+   * (query strings and secrets taken out): `Failed to connect — …`.
+   */
+  error?: string;
   /** This is Lanework's own server. */
   lanework: boolean;
+  /** The same name set up in another agent or another scope (FE-249). */
+  alsoIn?: ConnectorPlace[];
+  /** Other connectors that reach the same host or run the same program. */
+  sameTarget?: (ConnectorPlace & { name: string })[];
+  /** This agent's wider scopes whose entry of this name this one hides. */
+  hides?: ConnectorSource[];
 };
 
 export type ConnectorInventory = {

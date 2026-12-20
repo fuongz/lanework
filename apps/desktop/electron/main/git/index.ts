@@ -96,6 +96,21 @@ function fresh(view: { fetchedAt: string }): boolean {
 /** The last account answer; null until `gh` is first asked. */
 let account: GitAccount | null = null;
 
+/** Known private GitHub repos (`owner/name`, lower-cased), discovered via `gh repo view`. */
+const privateRepos = new Set<string>();
+const privateRepoListeners = new Set<() => void>();
+
+/** Known private GitHub repositories (`owner/name`) seen in this session (FE-247/D9). */
+export function knownPrivateRepos(): string[] {
+  return [...privateRepos];
+}
+
+/** Subscribe to discoveries of private GitHub repositories. */
+export function onPrivateReposChange(listener: () => void): () => void {
+  privateRepoListeners.add(listener);
+  return () => privateRepoListeners.delete(listener);
+}
+
 /** Remember `next`, and tell every window when it differs from before. */
 function settle(next: GitAccount): GitAccount {
   if (JSON.stringify(next) !== JSON.stringify(account))
@@ -277,7 +292,7 @@ async function detect(
 
   const args = ["repo", "view"];
   if (origin) args.push(formatRepoRef(origin));
-  args.push("--json", "nameWithOwner,parent,url");
+  args.push("--json", "nameWithOwner,parent,url,isPrivate");
   const data = await ghJson(args, { cwd: folder, timeoutMs: 15_000 }).catch(
     () => null,
   );
@@ -297,6 +312,13 @@ async function detect(
     return { value: null, sure: true };
   const repo = refFrom(data) ?? origin;
   if (!repo) return { value: null, sure: true };
+  if ((data as Record<string, unknown>).isPrivate === true) {
+    const slug = formatRepoRef(repo);
+    if (!privateRepos.has(slug)) {
+      privateRepos.add(slug);
+      for (const listener of privateRepoListeners) listener();
+    }
+  }
   const parent = refFrom((data as Record<string, unknown>).parent);
   return { value: { repo, parent }, sure: true };
 }

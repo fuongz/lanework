@@ -261,7 +261,7 @@ export function FilterMenu<F extends MenuField>({
                       // when the menu opens, so opening on focus would turn one
                       // click on "Filter" into two panels. Hover opens it, and
                       // so does pressing the row (Enter, Space, click).
-                      className={`${RAIL_ROW} relative aria-expanded:bg-foreground/[0.05] flex h-7 items-center gap-2.5 rounded-md px-2 text-left text-[13px]`}
+                      className={`${RAIL_ROW} relative aria-expanded:bg-foreground/[0.05] flex h-7 items-center gap-2.5 rounded-md px-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))]`}
                     >
                       <HugeiconsIcon
                         icon={entry.icon}

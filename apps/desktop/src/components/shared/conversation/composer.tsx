@@ -2,6 +2,7 @@ import {
   ArrowUp02Icon,
   CommandLineIcon,
   CubeIcon,
+  DashboardSpeed02Icon,
   EraserIcon,
   Folder01Icon,
   NoteEditIcon,
@@ -322,6 +323,18 @@ const MCP: Suggestion = {
   source: "builtin",
 };
 
+/**
+ * `/context`, offered when context facts are available: opens the context
+ * usage breakdown dialog. Caught here, never sent to the agent.
+ */
+const CONTEXT: Suggestion = {
+  value: "/context",
+  detail: "Show this session's context usage breakdown",
+  label: "Context",
+  kind: "command",
+  source: "builtin",
+};
+
 const SOURCE_LABELS: Record<CommandSource, string> = {
   project: "Project",
   personal: "Personal",
@@ -334,6 +347,7 @@ function commandIcon(item: Suggestion) {
   if (item.value === CLEAR.value) return EraserIcon;
   if (item.value === WRAP.value) return NoteEditIcon;
   if (item.value === MCP.value) return Plug01Icon;
+  if (item.value === CONTEXT.value) return DashboardSpeed02Icon;
   if (item.kind === "skill") return CubeIcon;
   if (item.kind === "builtin") return CommandLineIcon;
   return SlashIcon;
@@ -597,7 +611,7 @@ const DOT_LABELS: Record<MentionDot, string> = {
  */
 function MentionStatus({ dot }: { dot: MentionDot }) {
   return (
-    <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-1.5 ps-2 text-[11px]">
+    <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-1.5 ps-2 text-[length:calc(11px*var(--lw-font-scale,1))]">
       {dot === "running" || dot === "waiting" ? (
         <StatusPing
           tone={dot === "running" ? "running" : "awaiting"}
@@ -713,6 +727,11 @@ export const Composer = forwardRef<
      */
     onMcp?: () => void;
     /**
+     * `/context`, sent alone: called instead of `onSend`. Absent: `/context`
+     * is neither offered nor caught.
+     */
+    onContext?: () => void;
+    /**
      * Hand the thread to another CLI in place: the model menu offers every
      * CLI's models, and once one of another CLI than `agent` is picked
      * (`settings.model`), the next message goes here instead of `onSend`.
@@ -759,6 +778,7 @@ export const Composer = forwardRef<
     onClear,
     onWrap,
     onMcp,
+    onContext,
     onHandoff,
     instance,
     onInstance,
@@ -925,7 +945,9 @@ export const Composer = forwardRef<
             ? WRAP
             : token === MCP.value && onMcp
               ? MCP
-              : (known.get(token) ?? null);
+              : token === CONTEXT.value && onContext
+                ? CONTEXT
+                : (known.get(token) ?? null);
     return item ? chipSpec(item) : null;
   };
   // Leads read after the text was drawn: drawn again, so `@lead` is a chip.
@@ -961,6 +983,7 @@ export const Composer = forwardRef<
       !(onClear && token === CLEAR.value) &&
       !(onWrap && token === WRAP.value) &&
       !(onMcp && token === MCP.value) &&
+      !(onContext && token === CONTEXT.value) &&
       !leadFor(token) &&
       !known.has(token) &&
       !looked.has(token),
@@ -1169,6 +1192,11 @@ export const Composer = forwardRef<
       ...(onMcp && kind === "command" && MCP.value.slice(1).startsWith(query)
         ? [MCP]
         : []),
+      ...(onContext &&
+      kind === "command" &&
+      CONTEXT.value.slice(1).startsWith(query)
+        ? [CONTEXT]
+        : []),
     ];
     void surface
       .suggest(project, kind, found.query, agent, { supersede: true })
@@ -1185,7 +1213,8 @@ export const Composer = forwardRef<
               item.value !== ORCHESTRATE.value &&
               !(onClear && item.value === CLEAR.value) &&
               !(onWrap && item.value === WRAP.value) &&
-              !(onMcp && item.value === MCP.value),
+              !(onMcp && item.value === MCP.value) &&
+              !(onContext && item.value === CONTEXT.value),
           ),
         ];
         setSuggest((current) =>
@@ -1443,6 +1472,17 @@ export const Composer = forwardRef<
       onMcp();
       return;
     }
+    if (
+      onContext &&
+      text.trim() === CONTEXT.value &&
+      attachments.length === 0
+    ) {
+      setText("");
+      setSuggest(null);
+      setError(null);
+      onContext();
+      return;
+    }
     // A model whose harness is turned off (a saved one, FE-202) runs nowhere:
     // say so and keep the words.
     const runsOn = handingTo ?? agent ?? agentOfModel(settings.model);
@@ -1680,13 +1720,13 @@ export const Composer = forwardRef<
         className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
       >
         <IssueIcon className="text-muted-foreground size-3.5 shrink-0" />
-        <span className="text-muted-foreground shrink-0 font-mono text-[12px]">
+        <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(12px*var(--lw-font-scale,1))]">
           <Matched label={item.issue.taskId} query={suggest.query} />
         </span>
-        <span className="min-w-0 truncate text-[13px]">
+        <span className="min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
           <Matched label={item.issue.title} query={suggest.query} />
         </span>
-        <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 ps-2 text-[11px]">
+        <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 ps-2 text-[length:calc(11px*var(--lw-font-scale,1))]">
           {item.issue.priority && (
             <span className="capitalize">{item.issue.priority}</span>
           )}
@@ -1711,14 +1751,14 @@ export const Composer = forwardRef<
           className="text-muted-foreground size-3.5 shrink-0"
           strokeWidth={1.8}
         />
-        <span className="min-w-0 truncate text-[13px]">
+        <span className="min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
           <Matched
             label={item.lead.name}
             query={suggest.query}
             hits={item.mention.name}
           />
         </span>
-        <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+        <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
           @
           <Matched
             label={item.lead.id}
@@ -1745,11 +1785,13 @@ export const Composer = forwardRef<
           className="text-muted-foreground size-3.5 shrink-0"
           strokeWidth={1.8}
         />
-        <span className="min-w-0 truncate text-[13px]">{item.lead.name}</span>
-        <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+        <span className="min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
+          {item.lead.name}
+        </span>
+        <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
           {item.value}
         </span>
-        <span className="text-muted-foreground ml-auto shrink-0 text-[11px]">
+        <span className="text-muted-foreground ml-auto shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
           {leads?.defaultId === item.lead.id
             ? `Default, ${LEAD_SOURCE_LABELS[item.lead.source].toLowerCase()}`
             : LEAD_SOURCE_LABELS[item.lead.source]}
@@ -1769,16 +1811,16 @@ export const Composer = forwardRef<
         className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1 text-left"
       >
         <SuggestionIcon item={item} tinted />
-        <span className="shrink-0 text-[13px]">
+        <span className="shrink-0 text-[length:calc(13px*var(--lw-font-scale,1))]">
           <Matched label={item.label ?? item.value} query={suggest.query} />
         </span>
         {item.detail && (
-          <span className="text-muted-foreground min-w-0 truncate text-[13px]">
+          <span className="text-muted-foreground min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
             {item.detail}
           </span>
         )}
         {item.source && (
-          <span className="text-muted-foreground ml-auto shrink-0 ps-2 text-[11px]">
+          <span className="text-muted-foreground ml-auto shrink-0 ps-2 text-[length:calc(11px*var(--lw-font-scale,1))]">
             {SOURCE_LABELS[item.source]}
           </span>
         )}
@@ -1795,7 +1837,9 @@ export const Composer = forwardRef<
         onPointerEnter={() => setSuggest({ ...suggest, index })}
         className="aria-selected:bg-foreground/[0.08] flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left"
       >
-        <span className="shrink-0 font-mono text-[12px]">{item.value}</span>
+        <span className="shrink-0 font-mono text-[length:calc(12px*var(--lw-font-scale,1))]">
+          {item.value}
+        </span>
         {item.detail && (
           <span className="text-muted-foreground min-w-0 truncate text-xs">
             {item.detail}
@@ -1918,7 +1962,7 @@ export const Composer = forwardRef<
                   <div role="group" aria-labelledby={`${listId}-conductors`}>
                     <div
                       id={`${listId}-conductors`}
-                      className="text-muted-foreground px-2.5 pt-1 pb-0.5 text-[11px] font-medium"
+                      className="text-muted-foreground px-2.5 pt-1 pb-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium"
                     >
                       Conductors
                     </div>
@@ -1931,7 +1975,7 @@ export const Composer = forwardRef<
                     <div role="group" aria-labelledby={`${listId}-files`}>
                       <div
                         id={`${listId}-files`}
-                        className="text-muted-foreground px-2.5 pt-2 pb-0.5 text-[11px] font-medium"
+                        className="text-muted-foreground px-2.5 pt-2 pb-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium"
                       >
                         Files
                       </div>
@@ -1947,7 +1991,7 @@ export const Composer = forwardRef<
             </div>
           )}
 
-          <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 px-1.5 pt-1 text-[13px] empty:hidden">
+          <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 px-1.5 pt-1 text-[length:calc(13px*var(--lw-font-scale,1))] empty:hidden">
             {attachments.length > 0 && (
               <div className="flex min-w-0 flex-wrap items-end gap-2 pt-1.5 pr-1.5">
                 {attachments.map((file) => (
@@ -2032,7 +2076,7 @@ export const Composer = forwardRef<
                 void addFiles(files, true);
               }}
               className={cn(
-                "font-content max-h-60 min-h-9 min-w-0 overflow-y-auto py-1.5 text-[14px] leading-relaxed [grid-area:field]",
+                "font-content max-h-60 min-h-9 min-w-0 overflow-y-auto py-1.5 text-[length:calc(14px*var(--lw-font-scale,1))] leading-relaxed [grid-area:field]",
                 stacked ? "px-1.5 pt-2" : "px-1",
                 dictating && "text-muted-foreground italic",
               )}
@@ -2130,7 +2174,7 @@ export const Composer = forwardRef<
             access and the context ring on the right. A turn at work is told by
             the header's mark, the tab's and Stop; no spinner here. */}
         {!suspended && (
-          <div className="text-muted-foreground flex min-h-7 min-w-0 items-center gap-1.5 px-1.5 text-[13px]">
+          <div className="text-muted-foreground flex min-h-7 min-w-0 items-center gap-1.5 px-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
             <BranchSwitcher slug={slug} variant="composer" />
             <span className="ml-auto" />
             {!dictating && (

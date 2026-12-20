@@ -30,6 +30,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { useBoard } from "#/stores/board";
 import { useCommandPalette } from "#/stores/command-palette";
 import { useOpenProject } from "#/stores/last-route";
@@ -68,6 +69,7 @@ export function CommandPalette() {
   const projects = useBoard((state) => state.projects);
   const setTheme = usePreferences((state) => state.setTheme);
   const theme = usePreferences((state) => state.theme);
+  const { enabled: broadcastEnabled, toggle: toggleBroadcast } = useBroadcast();
   const params = useParams({ strict: false }) as { slug?: string };
   const slug = params.slug;
   const navigate = useNavigate();
@@ -209,6 +211,17 @@ export function CommandPalette() {
         run: () => setTheme(theme === "dark" ? "light" : "dark"),
       },
       {
+        id: "broadcast",
+        label: broadcastEnabled
+          ? "Turn off Broadcast mode"
+          : "Turn on Broadcast mode",
+        group: "App",
+        detail: "Mask sensitive paths, emails, secrets, and terminals (⇧⌘B)",
+        verb: "Run",
+        icon: Sun01Icon,
+        run: () => toggleBroadcast(),
+      },
+      {
         id: "settings",
         label: "Open settings",
         group: "App",
@@ -218,7 +231,17 @@ export function CommandPalette() {
       },
     );
     return out;
-  }, [navigate, openProject, setTheme, slug, theme, projects, projectId]);
+  }, [
+    navigate,
+    openProject,
+    setTheme,
+    slug,
+    theme,
+    projects,
+    projectId,
+    broadcastEnabled,
+    toggleBroadcast,
+  ]);
 
   const answered = remote?.query === trimmed ? remote : null;
   const cardCommands = useMemo<Command[]>(() => {
@@ -479,7 +502,7 @@ export function CommandPalette() {
                 }}
                 notice={
                   offline && (
-                    <p className="text-muted-foreground px-2.5 pt-1 pb-1.5 text-[11px]">
+                    <p className="text-muted-foreground px-2.5 pt-1 pb-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
                       Showing loaded cards only
                     </p>
                   )
@@ -515,7 +538,7 @@ export function CommandPalette() {
                             onClick={() =>
                               active.card && openActions(active.card)
                             }
-                            className="hover:bg-foreground/5 flex h-7 cursor-default items-center gap-2 rounded-full px-2.5 text-[13px] outline-none"
+                            className="hover:bg-foreground/5 flex h-7 cursor-default items-center gap-2 rounded-full px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
                           >
                             Actions
                             <Kbd className="h-5 rounded-md">→</Kbd>
@@ -568,10 +591,10 @@ function ShortcutsButton({
         finalFocus={inputRef}
         className="w-56 gap-2 p-3"
       >
-        <div className="text-muted-foreground text-[12px] font-medium">
+        <div className="text-muted-foreground text-[length:calc(12px*var(--lw-font-scale,1))] font-medium">
           Shortcuts
         </div>
-        <ul className="flex flex-col gap-1.5 text-[13px]">
+        <ul className="flex flex-col gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
           {SHORTCUTS.map(({ keys, label }) => (
             <li key={label} className="flex items-center justify-between">
               {label}

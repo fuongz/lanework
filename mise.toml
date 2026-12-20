@@ -20,7 +20,7 @@ run = "bun scripts/demo-record.mjs"
 
 [tasks."dev:demo"]
 description = "Dev app on the demo profile (run demo:seed first): its own home ~/.lanew-demo and userData, apart from ~/.lanew-dev"
-run = "LANEWORK_HOME=$HOME/.lanew-demo LANEWORK_DEV_USER_DATA=\"$HOME/Library/Application Support/Lanework (Demo)\" bun run dev"
+run = "LANEWORK_BROADCAST=1 LANEWORK_HOME=$HOME/.lanew-demo LANEWORK_DEV_USER_DATA=\"$HOME/Library/Application Support/Lanework (Demo)\" bun run dev"
 
 [tasks."dev:updater"]
 description = "Dev run against a pretend update feed: LANEWORK_UPDATER_SIMULATE=available|none|error|download-error (default available)"

@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
 import { opensByDefault } from "#/../shared/worktree";
+import { CodeBlock } from "#/components/shared/common/markdown-body.code-block";
 import {
   FileActionsContext,
   FileOpenerContext,
@@ -35,6 +36,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import {
   type Block,
   type ImageSpan,
@@ -315,7 +317,9 @@ function ColorBadge({
         </span>
         {/* The popup stays open under the pointer: the value copies. */}
         <span className="flex items-center justify-between gap-2 pl-0.5">
-          <span className="font-mono text-[11px]">{value}</span>
+          <span className="font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
+            {value}
+          </span>
           <ColorCopy value={value} />
         </span>
       </TooltipContent>
@@ -524,7 +528,8 @@ function Spans({ spans }: { spans: Inline[] }) {
  * same in the body and in the checklist.
  */
 export function InlineMarkdown({ source }: { source: string }) {
-  return <Spans spans={inlines(source)} />;
+  const { maskText } = useBroadcast();
+  return <Spans spans={inlines(maskText(source))} />;
 }
 
 /**
@@ -540,10 +545,64 @@ export function LinkedText({
   source: string;
   link: LinkRenderer;
 }) {
+  const { maskText } = useBroadcast();
   return (
     <LinkContext.Provider value={link}>
       <VariantContext.Provider value="chat">
-        <Spans spans={inlines(source, { links: true })} />
+        <Spans spans={inlines(maskText(source), { links: true })} />
+      </VariantContext.Provider>
+    </LinkContext.Provider>
+  );
+}
+
+export type ChatSegment =
+  | { kind: "blocks"; blocks: Block[] }
+  | { kind: "code"; text: string; lang: string | null };
+
+/**
+ * Splits parsed markdown blocks into non-code runs (which stay inside a chat
+ * bubble) and standalone non-mermaid code blocks (which render as their own
+ * card outside the outer bubble).
+ */
+export function splitChatBlocks(blocks: Block[]): ChatSegment[] {
+  const segments: ChatSegment[] = [];
+  for (const block of blocks) {
+    if (block.kind === "code" && block.lang !== "mermaid") {
+      segments.push({ kind: "code", text: block.text, lang: block.lang });
+      continue;
+    }
+    const last = segments[segments.length - 1];
+    if (last?.kind === "blocks") last.blocks.push(block);
+    else segments.push({ kind: "blocks", blocks: [block] });
+  }
+  return segments;
+}
+
+export function MarkdownBlocks({
+  blocks,
+  link,
+  variant = "default",
+}: {
+  blocks: Block[];
+  link?: LinkRenderer;
+  /** `chat` for the conversation view; unset for every other reader. */
+  variant?: MarkdownVariant;
+}) {
+  return (
+    <LinkContext.Provider value={link ?? null}>
+      <VariantContext.Provider value={variant}>
+        <div
+          className={
+            variant === "chat"
+              ? "font-content flex min-w-0 flex-col gap-3 text-[length:calc(14px*var(--lw-font-scale,1))] leading-[1.7] [font-weight:var(--content-font-weight)]"
+              : "font-content flex flex-col gap-3 text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed [font-weight:var(--content-font-weight)]"
+          }
+        >
+          {blocks.map((block, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the block's identity.
+            <BlockView key={`${block.kind}-${index}`} block={block} />
+          ))}
+        </div>
       </VariantContext.Provider>
     </LinkContext.Provider>
   );
@@ -570,7 +629,9 @@ export function MarkdownBody({
   /** `chat` for the conversation view; unset for every other reader. */
   variant?: MarkdownVariant;
 }) {
-  if (!source.trim())
+  const { maskText } = useBroadcast();
+  const masked = maskText(source);
+  if (!masked.trim())
     return (
       <Empty className="items-start py-6 text-left">
         <EmptyHeader className="items-start">
@@ -579,24 +640,11 @@ export function MarkdownBody({
       </Empty>
     );
   return (
-    <LinkContext.Provider value={link ?? null}>
-      <VariantContext.Provider value={variant}>
-        <div
-          className={
-            variant === "chat"
-              ? "font-content flex min-w-0 flex-col gap-3 text-[14px] leading-[1.7] [font-weight:var(--content-font-weight)]"
-              : "font-content flex flex-col gap-3 text-[13px] leading-relaxed [font-weight:var(--content-font-weight)]"
-          }
-        >
-          {parseMarkdown(source, { links: link !== undefined, breaks }).map(
-            (block, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the block's identity.
-              <BlockView key={`${block.kind}-${index}`} block={block} />
-            ),
-          )}
-        </div>
-      </VariantContext.Provider>
-    </LinkContext.Provider>
+    <MarkdownBlocks
+      blocks={parseMarkdown(masked, { links: link !== undefined, breaks })}
+      link={link}
+      variant={variant}
+    />
   );
 }
 
@@ -672,10 +720,10 @@ function BlockView({ block }: { block: Block }) {
   if (block.kind === "heading") {
     const size =
       block.level <= 2
-        ? "text-[15px]"
+        ? "text-[length:calc(15px*var(--lw-font-scale,1))]"
         : block.level === 3
-          ? "text-sm"
-          : "text-[13px]";
+          ? "text-[length:calc(14px*var(--lw-font-scale,1))]"
+          : "text-[length:calc(13px*var(--lw-font-scale,1))]";
     return (
       <p className={`${size} mt-2 font-semibold tracking-tight`}>
         <Spans spans={block.spans} />
@@ -686,10 +734,10 @@ function BlockView({ block }: { block: Block }) {
     return block.lang === "mermaid" ? (
       <MermaidBlock
         source={block.text}
-        fallback={<CodeBlock text={block.text} />}
+        fallback={<CodeBlock text={block.text} lang={block.lang} />}
       />
     ) : (
-      <CodeBlock text={block.text} />
+      <CodeBlock text={block.text} lang={block.lang} />
     );
   if (block.kind === "rule")
     return <hr className="border-border my-1 border-t" />;
@@ -708,7 +756,7 @@ function BlockView({ block }: { block: Block }) {
   if (block.kind === "table")
     return (
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
+        <table className="w-full text-left text-[length:calc(12px*var(--lw-font-scale,1))]">
           <thead>
             <tr className="border-border border-b">
               {block.header.map((cell, index) => (
@@ -791,47 +839,6 @@ function ColorCopy({
         aria-hidden="true"
       />
     </button>
-  );
-}
-
-/** A fenced code block with a copy action that stays visible while it scrolls. */
-function CodeBlock({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1200);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  return (
-    <div className="group/code relative min-w-0">
-      {/* Wide code scrolls inside its own box; the page never scrolls sideways. */}
-      <pre className="bg-foreground/[0.04] overflow-x-auto rounded-lg p-3 pr-10 font-mono text-xs">
-        <code>{text}</code>
-      </pre>
-      <button
-        type="button"
-        aria-label={copied ? "Copied code" : "Copy code"}
-        title={copied ? "Copied" : "Copy code"}
-        onClick={() => {
-          void navigator.clipboard
-            .writeText(text)
-            .then(() => setCopied(true))
-            .catch(() => {
-              // A refused clipboard write should not claim the code was copied.
-            });
-        }}
-        className="bg-background/90 hover:bg-background text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-md opacity-0 shadow-sm transition-opacity group-hover/code:opacity-100 group-focus-within/code:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
-      >
-        <HugeiconsIcon
-          icon={copied ? Tick02Icon : Copy01Icon}
-          className="size-4"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </button>
-    </div>
   );
 }
 
@@ -1012,7 +1019,7 @@ function ChatTable({
   return (
     // Wide tables scroll inside their own box; the page never scrolls sideways.
     <div className="border-border overflow-x-auto rounded-lg border">
-      <table className="w-full text-left text-[13px]">
+      <table className="w-full text-left text-[length:calc(13px*var(--lw-font-scale,1))]">
         <thead className="bg-foreground/[0.03]">
           <tr className="border-border border-b">
             {header.map((cell, index) => (

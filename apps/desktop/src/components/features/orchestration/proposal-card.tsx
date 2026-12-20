@@ -95,7 +95,7 @@ function TeamLeadTerms({
     <dl
       aria-label="Conductor terms"
       className={cn(
-        "flex flex-col gap-1.5 border-t px-3 py-2 text-[12px]",
+        "flex flex-col gap-1.5 border-t px-3 py-2 text-[length:calc(12px*var(--lw-font-scale,1))]",
         className,
       )}
     >
@@ -247,7 +247,10 @@ function checkTasks(tasks: ProposedTask[]): FieldErrors {
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
   return (
-    <p id={id} className="text-destructive mt-1 text-[11px]">
+    <p
+      id={id}
+      className="text-destructive mt-1 text-[length:calc(11px*var(--lw-font-scale,1))]"
+    >
       {message}
     </p>
   );
@@ -363,7 +366,8 @@ function TaskRow({
   const firstOn =
     others.find((other) => task.dependsOn.includes(other.id))?.id ??
     others[0]?.id;
-  const label = "text-muted-foreground mb-1 block text-[11px]";
+  const label =
+    "text-muted-foreground mb-1 block text-[length:calc(11px*var(--lw-font-scale,1))]";
   const writes = task.files.includes(".")
     ? "Writes anywhere"
     : task.files.length === 0
@@ -384,7 +388,7 @@ function TaskRow({
         <span
           aria-hidden="true"
           className={cn(
-            "grid size-4 shrink-0 place-items-center rounded-full text-[9.5px] font-medium tabular-nums",
+            "grid size-4 shrink-0 place-items-center rounded-full text-[length:calc(9.5px*var(--lw-font-scale,1))] font-medium tabular-nums",
             invalid
               ? "bg-destructive/10 text-destructive"
               : "bg-background text-muted-foreground ring-border ring-1",
@@ -404,7 +408,7 @@ function TaskRow({
             side="bottom"
             fast={false}
             disabled={!editable}
-            className="border-border text-muted-foreground bg-background h-7 shrink-0 rounded-full border px-2.5 text-[11.5px]"
+            className="border-border text-muted-foreground bg-background h-7 shrink-0 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))]"
             settings={{
               ...DEFAULT_SETTINGS,
               model: task.model ?? DEFAULT_SETTINGS.model,
@@ -449,7 +453,7 @@ function TaskRow({
         missing && task.model ? (
           <p
             id={warning}
-            className="text-muted-foreground flex items-start gap-1.5 pt-1 pr-2 pb-1.5 pl-11 text-[11px]"
+            className="text-muted-foreground flex items-start gap-1.5 pt-1 pr-2 pb-1.5 pl-11 text-[length:calc(11px*var(--lw-font-scale,1))]"
           >
             {/* Said, not blocked: Approve still tries it; main has the last word. */}
             {modelName(task.model) ?? task.model} is not in{" "}
@@ -540,7 +544,7 @@ function TaskRow({
                     );
                   }}
                   className={cn(
-                    "border-border max-w-56 truncate rounded-md border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-60",
+                    "border-border max-w-56 truncate rounded-md border px-2 py-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] transition-colors disabled:opacity-60",
                     on
                       ? "bg-foreground/10 text-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -851,7 +855,7 @@ export function ProposalCard({
         <header className="flex min-w-0 items-start gap-3 px-4 pt-3.5 pb-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             {/* A small caps eyebrow: who proposes, and how much. */}
-            <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[11px] font-medium tracking-[0.06em] uppercase">
+            <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-[0.06em] uppercase">
               {planning ? (
                 // Still planning: the app's working mark, in the conductor's
                 // violet, where its icon will be; no word for it.
@@ -893,7 +897,7 @@ export function ProposalCard({
               // Not in the tab order: the focus is only moved here, after a
               // cancel is undone or an approval leaves no run to show.
               tabIndex={-1}
-              className="focus-visible:ring-ring/30 line-clamp-2 rounded-sm text-[15px] leading-snug font-medium text-balance outline-none focus-visible:ring-2"
+              className="focus-visible:ring-ring/30 line-clamp-2 rounded-sm text-[length:calc(15px*var(--lw-font-scale,1))] leading-snug font-medium text-balance outline-none focus-visible:ring-2"
               title={title}
             >
               {title}
@@ -954,7 +958,7 @@ export function ProposalCard({
         {gone && (
           <div
             className={cn(
-              "flex items-start gap-2 border-t px-3 py-2 text-[12px]",
+              "flex items-start gap-2 border-t px-3 py-2 text-[length:calc(12px*var(--lw-font-scale,1))]",
               line,
             )}
           >
@@ -980,7 +984,7 @@ export function ProposalCard({
             <p
               ref={summaryRef}
               className={cn(
-                "text-muted-foreground text-[12.5px] leading-relaxed whitespace-pre-wrap",
+                "text-muted-foreground text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-relaxed whitespace-pre-wrap",
                 !summaryOpen && "line-clamp-2",
               )}
             >
@@ -992,7 +996,7 @@ export function ProposalCard({
                 type="button"
                 aria-expanded={summaryOpen}
                 onClick={() => setSummaryOpen(!summaryOpen)}
-                className="text-muted-foreground hover:text-foreground mt-1 text-[11px] font-medium"
+                className="text-muted-foreground hover:text-foreground mt-1 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium"
               >
                 {summaryOpen ? "Show less" : "Show more"}
               </button>
@@ -1023,10 +1027,10 @@ export function ProposalCard({
                     // its name, then a soft badge with how many.
                     <h3
                       id={stepId}
-                      className="flex items-center gap-2 px-2 pt-2 pb-1 text-[13px] font-medium"
+                      className="flex items-center gap-2 px-2 pt-2 pb-1 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
                     >
                       Step {step}
-                      <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[11px] font-normal tabular-nums">
+                      <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[length:calc(11px*var(--lw-font-scale,1))] font-normal tabular-nums">
                         {waves[step - 1]?.length ?? 0}{" "}
                         {(waves[step - 1]?.length ?? 0) === 1
                           ? "task"
@@ -1070,7 +1074,7 @@ export function ProposalCard({
             aria-expanded={showAll}
             onClick={() => setShowAll(!showAll)}
             className={cn(
-              "text-muted-foreground hover:text-foreground -mt-1 flex h-8 w-full items-center gap-1.5 px-4 pb-1 text-left text-[11px]",
+              "text-muted-foreground hover:text-foreground -mt-1 flex h-8 w-full items-center gap-1.5 px-4 pb-1 text-left text-[length:calc(11px*var(--lw-font-scale,1))]",
               line,
             )}
           >
@@ -1090,7 +1094,7 @@ export function ProposalCard({
           <div
             role="alert"
             className={cn(
-              "text-destructive flex items-start gap-2 border-t px-3 py-2 text-[12px]",
+              "text-destructive flex items-start gap-2 border-t px-3 py-2 text-[length:calc(12px*var(--lw-font-scale,1))]",
               line,
             )}
           >
@@ -1111,7 +1115,7 @@ export function ProposalCard({
       {!planning && !gone && !cancelled && proposal.status === "ready" && (
         <footer
           className={cn(
-            "text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-2 pb-2 text-[11px]",
+            "text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-2 pb-2 text-[length:calc(11px*var(--lw-font-scale,1))]",
             line,
           )}
         >
@@ -1182,14 +1186,14 @@ export function ProposalCard({
                 variant="secondary"
                 disabled={starting}
                 onClick={cancel}
-                className="h-8 min-w-20 px-4 text-[13px]"
+                className="h-8 min-w-20 px-4 text-[length:calc(13px*var(--lw-font-scale,1))]"
               >
                 Cancel
               </Button>
               <Button
                 size="lg"
                 disabled={!editable}
-                className="h-8 min-w-28 gap-1.5 px-5 text-[13px] has-data-[icon=inline-start]:pl-4"
+                className="h-8 min-w-28 gap-1.5 px-5 text-[length:calc(13px*var(--lw-font-scale,1))] has-data-[icon=inline-start]:pl-4"
                 onClick={() => void approve()}
               >
                 <HugeiconsIcon
@@ -1209,7 +1213,7 @@ export function ProposalCard({
         <p
           className={cn(
             // An ear under the card, as the footer is.
-            "text-muted-foreground px-4 py-2 text-[12px]",
+            "text-muted-foreground px-4 py-2 text-[length:calc(12px*var(--lw-font-scale,1))]",
             line,
           )}
         >

@@ -1,5 +1,5 @@
-// A project's agent setup, read off the disk: what Claude Code, Codex and
-// OpenCode (FE-104) would load in its folder (MCP servers, skills, commands, hooks, permissions
+// A project's agent setup, read off the disk: what Claude Code, Codex,
+// OpenCode (FE-104) and Antigravity (FE-249, read only) would load in its folder (MCP servers, skills, commands, hooks, permissions
 // and plugins), gathered from every config file that says so.
 //
 // Read-only, and nothing here imports Electron: main calls it, and a spec
@@ -15,13 +15,14 @@
 // into, and Codex's `shell_environment_policy` is not read at all.
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type {
-  AgentSetup,
-  SetupAgent,
-  SetupMcpServer,
-  SetupPermissionKind,
-  SetupScope,
-  SetupTransport,
+import {
+  type AgentSetup,
+  markMcpClashes,
+  type SetupAgent,
+  type SetupMcpServer,
+  type SetupPermissionKind,
+  type SetupScope,
+  type SetupTransport,
 } from "../../../shared/agent-setup";
 import { redact } from "../../hook/redact";
 import { type AgentHome, CONFIG_MAX_BYTES, readText } from "../agent-home";
@@ -131,17 +132,42 @@ function transportOf(
   return command ? "stdio" : url ? "http" : "unknown";
 }
 
+/** A key name shown as is: anything else is not a variable's name. */
+const KEY_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+/** Key names kept per server; more is not a config. */
+const KEYS_MAX = 30;
+
+/**
+ * The names of a map's keys, never its values (FE-249 V5): `env` and
+ * `headers` hold tokens.
+ */
+export function keyNames(map: unknown): string[] {
+  if (!isObject(map)) return [];
+  return Object.keys(map)
+    .filter((key) => KEY_NAME.test(key))
+    .slice(0, KEYS_MAX);
+}
+
+type ServerFields = Pick<
+  SetupMcpServer,
+  "transport" | "target" | "envKeys" | "headerKeys"
+>;
+
 /** The only fields of an MCP server that leave main. */
 function serverFields(entry: {
   type?: string | null;
   command?: string | null;
   url?: string | null;
-}): Pick<SetupMcpServer, "transport" | "target"> {
+  envKeys?: string[];
+  headerKeys?: string[];
+}): ServerFields {
   const command = entry.command ?? null;
   const url = entry.url ?? null;
   return {
     transport: transportOf(entry.type ?? null, command, url),
     target: url ? hostOf(url) : command ? programOf(command) : null,
+    envKeys: entry.envKeys ?? [],
+    headerKeys: entry.headerKeys ?? [],
   };
 }
 
@@ -151,7 +177,9 @@ const jsonServer = (entry: unknown) =>
       ? {
           type: text(entry.type) ?? text(entry.transport),
           command: text(entry.command),
-          url: text(entry.url),
+          url: text(entry.url) ?? text(entry.serverUrl),
+          envKeys: keyNames(entry.env),
+          headerKeys: keyNames(entry.headers),
         }
       : {},
   );
@@ -1079,13 +1107,40 @@ async function readCodex(read: Read): Promise<void> {
     const source = shown(read, layer.path);
     const fields = new Map<
       string,
-      { command?: string; url?: string; type?: string; enabled?: boolean }
+      {
+        command?: string;
+        url?: string;
+        type?: string;
+        enabled?: boolean;
+        envKeys: string[];
+        headerKeys: string[];
+      }
     >();
     for (const { path, raw } of layer.entries) {
       if (path[0] !== "mcp_servers" || path.length < 3) continue;
       const name = path[1] as string;
-      const server = fields.get(name) ?? {};
+      const server = fields.get(name) ?? { envKeys: [], headerKeys: [] };
       fields.set(name, server);
+      // `env` and `http_headers`: their key NAMES only (FE-249 V5). An
+      // inline `env = { … }` comes as the same paths as an `[….env]` table.
+      const keys =
+        path[2] === "env"
+          ? server.envKeys
+          : path[2] === "http_headers"
+            ? server.headerKeys
+            : null;
+      if (keys) {
+        const key = path[3];
+        if (
+          path.length === 4 &&
+          key &&
+          KEY_NAME.test(key) &&
+          keys.length < KEYS_MAX &&
+          !keys.includes(key)
+        )
+          keys.push(key);
+        continue;
+      }
       // NOTE: Only these, and only at the server's own level: `env`, `args`,
       // `http_headers` and the rest are never turned into values.
       if (path.length !== 3) continue;
@@ -1296,7 +1351,8 @@ async function readOpencode(read: Read): Promise<void> {
     for (const [name, entry] of Object.entries(map)) {
       if (!isObject(entry) || (name === "timeout" && !("type" in entry)))
         continue;
-      // NOTE: Only these: `environment`, `headers` and `oauth` are never read.
+      // NOTE: Only these: `environment` and `headers` give their key names
+      // alone, and `oauth` is never read.
       const command = Array.isArray(entry.command)
         ? text(entry.command[0])
         : text(entry.command);
@@ -1310,7 +1366,12 @@ async function readOpencode(read: Read): Promise<void> {
               ? "Off: enabled = false"
               : null,
         name,
-        ...serverFields({ command, url: text(entry.url) }),
+        ...serverFields({
+          command,
+          url: text(entry.url),
+          envKeys: keyNames(entry.environment),
+          headerKeys: keyNames(entry.headers),
+        }),
       });
     }
     for (const spec of Array.isArray(config.plugin) ? config.plugin : []) {
@@ -1379,6 +1440,165 @@ async function readOpencode(read: Read): Promise<void> {
   }
 }
 
+// ── Antigravity (FE-249) ───────────────────────────────────────────────────
+
+/** Where a plugin folder keeps its manifest, the first one found wins. */
+const AGY_MANIFESTS = [
+  "plugin.json",
+  join(".antigravity-plugin", "plugin.json"),
+  join(".gemini-plugin", "plugin.json"),
+  join(".claude-plugin", "plugin.json"),
+];
+
+/** A repo's customization roots, as agy looks for them. */
+const AGY_PROJECT_ROOTS = [".agents", ".agent", "_agents", "_agent"];
+
+/**
+ * Antigravity's setup: `~/.gemini/config` (its `mcp_config.json`, the plugin
+ * switches in `config.json`, its `plugins/` and `skills/`), its built-in
+ * plugins, and the repo's `.agents/` (skills and plugins).
+ *
+ * NOTE: READ ONLY, always (FE-249/D9). Nothing under `~/.gemini` is ever
+ * written, and of `config.json` only the `plugins` map is looked at: the
+ * rest holds the user's settings and permission grants. agy's own built-in
+ * skills are mounted by name, not read from a folder, so they are not
+ * listed; its built-in plugins are, as `system`.
+ */
+async function readAntigravity(read: Read): Promise<void> {
+  const { folder, where } = read;
+  const gemini = join(where.home, ".gemini");
+  const configDir = join(gemini, "config");
+  const base = (
+    scope: SetupScope,
+    source: string,
+  ): Origin & { source: string } => ({
+    agent: "antigravity",
+    scope,
+    source,
+    plugin: null,
+    disabled: null,
+  });
+
+  const mcpPath = join(configDir, "mcp_config.json");
+  const mcpFile = await readJson(read, mcpPath);
+  const mcpShown = shown(read, mcpPath);
+  if (isObject(mcpFile?.mcpServers))
+    for (const [name, entry] of Object.entries(mcpFile.mcpServers))
+      read.setup.mcp.push({
+        ...base("user", mcpShown),
+        id: idOf("mcp", "antigravity", "user", null, name),
+        disabled:
+          isObject(entry) && entry.disabled === true
+            ? "Off: disabled = true"
+            : null,
+        name,
+        ...jsonServer(entry),
+      });
+
+  // `config.json` wins wherever it names a plugin, by its folder name.
+  const configPath = join(configDir, "config.json");
+  const config = await readJson(read, configPath);
+  const switches = isObject(config?.plugins) ? config.plugins : {};
+  const configShown = shown(read, configPath);
+
+  const seen = new Set<string>();
+  const plugins = async (scope: SetupScope, dir: string) => {
+    for (const name of await listDir(dir)) {
+      const root = join(dir, name);
+      if (!(await isDir(root))) continue;
+      let manifest: Json | null = null;
+      let manifestPath = "";
+      for (const rel of AGY_MANIFESTS) {
+        manifestPath = join(root, rel);
+        manifest = await readJson(read, manifestPath);
+        if (manifest) break;
+      }
+      if (!manifest) continue;
+      // The same folder name twice (a built-in in both installs): the first.
+      const key = `${scope}\u0000${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const entry = switches[name];
+      const on = isObject(entry) ? entry.enabled : undefined;
+      const off =
+        on === false
+          ? `Turned off in ${configShown}`
+          : on === true
+            ? null
+            : manifest.disabled === true
+              ? "Ships off: its plugin.json says disabled"
+              : null;
+      const shownName = text(manifest.displayName) ?? text(manifest.name);
+      read.setup.plugins.push({
+        ...base(
+          scope,
+          typeof on === "boolean" ? configShown : shown(read, manifestPath),
+        ),
+        id: idOf("plugin", "antigravity", scope, name),
+        disabled: off,
+        name: shownText(name, 120),
+        ...(shownName && shownName !== name
+          ? { displayName: shownText(shownName, 120) }
+          : {}),
+        description: text(manifest.description)
+          ? shownText(manifest.description as string, 280)
+          : null,
+        version: text(manifest.version),
+      });
+
+      const origin: Origin = {
+        agent: "antigravity",
+        scope: "plugin",
+        plugin: name,
+        disabled: off && `The plugin ${name} is off`,
+      };
+      const pluginMcp = join(root, "mcp_config.json");
+      const servers = await readJson(read, pluginMcp);
+      const serverMap = isObject(servers?.mcpServers)
+        ? servers.mcpServers
+        : servers;
+      if (isObject(serverMap))
+        for (const [server, value] of Object.entries(serverMap))
+          read.setup.mcp.push({
+            ...origin,
+            id: idOf(
+              "mcp",
+              "antigravity",
+              "plugin",
+              name,
+              shown(read, pluginMcp),
+              server,
+            ),
+            source: shown(read, pluginMcp),
+            name: server,
+            ...jsonServer(value),
+          });
+      await skillsIn(read, join(root, "skills"), origin);
+      const hooksPath = join(root, "hooks.json");
+      const hooks = await readJson(read, hooksPath);
+      if (hooks)
+        hooksFrom(
+          read,
+          hooks.hooks ?? hooks,
+          { ...origin, source: shown(read, hooksPath) },
+          () => null,
+        );
+    }
+  };
+
+  for (const root of AGY_PROJECT_ROOTS) {
+    await skillsIn(read, join(folder, root, "skills"), base("project", ""));
+    await plugins("project", join(folder, root, "plugins"));
+  }
+  await skillsIn(read, join(configDir, "skills"), base("user", ""));
+  await plugins("user", join(configDir, "plugins"));
+  await plugins("system", join(gemini, "antigravity", "builtin", "plugins"));
+  await plugins(
+    "system",
+    join(gemini, "antigravity-cli", "builtin", "plugins"),
+  );
+}
+
 // ── Entry points ───────────────────────────────────────────────────────────
 
 const emptySetup = (folder: string | null): AgentSetup => ({
@@ -1393,11 +1613,12 @@ const emptySetup = (folder: string | null): AgentSetup => ({
   readAt: new Date().toISOString(),
 });
 
-/** How agents sort: Claude, Codex, then OpenCode. */
+/** How agents sort: Claude, Codex, OpenCode, then Antigravity. */
 const AGENT_ORDER: Record<SetupAgent, number> = {
   claude: 0,
   codex: 1,
   opencode: 2,
+  antigravity: 3,
 };
 
 /**
@@ -1417,7 +1638,7 @@ function byOrigin<T extends { agent: SetupAgent; scope: SetupScope }>(
 }
 
 /**
- * Everything the three CLIs would load in `folder`.
+ * Everything the four CLIs would load in `folder`.
  *
  * Also the file behind each skill and command, kept in main by the id the
  * renderer is given, so the renderer never names a path (FE-40/D4).
@@ -1439,7 +1660,9 @@ export async function readAgentSetup(
   await readClaude(read);
   await readCodex(read);
   await readOpencode(read);
+  await readAntigravity(read);
   const { setup } = read;
+  markMcpClashes(setup.mcp);
   byOrigin(setup.mcp);
   byOrigin(setup.skills);
   byOrigin(setup.commands);

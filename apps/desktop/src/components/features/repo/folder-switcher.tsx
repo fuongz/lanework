@@ -67,12 +67,12 @@ export function FolderSwitcher({
                     {folder.name}
                     {/* Set apart by weight and size, not a "·". */}
                     {at === 0 && (
-                      <span className="text-muted-foreground ml-2 text-[11px] font-medium">
+                      <span className="text-muted-foreground ml-2 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
                         Primary
                       </span>
                     )}
                   </span>
-                  <span className="text-muted-foreground truncate text-[11px]">
+                  <span className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))]">
                     {folder.path}
                   </span>
                 </span>

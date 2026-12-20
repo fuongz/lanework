@@ -392,12 +392,12 @@ export function FileEditor({
           border: 1px solid var(--lw-border);
           box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 10px 30px -8px rgb(0 0 0 / 0.18);
           font-family: var(--ui-font, system-ui), system-ui, sans-serif;
-          font-size: 12px;
+          font-size: calc(12px * var(--lw-font-scale, 1));
         }
         .lw-selection input {
           all: unset;
           width: 128px;
-          font-size: 12px;
+          font-size: calc(12px * var(--lw-font-scale, 1));
           line-height: 16px;
         }
         .lw-selection input::placeholder { color: var(--lw-muted); }
@@ -409,7 +409,7 @@ export function FileEditor({
           height: 28px;
           padding: 0 10px;
           border-radius: 9999px;
-          font-size: 12px;
+          font-size: calc(12px * var(--lw-font-scale, 1));
           cursor: default;
           transition: background-color 150ms;
         }

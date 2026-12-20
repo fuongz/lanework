@@ -105,7 +105,10 @@ export function CommentReactions({
               : "border-border hover:bg-foreground/[0.06] hover:text-foreground",
           )}
         >
-          <span aria-hidden="true" className="text-[13px] leading-none">
+          <span
+            aria-hidden="true"
+            className="text-[length:calc(13px*var(--lw-font-scale,1))] leading-none"
+          >
             {FACES[group.content].emoji}
           </span>
           <span className="font-medium">{group.count}</span>

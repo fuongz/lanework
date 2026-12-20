@@ -88,7 +88,7 @@ export function HarnessHeader({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="text-2xl font-medium tracking-tight">{name}</h1>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
             <span>
               {info === undefined ? (
                 <TextSkeleton label="Checking" />
@@ -129,7 +129,7 @@ export function HarnessHeader({
                       <span
                         data-testid={`harness-version-${kind}`}
                         className={cn(
-                          "rounded-md px-1.5 font-mono text-[12px] tabular-nums",
+                          "rounded-md px-1.5 font-mono text-[length:calc(12px*var(--lw-font-scale,1))] tabular-nums",
                           outdated
                             ? "bg-tone-amber/10 text-tone-amber"
                             : "bg-foreground/[0.05] text-foreground/80",
@@ -191,7 +191,7 @@ export function HarnessHeader({
         <p
           role="status"
           data-testid={`harness-update-done-${kind}`}
-          className="text-muted-foreground flex items-center gap-1.5 text-[13px]"
+          className="text-muted-foreground flex items-center gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
         >
           <HugeiconsIcon
             icon={Tick02Icon}
@@ -205,12 +205,15 @@ export function HarnessHeader({
         </p>
       )}
       {enabled && info?.update.state === "failed" && (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           Update failed: {info.update.message}
         </p>
       )}
       {info && !installed && (
-        <p className="text-muted-foreground text-[13px] leading-relaxed">
+        <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
           {name} is not installed, or its version could not be read.
         </p>
       )}
@@ -218,7 +221,7 @@ export function HarnessHeader({
         <div
           role="status"
           data-testid={`harness-outdated-${kind}`}
-          className="text-muted-foreground text-[13px] leading-relaxed"
+          className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed"
         >
           <p>
             <span className="text-tone-amber font-medium">
@@ -234,7 +237,7 @@ export function HarnessHeader({
         </div>
       )}
       {(newer || outdated) && !info?.updateCommand && (
-        <p className="text-muted-foreground text-[13px] leading-relaxed">
+        <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
           Update it the way you installed it.
         </p>
       )}
@@ -296,7 +299,7 @@ export function HarnessAccountsBody({
     >
       {card}
       <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-        <span className="text-muted-foreground text-[13px] tabular-nums">
+        <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
           {profiles.count} {profiles.count === 1 ? "account" : "accounts"}
         </span>
         {profiles.action}
@@ -352,7 +355,7 @@ function UsageRow({ view, now }: { view: UsageView; now: number }) {
           ))}
         </div>
       )}
-      <p className="text-muted-foreground text-[11px] leading-4">
+      <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] leading-4">
         {view.error ? (
           <span role="alert" className="text-tone-amber">
             {view.error}

@@ -301,7 +301,7 @@ export function SessionTabs() {
           // A double click keeps it, as an editor's preview tab.
           onDoubleClick={() => open(slug, id)}
           title={title}
-          className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-[13px] outline-none"
+          className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
         >
           {/* The × takes the icon's place under the pointer, so the label
               never moves to make room for it. */}
@@ -389,7 +389,7 @@ export function SessionTabs() {
               tabIndex={0}
               aria-selected="true"
               className={cn(
-                "text-muted-foreground flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-[13px] transition-[padding] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+                "text-muted-foreground flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] transition-[padding] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
                 shown.length > 0 &&
                   "group-focus-within/tab:pr-7 group-hover/tab:pr-7",
               )}

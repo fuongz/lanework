@@ -167,7 +167,7 @@ export function SettingsPage({
                 className={cn(
                   compact
                     ? "text-muted-foreground text-xs font-medium"
-                    : "text-[15px] font-medium",
+                    : "text-[length:calc(15px*var(--lw-font-scale,1))] font-medium",
                   section.icon && "flex items-center gap-2",
                   section.hideTitle && "sr-only",
                   section.destructive && "text-destructive",
@@ -203,7 +203,9 @@ export function SettingsPage({
                           <span
                             className={cn(
                               "font-medium",
-                              compact ? "text-[13px]" : "text-sm",
+                              compact
+                                ? "text-[length:calc(13px*var(--lw-font-scale,1))]"
+                                : "text-sm",
                             )}
                           >
                             {row.label}
@@ -218,7 +220,9 @@ export function SettingsPage({
                           <span
                             className={cn(
                               "text-muted-foreground leading-relaxed",
-                              compact ? "text-xs" : "text-[13px]",
+                              compact
+                                ? "text-xs"
+                                : "text-[length:calc(13px*var(--lw-font-scale,1))]",
                             )}
                           >
                             {row.description}
@@ -286,7 +290,9 @@ export function SettingsHeading({
         <div
           className={cn(
             "text-muted-foreground leading-relaxed",
-            compact ? "text-xs" : "text-[13px]",
+            compact
+              ? "text-xs"
+              : "text-[length:calc(13px*var(--lw-font-scale,1))]",
           )}
         >
           {notice}
@@ -326,7 +332,7 @@ export function SettingsCard({
 /** A read-only value on the right of a row. */
 export function SettingsValue({ children }: { children: ReactNode }) {
   return (
-    <code className="text-muted-foreground max-w-[22rem] truncate text-[13px] select-all">
+    <code className="text-muted-foreground max-w-[22rem] truncate text-[length:calc(13px*var(--lw-font-scale,1))] select-all">
       {children}
     </code>
   );

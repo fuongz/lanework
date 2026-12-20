@@ -242,12 +242,18 @@ export function ConfigFileNotes({
         </Alert>
       )}
       {error && (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {error}
         </p>
       )}
       {saved && (
-        <p role="status" className="text-muted-foreground text-[13px]">
+        <p
+          role="status"
+          className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {saved}
         </p>
       )}
@@ -622,7 +628,7 @@ const LANGUAGES: Record<ConfigFormat, () => Extension> = {
 const THEME = EditorView.theme({
   "&": {
     height: "100%",
-    fontSize: "12px",
+    fontSize: "calc(12px * var(--lw-font-scale, 1))",
     color: "var(--foreground)",
     backgroundColor: "transparent",
   },

@@ -8,7 +8,13 @@ import {
 } from "@dnd-kit/core";
 import { Add01Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type ReactNode, useCallback, useRef } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   TERMINAL_LIMITS,
   type TerminalKind,
@@ -25,6 +31,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { useTerminal } from "#/stores/terminal";
 import { TerminalTab } from "./terminal-tab";
 
@@ -66,6 +73,12 @@ export function TerminalPanel({
   const reorderTab = useTerminal((state) => state.reorderTab);
   const moveTab = useTerminal((state) => state.moveTab);
   const setOpen = useTerminal((state) => state.setOpen);
+  const { enabled: broadcastEnabled } = useBroadcast();
+  const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    if (!broadcastEnabled) setRevealed(false);
+  }, [broadcastEnabled]);
 
   const active =
     sessions.find((session) => session.id === activeId) ?? sessions.at(-1);
@@ -196,9 +209,26 @@ export function TerminalPanel({
           {error}
         </p>
       )}
-      <div className="min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1">
         {/* Nothing here only while the first one is starting. */}
         {active && <XtermPane key={active.id} session={active} />}
+        {broadcastEnabled && !revealed && (
+          <div
+            data-testid="terminal-broadcast-overlay"
+            className="bg-background/95 absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 backdrop-blur-xs"
+          >
+            <p className="text-muted-foreground text-xs font-medium">
+              Hidden in Broadcast mode
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRevealed(true)}
+            >
+              Show
+            </Button>
+          </div>
+        )}
       </div>
     </section>
   );

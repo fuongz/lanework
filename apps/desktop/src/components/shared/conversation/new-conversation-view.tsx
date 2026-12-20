@@ -289,7 +289,7 @@ export function NewConversationPage({
       {/* A little under the middle, where the eye lands on an empty page. */}
       <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-8 pt-[30vh] pb-10">
         <div className="flex w-full max-w-[760px] min-w-0 flex-col gap-4">
-          <h2 className="px-1 text-[22px] font-medium tracking-tight text-balance">
+          <h2 className="px-1 text-[length:calc(22px*var(--lw-font-scale,1))] font-medium tracking-tight text-balance">
             {conductor
               ? `What should ${conductor.name} take on in ${name}?`
               : `What should we work on in ${name}?`}

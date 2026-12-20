@@ -78,7 +78,7 @@ export function ConductorRoutines({
           return (
             <li
               key={routine.id}
-              className="hover:bg-foreground/[0.03] group/routine flex min-w-0 items-center gap-2 pe-2 text-[13px]"
+              className="hover:bg-foreground/[0.03] group/routine flex min-w-0 items-center gap-2 pe-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
             >
               <button
                 type="button"
@@ -160,7 +160,7 @@ export function ConductorRoutines({
       <button
         type="button"
         onClick={() => setEditing({ kind: "new" })}
-        className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+        className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2 focus-visible:ring-inset"
       >
         <HugeiconsIcon
           icon={Add01Icon}

@@ -237,6 +237,9 @@ async function setTrust(
   // OpenCode asks no trust question for a folder (FE-104): nothing to write.
   if (agent === "opencode")
     throw new Error("OpenCode has no folder trust to change.");
+  // FE-249/D9: Antigravity's config is only ever read.
+  if (agent === "antigravity")
+    throw new Error("Antigravity's folder trust is not changed from here.");
   const at = await trustFolders(slug);
   if (!at) throw new Error("This project has no folder on this machine.");
   const home = where();

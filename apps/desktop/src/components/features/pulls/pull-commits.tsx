@@ -75,7 +75,7 @@ export function PullCommits({
                     aria-hidden="true"
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-[13px] font-medium">
+                    <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                       {commit.subject}
                     </span>
                     <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
@@ -100,7 +100,7 @@ export function PullCommits({
                       </time>
                     </span>
                   </span>
-                  <span className="bg-foreground/[0.05] shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11.5px]">
+                  <span className="bg-foreground/[0.05] shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))]">
                     {commit.shortSha}
                   </span>
                 </button>

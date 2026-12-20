@@ -28,6 +28,12 @@ import {
 import { SettingsHeading } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "#/components/ui/dialog";
+import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -84,6 +90,31 @@ export function ReportsPage() {
  */
 export function ReportsSettingsPage() {
   return <ReportsView project={null} frame="settings" />;
+}
+
+/** Reports in a modal dialog, opened from the bottom bar. */
+export function ReportsDialog({
+  open,
+  onOpenChange,
+  project,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  project: string | null;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[85vh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+        {open && (
+          <ReportsView
+            key={project ?? "all"}
+            project={project}
+            frame="dialog"
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 /** "Updated 4m ago", from the last finished scan. */
@@ -144,9 +175,10 @@ function ReportsView({
   project: string | null;
   /**
    * `page`: a project's page, with its own header and scroller. `settings`:
-   * inside Settings, which draws the breadcrumb and scrolls.
+   * inside Settings, which draws the breadcrumb and scrolls. `dialog`: inside
+   * `ReportsDialog`, with local section state and a scrollable body.
    */
-  frame: "page" | "settings";
+  frame: "page" | "settings" | "dialog";
 }) {
   const now = useClock();
   const today = reportDay(now);
@@ -189,9 +221,19 @@ function ReportsView({
     }));
   };
 
-  const { section = DEFAULT_REPORT_SECTION } = useSearch({ strict: false });
+  const [localSection, setLocalSection] = useState<ReportSectionKey>(
+    DEFAULT_REPORT_SECTION,
+  );
+  const { section: routeSection = DEFAULT_REPORT_SECTION } = useSearch({
+    strict: false,
+  });
   const navigate = useNavigate();
-  const chooseSection = (next: ReportSectionKey) =>
+  const section = frame === "dialog" ? localSection : routeSection;
+  const chooseSection = (next: ReportSectionKey) => {
+    if (frame === "dialog") {
+      setLocalSection(next);
+      return;
+    }
     void navigate({
       to: ".",
       search: (current: Record<string, unknown>) => ({
@@ -200,6 +242,7 @@ function ReportsView({
       }),
       replace: true,
     });
+  };
 
   const data = reports.data;
   const status = data?.status ?? null;
@@ -304,6 +347,28 @@ function ReportsView({
           />
         </div>
         {content}
+      </div>
+    );
+
+  if (frame === "dialog")
+    return (
+      <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", SERIES_SCOPE)}>
+        <DialogHeader className="border-border shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b px-5 py-3 pr-11">
+          <DialogTitle className="flex items-center">
+            Reports
+            {project !== null && (
+              <span className="text-muted-foreground ml-2 font-normal">
+                {projectName(project)}
+              </span>
+            )}
+          </DialogTitle>
+          {switches}
+        </DialogHeader>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex w-full min-w-0 flex-col gap-4 px-5 py-4">
+            {content}
+          </div>
+        </div>
       </div>
     );
 

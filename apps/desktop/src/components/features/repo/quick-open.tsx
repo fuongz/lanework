@@ -158,7 +158,7 @@ export function QuickOpen({ slug: project }: { slug: string | undefined }) {
                 <FileTypeIcon path={path} className="size-4 shrink-0" />
                 <span className="shrink-0">{path.slice(cut + 1)}</span>
                 {cut > 0 && (
-                  <span className="text-muted-foreground min-w-0 truncate text-[12.5px]">
+                  <span className="text-muted-foreground min-w-0 truncate text-[length:calc(12.5px*var(--lw-font-scale,1))]">
                     {path.slice(0, cut)}
                   </span>
                 )}

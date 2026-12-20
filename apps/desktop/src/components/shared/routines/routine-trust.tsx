@@ -150,7 +150,7 @@ function TrustNotice({
         aria-hidden="true"
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-[13px] font-medium">
+        <p className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
           {NAMES[agent]} doesn’t trust this project’s folder
         </p>
         <p className="text-muted-foreground text-xs/relaxed">

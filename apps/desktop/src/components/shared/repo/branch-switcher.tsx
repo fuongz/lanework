@@ -91,7 +91,7 @@ export function BranchSwitcher({
             <button
               type="button"
               aria-label={`Switch branch — currently ${branches.current ?? "detached HEAD"}`}
-              className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] aria-expanded:text-foreground focus-visible:ring-ring/30 -mr-[3px] -ml-[5px] flex h-6 max-w-64 min-w-0 items-center gap-1.5 rounded-md pr-[3px] pl-[5px] text-[13px] transition-colors outline-none focus-visible:ring-2"
+              className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] aria-expanded:text-foreground focus-visible:ring-ring/30 -mr-[3px] -ml-[5px] flex h-6 max-w-64 min-w-0 items-center gap-1.5 rounded-md pr-[3px] pl-[5px] text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors outline-none focus-visible:ring-2"
             >
               <HugeiconsIcon
                 icon={GitBranchIcon}
@@ -117,7 +117,7 @@ export function BranchSwitcher({
               // the rail and scrolling it sideways.
               // Ghost: plain text on the rail until pointed at, like the
               // rows under it, rather than a chip that sinks into it.
-              className="max-w-[9.5rem] min-w-0 shrink gap-1 text-[11px]"
+              className="max-w-[9.5rem] min-w-0 shrink gap-1 text-[length:calc(11px*var(--lw-font-scale,1))]"
             >
               <HugeiconsIcon
                 icon={GitBranchIcon}
@@ -227,7 +227,7 @@ export function BranchMenu({
                 <span
                   className={cn(
                     // Branch names in mono, as git prints them.
-                    "min-w-0 flex-1 truncate font-mono text-[12px]",
+                    "min-w-0 flex-1 truncate font-mono text-[length:calc(12px*var(--lw-font-scale,1))]",
                     isCurrent && "font-medium",
                   )}
                   title={branch.name}
@@ -235,7 +235,7 @@ export function BranchMenu({
                   {branch.label ?? branch.name}
                 </span>
                 {branch.tag && (
-                  <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[11px]">
+                  <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[length:calc(11px*var(--lw-font-scale,1))]">
                     {branch.tag}
                   </span>
                 )}

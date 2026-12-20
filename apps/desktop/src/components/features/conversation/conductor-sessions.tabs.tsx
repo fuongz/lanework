@@ -108,7 +108,7 @@ export function PanelTabBar({
                   aria-label={tab.label}
                   onClick={() => tabs.choose(tab.label)}
                   className={cn(
-                    "focus-visible:ring-accent-brand flex h-6 shrink-0 items-center rounded-md px-[5px] text-[12px] font-medium outline-none focus-visible:ring-2",
+                    "focus-visible:ring-accent-brand flex h-6 shrink-0 items-center rounded-md px-[5px] text-[length:calc(12px*var(--lw-font-scale,1))] font-medium outline-none focus-visible:ring-2",
                     selected
                       ? "bg-foreground/[0.06] text-foreground"
                       : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",

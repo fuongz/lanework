@@ -1,4 +1,7 @@
-import { SidebarLeftIcon } from "@hugeicons/core-free-icons";
+import {
+  ChartHistogramIcon,
+  SidebarLeftIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Outlet,
@@ -22,19 +25,31 @@ import { TerminalPanel } from "#/components/features/terminal/terminal-panel";
 import { useTerminalSessions } from "#/components/features/terminal/use-terminal-sessions";
 import { UpdateIsland } from "#/components/features/updater/update-island";
 import { HarnessIsland } from "#/components/shared/agents/harness-island";
-import { WindowTitlebarHost } from "#/components/shared/navigation/window-titlebar";
+import { LocalModeRail } from "#/components/shared/auth/local-mode";
+import {
+  BroadcastBadge,
+  WindowTitlebarHost,
+} from "#/components/shared/navigation/window-titlebar";
+import { ReportsDialog } from "#/components/shared/reports/reports-view";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "#/components/ui/resizable";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { usePersistedLayout } from "#/hooks/use-persisted-layout";
 import { readStored, writeStored } from "#/lib/stored";
+import { cn } from "#/lib/utils";
 import { useAwaitingWatch } from "#/stores/awaiting";
 import { useBoard } from "#/stores/board";
 import { useClaudeAuthWatch } from "#/stores/claude-auth";
 import { useLayout } from "#/stores/layout";
 import { useMcpAuthWatch } from "#/stores/mcp-auth";
+import { useSidePane } from "#/stores/side-pane";
 import { terminalShown, useTerminal } from "#/stores/terminal";
 import { AgentUsageStrip } from "./agent-usage-strip";
 import { AppSidebar } from "./app-sidebar";
@@ -50,6 +65,7 @@ import { McpAuthIsland } from "./mcp-auth-island";
 import { NotifyIsland } from "./notify-island";
 import { ReopenTabsPrompt } from "./reopen-tabs-prompt";
 import { SessionTabs } from "./session-tabs";
+import { SidePane, SidePaneTabs } from "./side-pane";
 import { UsageForecastIsland } from "./usage-forecast-island";
 
 const RAIL_DEFAULT_PX = 260;
@@ -233,6 +249,20 @@ export function AppShell() {
   // picker there is no project, so no terminal (neither the panel nor its
   // bar) rather than whichever project's was open last.
   const { slug } = useParams({ strict: false }) as { slug?: string };
+  const sidePaneTabs = useSidePane((state) => state.tabs);
+  const sidePaneOpen = sidePaneTabs.length > 0;
+  const sidePaneWidth = useSidePane((state) => state.width);
+  const setSidePaneWidth = useSidePane((state) => state.setWidth);
+  const closeAllSidePane = useSidePane((state) => state.closeAll);
+  useEffect(() => {
+    if (
+      sidePaneTabs.length > 0 &&
+      sidePaneTabs.some((tab) => tab.slug !== slug)
+    ) {
+      closeAllSidePane();
+    }
+  }, [sidePaneTabs, slug, closeAllSidePane]);
+  const [reportsOpen, setReportsOpen] = useState(false);
   const projectKey = useBoard((state) => {
     const found = slug
       ? state.projects.find((entry) => entry.slug === slug)
@@ -364,7 +394,10 @@ export function AppShell() {
       // forward, or status bar. The islands stay, as an update or a sign-in
       // notice still has to reach a new install.
       <div className="bg-background relative flex h-screen flex-col overflow-clip">
-        <WindowTitlebarHost className="app-titlebar" />
+        <WindowTitlebarHost
+          className="app-titlebar"
+          trail={<BroadcastBadge />}
+        />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           <Outlet />
         </main>
@@ -402,6 +435,12 @@ export function AppShell() {
         // The open sessions as tabs, first in the slot (FE-144); a page's
         // own header follows them.
         lead={<SessionTabs />}
+        trail={
+          <div className="ml-auto flex h-full min-w-0 items-center gap-2">
+            <SidePaneTabs />
+            <BroadcastBadge className="ml-0" />
+          </div>
+        }
       />
       <ResizablePanelGroup
         className="h-auto min-h-0 flex-1"
@@ -488,9 +527,39 @@ export function AppShell() {
                   }}
                 >
                   <ResizablePanel id="content" minSize="20%">
-                    <main className="bg-background flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                      <Outlet />
-                    </main>
+                    <ResizablePanelGroup
+                      id="lanework:content-split"
+                      orientation="horizontal"
+                      onLayoutChanged={(layout, { isUserInteraction }) => {
+                        if (!isUserInteraction) return;
+                        const size = layout["side-pane"];
+                        if (typeof size === "number" && size > 0) {
+                          setSidePaneWidth(size);
+                        }
+                      }}
+                    >
+                      <ResizablePanel id="outlet" minSize="30%">
+                        <main className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                          <Outlet />
+                        </main>
+                      </ResizablePanel>
+                      {sidePaneOpen && (
+                        <>
+                          <ResizableHandle
+                            aria-label="Resize side panel"
+                            data-testid="side-pane-handle"
+                          />
+                          <ResizablePanel
+                            id="side-pane"
+                            defaultSize={`${sidePaneWidth}%`}
+                            minSize="280px"
+                            maxSize="70%"
+                          >
+                            <SidePane />
+                          </ResizablePanel>
+                        </>
+                      )}
+                    </ResizablePanelGroup>
                   </ResizablePanel>
                   <ResizableHandle
                     aria-label="Resize terminal"
@@ -519,12 +588,44 @@ export function AppShell() {
                 </div>
               )}
               {projectKey && <BarStrips project={projectKey} />}
+              {slug && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Reports"
+                        aria-pressed={reportsOpen}
+                        onClick={() => setReportsOpen(true)}
+                        className={cn(
+                          "text-muted-foreground hover:bg-rail-hover hover:text-foreground grid size-6 place-items-center rounded-md transition-colors duration-150",
+                          reportsOpen && "bg-rail-hover text-foreground",
+                        )}
+                      />
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={ChartHistogramIcon}
+                      className="size-4"
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent side="top">Reports</TooltipContent>
+                </Tooltip>
+              )}
               <NotificationBell slug={slug} />
+              <LocalModeRail />
             </div>
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
       <CommandPalette />
+      <ReportsDialog
+        open={reportsOpen}
+        onOpenChange={setReportsOpen}
+        project={slug ?? null}
+      />
       {/* In the window's title bar, the way Codex has it, in both states:
           right after the sidebar button beside the window controls, so the
           way back is always where the way out was. Drawn on macOS only

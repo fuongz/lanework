@@ -169,7 +169,7 @@ function LevelList({
                     <Badge variant="secondary">Custom</Badge>
                   )}
                 </span>
-                <span className="text-muted-foreground text-[13px] leading-relaxed">
+                <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
                   {AUTONOMY_COPY[entry].description}
                 </span>
               </label>
@@ -210,7 +210,10 @@ function ProjectAutonomy({ project }: { project: Project }) {
       title: "Error",
       hideTitle: true,
       content: (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {error}
         </p>
       ),
@@ -245,7 +248,7 @@ function ProjectAutonomy({ project }: { project: Project }) {
         <div className="flex flex-col gap-3">
           {dial && (
             <div className="flex items-center justify-between gap-6">
-              <span className="text-muted-foreground text-[13px] leading-relaxed">
+              <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
                 {custom
                   ? `Custom: ${AUTONOMY_COPY[dial.level].label} with settings changed by hand.`
                   : `Every setting below follows ${AUTONOMY_COPY[dial.level].label}.`}

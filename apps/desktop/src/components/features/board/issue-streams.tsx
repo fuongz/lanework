@@ -91,18 +91,18 @@ function StreamRow({
   return (
     <li
       data-stream={stream.key}
-      className="bg-foreground/[0.02] flex flex-col gap-1.5 rounded-md px-2.5 py-2 text-[13px]"
+      className="bg-foreground/[0.02] flex flex-col gap-1.5 rounded-md px-2.5 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
     >
       <div className="flex min-w-0 items-center gap-2">
         <StreamKey value={stream.key} />
         <span className="truncate font-medium" title={stream.goal || undefined}>
           {stream.title}
         </span>
-        <span className="border-border text-muted-foreground shrink-0 rounded-full border px-1.5 text-[11px] leading-4">
+        <span className="border-border text-muted-foreground shrink-0 rounded-full border px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4">
           {ROLE_NAME[stream.role]}
         </span>
         {stream.isolation === "shared" && (
-          <span className="text-muted-foreground shrink-0 text-[11px]">
+          <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
             shared checkout
           </span>
         )}
@@ -121,7 +121,7 @@ function StreamRow({
             stream.owns.map((path) => (
               <code
                 key={path}
-                className="bg-foreground/[0.04] text-foreground/80 max-w-full truncate rounded px-1 font-mono text-[11px]"
+                className="bg-foreground/[0.04] text-foreground/80 max-w-full truncate rounded px-1 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]"
               >
                 {path}
               </code>
@@ -148,7 +148,7 @@ function StreamRow({
 /** A stream key such as `W1` as a small mono chip, as a verify row shows it. */
 export function StreamKey({ value }: { value: string }) {
   return (
-    <span className="border-border text-muted-foreground inline-flex h-[18px] shrink-0 items-center rounded border px-1 font-mono text-[11px]">
+    <span className="border-border text-muted-foreground inline-flex h-[18px] shrink-0 items-center rounded border px-1 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
       {value}
     </span>
   );

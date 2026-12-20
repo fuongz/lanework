@@ -1,10 +1,18 @@
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { TERMINAL_LIMITS, type TerminalSession } from "#/../shared/terminal";
+import { type ContentFontSize, fontScaleFactor } from "#/lib/content-font-size";
 import { fontStack } from "#/lib/fonts";
 import { readTerminalColors } from "#/lib/terminal-theme";
 import { usePreferences } from "#/stores/preferences";
 import { useTerminal } from "#/stores/terminal";
+
+/** Base terminal font size at the default 14px font size preset. */
+const BASE_TERMINAL_FONT_SIZE = 12.5;
+
+function terminalFontSize(size: ContentFontSize): number {
+  return BASE_TERMINAL_FONT_SIZE * fontScaleFactor(size);
+}
 
 /** How long a drag has to settle before the shell is told its new size. */
 const RESIZE_SETTLE_MS = 60;
@@ -89,15 +97,17 @@ export function XtermPane({
       ).matches;
       // Loaded before xterm measures its cell: a family still loading is
       // measured as the fallback, and every row is laid out that wide.
-      const code = usePreferences.getState().fonts.code;
+      const { fonts, contentFontSize } = usePreferences.getState();
+      const code = fonts.code;
+      const fontSize = terminalFontSize(contentFontSize);
       await document.fonts
-        .load(`12.5px ${fontStack("code", code)}`)
+        .load(`${fontSize}px ${fontStack("code", code)}`)
         .catch(() => undefined);
       if (disposed) return;
       const term = new Terminal({
         fontFamily: fontStack("code", code),
         fontWeight: code?.weight ?? 400,
-        fontSize: 12.5,
+        fontSize,
         lineHeight: 1.2,
         cursorStyle: "bar",
         cursorBlink: !reduced,
@@ -215,21 +225,29 @@ export function XtermPane({
       });
       cleanup.push(() => theme.disconnect());
 
-      // The code font picked in Settings, applied to a terminal already open
-      // (FE-21/D5). The cell size changes with it, so it is refitted, and the
-      // shell told, the way a drag would.
+      // The code font or font size picked in Settings, applied to a terminal
+      // already open (FE-21/D5). The cell size changes with it, so it is
+      // refitted, and the shell told, the way a drag would.
       cleanup.push(
         usePreferences.subscribe((state, previous) => {
-          const next = state.fonts.code;
-          if (next === previous.fonts.code) return;
-          const family = fontStack("code", next);
+          const nextCode = state.fonts.code;
+          const nextFontSize = state.contentFontSize;
+          if (
+            nextCode === previous.fonts.code &&
+            nextFontSize === previous.contentFontSize
+          ) {
+            return;
+          }
+          const family = fontStack("code", nextCode);
+          const scaledSize = terminalFontSize(nextFontSize);
           void document.fonts
-            .load(`12.5px ${family}`)
+            .load(`${scaledSize}px ${family}`)
             .catch(() => undefined)
             .then(() => {
               if (disposed) return;
               term.options.fontFamily = family;
-              term.options.fontWeight = next?.weight ?? 400;
+              term.options.fontWeight = nextCode?.weight ?? 400;
+              term.options.fontSize = scaledSize;
               try {
                 fit.fit();
               } catch {

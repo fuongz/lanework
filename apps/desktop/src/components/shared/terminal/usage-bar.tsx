@@ -34,7 +34,7 @@ export function UsageBar({
     window?.resetsAt == null ? null : resetDuration(window.resetsAt - now);
   return (
     <section aria-label={region} className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3 text-[13px]">
+      <div className="flex items-baseline justify-between gap-3 text-[length:calc(13px*var(--lw-font-scale,1))]">
         <span
           className="text-muted-foreground flex min-w-0 items-center gap-2 tabular-nums"
           title={

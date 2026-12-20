@@ -213,11 +213,11 @@ function Pill({
       onClick={onOpen}
       aria-expanded={false}
       aria-label={`${announce(shown, version)}${shown === "downloading" ? "" : " Show update."}`}
-      className="flex h-7 items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+      className="flex h-7 items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
     >
       <Glyph shown={shown} className="size-3.5" />
       <span>{text}</span>
-      <span className="font-mono text-[11.5px] text-white/60 tabular-nums">
+      <span className="font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))] text-white/60 tabular-nums">
         {shown === "downloading" && progress !== null
           ? `${progress}%`
           : `v${version}`}
@@ -227,7 +227,7 @@ function Pill({
 }
 
 const PILL_BUTTON =
-  "h-7 rounded-full px-3 text-[12px] focus-visible:ring-white/40 disabled:opacity-100";
+  "h-7 rounded-full px-3 text-[length:calc(12px*var(--lw-font-scale,1))] focus-visible:ring-white/40 disabled:opacity-100";
 const PRIMARY = "bg-white text-black hover:bg-white/85";
 const QUIET = "bg-white/[0.14] text-white hover:bg-white/[0.22]";
 
@@ -267,7 +267,7 @@ function Panel({
       className="flex w-[min(360px,calc(100vw-32px))] flex-col gap-3 p-4 pt-3.5"
     >
       <header className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-[13px] font-semibold tracking-tight">
+        <h2 className="flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
           <Glyph shown={shown} className="size-4" />
           {title}
         </h2>
@@ -291,7 +291,9 @@ function Panel({
           />
         </Button>
       </header>
-      <p className="text-[12px] text-white/60">{body}</p>
+      <p className="text-[length:calc(12px*var(--lw-font-scale,1))] text-white/60">
+        {body}
+      </p>
       <div className="flex justify-end gap-2">
         {live ? (
           <>

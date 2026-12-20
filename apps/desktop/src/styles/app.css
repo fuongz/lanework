@@ -442,9 +442,12 @@ html[data-window-inactive] .text-shimmer {
   --content-font-weight: var(--ui-font-weight);
   --code-font: ui-monospace, SFMono-Regular, Menlo, monospace;
   --code-font-weight: 400;
+  --lw-font-scale: 1;
   /* `@pierre/diffs` draws inside a shadow root; custom properties inherit
-     through it, so the PR diff follows the code font from here. */
+     through it, so the PR diff follows the code font and font scale. */
   --diffs-font-family: var(--code-font);
+  --diffs-font-size: calc(13px * var(--lw-font-scale, 1));
+  --diffs-line-height: calc(20px * var(--lw-font-scale, 1));
 }
 
 /* A strip that scrolls sideways without a bar: editor tabs, toolbars. The
@@ -463,6 +466,22 @@ html[data-window-inactive] .text-shimmer {
   --font-heading: var(--font-sans);
   --font-mono: var(--code-font);
   --font-content: var(--content-font);
+
+  /* Scale standard Tailwind text-* utilities without touching html { font-size }
+     so rem-based spacing, padding, gaps, and icon sizes stay unchanged. */
+  --text-xs: calc(0.75rem * var(--lw-font-scale, 1));
+  --text-sm: calc(0.875rem * var(--lw-font-scale, 1));
+  --text-base: calc(1rem * var(--lw-font-scale, 1));
+  --text-lg: calc(1.125rem * var(--lw-font-scale, 1));
+  --text-xl: calc(1.25rem * var(--lw-font-scale, 1));
+  --text-2xl: calc(1.5rem * var(--lw-font-scale, 1));
+  --text-3xl: calc(1.875rem * var(--lw-font-scale, 1));
+  --text-4xl: calc(2.25rem * var(--lw-font-scale, 1));
+  --text-5xl: calc(3rem * var(--lw-font-scale, 1));
+  --text-6xl: calc(3.75rem * var(--lw-font-scale, 1));
+  --text-7xl: calc(4.5rem * var(--lw-font-scale, 1));
+  --text-8xl: calc(6rem * var(--lw-font-scale, 1));
+  --text-9xl: calc(8rem * var(--lw-font-scale, 1));
 
   --shadow-card: var(--elevation-card);
 

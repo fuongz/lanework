@@ -127,7 +127,7 @@ export function AgentSessionsNav({
     return (
       <nav aria-label="Sessions" className="flex flex-col gap-0.5">
         <div className="flex min-w-0 items-center pt-4 pr-1 pb-1">
-          <span className="text-muted-foreground px-2 text-[11px] font-medium tracking-wide uppercase">
+          <span className="text-muted-foreground px-2 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase">
             Sessions
           </span>
         </div>
@@ -355,7 +355,7 @@ function AgentSessionsList({
                     }
                     disabled={empty}
                     onClick={toggleCollapsed}
-                    className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium tracking-wide uppercase transition-colors"
+                    className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 rounded-md px-2 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase transition-colors"
                   />
                 }
               >
@@ -591,7 +591,10 @@ function AgentSessionsList({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleting?.error && (
-            <p role="alert" className="text-destructive text-[13px]">
+            <p
+              role="alert"
+              className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+            >
               {deleting.error}
             </p>
           )}

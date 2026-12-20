@@ -172,7 +172,7 @@ export function CommitPicker({ number }: { number: number }) {
                   strokeWidth={2}
                   aria-hidden="true"
                 />
-                <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+                <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
                   {entry.shortSha}
                 </span>
                 <span className="truncate">{entry.subject}</span>

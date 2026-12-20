@@ -515,7 +515,10 @@ function TrustFolderDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {ask?.error && (
-          <p role="alert" className="text-destructive text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {ask.error}
           </p>
         )}
@@ -584,7 +587,7 @@ function AssignAgentDialog({
         {!gate?.ready && !blocked.length && picks.length > 0 && (
           <ul
             aria-label="Approved if you continue"
-            className="flex max-h-64 flex-col gap-1.5 overflow-y-auto text-[13px] leading-relaxed"
+            className="flex max-h-64 flex-col gap-1.5 overflow-y-auto text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed"
           >
             {picks.map((pick) => (
               <li key={pick.key} data-pick={pick.key}>
@@ -597,7 +600,10 @@ function AssignAgentDialog({
           </ul>
         )}
         {asking?.error && (
-          <p role="alert" className="text-destructive text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {asking.error}
           </p>
         )}
@@ -683,7 +689,7 @@ export function AssignAgentButton({
             agents={assign.agents}
             onPick={assign.assign}
             Item={DropdownMenuItem}
-            itemClassName="text-[13px]"
+            itemClassName="text-[length:calc(13px*var(--lw-font-scale,1))]"
           />
           <LevelItems
             level={assign.level}
@@ -753,14 +759,17 @@ function LevelItems({
             if (next === NO_DIAL || isAutonomyLevel(next)) onPick(next);
           }}
         >
-          <DropdownMenuRadioItem value={NO_DIAL} className="text-[13px]">
+          <DropdownMenuRadioItem
+            value={NO_DIAL}
+            className="text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             Not set
           </DropdownMenuRadioItem>
           {AUTONOMY_LEVELS.map((entry) => (
             <DropdownMenuRadioItem
               key={entry}
               value={entry}
-              className="text-[13px]"
+              className="text-[length:calc(13px*var(--lw-font-scale,1))]"
             >
               {AUTONOMY_COPY[entry].label}
               {own(entry) && (

@@ -273,7 +273,7 @@ export function AgentContributionList({
             <div className="bg-foreground/[0.025] border-border flex min-w-0 items-center gap-2 border-b px-4 py-2">
               <FileTypeIcon path={row.path} className="size-3.5 shrink-0" />
               <PathLabel path={row.path} />
-              <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tabular-nums">
+              <span className="text-muted-foreground ml-auto shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
                 {row.by.length === 1
                   ? "1 conversation"
                   : `${row.by.length} conversations`}
@@ -286,7 +286,7 @@ export function AgentContributionList({
                     to="/w/$slug/agents/chat/$conversation"
                     params={{ slug, conversation: who.id }}
                     aria-label={`Open “${who.title}”, ${TERMINAL_KIND_LABELS[who.agent]}`}
-                    className="group/who hover:bg-foreground/[0.04] focus-visible:outline-ring flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
+                    className="group/who hover:bg-foreground/[0.04] focus-visible:outline-ring flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
                   >
                     <span
                       title={TERMINAL_KIND_LABELS[who.agent]}
@@ -300,7 +300,7 @@ export function AgentContributionList({
                     {who.card && (
                       <Badge
                         variant="outline"
-                        className="shrink-0 font-mono text-[10.5px]"
+                        className="shrink-0 font-mono text-[length:calc(10.5px*var(--lw-font-scale,1))]"
                       >
                         {who.card}
                       </Badge>
@@ -324,7 +324,7 @@ export function AgentContributionList({
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground flex items-start gap-1.5 text-[11.5px]/relaxed">
+      <p className="text-muted-foreground flex items-start gap-1.5 text-[length:calc(11.5px*var(--lw-font-scale,1))]/relaxed">
         <HugeiconsIcon
           icon={InformationCircleIcon}
           className="mt-0.5 size-3.5 shrink-0"

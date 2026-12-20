@@ -3,9 +3,10 @@ import type { SetupAgent } from "#/../shared/agent-setup";
 /**
  * The CLIs that ask whether a folder is trusted.
  *
- * NOTE: OpenCode asks no such question (FE-104), so it is never offered.
+ * NOTE: OpenCode asks no such question (FE-104), and Antigravity's config is
+ * only ever read (FE-249/D9), so neither is offered.
  */
-export type TrustAgent = Exclude<SetupAgent, "opencode">;
+export type TrustAgent = Exclude<SetupAgent, "opencode" | "antigravity">;
 
 export const TRUST_NAME: Record<TrustAgent, string> = {
   claude: "Claude Code",

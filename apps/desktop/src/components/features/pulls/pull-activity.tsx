@@ -71,7 +71,9 @@ function Entry({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1">
         <div className="flex min-w-0 items-baseline gap-3">
-          <span className="min-w-0 flex-1 text-[13px]">{children}</span>
+          <span className="min-w-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))]">
+            {children}
+          </span>
           {age && (
             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
               {age}
@@ -180,7 +182,7 @@ function CommitLine({ commit }: { commit: PullCommit }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <li className="flex min-w-0 items-center gap-2 py-1 text-[13px]">
+    <li className="flex min-w-0 items-center gap-2 py-1 text-[length:calc(13px*var(--lw-font-scale,1))]">
       <HugeiconsIcon
         icon={GitCommitIcon}
         className="text-muted-foreground size-3.5 shrink-0"
@@ -199,7 +201,7 @@ function CommitLine({ commit }: { commit: PullCommit }) {
         {relativeTime(commit.committedAt, Date.now())}
       </time>
       <span className="ml-auto flex shrink-0 items-center gap-1">
-        <span className="text-muted-foreground font-mono text-[11.5px]">
+        <span className="text-muted-foreground font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))]">
           {commit.shortSha}
         </span>
         <button

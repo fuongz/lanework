@@ -78,7 +78,7 @@ function Capsule({ live }: { live: LiveDictation }) {
         className="text-red-500"
         quietClassName="bg-white/30! text-white"
       />
-      <span className="min-w-10 text-right text-[13px] font-medium text-red-500 tabular-nums">
+      <span className="min-w-10 text-right text-[length:calc(13px*var(--lw-font-scale,1))] font-medium text-red-500 tabular-nums">
         {live.status === "preparing"
           ? "Preparing…"
           : live.since === null

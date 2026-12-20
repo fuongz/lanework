@@ -26,9 +26,12 @@ const PROJECT_PAGE = /^\/settings\/projects\/([^/]+)\/?$/;
 /** A CLI's own page under Harness (FE-146). */
 const HARNESS_PAGE = /^\/settings\/harness\/([^/]+)\/?$/;
 
-const CRUMB = "text-muted-foreground shrink-0 text-[14px] leading-5";
-const SLASH = "text-muted-foreground/60 shrink-0 text-[14px] leading-5";
-const TITLE = "min-w-0 truncate text-[14px] leading-5 font-semibold";
+const CRUMB =
+  "text-muted-foreground shrink-0 text-[length:calc(14px*var(--lw-font-scale,1))] leading-5";
+const SLASH =
+  "text-muted-foreground/60 shrink-0 text-[length:calc(14px*var(--lw-font-scale,1))] leading-5";
+const TITLE =
+  "min-w-0 truncate text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 font-semibold";
 
 /**
  * The last crumb on a CLI's page (FE-161): its mark and name, a menu that

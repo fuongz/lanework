@@ -20,7 +20,7 @@ export function HarnessStateBadge({
       variant="secondary"
       data-testid={testId}
       className={cn(
-        "h-5 gap-1.5 px-2 text-[11px]",
+        "h-5 gap-1.5 px-2 text-[length:calc(11px*var(--lw-font-scale,1))]",
         on
           ? "bg-tone-emerald/10 text-tone-emerald"
           : "bg-tone-rose/10 text-tone-rose",

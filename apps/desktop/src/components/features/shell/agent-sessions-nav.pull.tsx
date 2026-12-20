@@ -134,7 +134,7 @@ export function PullProgress({ pull }: { pull: SessionsPull }) {
               ? `${done} of ${total} read`
               : "Looking for conversations"
         }
-        className="text-muted-foreground truncate text-[11px] tabular-nums"
+        className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums"
       >
         {pull.cancelling
           ? "Cancelling"
@@ -146,7 +146,7 @@ export function PullProgress({ pull }: { pull: SessionsPull }) {
         type="button"
         disabled={pull.cancelling}
         onClick={pull.cancel}
-        className="hover:bg-rail-hover text-muted-foreground hover:text-foreground h-5 shrink-0 rounded-md px-1.5 text-[11px] transition-colors disabled:opacity-50"
+        className="hover:bg-rail-hover text-muted-foreground hover:text-foreground h-5 shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] transition-colors disabled:opacity-50"
       >
         Cancel
       </button>

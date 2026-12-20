@@ -144,6 +144,44 @@ export function pathsOf(call: ToolCallFields, folder: string): string[] {
   return named.map((path) => (isAbsolute(path) ? path : join(folder, path)));
 }
 
+const SUBAGENT_TITLE_RE = /^(?:(?:Run|Running)\s+)?invoke_subagent$/i;
+const MESSAGE_TITLE_RE = /^(?:(?:Run|Running)\s+)?send_message$/i;
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function isSubagentCall(call: ToolCallFields): boolean {
+  const title = (call.title ?? "").replace(/\?$/, "").trim();
+  if (SUBAGENT_TITLE_RE.test(title)) return true;
+  const input = record(call.rawInput);
+  return (
+    str(input.Prompt) !== null &&
+    (str(input.Role) !== null || str(input.TypeName) !== null)
+  );
+}
+
+function isMessageCall(call: ToolCallFields): boolean {
+  const title = (call.title ?? "").replace(/\?$/, "").trim();
+  if (MESSAGE_TITLE_RE.test(title)) return true;
+  const input = record(call.rawInput);
+  return str(input.Recipient) !== null && str(input.Message) !== null;
+}
+
+function subagentIdOf(call: ToolCallFields): string | null {
+  const raw = record(call.rawOutput);
+  const direct = str(raw.conversationId) ?? str(raw.conversation_id);
+  if (direct) return direct;
+  const text = contentText(call.content) || rawOutputText(call.rawOutput);
+  if (!text) return null;
+  try {
+    const parsed = record(JSON.parse(text));
+    const fromJson = str(parsed.conversationId) ?? str(parsed.conversation_id);
+    if (fromJson) return fromJson;
+  } catch {
+    // Not JSON; fall through to UUID match.
+  }
+  const match = UUID_RE.exec(text);
+  return match ? match[0] : null;
+}
+
 /** The tool name a call is drawn and counted under, Claude's where one fits. */
 export function toolNameOf(
   call: ToolCallFields,
@@ -151,6 +189,8 @@ export function toolNameOf(
 ): string {
   const mcp = mcpToolOf(call, servers);
   if (mcp) return mcpName(mcp.server, mcp.tool);
+  if (isSubagentCall(call)) return "Agent";
+  if (isMessageCall(call)) return "SendMessage";
   switch (call.kind) {
     case "execute":
       return "Bash";
@@ -176,6 +216,8 @@ export function toolNameOf(
 /** How the chat draws a call of agy's. */
 function kindOf(tool: string, call: ToolCallFields): ToolKind {
   if (tool.startsWith("mcp__")) return "mcp";
+  if (tool === "Agent") return "agent";
+  if (tool === "SendMessage") return "message";
   switch (call.kind) {
     case "execute":
     case "delete":
@@ -259,13 +301,25 @@ export function agyToolCall(
     ? contentText(call.content) || rawOutputText(call.rawOutput) || ""
     : null;
   const title = (call.title ?? "").replace(/\?$/, "").trim();
+  const input = record(call.rawInput);
+  const subagent =
+    kind === "agent"
+      ? subagentIdOf(call)
+      : kind === "message"
+        ? str(input.Recipient)
+        : null;
   const summary =
+    (kind === "agent"
+      ? (str(input.Role) ?? str(input.TypeName) ?? (title || tool))
+      : kind === "message"
+        ? (str(input.Recipient) ?? (title || tool))
+        : null) ??
     command ??
     (file ? shown(file, folder) : null) ??
-    str(record(call.rawInput).Query) ??
-    str(record(call.rawInput).query) ??
-    str(record(call.rawInput).Url) ??
-    str(record(call.rawInput).url) ??
+    str(input.Query) ??
+    str(input.query) ??
+    str(input.Url) ??
+    str(input.url) ??
     (title || tool);
   const cwd = cwdOf(call);
   return {
@@ -281,7 +335,7 @@ export function agyToolCall(
     output: output === null ? null : cut(output),
     error: failed,
     filePath: file,
-    subagent: null,
+    subagent,
     startedAt: new Date(call.seenAt).toISOString(),
     durationMs: done ? spanMs(call.seenAt, call.endedAt) : null,
   };

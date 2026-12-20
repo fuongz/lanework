@@ -1,19 +1,24 @@
 import { SettingsPage } from "#/components/shared/settings/settings-page";
 import { Switch } from "#/components/ui/switch";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { usePreferences } from "#/stores/preferences";
 import { AccentPicker } from "./accent-picker";
 import { CodePreview } from "./code-preview";
+import { ContentFontSizeSelect } from "./content-font-size-select";
 import { FontPicker } from "./font-picker";
 import {
   ContentFontPreview,
   TerminalPreview,
   UiFontPreview,
 } from "./font-previews";
+import { InterfaceScaleToggle } from "./interface-scale-toggle";
 import { ThemeToggle } from "./theme-toggle";
 
 export function AppearanceSection() {
   const groupProjects = usePreferences((state) => state.groupProjects);
   const setGroupProjects = usePreferences((state) => state.setGroupProjects);
+  const { enabled: broadcastEnabled, setEnabled: setBroadcastEnabled } =
+    useBroadcast();
   return (
     <SettingsPage
       title="Appearance"
@@ -38,11 +43,26 @@ export function AppearanceSection() {
                 "accent colour color brand primary highlight tint grey gray",
               control: <AccentPicker />,
             },
+            {
+              label: "Interface scale",
+              description:
+                "Scale the entire interface. Changes here replace the View menu zoom shortcuts.",
+              keywords: "scale zoom size interface 90 100 110 125",
+              control: <InterfaceScaleToggle />,
+            },
           ],
         },
         {
           title: "Fonts",
           rows: [
+            {
+              label: "Font size",
+              description:
+                "Scales text across the app (12px, 14px default, 16px).",
+              keywords:
+                "font size text scale app ui chat editor diff terminal 12px 14px 16px small default large",
+              control: <ContentFontSizeSelect />,
+            },
             {
               label: "UI font",
               keywords: "font typeface family weight interface",
@@ -67,6 +87,25 @@ export function AppearanceSection() {
                   <CodePreview />
                   <TerminalPreview />
                 </div>
+              ),
+            },
+          ],
+        },
+        {
+          title: "Privacy",
+          rows: [
+            {
+              label: "Broadcast mode",
+              description:
+                "Mask paths, usernames, emails, hostnames, secrets, private repo names, and terminals when screen-sharing (⇧⌘B).",
+              keywords:
+                "broadcast privacy screen share record mask hide redact secret",
+              control: (
+                <Switch
+                  aria-label="Broadcast mode"
+                  checked={broadcastEnabled}
+                  onCheckedChange={setBroadcastEnabled}
+                />
               ),
             },
           ],

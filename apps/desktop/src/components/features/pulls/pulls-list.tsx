@@ -37,6 +37,7 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { PULL_TABS, type PullSearch, type PullTab } from "#/lib/pull-search";
 import { relativeTime, shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
@@ -162,6 +163,7 @@ function Row({
 }) {
   const mark = stateIcon(pull);
   const review = reviewMark(pull);
+  const { maskText } = useBroadcast();
   return (
     <li>
       <Link
@@ -183,20 +185,20 @@ function Row({
           <span className="flex min-w-0 items-baseline gap-2">
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-[13px]/5 font-medium",
+                "min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))]/5 font-medium",
                 pull.draft && "text-muted-foreground",
               )}
             >
-              {pull.title}
+              {maskText(pull.title)}
             </span>
             <span
-              className="text-muted-foreground/80 shrink-0 text-[11px] tabular-nums"
+              className="text-muted-foreground/80 shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums"
               title={relativeTime(pull.updatedAt, now)}
             >
               {shortAge(pull.updatedAt, now)}
             </span>
           </span>
-          <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-[11.5px]">
+          <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-[length:calc(11.5px*var(--lw-font-scale,1))]">
             <span className="shrink-0 tabular-nums">#{pull.number}</span>
             {pull.author && (
               <span className="flex max-w-28 shrink-0 items-center gap-1">
@@ -209,14 +211,14 @@ function Row({
               </span>
             )}
             <span
-              className="bg-foreground/[0.05] min-w-0 truncate rounded px-1.5 py-px font-mono text-[10.5px]"
+              className="bg-foreground/[0.05] min-w-0 truncate rounded px-1.5 py-px font-mono text-[length:calc(10.5px*var(--lw-font-scale,1))]"
               title={`${pull.headRef} into ${pull.baseRef}`}
             >
-              {pull.headRef}
+              {maskText(pull.headRef)}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2">
               {pull.draft && pull.state === "open" && (
-                <span className="border-border rounded border px-1 text-[10.5px] leading-4">
+                <span className="border-border rounded border px-1 text-[length:calc(10.5px*var(--lw-font-scale,1))] leading-4">
                   Draft
                 </span>
               )}
@@ -232,7 +234,7 @@ function Row({
                 </span>
               )}
               <span
-                className="font-mono text-[10.5px] tabular-nums"
+                className="font-mono text-[length:calc(10.5px*var(--lw-font-scale,1))] tabular-nums"
                 title={`${pull.changedFiles} ${pull.changedFiles === 1 ? "file" : "files"} changed`}
               >
                 <span className="text-emerald-600 dark:text-emerald-400">
@@ -373,6 +375,7 @@ function ForkSwitch() {
   const navigate = useNavigate();
   const repo = usePulls((state) => state.repo);
   const selectRepo = usePulls((state) => state.selectRepo);
+  const { maskText } = useBroadcast();
 
   if (repo?.kind !== "detected" || !repo.parent) return null;
   return (
@@ -381,8 +384,14 @@ function ForkSwitch() {
         label="Read pull requests from"
         value={repo.selected}
         options={[
-          { value: "self" as RepoSide, label: formatRepoRef(repo.repo) },
-          { value: "parent" as RepoSide, label: formatRepoRef(repo.parent) },
+          {
+            value: "self" as RepoSide,
+            label: maskText(formatRepoRef(repo.repo)),
+          },
+          {
+            value: "parent" as RepoSide,
+            label: maskText(formatRepoRef(repo.parent)),
+          },
         ]}
         onChange={(side) => {
           void navigate({
@@ -416,6 +425,7 @@ export function PullsList() {
   const error = usePulls((state) => state.error);
   const ready = usePulls((state) => state.ready);
   const [query, setQuery] = useState("");
+  const { maskText } = useBroadcast();
 
   // Ages count from when the list was read, so a row's "2h" never disagrees
   // with a banner saying the copy is from this morning.
@@ -470,7 +480,7 @@ export function PullsList() {
             status === "all"
               ? "No pull requests"
               : `No ${status} pull requests`,
-          description: `${formatRepoRef(view.repo)} has none to show.`,
+          description: `${maskText(formatRepoRef(view.repo))} has none to show.`,
           filtered: false,
         }
       : query.trim()
@@ -513,7 +523,7 @@ export function PullsList() {
           {view?.stale && (
             <div
               role="status"
-              className="bg-destructive text-destructive-foreground flex h-6 shrink-0 items-center justify-center gap-1.5 px-3 text-[11px] font-medium"
+              className="bg-destructive text-destructive-foreground flex h-6 shrink-0 items-center justify-center gap-1.5 px-3 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium"
             >
               <HugeiconsIcon
                 icon={WifiDisconnected01Icon}

@@ -35,7 +35,7 @@ export function DiffToolbar({
         ]}
         onChange={setDiffStyle}
       />
-      <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums">
+      <span className="ml-auto shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
         <span className="text-emerald-600 dark:text-emerald-400">
           +{additions}
         </span>{" "}

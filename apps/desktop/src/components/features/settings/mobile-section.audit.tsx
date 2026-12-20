@@ -33,7 +33,7 @@ import { relativeTime } from "#/lib/relative-time";
 type Detail = NonNullable<MobileAuditRow["detail"]>;
 
 const TH =
-  "border-border text-muted-foreground h-8 border-b px-3 text-left text-[11px] font-medium whitespace-nowrap first:pl-4 last:pr-4";
+  "border-border text-muted-foreground h-8 border-b px-3 text-left text-[length:calc(11px*var(--lw-font-scale,1))] font-medium whitespace-nowrap first:pl-4 last:pr-4";
 const TD =
   "border-border border-b px-3 py-2 align-top first:pl-4 last:pr-4 [tr:last-child>&]:border-b-0";
 
@@ -354,7 +354,7 @@ export function MobileAudit({ devices }: { devices: MobileDevice[] }) {
                       return (
                         <tr key={key}>
                           <td
-                            className={`${TD} text-[13px] font-medium whitespace-nowrap`}
+                            className={`${TD} text-[length:calc(13px*var(--lw-font-scale,1))] font-medium whitespace-nowrap`}
                           >
                             {event}
                           </td>

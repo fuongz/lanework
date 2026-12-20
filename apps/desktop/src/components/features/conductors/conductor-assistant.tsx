@@ -194,7 +194,10 @@ export function AssistantAutonomy({ slug }: { slug: string }) {
       title: "Error",
       hideTitle: true,
       content: (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {error}
         </p>
       ),
@@ -299,7 +302,7 @@ const SAMPLE_CONDUCTORS = new Map([
 function SampleChips() {
   return (
     <ConductorNames.Provider value={SAMPLE_CONDUCTORS}>
-      <p className="font-content text-[14px] leading-[1.6] [overflow-wrap:anywhere]">
+      <p className="font-content text-[length:calc(14px*var(--lw-font-scale,1))] leading-[1.6] [overflow-wrap:anywhere]">
         On it:{" "}
         <PromptToken
           token="/humanize"

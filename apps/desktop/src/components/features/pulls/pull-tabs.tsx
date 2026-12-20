@@ -48,7 +48,7 @@ export function PullTabs({
             aria-selected={active}
             onClick={() => onChange(tab.value)}
             className={cn(
-              "group/tab relative flex shrink-0 items-center gap-1.5 px-2.5 text-[13px] whitespace-nowrap outline-none transition-colors",
+              "group/tab relative flex shrink-0 items-center gap-1.5 px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] whitespace-nowrap outline-none transition-colors",
               "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:rounded-md",
               active
                 ? "text-foreground font-medium"
@@ -63,7 +63,7 @@ export function PullTabs({
             />
             {tab.label}
             {count !== undefined && count !== null && (
-              <span className="bg-foreground/[0.07] text-muted-foreground rounded-full px-1.5 text-[11px] leading-[18px] font-medium tabular-nums">
+              <span className="bg-foreground/[0.07] text-muted-foreground rounded-full px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-[18px] font-medium tabular-nums">
                 {count}
               </span>
             )}

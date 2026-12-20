@@ -56,7 +56,7 @@ export function LaunchedSessionCard({
       }
       title={`Open “${title}”`}
       aria-label={`Open “${title}”${awaiting ? (forYou ? ", waiting for you" : ", waiting") : working ? ", working" : ""}`}
-      className="group/launched border-border hover:bg-foreground/[0.03] flex max-w-full min-w-0 items-center gap-2.5 self-start rounded-xl border px-3 py-2 text-left text-[13px] transition-colors"
+      className="group/launched border-border hover:bg-foreground/[0.03] flex max-w-full min-w-0 items-center gap-2.5 self-start rounded-xl border px-3 py-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
     >
       <span className="relative flex shrink-0">
         <AgentMark kind={agent} className="size-3.5" />

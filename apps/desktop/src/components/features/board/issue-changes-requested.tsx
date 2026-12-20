@@ -59,7 +59,7 @@ export function IssueChangesRequested({ card }: { card: BoardCard }) {
           {relativeTime(request.at, Date.now())}
         </time>
       </div>
-      <p className="text-[13px] leading-relaxed whitespace-pre-wrap">
+      <p className="text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed whitespace-pre-wrap">
         {request.reason}
       </p>
     </section>

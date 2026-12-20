@@ -112,7 +112,10 @@ export function ConductorContext({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h3 id={headingId} className="text-[13px] font-medium">
+        <h3
+          id={headingId}
+          className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+        >
           {title}
         </h3>
         <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">

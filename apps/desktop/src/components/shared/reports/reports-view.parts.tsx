@@ -35,10 +35,11 @@ import {
 
 /** A header cell. Numbers are right-aligned, as in their column. */
 export const TH =
-  "text-muted-foreground h-8 px-3 text-left text-[11px] font-medium whitespace-nowrap first:pl-4 last:pr-4";
+  "text-muted-foreground h-8 px-3 text-left text-[length:calc(11px*var(--lw-font-scale,1))] font-medium whitespace-nowrap first:pl-4 last:pr-4";
 export const TH_NUM = `${TH} text-right`;
 /** A body cell. */
-export const TD = "h-9 px-3 text-[13px] first:pl-4 last:pr-4";
+export const TD =
+  "h-9 px-3 text-[length:calc(13px*var(--lw-font-scale,1))] first:pl-4 last:pr-4";
 export const TD_NUM = `${TD} text-right tabular-nums whitespace-nowrap`;
 
 /**
@@ -67,7 +68,10 @@ export function ReportSection({
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2.5">
       <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-2 px-1">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 id={id} className="text-[13px] font-semibold">
+          <h2
+            id={id}
+            className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold"
+          >
             {hint ? <HintLabel hint={hint}>{title}</HintLabel> : title}
           </h2>
           {summary && (
@@ -330,7 +334,7 @@ export function DayCalendar({ items }: { items: readonly CalendarDayItem[] }) {
 
   return (
     <div className="border-t">
-      <div className="text-muted-foreground grid grid-cols-7 gap-1.5 px-3 pt-3 pb-1.5 text-[11px] font-medium">
+      <div className="text-muted-foreground grid grid-cols-7 gap-1.5 px-3 pt-3 pb-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
         {CALENDAR_WEEKDAYS.map((label) => (
           <div key={label} className="px-1">
             {label}
@@ -369,20 +373,20 @@ export function DayCalendar({ items }: { items: readonly CalendarDayItem[] }) {
                     className={cn("pointer-events-none absolute inset-0", tone)}
                   />
                 )}
-                <span className="text-muted-foreground relative text-[11px] tabular-nums">
+                <span className="text-muted-foreground relative text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
                   {dateLabel}
                 </span>
                 <div className="relative flex flex-col gap-0.5 tabular-nums">
                   <span
                     className={cn(
-                      "text-[13px] font-medium",
+                      "text-[length:calc(13px*var(--lw-font-scale,1))] font-medium",
                       empty && "text-muted-foreground font-normal",
                     )}
                   >
                     {item.primary}
                   </span>
                   {item.secondary && (
-                    <span className="text-muted-foreground truncate text-[11px]">
+                    <span className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))]">
                       {item.secondary}
                     </span>
                   )}
@@ -432,7 +436,9 @@ export function SectionEmpty({
   return (
     <Empty className="gap-2 py-8">
       <EmptyHeader>
-        <EmptyTitle className="text-[13px]">{title}</EmptyTitle>
+        <EmptyTitle className="text-[length:calc(13px*var(--lw-font-scale,1))]">
+          {title}
+        </EmptyTitle>
         {description && <EmptyDescription>{description}</EmptyDescription>}
       </EmptyHeader>
     </Empty>

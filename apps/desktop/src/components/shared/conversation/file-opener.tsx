@@ -226,7 +226,7 @@ export function FileOpenerProvider({
               className="bg-foreground/[0.03] mx-auto block max-h-[78vh] max-w-full rounded-lg object-contain"
             />
           ) : preview ? (
-            <div className="text-muted-foreground flex h-48 w-[min(92vw,28rem)] items-center justify-center rounded-lg text-[13px]">
+            <div className="text-muted-foreground flex h-48 w-[min(92vw,28rem)] items-center justify-center rounded-lg text-[length:calc(13px*var(--lw-font-scale,1))]">
               {image ? "Image not found" : "Not found in this project’s files"}
             </div>
           ) : (

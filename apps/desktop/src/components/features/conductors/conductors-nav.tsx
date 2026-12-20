@@ -1,7 +1,11 @@
-import { Add01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  MoreHorizontalIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMatchRoute, useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isAssistantLead } from "#/../shared/assistant";
 import {
   type ConductorStopPreview,
@@ -51,11 +55,13 @@ import {
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { useOpenInTerminal } from "#/hooks/use-open-in-terminal";
 import { orderConductors } from "#/lib/conductors";
 import { ipcMessage } from "#/lib/ipc-error";
+import { readStored, writeStored } from "#/lib/stored";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAttentionCount } from "#/stores/assistant";
@@ -65,6 +71,13 @@ import { notify } from "#/stores/notify";
 import { useSessionTabs } from "#/stores/session-tabs";
 import { ConductorDialog, type ConductorDialogMode } from "./conductor-dialog";
 import { ConductorProfile } from "./conductor-profile";
+
+/**
+ * Where the Conductors group remembers that it is folded: "1" folded, "0"
+ * open. Unset, it starts expanded; the dot and count on its header say what
+ * runs inside when folded.
+ */
+const COLLAPSED_KEY = "lanework.rail.conductors-collapsed";
 
 /**
  * What Stop ends, one short line each, for its dialog: its conversations,
@@ -194,6 +207,16 @@ export function ConductorsNav({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<TeamLead | null>(null);
+  const listId = useId();
+  /** The Conductors group folded to its header, remembered across launches. */
+  const [collapsed, setCollapsed] = useState(
+    () => readStored(COLLAPSED_KEY) === "1",
+  );
+  const toggleCollapsed = () =>
+    setCollapsed((value) => {
+      writeStored(COLLAPSED_KEY, value ? "0" : "1");
+      return !value;
+    });
   // Stop always asks first, listing what it ends.
   const [stopping, setStopping] = useState<{
     lead: TeamLead;
@@ -297,7 +320,7 @@ export function ConductorsNav({
     return (
       <nav aria-label="Conductors" className="flex flex-col gap-0.5">
         <div className="flex min-w-0 items-center pt-4 pr-1 pb-1">
-          <span className="text-muted-foreground px-2 text-[11px] font-medium tracking-wide uppercase">
+          <span className="text-muted-foreground px-2 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase">
             Conductors
           </span>
         </div>
@@ -546,7 +569,7 @@ export function ConductorsNav({
                 {assistantPart && waiting > 0 && (
                   <span
                     aria-hidden="true"
-                    className="bg-accent-brand text-accent-brand-foreground absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-1 text-[9px] leading-none font-medium tabular-nums"
+                    className="bg-accent-brand text-accent-brand-foreground absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-1 text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-medium tabular-nums"
                   >
                     {waiting > 9 ? "9+" : waiting}
                   </span>
@@ -567,37 +590,41 @@ export function ConductorsNav({
     );
 
   const Group = assistantPart ? "div" : "nav";
-  return (
-    // The Assistant is a row of the rail's Project group (FE-206), not a
-    // landmark of its own.
-    <Group
-      {...(assistantPart
-        ? { className: "contents" }
-        : { "aria-label": "Conductors", className: "flex flex-col gap-0.5" })}
-    >
-      {!assistantPart && (
-        <div className="flex min-w-0 items-center justify-between gap-2 pt-4 pr-1 pb-1">
-          <span className="text-muted-foreground px-2 text-[11px] font-medium tracking-wide uppercase">
-            Conductors
-          </span>
-          {/* Empty, the row below says it; the + comes with the first one. */}
-          {conductors.length > 0 && (
-            <button
-              type="button"
-              aria-label="New conductor"
-              title="New conductor"
-              onClick={() => openDialog({ kind: "new" })}
-              className="hover:bg-foreground/[0.06] text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors"
-            >
-              <HugeiconsIcon
-                icon={Add01Icon}
-                className="size-3.5"
-                strokeWidth={2}
-              />
-            </button>
-          )}
-        </div>
-      )}
+  const empty = conductors.length === 0;
+  // With nothing to list, the group stays open so the + New conductor row
+  // remains visible.
+  const folded = !assistantPart && collapsed && !empty;
+
+  let needsYouCount = 0;
+  let workingCount = 0;
+  let runningCount = 0;
+  let doneCount = 0;
+  for (const lead of conductors) {
+    const state = statuses[lead.id]?.state ?? "idle";
+    if (state === "needs-you") needsYouCount += 1;
+    else if (state === "working") workingCount += 1;
+    else if (state === "running") runningCount += 1;
+    else if (state === "done") doneCount += 1;
+  }
+  const nonIdleCount = needsYouCount + workingCount + runningCount + doneCount;
+  const liveTone =
+    needsYouCount > 0
+      ? "awaiting"
+      : workingCount > 0
+        ? "working"
+        : runningCount > 0
+          ? "running"
+          : "done";
+  const liveText = [
+    workingCount + runningCount > 0 && `${workingCount + runningCount} running`,
+    needsYouCount > 0 && `${needsYouCount} waiting for you`,
+    doneCount > 0 && `${doneCount} finished`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const listContent = (
+    <>
       {conductors.map((lead) => {
         const status = statuses[lead.id] ?? {
           state: "idle" as const,
@@ -699,7 +726,7 @@ export function ConductorsNav({
                   {assistantPart && waiting > 0 && (
                     <Badge
                       aria-hidden="true"
-                      className="h-4 min-w-4 shrink-0 rounded-[4px] bg-accent-brand px-1 text-[10px] leading-none text-accent-brand-foreground tabular-nums"
+                      className="h-4 min-w-4 shrink-0 rounded-[4px] bg-accent-brand px-1 text-[length:calc(10px*var(--lw-font-scale,1))] leading-none text-accent-brand-foreground tabular-nums"
                     >
                       {waiting > 99 ? "99+" : waiting}
                     </Badge>
@@ -756,36 +783,129 @@ export function ConductorsNav({
           {error}
         </p>
       )}
-      {dialogNode}
-      {stopDialog}
-      <AlertDialog
-        open={deleting !== null}
-        onOpenChange={(open) => !open && setDeleting(null)}
+    </>
+  );
+
+  return (
+    // The Assistant is a row of the rail's Project group (FE-206), not a
+    // landmark of its own.
+    <TooltipProvider delay={50}>
+      <Group
+        {...(assistantPart
+          ? { className: "contents" }
+          : { "aria-label": "Conductors", className: "flex flex-col gap-0.5" })}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              It is removed from this project. Its conversations stay, under
-              Agents, and runs already started under it keep going.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              className="border-0"
-              onClick={() => {
-                const target = deleting;
-                setDeleting(null);
-                if (target) void remove(target);
-              }}
-            >
-              Delete conductor
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </Group>
+        {!assistantPart && (
+          <div className="group/header flex min-w-0 items-center justify-between gap-2 pt-4 pr-1 pb-1">
+            {/* The caret shows on hover, and stays while folded so the fold
+              is never hidden. */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-expanded={!folded}
+                    aria-controls={listId}
+                    aria-label={
+                      folded && liveText
+                        ? `Show conductors, ${liveText}`
+                        : folded
+                          ? "Show conductors"
+                          : "Hide conductors"
+                    }
+                    disabled={empty}
+                    onClick={toggleCollapsed}
+                    className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 rounded-md px-2 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase transition-colors"
+                  />
+                }
+              >
+                Conductors
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  aria-hidden
+                  className={`size-3 transition-[opacity,rotate] duration-150 ease-out motion-reduce:transition-none ${folded ? "-rotate-90 opacity-100" : "opacity-0 group-hover/header:opacity-100 group-focus-within/header:opacity-100"}`}
+                  strokeWidth={2}
+                />
+                {folded && nonIdleCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="flex items-center gap-1 tabular-nums normal-case tracking-normal"
+                  >
+                    <StatusPing tone={liveTone} inline />
+                    {nonIdleCount}
+                  </span>
+                )}
+              </TooltipTrigger>
+              <TooltipContent>
+                {folded
+                  ? liveText
+                    ? `Show conductors (${liveText})`
+                    : "Show conductors"
+                  : "Hide conductors"}
+              </TooltipContent>
+            </Tooltip>
+            {/* Empty, the row below says it; the + comes with the first one. */}
+            {conductors.length > 0 && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="New conductor"
+                      onClick={() => openDialog({ kind: "new" })}
+                      className="hover:bg-foreground/[0.06] text-muted-foreground hover:text-foreground flex size-5 items-center justify-center rounded-md transition-colors"
+                    />
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={Add01Icon}
+                    className="size-3.5"
+                    strokeWidth={2}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>New conductor</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
+        )}
+        {assistantPart ? (
+          listContent
+        ) : (
+          <div id={listId} hidden={folded} className="flex flex-col gap-0.5">
+            {listContent}
+          </div>
+        )}
+        {dialogNode}
+        {stopDialog}
+        <AlertDialog
+          open={deleting !== null}
+          onOpenChange={(open) => !open && setDeleting(null)}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                It is removed from this project. Its conversations stay, under
+                Agents, and runs already started under it keep going.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                className="border-0"
+                onClick={() => {
+                  const target = deleting;
+                  setDeleting(null);
+                  if (target) void remove(target);
+                }}
+              >
+                Delete conductor
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </Group>
+    </TooltipProvider>
   );
 }

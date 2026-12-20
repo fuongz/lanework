@@ -128,7 +128,9 @@ export function NetworkPicker({
               aria-hidden="true"
             />
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[13px] font-medium">{row.title}</span>
+              <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+                {row.title}
+              </span>
               <span className="text-muted-foreground text-xs leading-snug">
                 {row.description}
               </span>

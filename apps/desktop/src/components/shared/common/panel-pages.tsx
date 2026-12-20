@@ -105,7 +105,7 @@ export function PanelPages({ children }: { children: ReactNode }) {
             className={
               head
                 ? "-ml-1.5 flex min-w-0 flex-1 items-center gap-1"
-                : "border-border flex h-9 min-w-0 items-center gap-1 border-b px-1.5 text-[13px]"
+                : "border-border flex h-9 min-w-0 items-center gap-1 border-b px-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
             }
           >
             <button

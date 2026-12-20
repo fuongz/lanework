@@ -50,7 +50,7 @@ function groupsOf(
   return [...groups];
 }
 
-/** Lanework's own shortcuts: the system's (Copy, Zoom, Quit…) left out. */
+/** Lanework's own shortcuts: the system's (Copy, Paste, Quit…) left out. */
 const OWN = KEYBINDINGS.filter((binding) => !binding.standard);
 
 export function KeybindingsSection() {
@@ -67,7 +67,7 @@ export function KeybindingsSection() {
   return (
     <SettingsPage
       title="Keybindings"
-      description="Lanework's own shortcuts. The system's (Copy, Paste, Zoom, Quit…) and a form's usual keys (↩ or ⌘↩ to send, Esc to cancel, ⌘S to save) work as usual."
+      description="Lanework's own shortcuts. The system's (Copy, Paste, Quit…) and a form's usual keys (↩ or ⌘↩ to send, Esc to cancel, ⌘S to save) work as usual."
       sections={[
         {
           title: "Shortcuts",
@@ -79,9 +79,11 @@ export function KeybindingsSection() {
           content: (
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="text-[15px] font-medium">Shortcuts</h2>
+                <h2 className="text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">
+                  Shortcuts
+                </h2>
                 <div className="flex items-center gap-3">
-                  <span className="text-muted-foreground text-[13px] tabular-nums">
+                  <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
                     {shown.length === OWN.length
                       ? `${OWN.length} shortcuts`
                       : `${shown.length} of ${OWN.length}`}
@@ -128,7 +130,7 @@ export function KeybindingsSection() {
                     aria-label={area}
                     className="mt-3 flex flex-col gap-2 first:mt-0"
                   >
-                    <h3 className="text-muted-foreground px-1 text-[12px] font-medium">
+                    <h3 className="text-muted-foreground px-1 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium">
                       {area}
                     </h3>
                     <SettingsCard className="overflow-hidden">
@@ -136,7 +138,7 @@ export function KeybindingsSection() {
                         <tbody className="divide-border divide-y">
                           {bindings.map((binding) => (
                             <tr key={binding.command} title={binding.where}>
-                              <td className="truncate px-4 py-2.5 text-[13px]">
+                              <td className="truncate px-4 py-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
                                 {actionOf(binding.command)}
                               </td>
                               <td className="w-36 px-4 py-2.5">
@@ -145,14 +147,14 @@ export function KeybindingsSection() {
                                     <Kbd
                                       key={key}
                                       // Sans, not mono: in a mono face ⌘O and ⌘0 look alike.
-                                      className="h-6 min-w-6 px-1.5 text-[11px]"
+                                      className="h-6 min-w-6 px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]"
                                     >
                                       {key}
                                     </Kbd>
                                   ))}
                                 </span>
                               </td>
-                              <td className="text-muted-foreground w-48 px-4 py-2.5 text-[13px] leading-snug">
+                              <td className="text-muted-foreground w-48 px-4 py-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] leading-snug">
                                 {binding.when}
                               </td>
                             </tr>

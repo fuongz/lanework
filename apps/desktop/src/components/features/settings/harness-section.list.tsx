@@ -53,7 +53,7 @@ export function HarnessList({
             {info === undefined ? (
               <Skeleton className="h-3 w-24" />
             ) : (
-              <span className="text-muted-foreground truncate text-[13px]">
+              <span className="text-muted-foreground truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
                 {info?.version
                   ? enabled && isNewerVersion(info.latest, info.version)
                     ? `${info.version}, ${info.latest} available`

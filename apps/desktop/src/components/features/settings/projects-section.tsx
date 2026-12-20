@@ -345,7 +345,7 @@ export function ProjectsSection({ slug }: { slug: string }) {
               </>
             )}
           </AlertDialogHeader>
-          <div className="flex flex-col gap-1.5 text-[13px]">
+          <div className="flex flex-col gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
             <label htmlFor={confirmId} className="text-muted-foreground">
               Type{" "}
               <span className="font-mono font-semibold text-foreground">

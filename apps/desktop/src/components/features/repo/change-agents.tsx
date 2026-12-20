@@ -131,13 +131,13 @@ export function ChangeAgents({ path }: { path: string }) {
         {marks.map((mark) => (
           <DropdownMenuItem
             key={`${mark.agent}:${mark.id}`}
-            className="text-[13px]"
+            className="text-[length:calc(13px*var(--lw-font-scale,1))]"
             onClick={() => void open(mark)}
           >
             <TerminalKindIcon kind={mark.agent} className="size-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{mark.title}</span>
             {mark.via && (
-              <span className="text-muted-foreground shrink-0 text-[11px]">
+              <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
                 via {mark.via.type ?? "sub-agent"}
               </span>
             )}

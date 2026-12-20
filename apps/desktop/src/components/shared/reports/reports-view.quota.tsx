@@ -175,7 +175,7 @@ function DayBar({
           )}
           {percentLabel && (
             <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <span className="bg-background/75 text-foreground rounded-[2px] px-1 text-[10px] leading-tight font-medium tabular-nums">
+              <span className="bg-background/75 text-foreground rounded-[2px] px-1 text-[length:calc(10px*var(--lw-font-scale,1))] leading-tight font-medium tabular-nums">
                 {percentLabel}
               </span>
             </span>
@@ -508,7 +508,7 @@ export function QuotaSection({
                         className="size-3.5 shrink-0"
                       />
                       <span className="min-w-0 truncate">{nameOf(entry)}</span>
-                      <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-1.5 text-[11px] leading-4">
+                      <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4">
                         {WINDOW_NAMES[entry.window]}
                       </span>
                     </span>

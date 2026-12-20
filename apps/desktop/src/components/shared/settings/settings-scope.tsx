@@ -44,7 +44,7 @@ const ALL = "All projects";
  * The option rows' look, shared by "All projects" and each project, and by
  * the harness switcher's rows.
  */
-export const MENU_OPTION = `${RAIL_ROW} relative aria-selected:bg-foreground/[0.08] focus-visible:bg-foreground/[0.08] flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 text-left text-[13px] focus:outline-none`;
+export const MENU_OPTION = `${RAIL_ROW} relative aria-selected:bg-foreground/[0.08] focus-visible:bg-foreground/[0.08] flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none`;
 
 /**
  * What a scoped Settings page applies to (FE-145): "Applying settings for"
@@ -115,7 +115,10 @@ export function SettingsScope({
 
   return (
     <div
-      className={cn("flex min-w-0 items-center gap-2 text-[13px]", className)}
+      className={cn(
+        "flex min-w-0 items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))]",
+        className,
+      )}
     >
       {!crumb && (
         <span className="text-muted-foreground shrink-0">
@@ -141,7 +144,7 @@ export function SettingsScope({
               }
               className={
                 crumb
-                  ? "hover:bg-foreground/[0.06] data-popup-open:bg-foreground/[0.06] -mx-1.5 flex min-w-0 max-w-72 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[14px] leading-5 transition-colors"
+                  ? "hover:bg-foreground/[0.06] data-popup-open:bg-foreground/[0.06] -mx-1.5 flex min-w-0 max-w-72 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 transition-colors"
                   : "border-input hover:bg-foreground/[0.04] flex h-8 min-w-0 max-w-64 items-center gap-2 rounded-lg border px-2.5 text-left transition-colors duration-150"
               }
             >
@@ -155,7 +158,7 @@ export function SettingsScope({
               ) : (
                 <ProjectTile
                   project={selected}
-                  className="size-4 rounded-[4px] text-[9px]"
+                  className="size-4 rounded-[4px] text-[length:calc(9px*var(--lw-font-scale,1))]"
                 />
               )}
               <span
@@ -213,7 +216,7 @@ export function SettingsScope({
                 aria-label="Search projects"
                 autoComplete="off"
                 spellCheck={false}
-                className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+                className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
               />
             </div>
           )}
@@ -287,7 +290,7 @@ export function SettingsScope({
                 >
                   <ProjectTile
                     project={project}
-                    className="size-5 rounded-[5px] text-[10px]"
+                    className="size-5 rounded-[5px] text-[length:calc(10px*var(--lw-font-scale,1))]"
                   />
                   <span className="truncate">{project.name}</span>
                   {isLocalProject(project) && <LocalBadge />}
@@ -303,7 +306,7 @@ export function SettingsScope({
                 setOpen(false);
                 setCreating(true);
               }}
-              className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-7 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-left text-[13px] focus:outline-none`}
+              className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-7 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none`}
             >
               <HugeiconsIcon
                 icon={Add01Icon}

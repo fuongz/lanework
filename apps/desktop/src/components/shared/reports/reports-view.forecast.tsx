@@ -178,7 +178,7 @@ function OutlookRow({ row, now }: { row: Row; now: number }) {
           <span className="min-w-0 truncate">
             {whose(agent, account, group)}
           </span>
-          <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-1.5 text-[11px] leading-4">
+          <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4">
             {WINDOW_NAMES[window]}
           </span>
         </span>

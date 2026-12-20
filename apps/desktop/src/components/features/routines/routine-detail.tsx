@@ -198,10 +198,12 @@ function Fact({
         className,
       )}
     >
-      <dt className="text-muted-foreground text-[11px] font-medium">{label}</dt>
+      <dt className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
+        {label}
+      </dt>
       <dd
         className={cn(
-          "flex min-w-0 items-center gap-1.5 text-[13px] font-medium",
+          "flex min-w-0 items-center gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium",
           tone,
         )}
       >
@@ -240,7 +242,9 @@ function FolderFact({ trust }: { trust: FolderTrustState }) {
         tone="text-tone-emerald"
         title={trust.folder}
       >
-        <span className="font-mono text-[12.5px]">{trust.folder}</span>
+        <span className="font-mono text-[length:calc(12.5px*var(--lw-font-scale,1))]">
+          {trust.folder}
+        </span>
       </Fact>
     );
   if (trust.trusted === false)
@@ -413,7 +417,10 @@ function PromptSection({ prompt }: { prompt: string }) {
   return (
     <section aria-labelledby="routine-prompt" className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <h2 id="routine-prompt" className="text-[13px] font-semibold">
+        <h2
+          id="routine-prompt"
+          className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold"
+        >
           Prompt
         </h2>
         <Button
@@ -438,7 +445,7 @@ function PromptSection({ prompt }: { prompt: string }) {
         <p
           ref={body}
           className={cn(
-            "text-[13px]/relaxed break-words whitespace-pre-wrap",
+            "text-[length:calc(13px*var(--lw-font-scale,1))]/relaxed break-words whitespace-pre-wrap",
             !expanded && "max-h-60 overflow-hidden",
           )}
         >
@@ -492,7 +499,7 @@ function RunRow({
         <span className="flex min-w-0 items-baseline gap-2">
           <span
             className={cn(
-              "text-[13px]/5 font-medium",
+              "text-[length:calc(13px*var(--lw-font-scale,1))]/5 font-medium",
               TONED_LABELS.has(run.status) && RUN_STATUS_META[run.status].tone,
             )}
           >
@@ -504,7 +511,7 @@ function RunRow({
           <time
             dateTime={at}
             title={fullTime(at)}
-            className="text-muted-foreground/80 ml-auto shrink-0 text-[11px] tabular-nums"
+            className="text-muted-foreground/80 ml-auto shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums"
           >
             {relativeTime(at, now)}
           </time>
@@ -606,11 +613,11 @@ function RunsSection({
       <div className="flex items-baseline justify-between gap-3">
         <h2
           id="routine-runs"
-          className="flex items-center gap-1.5 text-[13px] font-semibold"
+          className="flex items-center gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold"
         >
           Runs
           {runs?.length ? (
-            <span className="bg-foreground/[0.06] text-muted-foreground rounded-full px-1.5 text-[11px] font-medium tabular-nums">
+            <span className="bg-foreground/[0.06] text-muted-foreground rounded-full px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tabular-nums">
               {runs.length}
             </span>
           ) : null}

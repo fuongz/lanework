@@ -1,5 +1,6 @@
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from "electron";
 import { channels, type ViewCommand } from "../../shared/desktop";
+import { isBroadcastEnabled, toggleBroadcast } from "./broadcast";
 import { sendTerminalCommand } from "./terminal";
 import { checkForUpdatesFromMenu, showReleaseNotes } from "./updater";
 
@@ -132,6 +133,16 @@ export function installMenu(): void {
           accelerator: "CommandOrControl+B",
           click: () => sendViewCommand("toggle-sidebar"),
         },
+        {
+          id: "broadcast-mode",
+          label: "Broadcast Mode",
+          type: "checkbox",
+          checked: isBroadcastEnabled(),
+          accelerator: "CommandOrControl+Shift+B",
+          click: () => {
+            toggleBroadcast();
+          },
+        },
         { type: "separator" },
         {
           id: "terminal-toggle",
@@ -150,10 +161,6 @@ export function installMenu(): void {
         { role: "reload" },
         { role: "forceReload" },
         { role: "toggleDevTools" },
-        { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
         { type: "separator" },
         { role: "togglefullscreen" },
       ],

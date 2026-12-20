@@ -45,7 +45,7 @@ export function PullCard({ slug, number }: { slug: string; number: number }) {
       onClick={open}
       title={`Open #${number} in Pull requests`}
       aria-label={`Open pull request #${number}${pull ? `, ${pull.title}, ${status}` : ""}`}
-      className="group/pull border-border hover:bg-foreground/[0.03] flex max-w-full min-w-0 items-start gap-2.5 self-start rounded-xl border px-3 py-2 text-left text-[13px] transition-colors"
+      className="group/pull border-border hover:bg-foreground/[0.03] flex max-w-full min-w-0 items-start gap-2.5 self-start rounded-xl border px-3 py-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
     >
       <HugeiconsIcon
         icon={mark?.icon ?? GitPullRequestIcon}

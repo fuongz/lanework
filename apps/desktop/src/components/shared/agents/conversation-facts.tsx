@@ -1,6 +1,7 @@
 import {
   AiChipIcon,
   ArrowDataTransferVerticalIcon,
+  ArrowExpand01Icon,
   ArrowRight01Icon,
   Clock01Icon,
   Coins01Icon,
@@ -13,7 +14,7 @@ import {
   Timer02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type ContextSource, sourceTotals } from "#/../shared/context-usage";
 import type { AgentFacts } from "#/../shared/terminal";
 import {
@@ -32,6 +33,20 @@ import {
 } from "#/components/shared/agents/conversation-facts.utils";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { Button } from "#/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "#/components/ui/dialog";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "#/components/ui/empty";
 import {
   Popover,
   PopoverContent,
@@ -176,7 +191,7 @@ function ContextFrame({
       aria-label="Context"
       aria-busy={busy || undefined}
       data-testid="context-card"
-      className="flex min-h-0 flex-1 flex-col text-[13px]"
+      className="flex min-h-0 flex-1 flex-col text-[length:calc(13px*var(--lw-font-scale,1))]"
     >
       <div className="border-border flex shrink-0 flex-col gap-3 border-b p-1.5 pb-3">
         {head}
@@ -278,7 +293,13 @@ function AntigravityLimits({ model }: { model: string | null }) {
  * Free. With no window known there is no share and no Free, and a muted line
  * says why.
  */
-function TurnCard({ facts }: { facts: AgentFacts }) {
+function TurnCard({
+  facts,
+  onExpand,
+}: {
+  facts: AgentFacts;
+  onExpand?: () => void;
+}) {
   const context = contextParts(facts);
   if (!context)
     return (
@@ -293,7 +314,12 @@ function TurnCard({ facts }: { facts: AgentFacts }) {
     <ContextFrame
       head={
         <>
-          <ContextHeader used={used} window={window} share={share} />
+          <ContextHeader
+            used={used}
+            window={window}
+            share={share}
+            onExpand={onExpand}
+          />
           {bar.length > 0 && (
             <div className="flex flex-col gap-2">
               <div className="flex h-2 gap-0.5" aria-hidden="true">
@@ -413,14 +439,38 @@ function ContextHeader({
   used,
   window,
   share,
+  onExpand,
 }: {
   used: number;
   window: number | null;
   share: number | null;
+  onExpand?: () => void;
 }) {
   return (
     <header className="flex flex-col gap-0.5">
-      <h3 className="text-muted-foreground text-xs font-medium">Context</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-muted-foreground text-xs font-medium">Context</h3>
+        {onExpand && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  data-testid="context-expand"
+                  aria-label="Expand context"
+                  onClick={onExpand}
+                  className="text-muted-foreground hover:text-foreground -me-1"
+                />
+              }
+            >
+              <HugeiconsIcon icon={ArrowExpand01Icon} strokeWidth={1.8} />
+            </TooltipTrigger>
+            <TooltipContent>Expand</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
       <p className="flex items-baseline gap-2">
         <span className="text-2xl leading-tight font-semibold tabular-nums">
           {share !== null ? `${Math.round(share * 100)}%` : tokenText(used)}
@@ -445,7 +495,7 @@ function SourceTag({ source }: { source: ContextSource | null }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <span className="text-muted-foreground border-border shrink-0 rounded-sm border px-1 text-[10px] leading-4" />
+          <span className="text-muted-foreground border-border shrink-0 rounded-sm border px-1 text-[length:calc(10px*var(--lw-font-scale,1))] leading-4" />
         }
       >
         {SOURCE_LABEL[source]}
@@ -561,18 +611,10 @@ function UsageRowItem({ row }: { row: UsageRow }) {
 }
 
 /**
- * The context as Claude's CLI counts it (FE-224/D2a): one bar of what the
- * window holds by category, then the buffer and Free; each category a row
- * that opens to its parts. The tools loaded on demand are listed apart,
- * outside the bar. The newest turn's Cached and New stay in the table.
+ * Shared breakdown metrics for both the context popover and its expanded
+ * dialog, so the two always show identical numbers.
  */
-function BreakdownCard({
-  facts,
-  snapshot,
-}: {
-  facts: AgentFacts;
-  snapshot: UsageSnapshot;
-}) {
+function breakdownMetrics(facts: AgentFacts, snapshot: UsageSnapshot) {
   const { rows, deferred, ...counted } = usageRows(snapshot.usage);
   const turn = contextParts(facts);
   // The ring's own figure, so the two always show the same share.
@@ -586,11 +628,36 @@ function BreakdownCard({
     later && counted.free !== null
       ? Math.max(counted.free - (used - counted.used), 0)
       : counted.free;
+  return { rows, deferred, turn, later, used, window, share, free };
+}
+
+/**
+ * The context as Claude's CLI counts it (FE-224/D2a): one bar of what the
+ * window holds by category, then the buffer and Free; each category a row
+ * that opens to its parts. The tools loaded on demand are listed apart,
+ * outside the bar. The newest turn's Cached and New stay in the table.
+ */
+function BreakdownCard({
+  facts,
+  snapshot,
+  onExpand,
+}: {
+  facts: AgentFacts;
+  snapshot: UsageSnapshot;
+  onExpand?: () => void;
+}) {
+  const { rows, deferred, turn, later, used, window, share, free } =
+    breakdownMetrics(facts, snapshot);
   return (
     <ContextFrame
       head={
         <>
-          <ContextHeader used={used} window={window} share={share} />
+          <ContextHeader
+            used={used}
+            window={window}
+            share={share}
+            onExpand={onExpand}
+          />
           <div className="flex h-2 gap-0.5" aria-hidden="true">
             {rows.map((row) => (
               <span
@@ -711,7 +778,13 @@ function BreakdownCard({
  * The context card while Claude counts it for the first time: the share
  * already known, then placeholders where the breakdown goes.
  */
-function LoadingCard({ facts }: { facts: AgentFacts }) {
+function LoadingCard({
+  facts,
+  onExpand,
+}: {
+  facts: AgentFacts;
+  onExpand?: () => void;
+}) {
   const context = contextParts(facts);
   return (
     <ContextFrame
@@ -723,6 +796,7 @@ function LoadingCard({ facts }: { facts: AgentFacts }) {
               used={context.used}
               window={context.window}
               share={context.share}
+              onExpand={onExpand}
             />
           ) : (
             <div className="flex flex-col gap-1.5">
@@ -753,14 +827,19 @@ function ContextCard({
   facts,
   snapshot,
   loading,
+  onExpand,
 }: {
   facts: AgentFacts;
   snapshot: UsageSnapshot | null;
   loading: boolean;
+  onExpand?: () => void;
 }) {
-  if (snapshot) return <BreakdownCard facts={facts} snapshot={snapshot} />;
-  if (loading) return <LoadingCard facts={facts} />;
-  return <TurnCard facts={facts} />;
+  if (snapshot)
+    return (
+      <BreakdownCard facts={facts} snapshot={snapshot} onExpand={onExpand} />
+    );
+  if (loading) return <LoadingCard facts={facts} onExpand={onExpand} />;
+  return <TurnCard facts={facts} onExpand={onExpand} />;
 }
 
 /**
@@ -967,12 +1046,677 @@ export function ModelButton({
  * The composer already names the model; this opens the context only, as
  * {@link ContextCard}. Cost and tokens stay in {@link ModelButton}'s list.
  */
+/** Formats a token count as a percentage of the window (or null if unknown). */
+function sharePercent(
+  tokens: number,
+  denominator: number | null,
+): string | null {
+  if (!denominator || denominator <= 0) return null;
+  const pct = (tokens / denominator) * 100;
+  if (pct === 0) return "0%";
+  if (pct < 0.1) return "<0.1%";
+  if (pct < 1) return `${pct.toFixed(1)}%`;
+  return `${Math.round(pct)}%`;
+}
+
+/**
+ * Summary metrics in a multi-column grid for the expanded context dialog.
+ */
+function ContextSummaryGrid({
+  facts,
+  used,
+  free,
+  window,
+  cached,
+  fresh,
+  windowNote,
+}: {
+  facts: AgentFacts;
+  used: number;
+  free: number | null;
+  window: number | null;
+  cached: number | null;
+  fresh: number | null;
+  windowNote?: string;
+}) {
+  return (
+    <dl className="bg-muted/30 border-border grid grid-cols-2 gap-x-8 gap-y-0.5 rounded-lg border px-3.5 py-2 sm:grid-cols-3">
+      <ContextRow icon={Database01Icon} label="Used" value={exact(used)} />
+      {free !== null && (
+        <ContextRow
+          icon={DashedLineCircleIcon}
+          label="Free"
+          value={exact(free)}
+        />
+      )}
+      {window !== null && (
+        <ContextRow
+          icon={DashboardSpeed02Icon}
+          label="Window"
+          value={exact(window)}
+          note={windowNote}
+        />
+      )}
+      {cached !== null && (
+        <ContextRow icon={FlashIcon} label="Cached" value={exact(cached)} />
+      )}
+      <CacheTtlRow facts={facts} />
+      {fresh !== null && (
+        <ContextRow
+          icon={PlusSignIcon}
+          label="New this turn"
+          value={exact(fresh)}
+        />
+      )}
+    </dl>
+  );
+}
+
+/**
+ * One category row in the expanded context dialog: wider layout with an
+ * optional percentage column and expandable child items showing full names
+ * and details.
+ */
+function UsageDialogRow({
+  row,
+  denominator,
+  open,
+  onToggle,
+}: {
+  row: UsageRow;
+  denominator: number | null;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const has = row.parts.length > 0;
+  const pct = sharePercent(row.tokens, denominator);
+  const content = (
+    <>
+      <HugeiconsIcon
+        icon={ArrowRight01Icon}
+        className={cn(
+          "text-muted-foreground mt-1 size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
+          open && "rotate-90",
+          !has && "invisible",
+        )}
+        strokeWidth={2}
+        aria-hidden="true"
+      />
+      <span
+        className={cn(
+          "mt-1.5 size-2.5 shrink-0 rounded-full",
+          USAGE_TONE[row.tone],
+        )}
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1 text-start font-medium">{row.label}</span>
+      <SourceTag source={row.source} />
+      <span className="text-muted-foreground w-14 shrink-0 text-right text-xs tabular-nums">
+        {pct ?? "—"}
+      </span>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span className="w-16 shrink-0 text-right font-medium tabular-nums" />
+          }
+        >
+          {tokenText(row.tokens)}
+        </TooltipTrigger>
+        <TooltipContent>{`${exact(row.tokens)} tokens`}</TooltipContent>
+      </Tooltip>
+    </>
+  );
+
+  return (
+    <li className="border-border/50 flex flex-col border-b last:border-b-0">
+      {has ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${row.label}, ${exact(row.tokens)} tokens. ${open ? "Hide" : "Show"} its parts`}
+          onClick={onToggle}
+          className="hover:bg-foreground/[0.04] focus-visible:ring-ring/30 flex min-w-0 items-start gap-2.5 rounded-md px-2 py-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2"
+        >
+          {content}
+        </button>
+      ) : (
+        <div className="flex min-w-0 items-start gap-2.5 px-2 py-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
+          {content}
+        </div>
+      )}
+      {has && open && (
+        <ul
+          aria-label={`${row.label} by part`}
+          className="border-border text-muted-foreground ms-4 mb-2 flex flex-col gap-0.5 border-l ps-4 text-xs"
+        >
+          {row.parts.map((part) => {
+            const partPct = sharePercent(part.tokens, denominator);
+            return (
+              <li
+                key={part.detail ?? part.name}
+                className="flex min-w-0 items-start gap-2.5 rounded-sm px-2 py-1"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-foreground/90 break-words">
+                    {part.name}
+                  </div>
+                  {part.detail && part.detail !== part.name && (
+                    <div className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] break-all">
+                      {part.detail}
+                    </div>
+                  )}
+                </div>
+                {row.source === null && <SourceTag source={part.source} />}
+                <span className="w-14 shrink-0 text-right tabular-nums">
+                  {partPct ?? "—"}
+                </span>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span className="w-16 shrink-0 text-right tabular-nums" />
+                    }
+                  >
+                    {tokenText(part.tokens)}
+                  </TooltipTrigger>
+                  <TooltipContent>{`${exact(part.tokens)} tokens`}</TooltipContent>
+                </Tooltip>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Expanded dialog view for Claude's CLI breakdown: wide stacked bar with
+ * segment tooltips, summary metrics grid, and expandable category/deferred
+ * rows with a percentage column.
+ */
+function BreakdownDialogView({
+  facts,
+  snapshot,
+  costNote,
+  footer,
+}: {
+  facts: AgentFacts;
+  snapshot: UsageSnapshot;
+  costNote: string | null;
+  footer: ReactNode;
+}) {
+  const { rows, deferred, turn, later, used, window, share, free } =
+    breakdownMetrics(facts, snapshot);
+  const expandableKeys = [...rows, ...deferred]
+    .filter((row) => row.parts.length > 0)
+    .map((row) => row.key);
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const allExpanded =
+    expandableKeys.length > 0 &&
+    expandableKeys.every((key) => expandedKeys.has(key));
+  const toggleRow = (key: string) =>
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const toggleAll = () =>
+    setExpandedKeys(allExpanded ? new Set() : new Set(expandableKeys));
+  const denominator = window ?? used;
+
+  return (
+    <>
+      <DialogHeader className="border-border shrink-0 gap-3 border-b px-5 pt-4 pr-12 pb-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex flex-col gap-0.5">
+            <DialogTitle className="text-muted-foreground text-xs font-medium">
+              Context
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Context window breakdown and token usage
+            </DialogDescription>
+            <p className="flex items-baseline gap-2">
+              <span className="text-foreground text-3xl leading-tight font-semibold tabular-nums">
+                {share !== null
+                  ? `${Math.round(share * 100)}%`
+                  : tokenText(used)}
+              </span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {window !== null
+                  ? `${tokenText(used)} of ${tokenText(window)}`
+                  : "tokens"}
+              </span>
+            </p>
+          </div>
+          <SourceTotals usage={snapshot.usage} />
+        </div>
+        <div className="flex h-3 gap-0.5" aria-hidden="true">
+          {rows.map((row) => {
+            const pct = sharePercent(row.tokens, denominator);
+            return (
+              <Tooltip key={row.key}>
+                <TooltipTrigger
+                  render={
+                    <span
+                      className={cn(
+                        "h-full min-w-1.5 rounded-full",
+                        USAGE_TONE[row.tone],
+                      )}
+                      style={{ flexGrow: row.tokens, flexBasis: 0 }}
+                    />
+                  }
+                />
+                <TooltipContent>
+                  {`${row.label}: ${exact(row.tokens)} tokens${pct ? ` (${pct})` : ""}`}
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
+        </div>
+      </DialogHeader>
+      <ScrollArea
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="min-h-0 flex-1"
+      >
+        <div className="flex flex-col gap-4 px-5 py-4 text-[length:calc(13px*var(--lw-font-scale,1))]">
+          {costNote && (
+            <div className="bg-tone-amber/10 text-foreground/80 flex shrink-0 items-start gap-2 rounded-lg px-3 py-2 text-xs leading-relaxed">
+              <HugeiconsIcon
+                icon={InformationCircleIcon}
+                className="text-tone-amber mt-px size-3.5 shrink-0"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              <p className="min-w-0 text-pretty">{costNote}</p>
+            </div>
+          )}
+          <ContextSummaryGrid
+            facts={facts}
+            used={used}
+            free={free}
+            window={window}
+            cached={turn?.cached ?? null}
+            fresh={turn?.fresh ?? null}
+          />
+          <section
+            aria-label="What fills the window"
+            className="flex flex-col gap-1.5"
+          >
+            <div className="flex items-center justify-between gap-2 px-2">
+              <h3 className="text-muted-foreground text-xs font-medium">
+                Window breakdown
+              </h3>
+              <div className="flex items-center gap-3">
+                {expandableKeys.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={toggleAll}
+                    data-testid="context-dialog-toggle-all"
+                  >
+                    {allExpanded ? "Collapse all" : "Expand all"}
+                  </Button>
+                )}
+                <span className="text-muted-foreground w-14 text-right text-[length:calc(11px*var(--lw-font-scale,1))]">
+                  Share
+                </span>
+                <span className="text-muted-foreground w-16 text-right text-[length:calc(11px*var(--lw-font-scale,1))]">
+                  Tokens
+                </span>
+              </div>
+            </div>
+            <ul
+              data-testid="context-dialog-breakdown"
+              className="border-border flex flex-col rounded-lg border px-1 py-1"
+            >
+              {rows.map((row) => (
+                <UsageDialogRow
+                  key={row.key}
+                  row={row}
+                  denominator={denominator}
+                  open={expandedKeys.has(row.key)}
+                  onToggle={() => toggleRow(row.key)}
+                />
+              ))}
+            </ul>
+          </section>
+          {later && (
+            <p className="text-muted-foreground text-xs text-pretty">
+              {snapshot.usage.live ? (
+                EARLIER_NOTE
+              ) : (
+                <>
+                  {KEPT_NOTE}{" "}
+                  <time
+                    dateTime={new Date(snapshot.usage.at).toISOString()}
+                    className="tabular-nums"
+                  >
+                    {relativeTime(
+                      new Date(snapshot.usage.at).toISOString(),
+                      Date.now(),
+                    )}
+                  </time>
+                  .
+                </>
+              )}
+            </p>
+          )}
+          {deferred.length > 0 && (
+            <section
+              aria-label="Loaded on demand"
+              className="flex flex-col gap-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 px-2">
+                <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
+                  On demand, not in the window
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label={DEFERRED_NOTE}
+                          className="hover:text-foreground focus-visible:ring-ring/30 grid size-4 place-items-center rounded-sm outline-none focus-visible:ring-2"
+                        />
+                      }
+                    >
+                      <HugeiconsIcon
+                        icon={InformationCircleIcon}
+                        className="size-3"
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>{DEFERRED_NOTE}</TooltipContent>
+                  </Tooltip>
+                </p>
+                <div className="flex items-center gap-3">
+                  <span className="text-muted-foreground w-14 text-right text-[length:calc(11px*var(--lw-font-scale,1))]">
+                    Share
+                  </span>
+                  <span className="text-muted-foreground w-16 text-right text-[length:calc(11px*var(--lw-font-scale,1))]">
+                    Tokens
+                  </span>
+                </div>
+              </div>
+              <ul
+                data-testid="context-dialog-deferred"
+                className="border-border flex flex-col rounded-lg border px-1 py-1"
+              >
+                {deferred.map((row) => (
+                  <UsageDialogRow
+                    key={row.key}
+                    row={row}
+                    denominator={null}
+                    open={expandedKeys.has(row.key)}
+                    onToggle={() => toggleRow(row.key)}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+          {footer}
+        </div>
+      </ScrollArea>
+    </>
+  );
+}
+
+/**
+ * Expanded dialog view for turn-based or loading context (Codex, OpenCode,
+ * Antigravity, or Claude before its breakdown arrives).
+ */
+function TurnDialogView({
+  facts,
+  loading,
+  costNote,
+  footer,
+}: {
+  facts: AgentFacts;
+  loading: boolean;
+  costNote: string | null;
+  footer: ReactNode;
+}) {
+  const context = contextParts(facts);
+  if (loading) {
+    return (
+      <>
+        <DialogHeader className="border-border shrink-0 gap-3 border-b px-5 pt-4 pr-12 pb-4">
+          <DialogTitle className="text-muted-foreground text-xs font-medium">
+            Context
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Loading context breakdown
+          </DialogDescription>
+          {context ? (
+            <p className="flex items-baseline gap-2">
+              <span className="text-foreground text-3xl leading-tight font-semibold tabular-nums">
+                {context.share !== null
+                  ? `${Math.round(context.share * 100)}%`
+                  : tokenText(context.used)}
+              </span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {context.window !== null
+                  ? `${tokenText(context.used)} of ${tokenText(context.window)}`
+                  : "tokens"}
+              </span>
+            </p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-7 w-32" />
+            </div>
+          )}
+          <Skeleton className="h-3 w-full rounded-full" />
+        </DialogHeader>
+        <div className="px-5 py-4">
+          <ListSkeleton
+            label="Counting what fills the context"
+            rows={8}
+            icon={false}
+            className="p-0 [&>div]:px-0"
+          />
+        </div>
+      </>
+    );
+  }
+
+  if (!context) {
+    return (
+      <>
+        <DialogHeader className="border-border shrink-0 border-b px-5 pt-4 pr-12 pb-4">
+          <DialogTitle className="text-muted-foreground text-xs font-medium">
+            Context
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            No context data yet
+          </DialogDescription>
+        </DialogHeader>
+        <div className="px-5 py-6">
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <HugeiconsIcon icon={Database01Icon} strokeWidth={1.8} />
+              </EmptyMedia>
+              <EmptyTitle>No context data yet</EmptyTitle>
+              <EmptyDescription>
+                The CLI has not written this conversation's context yet.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </div>
+      </>
+    );
+  }
+
+  const { used, window, guessed, share, free, cached, fresh, parts } = context;
+  const bar = parts.length > 1 ? parts.filter((part) => part.tokens > 0) : [];
+  const denominator = window ?? used;
+
+  return (
+    <>
+      <DialogHeader className="border-border shrink-0 gap-3 border-b px-5 pt-4 pr-12 pb-4">
+        <DialogTitle className="text-muted-foreground text-xs font-medium">
+          Context
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          Context window summary and token usage
+        </DialogDescription>
+        <p className="flex items-baseline gap-2">
+          <span className="text-foreground text-3xl leading-tight font-semibold tabular-nums">
+            {share !== null ? `${Math.round(share * 100)}%` : tokenText(used)}
+          </span>
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {window !== null
+              ? `${tokenText(used)} of ${tokenText(window)}`
+              : "tokens"}
+          </span>
+        </p>
+        {bar.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <div className="flex h-3 gap-0.5" aria-hidden="true">
+              {bar.map((part) => {
+                const pct = sharePercent(part.tokens, denominator);
+                return (
+                  <Tooltip key={part.key}>
+                    <TooltipTrigger
+                      render={
+                        <span
+                          className={cn(
+                            "h-full min-w-1.5 rounded-full",
+                            PART_TONE[part.key],
+                          )}
+                          style={{ flexGrow: part.tokens, flexBasis: 0 }}
+                        />
+                      }
+                    />
+                    <TooltipContent>
+                      {`${part.label}: ${exact(part.tokens)} tokens${pct ? ` (${pct})` : ""}`}
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              })}
+            </div>
+            <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {parts.map((part) => (
+                <li key={part.key} className="flex items-center gap-1.5">
+                  <span
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      PART_TONE[part.key],
+                    )}
+                    aria-hidden="true"
+                  />
+                  {part.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </DialogHeader>
+      <ScrollArea
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="min-h-0 flex-1"
+      >
+        <div className="flex flex-col gap-4 px-5 py-4 text-[length:calc(13px*var(--lw-font-scale,1))]">
+          {costNote && (
+            <div className="bg-tone-amber/10 text-foreground/80 flex shrink-0 items-start gap-2 rounded-lg px-3 py-2 text-xs leading-relaxed">
+              <HugeiconsIcon
+                icon={InformationCircleIcon}
+                className="text-tone-amber mt-px size-3.5 shrink-0"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              <p className="min-w-0 text-pretty">{costNote}</p>
+            </div>
+          )}
+          {window === null && (
+            <p className="text-muted-foreground text-xs text-pretty">
+              {NO_WINDOW_NOTE}
+            </p>
+          )}
+          <ContextSummaryGrid
+            facts={facts}
+            used={used}
+            free={free}
+            window={window}
+            cached={cached}
+            fresh={fresh}
+            windowNote={guessed ? WINDOW_NOTE : undefined}
+          />
+          {facts.agent === "antigravity" && (
+            <AntigravityLimits model={facts.model} />
+          )}
+          {facts.stale && (
+            <p className="text-muted-foreground text-xs text-pretty">
+              {STALE_NOTE}
+            </p>
+          )}
+          {footer}
+        </div>
+      </ScrollArea>
+    </>
+  );
+}
+
+/**
+ * The expanded context view in a modal dialog, opened from the Context
+ * popover's Expand button.
+ */
+function ContextDialog({
+  open,
+  onOpenChange,
+  facts,
+  snapshot,
+  loading,
+  costNote,
+  footer,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  facts: AgentFacts;
+  snapshot: UsageSnapshot | null;
+  loading: boolean;
+  costNote: string | null;
+  footer: ReactNode;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-testid="context-dialog"
+        className="flex max-h-[85vh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+      >
+        {open &&
+          (snapshot ? (
+            <BreakdownDialogView
+              facts={facts}
+              snapshot={snapshot}
+              costNote={costNote}
+              footer={footer}
+            />
+          ) : (
+            <TurnDialogView
+              facts={facts}
+              loading={loading}
+              costNote={costNote}
+              footer={footer}
+            />
+          ))}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function ContextButton({
   facts,
   costNote = null,
   project = null,
   conversation = null,
   footer = null,
+  dialogOpen: controlledDialogOpen,
+  onDialogOpenChange,
 }: {
   facts: AgentFacts | null | undefined;
   /**
@@ -992,62 +1736,104 @@ export function ContextButton({
    * by the caller, which knows whose chat it is.
    */
   footer?: ReactNode;
+  /**
+   * Controlled open state for `ContextDialog`, so callers (e.g. `/context`)
+   * can open it without going through the popover.
+   */
+  dialogOpen?: boolean;
+  onDialogOpenChange?: (open: boolean) => void;
 }) {
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [internalDialogOpen, setInternalDialogOpen] = useState(false);
+  const dialogOpen = controlledDialogOpen ?? internalDialogOpen;
+  const setDialogOpen = (open: boolean) => {
+    if (controlledDialogOpen === undefined) setInternalDialogOpen(open);
+    onDialogOpenChange?.(open);
+  };
   const { snapshot, loading, ask } = useContextUsage(
     project,
     conversation,
     facts,
   );
+  const wasControlledOpen = useRef(false);
+  useEffect(() => {
+    if (controlledDialogOpen && !wasControlledOpen.current) {
+      ask();
+    }
+    wasControlledOpen.current = Boolean(controlledDialogOpen);
+  }, [controlledDialogOpen, ask]);
   if (!facts?.model) return null;
   // The same figure the popover's card heads with (FE-224).
   const share = contextFigure(facts, snapshot)?.share ?? null;
   const warm = costNote !== null || (share !== null && share >= 0.8);
+  const handleExpand = () => {
+    setPopoverOpen(false);
+    setDialogOpen(true);
+  };
   return (
-    <Popover
-      onOpenChange={(open) => {
-        if (open) ask();
-      }}
-    >
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            data-testid="chat-context"
-            aria-label={`Context${share !== null ? ` ${Math.round(share * 100)}% full` : ""}. Show its usage`}
-            title={costNote ?? undefined}
-            className="hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] focus-visible:ring-ring/30 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2"
-          />
-        }
+    <>
+      <Popover
+        open={popoverOpen}
+        onOpenChange={(open) => {
+          setPopoverOpen(open);
+          if (open) ask();
+        }}
       >
-        <ContextRing
-          share={share}
-          className={cn(
-            "size-3.5",
-            warm ? "text-tone-amber" : "text-muted-foreground",
-          )}
-        />
-      </PopoverTrigger>
-      {/* FE-224: never taller than the room it has: the body scrolls. */}
-      <PopoverContent
-        align="end"
-        side="top"
-        className="flex max-h-[min(70vh,var(--available-height))] w-80 flex-col gap-1 p-1.5"
-      >
-        {costNote && (
-          // The same tinted alert as the chat's notice, its icon first.
-          <div className="bg-tone-amber/10 text-foreground/80 mb-1 flex shrink-0 items-start gap-2 rounded-lg px-2.5 py-2 text-xs leading-relaxed">
-            <HugeiconsIcon
-              icon={InformationCircleIcon}
-              className="text-tone-amber mt-px size-3.5 shrink-0"
-              strokeWidth={1.8}
-              aria-hidden="true"
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              data-testid="chat-context"
+              aria-label={`Context${share !== null ? ` ${Math.round(share * 100)}% full` : ""}. Show its usage`}
+              title={costNote ?? undefined}
+              className="hover:bg-foreground/[0.06] aria-expanded:bg-foreground/[0.06] focus-visible:ring-ring/30 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2"
             />
-            <p className="min-w-0 text-pretty">{costNote}</p>
-          </div>
-        )}
-        <ContextCard facts={facts} snapshot={snapshot} loading={loading} />
-        {footer}
-      </PopoverContent>
-    </Popover>
+          }
+        >
+          <ContextRing
+            share={share}
+            className={cn(
+              "size-3.5",
+              warm ? "text-tone-amber" : "text-muted-foreground",
+            )}
+          />
+        </PopoverTrigger>
+        {/* FE-224: never taller than the room it has: the body scrolls. */}
+        <PopoverContent
+          align="end"
+          side="top"
+          className="flex max-h-[min(70vh,var(--available-height))] w-80 flex-col gap-1 p-1.5"
+        >
+          {costNote && (
+            // The same tinted alert as the chat's notice, its icon first.
+            <div className="bg-tone-amber/10 text-foreground/80 mb-1 flex shrink-0 items-start gap-2 rounded-lg px-2.5 py-2 text-xs leading-relaxed">
+              <HugeiconsIcon
+                icon={InformationCircleIcon}
+                className="text-tone-amber mt-px size-3.5 shrink-0"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              <p className="min-w-0 text-pretty">{costNote}</p>
+            </div>
+          )}
+          <ContextCard
+            facts={facts}
+            snapshot={snapshot}
+            loading={loading}
+            onExpand={handleExpand}
+          />
+          {footer}
+        </PopoverContent>
+      </Popover>
+      <ContextDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        facts={facts}
+        snapshot={snapshot}
+        loading={loading}
+        costNote={costNote}
+        footer={footer}
+      />
+    </>
   );
 }

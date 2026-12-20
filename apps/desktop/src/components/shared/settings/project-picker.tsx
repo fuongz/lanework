@@ -91,7 +91,9 @@ export function ProjectBar({
 }) {
   return (
     <header className="window-drag-region border-border flex h-11 shrink-0 items-center gap-2 border-b px-3.5">
-      <h2 className="text-[13px] font-medium">{title}</h2>
+      <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+        {title}
+      </h2>
       <div className="ml-auto min-w-0">
         <ProjectPicker slug={slug} to={to} />
       </div>

@@ -90,7 +90,7 @@ export function Row({
           <span className="truncate text-sm font-medium">{label}</span>
           <span
             className={cn(
-              "text-muted-foreground text-[13px]",
+              "text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]",
               leading ? "leading-5" : "leading-relaxed",
             )}
           >
@@ -126,7 +126,9 @@ function ReadinessSection({
 
   return (
     <div className="mt-9 flex flex-col gap-3">
-      <h3 className="text-[15px] font-medium">Ready for agents</h3>
+      <h3 className="text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">
+        Ready for agents
+      </h3>
       <SettingsCard className="px-4 py-1">
         {report ? (
           <ReadinessList
@@ -136,7 +138,9 @@ function ReadinessSection({
             className="divide-border divide-y"
           />
         ) : error ? (
-          <p className="text-muted-foreground py-3 text-[13px]">{error}</p>
+          <p className="text-muted-foreground py-3 text-[length:calc(13px*var(--lw-font-scale,1))]">
+            {error}
+          </p>
         ) : (
           <ListSkeleton
             label="Checking this project’s folder"
@@ -305,7 +309,9 @@ function TrustSection({ slug }: { slug: string }) {
 
   return (
     <div className="mt-9 flex flex-col gap-3">
-      <h3 className="text-[15px] font-medium">Folder trust</h3>
+      <h3 className="text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">
+        Folder trust
+      </h3>
       <SettingsCard>
         {trust ? (
           TRUST_AGENTS.map((agent) => {
@@ -552,7 +558,7 @@ export function SelectedProjectSection({
       <TrustSection slug={project.slug} />
 
       <div className="mt-9 flex flex-col gap-3">
-        <h3 className="text-destructive text-[15px] font-medium">
+        <h3 className="text-destructive text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">
           Danger zone
         </h3>
         <SettingsCard>
@@ -628,7 +634,7 @@ export function SelectedProjectSection({
               start again from 01. Review files on this machine are not touched.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="flex flex-col gap-1.5 text-[13px]">
+          <div className="flex flex-col gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
             <label htmlFor={confirmId}>
               Type <span className="font-mono font-medium">{project.slug}</span>{" "}
               to confirm.

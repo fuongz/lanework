@@ -128,7 +128,7 @@ export function CodePreview() {
   return (
     <figure aria-label="Code font preview" className="m-0">
       {/* A plain box, not a card: it sits inside the Code font's row. */}
-      <div className="border-border grid grid-cols-2 gap-3 overflow-hidden rounded-lg border font-mono text-[12.5px] leading-[1.7] [font-weight:var(--code-font-weight)]">
+      <div className="border-border grid grid-cols-2 gap-3 overflow-hidden rounded-lg border font-mono text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-[1.7] [font-weight:var(--code-font-weight)]">
         <Pane lines={BEFORE} side="removed" />
         <Pane lines={AFTER} side="added" />
       </div>

@@ -160,7 +160,7 @@ export function LocalFolderPanel({
     // fill its container.
     <div className="flex w-full flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 className="text-[13px] font-medium">
+        <h3 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
           This project on this machine
         </h3>
         <p className="text-xs text-muted-foreground">

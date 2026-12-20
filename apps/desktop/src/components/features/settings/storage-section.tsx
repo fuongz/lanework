@@ -202,7 +202,7 @@ export function StorageSection() {
                 content: (
                   <p
                     role="alert"
-                    className="text-destructive text-[13px] break-words"
+                    className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))] break-words"
                   >
                     {error}
                   </p>
@@ -222,7 +222,7 @@ function Overview({ usage }: { usage: StorageUsage | null }) {
       <div className="flex items-baseline justify-between gap-4">
         <span className="text-sm font-medium">Lanework</span>
         {usage ? (
-          <span className="text-muted-foreground text-[13px] tabular-nums">
+          <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
             {formatBytes(usage.total)} used
           </span>
         ) : (
@@ -256,7 +256,7 @@ function Overview({ usage }: { usage: StorageUsage | null }) {
         {STORAGE_PARTS.map((part) => (
           <li
             key={part}
-            className="text-muted-foreground flex items-center gap-1.5 text-[13px]"
+            className="text-muted-foreground flex items-center gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
           >
             <span
               aria-hidden="true"
@@ -295,12 +295,12 @@ function PartRow({
       {/* One line each, truncated: every row the same height. */}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-sm font-medium">{label}</span>
-        <span className="text-muted-foreground truncate text-[13px]">
+        <span className="text-muted-foreground truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
           {detail}
         </span>
       </div>
       {/* Fixed widths, so sizes line up down the list whatever the button. */}
-      <span className="text-muted-foreground w-16 shrink-0 text-right text-[13px] tabular-nums">
+      <span className="text-muted-foreground w-16 shrink-0 text-right text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
         {formatBytes(bytes)}
       </span>
       <div className="flex w-36 shrink-0 items-center justify-end">

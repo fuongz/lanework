@@ -144,7 +144,7 @@ const READ_ONLY = new Compartment();
 const THEME = EditorView.theme({
   "&": {
     height: "100%",
-    fontSize: "13px",
+    fontSize: "calc(13px * var(--lw-font-scale, 1))",
     color: "var(--foreground)",
     backgroundColor: "transparent",
   },

@@ -83,7 +83,9 @@ export function ReadinessList({
         <li key={check.id} className="flex items-start gap-2.5 py-2">
           <StatusIcon check={check} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-[13px] font-medium">{check.title}</span>
+            <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+              {check.title}
+            </span>
             {!check.ok && (
               <span className="text-muted-foreground text-xs leading-relaxed break-words">
                 {check.detail}

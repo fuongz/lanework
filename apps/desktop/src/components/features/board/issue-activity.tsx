@@ -366,7 +366,7 @@ function Entry({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-1">
         <div className="flex min-w-0 items-baseline gap-3">
-          <p className="text-muted-foreground min-w-0 flex-1 text-[13px] leading-5">
+          <p className="text-muted-foreground min-w-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))] leading-5">
             {children}
           </p>
           <When at={at} short />
@@ -405,7 +405,7 @@ function AuditEntry({
       at={event.at}
       below={
         reason && (
-          <blockquote className="border-tone-teal/50 text-foreground border-l-2 pl-3 text-[13px] leading-relaxed whitespace-pre-wrap">
+          <blockquote className="border-tone-teal/50 text-foreground border-l-2 pl-3 text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed whitespace-pre-wrap">
             {reason}
           </blockquote>
         )
@@ -468,7 +468,9 @@ function CommentEntry({
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-7 min-w-0 items-center gap-2">
-          <span className="truncate text-[13px] font-semibold">{who}</span>
+          <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold">
+            {who}
+          </span>
           {event.editedAt && (
             <span
               className="text-muted-foreground shrink-0 text-xs"
@@ -516,7 +518,7 @@ function CommentEntry({
           </DropdownMenu>
         </div>
         {draft === null ? (
-          <div className="text-[13px]">
+          <div className="text-[length:calc(13px*var(--lw-font-scale,1))]">
             <MarkdownBody source={event.body ?? ""} />
           </div>
         ) : (
@@ -749,7 +751,7 @@ export function IssueActivity({ card }: { card: BoardCard }) {
       {/* Said rather than drawn as a heading over nothing. Only once the
           feed is read, so a slow read never claims an empty history. */}
       {loaded && !loading && rows.length === 0 && !comments && (
-        <p className="text-muted-foreground text-[13px]">
+        <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]">
           Nothing has happened here yet.
         </p>
       )}

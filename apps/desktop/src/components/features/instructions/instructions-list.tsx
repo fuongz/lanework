@@ -207,13 +207,13 @@ function FileRow({
       />
       <span
         className={cn(
-          "min-w-0 flex-1 truncate text-[13px]",
+          "min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))]",
           off && "text-muted-foreground",
         )}
       >
         <span className={cn(off && "line-through decoration-1")}>{base}</span>
         {folder && (
-          <span className="text-muted-foreground ms-1.5 text-[11px]">
+          <span className="text-muted-foreground ms-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
             {folder}
           </span>
         )}
@@ -228,7 +228,7 @@ function FileRow({
           />
         </span>
       )}
-      <span className="text-muted-foreground shrink-0 text-[11px]">
+      <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
         {label}
         {!file.markdown && !file.missing && `, ${fileSize(file.size)}`}
       </span>
@@ -325,7 +325,7 @@ function Root({
           data-tree-row={id}
           data-tree-expanded={String(open)}
           onClick={() => toggle(id)}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand flex h-7 w-full items-center gap-1.5 rounded-md text-[11px] font-medium tracking-wide uppercase outline-none focus-visible:ring-2"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand flex h-7 w-full items-center gap-1.5 rounded-md text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase outline-none focus-visible:ring-2"
           style={pad(0)}
         >
           <Chevron open={open} />
@@ -380,8 +380,10 @@ function AgentGroup({
           strokeWidth={1.8}
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate text-[13px]">Effective</span>
-        <span className="text-muted-foreground shrink-0 text-[11px]">
+        <span className="min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
+          Effective
+        </span>
+        <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
           {nodes.length} {nodes.length === 1 ? "file" : "files"}
         </span>
       </Link>
@@ -451,7 +453,7 @@ function FolderRow({
           strokeWidth={1.8}
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate text-[13px]">
+        <span className="min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
           {folder.name}
         </span>
       </button>

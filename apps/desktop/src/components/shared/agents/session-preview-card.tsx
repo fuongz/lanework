@@ -543,7 +543,7 @@ function CardBody({
         >
           {titleMark}
         </span>
-        <p className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 font-semibold break-words">
+        <p className="line-clamp-2 min-w-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 font-semibold break-words">
           {title}
         </p>
       </div>
@@ -560,7 +560,7 @@ function CardBody({
             {showUsed && (
               <li
                 aria-label="Models used"
-                className="text-muted-foreground flex flex-wrap gap-x-2.5 gap-y-1 ps-[22px] text-[11px] leading-4"
+                className="text-muted-foreground flex flex-wrap gap-x-2.5 gap-y-1 ps-[22px] text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
               >
                 {used.map((entry) => (
                   <span

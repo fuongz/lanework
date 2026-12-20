@@ -313,7 +313,7 @@ function Pill({
       onClick={onOpen}
       aria-expanded={false}
       aria-label={`${announce(row)} Show harness updates.`}
-      className="flex h-7 items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+      className="flex h-7 items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
     >
       {glyph}
       {text}
@@ -333,7 +333,7 @@ function Pill({
 
 function Version({ children }: { children: ReactNode }) {
   return (
-    <span className="font-mono text-[11.5px] text-white/60 tabular-nums">
+    <span className="font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))] text-white/60 tabular-nums">
       {children}
     </span>
   );
@@ -352,7 +352,7 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
       className="flex w-[min(360px,calc(100vw-32px))] flex-col gap-3 p-4 pt-3.5"
     >
       <header className="flex items-center justify-between gap-2">
-        <h2 className="text-[13px] font-semibold tracking-tight">
+        <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
           {anyFailed
             ? "Harness update failed"
             : anyOutdated
@@ -395,10 +395,10 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
           >
             <HarnessIcon agent={row.agent} className="size-4 shrink-0" />
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[13px] font-medium">
+              <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                 {HARNESS_NAMES[row.agent]}
               </span>
-              <span className="truncate font-mono text-[11.5px] text-white/60 tabular-nums">
+              <span className="truncate font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))] text-white/60 tabular-nums">
                 {row.shown === "done"
                   ? `${row.version ?? row.latest}, up to date`
                   : row.shown === "outdated"
@@ -418,7 +418,7 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
         row.shown === "failed" && row.update.state === "failed" ? (
           <p
             key={row.agent}
-            className="flex items-start gap-1.5 text-[12px] text-red-300"
+            className="flex items-start gap-1.5 text-[length:calc(12px*var(--lw-font-scale,1))] text-red-300"
           >
             <HugeiconsIcon
               icon={Cancel01Icon}
@@ -432,7 +432,7 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
           </p>
         ) : null,
       )}
-      <p className="text-[12px] text-white/50">
+      <p className="text-[length:calc(12px*var(--lw-font-scale,1))] text-white/50">
         {anyOutdated
           ? "Until then, Lanework turns off what the older version lacks."
           : "New models often need the latest version."}
@@ -442,7 +442,7 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
 }
 
 const PILL_BUTTON =
-  "h-7 rounded-full px-3 text-[12px] focus-visible:ring-white/40 disabled:opacity-100";
+  "h-7 rounded-full px-3 text-[length:calc(12px*var(--lw-font-scale,1))] focus-visible:ring-white/40 disabled:opacity-100";
 
 function RowAction({
   row,
@@ -467,7 +467,7 @@ function RowAction({
       );
     case "done":
       return (
-        <span className="flex h-7 items-center gap-1 px-1 text-[12px] text-emerald-400">
+        <span className="flex h-7 items-center gap-1 px-1 text-[length:calc(12px*var(--lw-font-scale,1))] text-emerald-400">
           <HugeiconsIcon
             icon={Tick02Icon}
             className="size-3.5"

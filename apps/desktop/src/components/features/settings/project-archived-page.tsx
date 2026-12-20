@@ -147,7 +147,7 @@ function Archived({ project }: { project: Project }) {
               <span className="truncate text-sm font-medium">
                 {entry.title}
               </span>
-              <span className="text-muted-foreground text-[13px] leading-relaxed">
+              <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
                 {when(entry.updatedAt)}
               </span>
             </div>
@@ -197,7 +197,10 @@ function Archived({ project }: { project: Project }) {
       title: "Error",
       hideTitle: true,
       content: (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {error}
         </p>
       ),
@@ -271,7 +274,10 @@ function Archived({ project }: { project: Project }) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleting?.error && (
-            <p role="alert" className="text-destructive text-[13px]">
+            <p
+              role="alert"
+              className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+            >
               {deleting.error}
             </p>
           )}

@@ -243,7 +243,7 @@ function SpecialistRow({
           onChange={(event) =>
             onChange({ ...worker, role: event.target.value })
           }
-          className="hover:bg-foreground/[0.04] focus-visible:bg-foreground/[0.04] placeholder:text-muted-foreground/70 min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-0.5 text-[13px] font-medium outline-none"
+          className="hover:bg-foreground/[0.04] focus-visible:bg-foreground/[0.04] placeholder:text-muted-foreground/70 min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-0.5 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium outline-none"
         />
         <ModelMenu
           side="bottom"
@@ -354,7 +354,9 @@ function SpecialistDetails({
     <div className="flex flex-col gap-4 border-t px-4 pt-3 pb-4">
       <section className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-[13px] font-medium">Instructions</h3>
+          <h3 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+            Instructions
+          </h3>
           <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
             Told to it before its task.
           </span>

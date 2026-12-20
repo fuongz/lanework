@@ -260,7 +260,7 @@ const RuleRow = memo(function RuleRow({
       <div className="flex items-start justify-between gap-6">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <code className="font-mono text-[13px] font-medium break-all">
+            <code className="font-mono text-[length:calc(13px*var(--lw-font-scale,1))] font-medium break-all">
               {ruleLabel(rule)}
             </code>
             {rule.seeded && <Badge variant="secondary">Seeded</Badge>}
@@ -350,7 +350,7 @@ function AuditList({
             key={`${entry.at}:${entry.conversation}:${entry.ruleId}:${entry.summary}`}
             className="flex flex-col gap-1 px-4 py-3"
           >
-            <code className="font-mono text-[13px] break-all">
+            <code className="font-mono text-[length:calc(13px*var(--lw-font-scale,1))] break-all">
               {entry.summary}
             </code>
             <span className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
@@ -433,7 +433,10 @@ function RuleList({
         ))}
       </SettingsCard>
       {failure && (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {failure}
         </p>
       )}
@@ -463,7 +466,10 @@ function ProjectPermissions({ project }: { project: Project }) {
       title: "Error",
       hideTitle: true,
       content: (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {error}
         </p>
       ),

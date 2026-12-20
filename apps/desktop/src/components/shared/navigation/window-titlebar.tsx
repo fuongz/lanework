@@ -5,7 +5,45 @@
 // A page's own header is no longer put in it: `<WindowTitlebar>` draws at the
 // top of the page's card (FE-144).
 import type { CSSProperties, ReactNode } from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { cn } from "#/lib/utils";
+
+export function BroadcastBadge({ className }: { className?: string }) {
+  const { enabled, setEnabled } = useBroadcast();
+  if (!enabled) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-testid="broadcast-badge"
+            aria-label="Broadcast mode active — click to turn off"
+            onClick={() => setEnabled(false)}
+            className={cn(
+              "ml-auto flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium text-amber-700 transition-colors hover:bg-amber-500/25 focus-visible:ring-2 focus-visible:ring-amber-500/40 focus-visible:outline-none dark:text-amber-300",
+              className,
+            )}
+          />
+        }
+      >
+        <span
+          className="size-1.5 rounded-full bg-amber-500"
+          aria-hidden="true"
+        />
+        Broadcast
+      </TooltipTrigger>
+      <TooltipContent>
+        Broadcast mode is on (⇧⌘B). Click to turn off.
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 /**
  * The bar itself, for a shell to draw at the top of the window.
@@ -27,6 +65,7 @@ export function WindowTitlebarHost({
   style,
   children,
   lead,
+  trail,
 }: {
   className?: string;
   style?: CSSProperties;
@@ -41,6 +80,8 @@ export function WindowTitlebarHost({
    * whichever side mounted last.
    */
   lead?: ReactNode;
+  /** Drawn at the trailing edge of the slot (e.g. Broadcast mode badge). */
+  trail?: ReactNode;
 }) {
   return (
     <div
@@ -49,7 +90,10 @@ export function WindowTitlebarHost({
       style={style}
     >
       {children}
-      <div className="window-titlebar-slot">{lead}</div>
+      <div className="window-titlebar-slot">
+        {lead}
+        {trail}
+      </div>
     </div>
   );
 }
@@ -58,7 +102,8 @@ export function WindowTitlebarHost({
  * The page's name in the title bar: one size and weight on every page, so
  * moving between them never makes the title jump.
  */
-export const WINDOW_TITLE = "min-w-0 truncate text-[14px] font-semibold";
+export const WINDOW_TITLE =
+  "min-w-0 truncate text-[length:calc(14px*var(--lw-font-scale,1))] font-semibold";
 
 /**
  * The page's header, at the top of its card (FE-144).

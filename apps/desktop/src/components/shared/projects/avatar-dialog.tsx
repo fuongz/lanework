@@ -161,7 +161,7 @@ export function AvatarEditor({
                     setKind(entry.kind);
                     setQuery("");
                   }}
-                  className="text-muted-foreground aria-selected:bg-background aria-selected:text-foreground h-7 rounded-md px-3 text-[13px] font-medium transition-colors aria-selected:shadow-sm"
+                  className="text-muted-foreground aria-selected:bg-background aria-selected:text-foreground h-7 rounded-md px-3 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium transition-colors aria-selected:shadow-sm"
                 >
                   {entry.label}
                 </button>
@@ -192,7 +192,10 @@ export function AvatarEditor({
           </div>
         ) : kind === "letter" ? (
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="avatar-letter" className="text-[13px] font-medium">
+            <label
+              htmlFor="avatar-letter"
+              className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+            >
               Letters
             </label>
             <Input
@@ -200,7 +203,7 @@ export function AvatarEditor({
               value={text}
               maxLength={4}
               onChange={(event) => setText(event.target.value)}
-              className="h-9 w-24 text-[13px] md:text-[13px]"
+              className="h-9 w-24 text-[length:calc(13px*var(--lw-font-scale,1))] md:text-[length:calc(13px*var(--lw-font-scale,1))]"
             />
             <p className="text-muted-foreground text-xs">
               One or two characters.
@@ -220,7 +223,7 @@ export function AvatarEditor({
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={kind === "icon" ? "Search icons" : "Search emoji"}
                 aria-label={kind === "icon" ? "Search icons" : "Search emoji"}
-                className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+                className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
               />
             </div>
             <div className="grid max-h-52 grid-cols-10 gap-1 overflow-y-auto">
@@ -278,7 +281,10 @@ export function AvatarEditor({
 
         {kind !== "pixels" && (
           <div className="flex flex-col gap-1.5">
-            <span id="avatar-color" className="text-[13px] font-medium">
+            <span
+              id="avatar-color"
+              className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+            >
               Color
             </span>
             <div

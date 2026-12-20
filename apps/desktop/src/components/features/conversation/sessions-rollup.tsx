@@ -62,7 +62,7 @@ export function SessionsRollup({
     <section
       aria-label="Your sessions"
       data-testid="context-sessions"
-      className="border-border mt-1 border-t px-1.5 pt-1 text-[13px]"
+      className="border-border mt-1 border-t px-1.5 pt-1 text-[length:calc(13px*var(--lw-font-scale,1))]"
     >
       <dl className="flex flex-col">
         <ContextRow

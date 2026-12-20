@@ -89,7 +89,7 @@ function CommandDialog({
         <PaletteContext.Provider value={true}>
           {children}
         </PaletteContext.Provider>
-        <div className="border-border bg-muted/40 text-muted-foreground flex h-10 shrink-0 items-center gap-4 border-t px-4 text-[12px]">
+        <div className="border-border bg-muted/40 text-muted-foreground flex h-10 shrink-0 items-center gap-4 border-t px-4 text-[length:calc(12px*var(--lw-font-scale,1))]">
           <span className="flex items-center gap-1.5">
             <KbdGroup>
               <Kbd>↑</Kbd>
@@ -146,7 +146,9 @@ function CommandInput({
         data-slot="command-input"
         className={cn(
           "placeholder:text-muted-foreground h-full min-w-0 flex-1 bg-transparent outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-          palette ? "text-[14px]" : "text-[13px]",
+          palette
+            ? "text-[length:calc(14px*var(--lw-font-scale,1))]"
+            : "text-[length:calc(13px*var(--lw-font-scale,1))]",
           className,
         )}
         {...props}
@@ -251,7 +253,7 @@ function CommandEmpty({
     <CommandPrimitive.Empty
       data-slot="command-empty"
       className={cn(
-        "text-muted-foreground py-5 text-center text-[13px]",
+        "text-muted-foreground py-5 text-center text-[length:calc(13px*var(--lw-font-scale,1))]",
         className,
       )}
       {...props}
@@ -267,7 +269,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden text-foreground not-first:mt-1 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:pt-1.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
+        "overflow-hidden text-foreground not-first:mt-1 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:pt-1.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[length:calc(11px*var(--lw-font-scale,1))] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
         className,
       )}
       {...props}
@@ -301,8 +303,8 @@ function CommandItem({
         "group/command-item relative flex cursor-default items-center outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5 data-selected:*:[svg]:text-foreground",
         // In a palette the sliding highlight is the selection's background.
         palette
-          ? "min-h-9 gap-3 rounded-lg px-2.5 py-2 text-[13.5px]"
-          : "min-h-7 gap-2 rounded-md px-2 py-1 text-[13px] data-selected:bg-foreground/[0.08]",
+          ? "min-h-9 gap-3 rounded-lg px-2.5 py-2 text-[length:calc(13.5px*var(--lw-font-scale,1))]"
+          : "min-h-7 gap-2 rounded-md px-2 py-1 text-[length:calc(13px*var(--lw-font-scale,1))] data-selected:bg-foreground/[0.08]",
         className,
       )}
       {...props}
@@ -325,7 +327,7 @@ function CommandShortcut({
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto text-[0.625rem] tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
+        "ml-auto text-[length:calc(0.625rem*var(--lw-font-scale,1))] tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
         className,
       )}
       {...props}

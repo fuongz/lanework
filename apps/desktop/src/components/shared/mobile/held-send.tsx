@@ -46,7 +46,7 @@ export function HeldSendBody({
   return (
     <>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className="flex min-w-0 items-start gap-2 text-[14px] leading-snug font-medium text-pretty">
+        <h3 className="flex min-w-0 items-start gap-2 text-[length:calc(14px*var(--lw-font-scale,1))] leading-snug font-medium text-pretty">
           <HugeiconsIcon
             icon={SmartPhone01Icon}
             className="text-tone-amber mt-[0.2em] size-4 shrink-0"
@@ -59,11 +59,11 @@ export function HeldSendBody({
           </span>
           {aside}
         </h3>
-        <p className="text-muted-foreground ps-6 text-[13px] [overflow-wrap:anywhere]">
+        <p className="text-muted-foreground ps-6 text-[length:calc(13px*var(--lw-font-scale,1))] [overflow-wrap:anywhere]">
           To {send.projectName}
         </p>
       </div>
-      <pre className="bg-foreground/[0.04] max-h-32 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed break-words whitespace-pre-wrap">
+      <pre className="bg-foreground/[0.04] max-h-32 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed break-words whitespace-pre-wrap">
         <code>{send.preview}</code>
       </pre>
       <div className="flex items-center gap-1.5">

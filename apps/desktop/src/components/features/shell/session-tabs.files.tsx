@@ -97,7 +97,7 @@ export function FileChips({
                     onClick={() => show(tab.path)}
                     // A double click keeps it, as an editor's preview tab.
                     onDoubleClick={() => pin(tab.path)}
-                    className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] outline-none"
+                    className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
                   />
                 }
               >

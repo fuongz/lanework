@@ -43,7 +43,7 @@ export function IssueSection({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
-            className="hover:text-foreground text-foreground/90 focus-visible:outline-ring -ml-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 text-[13px] font-semibold outline-none focus-visible:outline-2"
+            className="hover:text-foreground text-foreground/90 focus-visible:outline-ring -ml-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold outline-none focus-visible:outline-2"
           >
             <HugeiconsIcon
               icon={ArrowDown01Icon}
@@ -59,7 +59,7 @@ export function IssueSection({
               (complete(count) ? (
                 // Done reads at a glance: green with a tick, as a passed
                 // check does on a pull request.
-                <span className="bg-tone-emerald/15 text-tone-emerald inline-flex items-center gap-0.5 rounded-full ps-1 pe-1.5 text-[11px] font-medium tabular-nums">
+                <span className="bg-tone-emerald/15 text-tone-emerald inline-flex items-center gap-0.5 rounded-full ps-1 pe-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tabular-nums">
                   <HugeiconsIcon
                     icon={Tick02Icon}
                     className="size-3"
@@ -69,7 +69,7 @@ export function IssueSection({
                   {count}
                 </span>
               ) : (
-                <span className="bg-foreground/[0.06] text-muted-foreground rounded-full px-1.5 text-[11px] font-medium tabular-nums">
+                <span className="bg-foreground/[0.06] text-muted-foreground rounded-full px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tabular-nums">
                   {count}
                 </span>
               ))}

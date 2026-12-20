@@ -171,11 +171,11 @@ function CardRow({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate text-[13px]/5 font-medium">
+            <span className="min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))]/5 font-medium">
               {card.title}
             </span>
             <span
-              className="text-muted-foreground/80 shrink-0 text-[11px] tabular-nums"
+              className="text-muted-foreground/80 shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums"
               title={relativeTime(card.updatedAt ?? card.createdAt, now)}
             >
               {shortAge(card.updatedAt ?? card.createdAt, now)}
@@ -184,9 +184,9 @@ function CardRow({
           {/* One line, never clipped mid-word: in a narrow list whatever does
               not fit wraps onto a hidden second line, so the row loses its
               last facts (labels, then the count) whole. */}
-          <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[11.5px] leading-4">
+          <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[length:calc(11.5px*var(--lw-font-scale,1))] leading-4">
             {card.taskId && (
-              <span className="shrink-0 font-mono text-[11px] tabular-nums">
+              <span className="shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
                 {card.taskId}
               </span>
             )}
@@ -232,7 +232,7 @@ function CardRow({
                   />
                 ))}
                 {card.tags.length > 2 && (
-                  <span className="shrink-0 text-[11px] tabular-nums">
+                  <span className="shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
                     +{card.tags.length - 2}
                   </span>
                 )}

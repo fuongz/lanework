@@ -277,7 +277,7 @@ function Pill({ waiting, onOpen }: { waiting: Waiting[]; onOpen: () => void }) {
       type="button"
       onClick={onOpen}
       aria-label={`${text}. Open the conversation.`}
-      className="flex h-7 max-w-[min(360px,calc(100vw-48px))] items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+      className="flex h-7 max-w-[min(360px,calc(100vw-48px))] items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
     >
       <Mark waiting={waiting} />
       <span className="truncate">{text}</span>
@@ -342,11 +342,11 @@ function Panel({
           <Mark waiting={[oldest]} />
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-[13px] font-semibold tracking-tight">
+          <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
             {headline(oldest)}
           </h2>
           {asked && (
-            <p className="line-clamp-3 text-[12px] text-white/80">
+            <p className="line-clamp-3 text-[length:calc(12px*var(--lw-font-scale,1))] text-white/80">
               {request?.question ? (
                 asked
               ) : (
@@ -359,7 +359,7 @@ function Panel({
               )}
             </p>
           )}
-          <p className="truncate text-[11px] text-white/50">
+          <p className="truncate text-[length:calc(11px*var(--lw-font-scale,1))] text-white/50">
             {oldest.title
               ? `${oldest.title} in ${oldest.project}`
               : oldest.project}
@@ -367,7 +367,7 @@ function Panel({
         </div>
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[11px] text-white/50">
+        <span className="text-[length:calc(11px*var(--lw-font-scale,1))] text-white/50">
           {more > 0
             ? `${more} more ${more === 1 ? "session needs" : "sessions need"} you`
             : ""}
@@ -378,14 +378,14 @@ function Panel({
               <Button
                 disabled={answering}
                 onClick={() => answer("deny")}
-                className="h-7 rounded-full bg-white/[0.14] px-3 text-[12px] text-white hover:bg-white/[0.22] focus-visible:ring-white/40"
+                className="h-7 rounded-full bg-white/[0.14] px-3 text-[length:calc(12px*var(--lw-font-scale,1))] text-white hover:bg-white/[0.22] focus-visible:ring-white/40"
               >
                 Deny
               </Button>
               <Button
                 disabled={answering}
                 onClick={() => answer("allow")}
-                className="h-7 rounded-full bg-white px-3 text-[12px] text-black hover:bg-white/85 focus-visible:ring-white/40"
+                className="h-7 rounded-full bg-white px-3 text-[length:calc(12px*var(--lw-font-scale,1))] text-black hover:bg-white/85 focus-visible:ring-white/40"
               >
                 Allow
               </Button>
@@ -394,7 +394,10 @@ function Panel({
         </div>
       </div>
       {error && (
-        <p role="alert" className="text-[11px] text-rose-300">
+        <p
+          role="alert"
+          className="text-[length:calc(11px*var(--lw-font-scale,1))] text-rose-300"
+        >
           {error}
         </p>
       )}

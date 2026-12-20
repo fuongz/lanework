@@ -105,7 +105,10 @@ export function FactList({
   "data-testid"?: string;
 }) {
   return (
-    <dl data-testid={testId} className="flex flex-col text-[13px]">
+    <dl
+      data-testid={testId}
+      className="flex flex-col text-[length:calc(13px*var(--lw-font-scale,1))]"
+    >
       {facts.map((fact) => (
         <Tooltip key={fact.key}>
           <TooltipTrigger

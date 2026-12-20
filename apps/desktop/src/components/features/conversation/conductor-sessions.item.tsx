@@ -4,16 +4,21 @@ import {
   ArrowUpRight01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { StatusPing } from "#/components/shared/agents/status-ping";
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { shortAge } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useChatEngines } from "#/stores/chat-engines";
 import { notify } from "#/stores/notify";
+import { useSidePane } from "#/stores/side-pane";
 
 /** Where a session stands, for its dot and its place in the list. */
 export type SessionActivity = "awaiting" | "working" | "idle";
@@ -63,7 +68,7 @@ function SessionActions({
   /** Offer Open: on its details only, the row itself opens those. */
   openable?: boolean;
 }) {
-  const navigate = useNavigate();
+  const openConversation = useSidePane((state) => state.openConversation);
   const title = session.title || "Session";
   const alive = useChatEngines(
     (state) => state.alive[project]?.includes(session.id) ?? false,
@@ -82,25 +87,32 @@ function SessionActions({
   return (
     <>
       {openable && (
-        <button
-          type="button"
-          onClick={() =>
-            void navigate({
-              to: "/w/$slug/agents/chat/$conversation",
-              params: { slug, conversation: session.id },
-            })
-          }
-          aria-label={`Open “${title}”`}
-          title="Open this session"
-          className={ROW_ACTION}
-        >
-          <HugeiconsIcon
-            icon={ArrowUpRight01Icon}
-            className="size-3.5"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                onClick={() =>
+                  openConversation({
+                    slug,
+                    id: session.id,
+                    title,
+                  })
+                }
+                aria-label={`Open “${title}”`}
+                className={ROW_ACTION}
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={ArrowUpRight01Icon}
+              className="size-3.5"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          </TooltipTrigger>
+          <TooltipContent>Open this session</TooltipContent>
+        </Tooltip>
       )}
       {alive && userMayActOn(session) && (
         <button
@@ -153,7 +165,7 @@ export function SessionItem({
         type="button"
         onClick={onSelect}
         aria-label={`“${title}”${awaiting ? (userMayActOn(session) ? ", waiting for you" : ", waiting") : working ? ", working" : ""}: show its details`}
-        className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 min-w-0 flex-1 items-center gap-2.5 ps-3 pe-1.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+        className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 min-w-0 flex-1 items-center gap-2.5 ps-3 pe-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2 focus-visible:ring-inset"
       >
         <SessionMark session={session} activity={activity} />
         <span
@@ -228,7 +240,7 @@ export function SessionHeader({
       <SessionMark session={session} activity={activity} />
       <h2
         className={cn(
-          "min-w-0 flex-1 truncate ps-1 text-[13px] font-medium",
+          "min-w-0 flex-1 truncate ps-1 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium",
           working && "text-breathe",
         )}
         title={title}

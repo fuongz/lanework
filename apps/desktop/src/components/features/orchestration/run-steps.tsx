@@ -133,7 +133,7 @@ function Numbered({
     <span
       aria-hidden="true"
       className={cn(
-        "bg-background text-muted-foreground ring-border grid shrink-0 place-items-center rounded-full text-[11px] font-medium tabular-nums ring-1",
+        "bg-background text-muted-foreground ring-border grid shrink-0 place-items-center rounded-full text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tabular-nums ring-1",
         size,
       )}
     >

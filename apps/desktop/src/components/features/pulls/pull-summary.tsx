@@ -61,12 +61,12 @@ function Fact({
 }) {
   return (
     <div className="bg-background flex min-w-0 flex-col gap-1 px-4 py-3">
-      <span className="text-muted-foreground text-[11px] font-medium">
+      <span className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
         {label}
       </span>
       <span
         className={cn(
-          "flex min-w-0 items-center gap-1.5 text-[13px] font-medium",
+          "flex min-w-0 items-center gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium",
           tone,
         )}
       >
@@ -143,7 +143,7 @@ function Section({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="hover:text-foreground text-foreground/90 -ml-1 flex items-center gap-1.5 self-start rounded-md px-1 py-0.5 text-[13px] font-semibold"
+        className="hover:text-foreground text-foreground/90 -ml-1 flex items-center gap-1.5 self-start rounded-md px-1 py-0.5 text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold"
       >
         <HugeiconsIcon
           icon={ArrowDown01Icon}
@@ -156,7 +156,7 @@ function Section({
         />
         {title}
         {count !== undefined && (
-          <span className="bg-foreground/[0.06] text-muted-foreground rounded-full px-1.5 text-[11px] font-medium tabular-nums">
+          <span className="bg-foreground/[0.06] text-muted-foreground rounded-full px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tabular-nums">
             {count}
           </span>
         )}
@@ -266,13 +266,13 @@ export function PullSummary({ detail }: { detail: PullDetail }) {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-8 px-8 py-8">
         <header className="flex flex-col gap-3">
-          <h1 className="text-[22px] leading-snug font-semibold tracking-tight text-balance">
+          <h1 className="text-[length:calc(22px*var(--lw-font-scale,1))] leading-snug font-semibold tracking-tight text-balance">
             {pull.title}{" "}
             <span className="text-muted-foreground font-normal tabular-nums">
               #{pull.number}
             </span>
           </h1>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[13px]">
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[length:calc(13px*var(--lw-font-scale,1))]">
             <span
               className={cn(
                 "mr-1 inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium",
@@ -346,7 +346,7 @@ export function PullSummary({ detail }: { detail: PullDetail }) {
                 : (checksLabel(checks?.state ?? null) ?? "None")}
             </Fact>
             <Fact label="Changes">
-              <span className="font-mono text-[12.5px] tabular-nums">
+              <span className="font-mono text-[length:calc(12.5px*var(--lw-font-scale,1))] tabular-nums">
                 <span className="text-emerald-600 dark:text-emerald-400">
                   +{pull.additions.toLocaleString()}
                 </span>{" "}
@@ -367,7 +367,7 @@ export function PullSummary({ detail }: { detail: PullDetail }) {
         <Section title="Description">
           {/* `MarkdownBody` draws its own empty state for a blank body, the
               same one the board's cards use. */}
-          <div className="rounded-xl border px-4 py-3 text-[13px] [&>div>:first-child]:mt-0">
+          <div className="rounded-xl border px-4 py-3 text-[length:calc(13px*var(--lw-font-scale,1))] [&>div>:first-child]:mt-0">
             <MarkdownBody
               source={linkMentions(detail.body)}
               link={githubLink}

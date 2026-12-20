@@ -105,14 +105,14 @@ function FolderEntryRow({ file, pad }: { file: WorktreeFile; pad: number }) {
         />
         <span className="min-w-0 truncate">{entryName(file.path)}/</span>
         <span
-          className={`shrink-0 font-mono text-[10px] font-semibold ${mark.tone}`}
+          className={`shrink-0 font-mono text-[length:calc(10px*var(--lw-font-scale,1))] font-semibold ${mark.tone}`}
           title={file.status}
         >
           {mark.letter}
         </span>
         <span className="ml-auto" />
         {count && (
-          <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+          <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
             {count}
           </span>
         )}
@@ -162,14 +162,14 @@ function FileRow({
           {name}
         </span>
         <span
-          className={`shrink-0 font-mono text-[10px] font-semibold ${mark.tone}`}
+          className={`shrink-0 font-mono text-[length:calc(10px*var(--lw-font-scale,1))] font-semibold ${mark.tone}`}
           title={file.status}
         >
           {mark.letter}
         </span>
         <span className="ml-auto" />
         {file.binary ? (
-          <span className="text-muted-foreground shrink-0 text-[11px]">
+          <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
             binary
           </span>
         ) : (
@@ -253,7 +253,7 @@ function FolderRow({
           <bdi>{folder.name}</bdi>
         </span>
         {shut && (
-          <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+          <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
             {fileCount(folder.files).toLocaleString()}
           </span>
         )}
@@ -329,7 +329,7 @@ function SectionRow({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand flex min-w-0 flex-1 items-center gap-1.5 rounded pl-1.5 text-left text-[11px] font-medium outline-none focus-visible:ring-2"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand flex min-w-0 flex-1 items-center gap-1.5 rounded pl-1.5 text-left text-[length:calc(11px*var(--lw-font-scale,1))] font-medium outline-none focus-visible:ring-2"
       >
         <HugeiconsIcon
           icon={open ? ArrowDown01Icon : ArrowRight01Icon}

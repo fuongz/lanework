@@ -1,5 +1,4 @@
 import {
-  ChartHistogramIcon,
   Folder02Icon,
   GitCommitIcon,
   InboxIcon,
@@ -14,7 +13,6 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { ConductorsNav } from "#/components/features/conductors/conductors-nav";
 import { CommitDialog } from "#/components/features/repo/commit-dialog";
-import { LocalModeRail } from "#/components/shared/auth/local-mode";
 import { GitRailLink } from "#/components/shared/navigation/git-rail-link";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
 import { BranchSwitcher } from "#/components/shared/repo/branch-switcher";
@@ -49,7 +47,7 @@ import { useUnseenPulls } from "./use-unseen-pulls";
  * The active look is `settings-nav`'s. The hover is `RailHover`'s one sliding
  * background, not the row's.
  */
-const ROW = `${RAIL_ROW} group relative flex h-[30px] items-center gap-2.5 rounded-md px-2 text-[13px] transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]`;
+const ROW = `${RAIL_ROW} group relative flex h-[30px] items-center gap-2.5 rounded-md px-2 text-[length:calc(13px*var(--lw-font-scale,1))] transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]`;
 
 /** A row outside the scroll area (Settings), which lights on its own. */
 const LONE_ROW = `${ROW} [&:not([aria-current])]:hover:bg-rail-hover`;
@@ -69,7 +67,7 @@ function SectionLabel({
   return (
     <span
       className={cn(
-        "text-muted-foreground px-2 pt-4 pb-1 text-[11px] font-medium tracking-wide uppercase",
+        "text-muted-foreground px-2 pt-4 pb-1 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase",
         className,
       )}
     >
@@ -345,7 +343,7 @@ export function AppSidebar({
           title="Search — ⌘K"
           // A size container, so the ⌘K hint steps aside before the label
           // has to at the rail's narrowest.
-          className="hover:bg-rail-hover bg-foreground/[0.035] text-muted-foreground @container flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors duration-150"
+          className="hover:bg-rail-hover bg-foreground/[0.035] text-muted-foreground @container flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors duration-150"
         >
           <HugeiconsIcon
             icon={Search01Icon}
@@ -435,7 +433,7 @@ export function AppSidebar({
                     role="img"
                     aria-label={unseenPullsLabel}
                     title={unseenPullsLabel}
-                    className="ml-auto h-4 min-w-4 rounded-[4px] bg-accent-brand px-1 text-[10px] leading-none text-accent-brand-foreground tabular-nums"
+                    className="ml-auto h-4 min-w-4 rounded-[4px] bg-accent-brand px-1 text-[length:calc(10px*var(--lw-font-scale,1))] leading-none text-accent-brand-foreground tabular-nums"
                   >
                     <span aria-hidden="true">
                       {unseenPulls > 99 ? "99+" : unseenPulls}
@@ -580,22 +578,6 @@ export function AppSidebar({
                 <span className="min-w-0 truncate">Routines</span>
               </Link>
             </RefreshMenu>
-            {/* This project's tokens, quota and lines of code per day
-                (PD-13); every project's are Settings → Reports. */}
-            <Link
-              to="/w/$slug/reports"
-              params={{ slug }}
-              className={ROW}
-              activeProps={ACTIVE}
-            >
-              <HugeiconsIcon
-                icon={ChartHistogramIcon}
-                className="text-muted-foreground group-[[aria-current]]:text-foreground size-4 shrink-0"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 truncate">Reports</span>
-            </Link>
           </nav>
         )}
         {/* Conductors (FE-95/D2): under Project, above Pinned and
@@ -625,9 +607,7 @@ export function AppSidebar({
       {/* FE-122: a local project's invitation to sync, above Settings. */}
       <SyncBanner slug={slug} />
 
-      {/* Local mode's badge sits beside Settings, outside its link: a button
-          inside an anchor is neither valid nor reachable by keyboard. */}
-      <div className="flex shrink-0 items-center gap-1 py-2">
+      <div className="flex shrink-0 items-center py-2">
         <Link
           to="/settings"
           aria-keyshortcuts="Meta+Comma"
@@ -643,7 +623,6 @@ export function AppSidebar({
           {/* The key the app menu's Settings… answers to (`menu.ts`). */}
           <Kbd className="ml-auto shrink-0">⌘,</Kbd>
         </Link>
-        <LocalModeRail />
       </div>
       {commitDialog}
     </aside>

@@ -28,7 +28,7 @@ export function HarnessOffNote({ agent }: { agent: ConversationAgent }) {
       className="bg-card border-border flex items-start gap-3 rounded-2xl border px-3.5 py-3"
     >
       <AgentMark kind={agent} className="mt-0.5 size-4 shrink-0" />
-      <div className="flex min-w-0 flex-col gap-0.5 text-[13px]">
+      <div className="flex min-w-0 flex-col gap-0.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
         <span className="font-medium">{name} is turned off</span>
         <span className="text-muted-foreground leading-relaxed">
           This conversation stays readable. To continue it, turn {name} on in{" "}

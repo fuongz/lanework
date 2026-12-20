@@ -66,7 +66,7 @@ function ResizableHandle({ className, ...props }: SeparatorProps) {
     <Separator
       data-slot="resizable-handle"
       className={cn(
-        "group/handle bg-panel-rule relative shrink-0 focus-visible:outline-none",
+        "group/handle bg-panel-rule relative z-40 shrink-0 focus-visible:outline-none",
         // The separator in a horizontal group is a vertical rule, and the
         // library states that on the element itself.
         "aria-[orientation=vertical]:w-px",

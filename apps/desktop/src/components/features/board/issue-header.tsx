@@ -122,7 +122,7 @@ export function IssueHeader({
           disabled={stale}
           // 18px in a narrow pane, 22px once there is room: five lines of
           // 22px stuck to the top would bury the page they title.
-          className="focus-visible:bg-foreground/[0.04] dark:focus-visible:bg-foreground/[0.06] field-sizing-content -mx-1.5 block w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[18px] leading-snug font-semibold tracking-tight text-balance outline-none transition-[color,background-color] duration-150 disabled:opacity-100 @lg:text-[22px]"
+          className="focus-visible:bg-foreground/[0.04] dark:focus-visible:bg-foreground/[0.06] field-sizing-content -mx-1.5 block w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[length:calc(18px*var(--lw-font-scale,1))] leading-snug font-semibold tracking-tight text-balance outline-none transition-[color,background-color] duration-150 disabled:opacity-100 @lg:text-[length:calc(22px*var(--lw-font-scale,1))]"
           onChange={(event) => onTitle(event.target.value.replace(/\n/g, " "))}
           onBlur={() => onSave(title)}
           onKeyDown={(event) => {
@@ -136,7 +136,7 @@ export function IssueHeader({
       </div>
       {/* One pill, then plain words: the lane is the one thing filled. A
           second chip in another shape and fill beside it read as clutter. */}
-      <div className="text-muted-foreground mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[13px]">
+      <div className="text-muted-foreground mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[length:calc(13px*var(--lw-font-scale,1))]">
         <LanePill column={column} />
         {(card.taskId || category) && (
           <span className="inline-flex max-w-full min-w-0 items-center gap-2.5 whitespace-nowrap">

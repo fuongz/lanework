@@ -26,12 +26,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { useCopy } from "#/hooks/use-copy";
 import { cn } from "#/lib/utils";
 
 /** The same muted surface as the raw Input, uncapped. */
 const SURFACE_BASE =
-  "bg-foreground/[0.04] rounded-lg p-3 font-mono text-[11px] leading-relaxed";
+  "bg-foreground/[0.04] rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed";
 
 /** A surface standing alone: it scrolls inside itself past half the window. */
 const SURFACE = `${SURFACE_BASE} max-h-[min(26rem,50vh)] overflow-auto`;
@@ -86,6 +87,7 @@ export function CopyButton({
   className?: string;
 }) {
   const [copied, copy] = useCopy();
+  const { maskText } = useBroadcast();
   const done = copied === "copy";
   return (
     <Tooltip>
@@ -94,7 +96,7 @@ export function CopyButton({
           <button
             type="button"
             aria-label={done ? "Copied" : label}
-            onClick={() => copy("copy", text)}
+            onClick={() => copy("copy", maskText(text))}
             className={`text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] flex size-6 shrink-0 items-center justify-center rounded-md transition-colors ${className ?? ""}`}
           />
         }
@@ -154,7 +156,7 @@ function MessageBlock({
   const text = command.slice(spans[0].start, spans[spans.length - 1].end);
   return (
     <div className="bg-foreground/[0.04] rounded-lg">
-      <div className="text-muted-foreground flex items-center gap-2 ps-2.5 pe-1 pt-1 font-sans text-[11px] font-medium">
+      <div className="text-muted-foreground flex items-center gap-2 ps-2.5 pe-1 pt-1 font-sans text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
         Commit message
         <FlagLabels flags={flags} />
         <span className="ml-auto" />
@@ -164,7 +166,7 @@ function MessageBlock({
           buttons stay on screen. */}
       <div
         className={cn(
-          "px-2.5 pt-0.5 pb-2 font-sans text-[12px]",
+          "px-2.5 pt-0.5 pb-2 font-sans text-[length:calc(12px*var(--lw-font-scale,1))]",
           WRAP,
           capped && "max-h-[min(16rem,30vh)] overflow-y-auto",
         )}
@@ -225,7 +227,13 @@ function oddSep(sep: string, last: boolean): string {
 
 function Sep({ text }: { text: string }) {
   if (!text) return null;
-  return <div className={`${WRAP} ${MUTED} font-mono text-[11px]`}>{text}</div>;
+  return (
+    <div
+      className={`${WRAP} ${MUTED} font-mono text-[length:calc(11px*var(--lw-font-scale,1))]`}
+    >
+      {text}
+    </div>
+  );
 }
 
 /**
@@ -244,7 +252,9 @@ export function CommandBlock({
   /** Where main previews a `git add` from; none, no counts. */
   source?: PreviewSource | null;
 }) {
-  const shown = useMemo(() => displayCommand(command), [command]);
+  const { maskText } = useBroadcast();
+  const maskedCommand = useMemo(() => maskText(command), [maskText, command]);
+  const shown = useMemo(() => displayCommand(maskedCommand), [maskedCommand]);
   const items = useMemo(
     () => (shown.ok ? layoutSteps(shown.steps) : []),
     [shown],
@@ -255,7 +265,7 @@ export function CommandBlock({
     return (
       <div className={SURFACE}>
         <pre className={WRAP}>
-          <code>{command}</code>
+          <code>{maskedCommand}</code>
         </pre>
       </div>
     );
@@ -282,7 +292,7 @@ export function CommandBlock({
     if (!step.spans || !step.flags) return null;
     return (
       <MessageBlock
-        command={command}
+        command={maskedCommand}
         spans={step.spans}
         flags={step.flags}
         capped={!many}
@@ -332,7 +342,7 @@ export function CommandBlock({
           )}
         >
           {item.of > 1 && (
-            <h4 className="text-muted-foreground ps-2.5 font-sans text-[11px] font-medium">
+            <h4 className="text-muted-foreground ps-2.5 font-sans text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
               Commit {item.n} of {item.of}
             </h4>
           )}

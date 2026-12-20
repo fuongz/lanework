@@ -7,7 +7,7 @@ export function Counts({
   deletions: number;
 }) {
   return (
-    <span className="shrink-0 font-mono text-[11px] tabular-nums">
+    <span className="shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
       {additions > 0 && (
         <span className="text-emerald-600 dark:text-emerald-400">
           +{additions}

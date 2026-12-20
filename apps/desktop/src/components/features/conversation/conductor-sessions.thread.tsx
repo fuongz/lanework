@@ -79,7 +79,7 @@ export function ThreadRow({
           delay={OPEN_MS}
           render={<div className="flex min-w-0 flex-1 items-center gap-2.5" />}
         >
-          <span className="text-muted-foreground w-4 shrink-0 text-right text-[11px] tabular-nums">
+          <span className="text-muted-foreground w-4 shrink-0 text-right text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
             {index}
           </span>
           <AgentMark kind={part.agent} className="size-3.5 shrink-0" />
@@ -137,7 +137,9 @@ function Line({ icon, children }: { icon: ReactNode; children: ReactNode }) {
       <span className="flex h-4 w-3.5 shrink-0 items-center justify-center">
         {icon}
       </span>
-      <span className="min-w-0 flex-1 text-[13px] leading-4">{children}</span>
+      <span className="min-w-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))] leading-4">
+        {children}
+      </span>
     </li>
   );
 }
@@ -198,7 +200,7 @@ function ThreadPartCard({
         <span className="text-muted-foreground flex h-5 w-3.5 shrink-0 items-center justify-center">
           <Icon icon={MessageMultiple01Icon} />
         </span>
-        <p className="min-w-0 flex-1 truncate text-[13px] leading-5 font-semibold">
+        <p className="min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 font-semibold">
           Session {index} of the thread
         </p>
       </div>

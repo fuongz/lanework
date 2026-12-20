@@ -129,7 +129,10 @@ export function MemoryDetail() {
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
     >
       <header className="window-drag-region border-sidebar-border flex h-11 shrink-0 items-center gap-2 border-b ps-6 pe-4">
-        <h1 className="min-w-0 truncate text-[13px] font-medium" title={title}>
+        <h1
+          className="min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+          title={title}
+        >
           {title}
         </h1>
         <Button

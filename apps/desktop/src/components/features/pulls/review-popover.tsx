@@ -111,7 +111,9 @@ function ReviewPopoverFor({
         className="w-[440px] max-w-[calc(100vw-2rem)] gap-0 p-0"
       >
         <div className="border-border flex items-center justify-between border-b px-4 py-3">
-          <span className="text-[13px] font-semibold">Finish your review</span>
+          <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold">
+            Finish your review
+          </span>
           <button
             type="button"
             aria-label="Close"
@@ -143,7 +145,7 @@ function ReviewPopoverFor({
               placeholder="Leave a comment"
               aria-label="Review note"
               rows={4}
-              className="placeholder:text-muted-foreground field-sizing-content max-h-72 min-h-24 w-full resize-none bg-transparent text-[13px] outline-none"
+              className="placeholder:text-muted-foreground field-sizing-content max-h-72 min-h-24 w-full resize-none bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
             />
           </div>
 
@@ -175,7 +177,7 @@ function ReviewPopoverFor({
                     className="accent-accent-brand mt-0.5 size-4 shrink-0"
                   />
                   <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-foreground text-[13px] font-medium">
+                    <span className="text-foreground text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                       {option.label}
                     </span>
                     <span className="text-muted-foreground text-xs">
@@ -200,7 +202,9 @@ function ReviewPopoverFor({
           </Button>
           <Button size="sm" disabled={!ready} onClick={submit}>
             {busy !== null ? "Submitting…" : "Submit review"}
-            <kbd className="ml-1 font-sans text-[11px] opacity-70">⌘↵</kbd>
+            <kbd className="ml-1 font-sans text-[length:calc(11px*var(--lw-font-scale,1))] opacity-70">
+              ⌘↵
+            </kbd>
           </Button>
         </div>
       </PopoverContent>

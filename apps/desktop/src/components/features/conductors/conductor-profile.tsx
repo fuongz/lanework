@@ -141,10 +141,10 @@ export function ConductorProfile({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <strong className="min-w-0 truncate text-[15px] leading-tight font-semibold">
+            <strong className="min-w-0 truncate text-[length:calc(15px*var(--lw-font-scale,1))] leading-tight font-semibold">
               {lead.name}
             </strong>
-            <span className="text-muted-foreground bg-foreground/[0.05] shrink-0 rounded px-1.5 py-px text-[10.5px] font-medium">
+            <span className="text-muted-foreground bg-foreground/[0.05] shrink-0 rounded px-1.5 py-px text-[length:calc(10.5px*var(--lw-font-scale,1))] font-medium">
               {isAssistantLead(lead) ? "Assistant" : "Conductor"}
             </span>
           </div>
@@ -162,7 +162,7 @@ export function ConductorProfile({
         <div className="-me-1 -mt-1 shrink-0">{menu}</div>
       </div>
       {description && (
-        <p className="text-muted-foreground line-clamp-2 text-[12.5px] leading-snug">
+        <p className="text-muted-foreground line-clamp-2 text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-snug">
           {description}
         </p>
       )}
@@ -208,7 +208,7 @@ export function ConductorProfile({
           </div>
         )
       )}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[length:calc(13px*var(--lw-font-scale,1))]">
         {details
           .filter(([, value]) => value)
           .map(([label, value]) => (
@@ -276,7 +276,7 @@ function Stat({
   children: ReactNode;
 }) {
   const value = (
-    <span className="truncate text-[13px] font-semibold tabular-nums">
+    <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tabular-nums">
       {children}
     </span>
   );
@@ -290,7 +290,7 @@ function Stat({
       ) : (
         value
       )}
-      <span className="text-muted-foreground truncate text-[11px]">
+      <span className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))]">
         {label}
       </span>
       {bar != null && (

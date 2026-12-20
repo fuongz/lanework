@@ -109,7 +109,7 @@ function ServerRow({ server }: { server: McpServerInfo }) {
           <section className="flex flex-col gap-1.5">
             <h3 className="font-medium">Instructions</h3>
             {server.instructions ? (
-              <pre className="max-h-64 overflow-auto rounded-md bg-muted px-2.5 py-2 font-mono text-[0.6875rem]/relaxed break-words whitespace-pre-wrap select-text">
+              <pre className="max-h-64 overflow-auto rounded-md bg-muted px-2.5 py-2 font-mono text-[length:calc(0.6875rem*var(--lw-font-scale,1))]/relaxed break-words whitespace-pre-wrap select-text">
                 {server.instructions}
               </pre>
             ) : (
@@ -127,7 +127,7 @@ function ServerRow({ server }: { server: McpServerInfo }) {
                 {server.toolNames.map((name) => (
                   <li
                     key={name}
-                    className="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] select-text"
+                    className="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[length:calc(0.6875rem*var(--lw-font-scale,1))] select-text"
                   >
                     <HugeiconsIcon
                       icon={Wrench01Icon}

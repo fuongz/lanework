@@ -189,7 +189,7 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
       </div>
       <div className="flex flex-col gap-2 p-3">
         <div className="flex flex-col gap-0.5">
-          <h2 className="text-[13px] font-medium">
+          <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
             {resume ? "Finish moving" : "Continue anywhere"}
           </h2>
           <p className="text-muted-foreground text-xs leading-relaxed text-pretty">

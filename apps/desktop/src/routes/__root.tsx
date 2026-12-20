@@ -11,6 +11,7 @@ import { AuthGate } from "#/components/features/auth/auth-gate";
 import { UpdaterDialogs } from "#/components/features/updater/updater-dialogs";
 import { StartupLoading } from "#/components/shared/loading/startup-loading";
 import { useAccent } from "#/hooks/use-accent";
+import { useContentFontSize } from "#/hooks/use-content-font-size";
 import { useCustomModels } from "#/hooks/use-custom-models";
 import { useFonts } from "#/hooks/use-fonts";
 import { useNotificationRouting } from "#/hooks/use-notification-routing";
@@ -36,6 +37,7 @@ function RootShell() {
   useWindowActive();
   useTheme();
   useFonts();
+  useContentFontSize();
   useAccent();
   useCustomModels();
   useNotificationRouting();

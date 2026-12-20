@@ -26,7 +26,9 @@ export function GitHubIssuePage() {
         >
           <span className={WINDOW_TITLE}>Issues</span>
         </Link>
-        <span className="text-muted-foreground shrink-0 text-[13px]">›</span>
+        <span className="text-muted-foreground shrink-0 text-[length:calc(13px*var(--lw-font-scale,1))]">
+          ›
+        </span>
         <span className="text-muted-foreground shrink-0 px-1 font-mono text-xs">
           #{number}
         </span>

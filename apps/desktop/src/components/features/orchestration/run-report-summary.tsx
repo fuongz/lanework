@@ -93,7 +93,7 @@ export function RunReportSummary({
       className="border-border flex min-w-0 flex-col gap-2 border-t px-3 py-2.5"
     >
       {leadGuard && (
-        <p className="text-tone-amber min-w-0 text-[12px] break-words">
+        <p className="text-tone-amber min-w-0 text-[length:calc(12px*var(--lw-font-scale,1))] break-words">
           {leadGuard.paused
             ? "The lead wrote a file itself and the run paused: "
             : "The lead wrote a file itself instead of delegating it: "}
@@ -104,7 +104,7 @@ export function RunReportSummary({
         <div key={group.key} className="flex min-w-0 flex-col gap-1">
           <h3
             className={cn(
-              "flex items-center gap-1.5 text-[12px] font-medium",
+              "flex items-center gap-1.5 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium",
               group.tone,
             )}
           >
@@ -126,7 +126,7 @@ export function RunReportSummary({
                   type="button"
                   onClick={() => onJump(task)}
                   title={`Go to ${task.title}`}
-                  className="hover:text-foreground text-muted-foreground max-w-full truncate text-left text-[12px] underline-offset-2 hover:underline"
+                  className="hover:text-foreground text-muted-foreground max-w-full truncate text-left text-[length:calc(12px*var(--lw-font-scale,1))] underline-offset-2 hover:underline"
                 >
                   {task.title}
                 </button>

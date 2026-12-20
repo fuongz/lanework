@@ -13,10 +13,12 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import type {
-  SubagentStep,
-  SubagentTranscript,
-  TerminalAgent,
+import type { ConversationAgent } from "#/../shared/conversation";
+import {
+  isTerminalAgent,
+  type SubagentStep,
+  type SubagentTranscript,
+  type TerminalAgent,
 } from "#/../shared/terminal";
 import { type Fact, Facts } from "#/components/shared/agents/facts";
 import {
@@ -76,7 +78,7 @@ function Fold({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="text-foreground flex items-center gap-1.5 self-start text-[13px] font-medium"
+        className="text-foreground flex items-center gap-1.5 self-start text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
       >
         <HugeiconsIcon
           icon={ArrowRight01Icon}
@@ -121,7 +123,7 @@ function Step({ step }: { step: SubagentStep }) {
           aria-hidden="true"
         />
         <span className="shrink-0 font-medium">{step.tool}</span>
-        <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]">
+        <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
           {step.summary}
         </span>
         {step.error && (
@@ -133,7 +135,7 @@ function Step({ step }: { step: SubagentStep }) {
       {open && (
         // Wide input scrolls inside its own box; the page never scrolls
         // sideways.
-        <pre className="bg-foreground/[0.04] my-1 ms-6 max-h-80 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed">
+        <pre className="bg-foreground/[0.04] my-1 ms-6 max-h-80 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed">
           <code>{step.input || "{}"}</code>
         </pre>
       )}
@@ -147,7 +149,7 @@ function Steps({ transcript }: { transcript: SubagentTranscript }) {
   const shown = all ? steps : steps.slice(0, STEPS_FOLDED);
   return (
     <section aria-label="Tool calls" className="flex flex-col gap-1">
-      <h2 className="text-foreground flex items-center gap-2 text-[13px] font-medium">
+      <h2 className="text-foreground flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
         Tool calls
         <span className="text-muted-foreground text-xs font-normal tabular-nums">
           {steps.length}
@@ -194,7 +196,38 @@ function Steps({ transcript }: { transcript: SubagentTranscript }) {
  * link opens as the rail's row does (FE-35/D9): the tab running it, or else
  * its chat.
  */
-export function SubagentView() {
+export interface SubagentEmbeddedProps {
+  slug: string;
+  conversation: string;
+  sub: string;
+  agent?: ConversationAgent;
+  run?: string | null;
+}
+
+export function SubagentView({
+  embedded,
+}: {
+  embedded?: SubagentEmbeddedProps;
+}) {
+  if (embedded) {
+    const agent = isTerminalAgent(embedded.agent) ? embedded.agent : "claude";
+    const run = embedded.run ?? null;
+    return (
+      <SubagentPage
+        key={`${agent}:${embedded.conversation}/${run ?? ""}/${embedded.sub}`}
+        slug={embedded.slug}
+        agent={agent}
+        conversation={embedded.conversation}
+        sub={embedded.sub}
+        run={run}
+        embedded
+      />
+    );
+  }
+  return <SubagentRouteView />;
+}
+
+function SubagentRouteView() {
   const { slug, conversation, sub } = useParams({ from: ROUTE });
   const { agent, run } = useSearch({ from: ROUTE });
   // NOTE: Keyed by which sub-agent: the route stays mounted from one to the
@@ -218,6 +251,7 @@ function SubagentPage({
   conversation,
   sub,
   run,
+  embedded = false,
 }: {
   slug: string;
   agent: TerminalAgent;
@@ -225,6 +259,7 @@ function SubagentPage({
   sub: string;
   /** The workflow run it is an agent of (FE-01), or null. */
   run: string | null;
+  embedded?: boolean;
 }) {
   const project = useProjectKey(slug);
   const navigate = useNavigate();
@@ -348,46 +383,48 @@ function SubagentPage({
       >
         {/* In the window's title bar, as the agent's own view is: the bar
             drags the window and clears its controls. */}
-        <WindowTitlebar>
-          {parent && (
-            <>
-              {/* Back, its conversation's title only in the tooltip, as a
-                  worker's (the sub-agent's own name has the bar). */}
-              <button
-                type="button"
-                onClick={openParent}
-                aria-label={`Back to its conversation, “${parent.title}”, in ${label}`}
-                title={`Back to “${parent.title}”`}
-                className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[13px] transition-colors"
-              >
-                <HugeiconsIcon
-                  icon={ArrowLeft01Icon}
-                  className="size-3.5 shrink-0"
-                  strokeWidth={2}
+        {!embedded && (
+          <WindowTitlebar>
+            {parent && (
+              <>
+                {/* Back, its conversation's title only in the tooltip, as a
+                    worker's (the sub-agent's own name has the bar). */}
+                <button
+                  type="button"
+                  onClick={openParent}
+                  aria-label={`Back to its conversation, “${parent.title}”, in ${label}`}
+                  title={`Back to “${parent.title}”`}
+                  className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
+                >
+                  <HugeiconsIcon
+                    icon={ArrowLeft01Icon}
+                    className="size-3.5 shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  Back
+                </button>
+                <span
                   aria-hidden="true"
+                  className="bg-border h-3.5 w-px shrink-0"
                 />
-                Back
-              </button>
-              <span
-                aria-hidden="true"
-                className="bg-border h-3.5 w-px shrink-0"
-              />
-            </>
-          )}
-          {working ? (
-            <span role="img" aria-label="Working" className="flex shrink-0">
-              <WorkingMark />
-            </span>
-          ) : (
-            <TerminalKindIcon kind={agent} className="size-[13px] shrink-0" />
-          )}
-          <h1
-            className={`${WINDOW_TITLE} ${working ? "text-shimmer" : ""}`}
-            title={title}
-          >
-            {title}
-          </h1>
-        </WindowTitlebar>
+              </>
+            )}
+            {working ? (
+              <span role="img" aria-label="Working" className="flex shrink-0">
+                <WorkingMark />
+              </span>
+            ) : (
+              <TerminalKindIcon kind={agent} className="size-[13px] shrink-0" />
+            )}
+            <h1
+              className={`${WINDOW_TITLE} ${working ? "text-shimmer" : ""}`}
+              title={title}
+            >
+              {title}
+            </h1>
+          </WindowTitlebar>
+        )}
         {transcript && <Facts facts={facts} data-testid="subagent-meta" />}
 
         <div className="min-h-0 flex-1 overflow-y-auto">

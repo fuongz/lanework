@@ -125,7 +125,7 @@ export function NotificationBell({ slug }: { slug: string | undefined }) {
           {unread > 0 && (
             <span
               aria-hidden="true"
-              className="bg-accent-brand text-accent-brand-foreground absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-0.5 text-[9px] leading-none font-semibold tabular-nums"
+              className="bg-accent-brand text-accent-brand-foreground absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-0.5 text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-semibold tabular-nums"
             >
               {unread > 9 ? "9+" : unread}
             </span>
@@ -176,7 +176,7 @@ function TabCount({ count, solid }: { count: number; solid: boolean }) {
   return (
     <span
       className={cn(
-        "grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums",
+        "grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--lw-font-scale,1))] leading-none font-semibold tabular-nums",
         solid
           ? "bg-foreground text-background"
           : "text-muted-foreground ring-border ring-1",
@@ -276,7 +276,7 @@ function NotificationCenter({
       aria-selected={tab === value}
       onClick={() => setChosen(value)}
       className={cn(
-        "-mb-px flex h-9 items-center gap-1.5 border-b-2 text-[13px] transition-colors duration-150 outline-none focus-visible:text-foreground",
+        "-mb-px flex h-9 items-center gap-1.5 border-b-2 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors duration-150 outline-none focus-visible:text-foreground",
         tab === value
           ? "border-foreground text-foreground font-medium"
           : "text-muted-foreground hover:text-foreground border-transparent",

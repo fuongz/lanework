@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ConversationView } from "#/components/features/conversation/conversation-view";
+import { ConversationView } from "#/components/shared/conversation/embedded-conversation";
 
 /**
  * A Claude conversation as a chat (FE-62/D3).

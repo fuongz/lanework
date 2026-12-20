@@ -28,6 +28,7 @@ import {
 import { JsonCode } from "#/components/shared/conversation/permission-card.json-code";
 import { LanePromptBody } from "#/components/shared/conversation/permission-card.lanework";
 import { Button } from "#/components/ui/button";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { canBeRule, seededAskFor, seededReason } from "#/lib/permission-rules";
 import { cn } from "#/lib/utils";
@@ -38,7 +39,8 @@ export const PERMISSION_CARD =
   "bg-card border-border/70 flex flex-col gap-3 rounded-2xl border px-4 pt-3.5 pb-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-6px_rgb(0_0_0/0.10)]";
 
 /** Both cards' answers: round pills. */
-export const PERMISSION_PILL = "h-8 min-w-20 rounded-full px-5 text-[13px]";
+export const PERMISSION_PILL =
+  "h-8 min-w-20 rounded-full px-5 text-[length:calc(13px*var(--lw-font-scale,1))]";
 
 /**
  * What the stack says beside the title (its first line): how many wait, and
@@ -145,6 +147,7 @@ function ToolPermissionCard({
   // user opens or closes it; then it stays as they left it. A Bash command
   // shown readably (FE-235) keeps its raw JSON closed: one click away.
   const [chosen, setChosen] = useState<boolean | null>(null);
+  const { maskText } = useBroadcast();
   // FE-176: an agent may call a tool before loading its schema (a deferred
   // MCP tool, same turn as its ToolSearch), so the CLI asks with an empty
   // input. Said in words, not as a bare `{}`.
@@ -215,7 +218,7 @@ function ToolPermissionCard({
       {/* The question card's shell (AskUserQuestion): a title, its detail,
           then the answers at the bottom right. */}
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className="flex min-w-0 items-start gap-2 text-[14px] leading-snug font-medium text-pretty">
+        <h3 className="flex min-w-0 items-start gap-2 text-[length:calc(14px*var(--lw-font-scale,1))] leading-snug font-medium text-pretty">
           {lane ? (
             <img
               src={logo}
@@ -253,8 +256,8 @@ function ToolPermissionCard({
           <Pending>{pending}</Pending>
         </h3>
         {(bare || summary) && !git && !lane && (
-          <p className="text-muted-foreground ps-6 text-[13px] [overflow-wrap:anywhere]">
-            {bare ? "Called with no arguments." : summary}
+          <p className="text-muted-foreground ps-6 text-[length:calc(13px*var(--lw-font-scale,1))] [overflow-wrap:anywhere]">
+            {bare ? "Called with no arguments." : maskText(summary ?? "")}
           </p>
         )}
       </div>
@@ -270,9 +273,13 @@ function ToolPermissionCard({
       )}
       {lane && <LanePromptBody prompt={lane} />}
       {open && (
-        <pre className="bg-foreground/[0.04] max-h-64 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+        <pre className="bg-foreground/[0.04] max-h-64 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed whitespace-pre-wrap break-all">
           <code>
-            {bare ? "No arguments." : <JsonCode text={request.input} />}
+            {bare ? (
+              "No arguments."
+            ) : (
+              <JsonCode text={maskText(request.input)} />
+            )}
           </code>
         </pre>
       )}
@@ -454,7 +461,7 @@ function QuestionCard({
       className={PERMISSION_CARD}
     >
       <div className="flex min-w-0 items-start gap-3">
-        <h3 className="min-w-0 flex-1 text-[14px] leading-snug font-medium text-pretty">
+        <h3 className="min-w-0 flex-1 text-[length:calc(14px*var(--lw-font-scale,1))] leading-snug font-medium text-pretty">
           {question.question}
         </h3>
         <Pending>{pending}</Pending>
@@ -521,7 +528,9 @@ function QuestionCard({
                   ))}
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[13px]">{option.label}</span>
+                <span className="text-[length:calc(13px*var(--lw-font-scale,1))]">
+                  {option.label}
+                </span>
                 {option.description && (
                   <span className="text-muted-foreground text-xs leading-snug">
                     {option.description}
@@ -551,7 +560,7 @@ function QuestionCard({
         maxLength={ANSWER_MAX}
         placeholder="Something else…"
         aria-label="Something else"
-        className="placeholder:text-muted-foreground bg-transparent px-0 text-[13px] outline-none"
+        className="placeholder:text-muted-foreground bg-transparent px-0 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
       />
 
       <div className="flex items-center gap-1.5">

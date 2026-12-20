@@ -125,7 +125,7 @@ function DictionaryEditor() {
       <div className="flex items-center justify-between gap-6 px-4 py-3.5">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-medium">Dictation dictionary</span>
-          <span className="text-muted-foreground text-[13px] leading-relaxed">
+          <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
             Words dictation mishears, and what you meant. Separate several with
             commas.
           </span>
@@ -190,7 +190,7 @@ function DictionaryEditor() {
                 change(entry.key, "heard", event.target.value)
               }
               onBlur={() => commit(entries)}
-              className="h-8 min-w-0 flex-[3] text-[13px] md:text-[13px]"
+              className="h-8 min-w-0 flex-[3] text-[length:calc(13px*var(--lw-font-scale,1))] md:text-[length:calc(13px*var(--lw-font-scale,1))]"
             />
             <HugeiconsIcon
               icon={ArrowRight02Icon}
@@ -207,7 +207,7 @@ function DictionaryEditor() {
                 change(entry.key, "meant", event.target.value)
               }
               onBlur={() => commit(entries)}
-              className="h-8 min-w-0 flex-[2] text-[13px] md:text-[13px]"
+              className="h-8 min-w-0 flex-[2] text-[length:calc(13px*var(--lw-font-scale,1))] md:text-[length:calc(13px*var(--lw-font-scale,1))]"
             />
             <Button
               variant="ghost"
@@ -255,7 +255,7 @@ export function DictationSection() {
               description: "Start or stop dictating in the composer.",
               keywords: "dictation shortcut hotkey keybinding cmd shift m",
               control: (
-                <Kbd className="h-6 min-w-6 px-1.5 font-mono text-[11px]">
+                <Kbd className="h-6 min-w-6 px-1.5 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
                   ⌘⇧M
                 </Kbd>
               ),

@@ -110,7 +110,7 @@ export function SegmentedControl<T extends string>({
             )}
             <span className="relative">{option.label}</span>
             {option.badge ? (
-              <span className="bg-foreground/[0.08] text-muted-foreground relative rounded-full px-1.5 text-[11px] leading-4 tabular-nums">
+              <span className="bg-foreground/[0.08] text-muted-foreground relative rounded-full px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4 tabular-nums">
                 {option.badge}
               </span>
             ) : null}

@@ -99,16 +99,18 @@ export function TocRail({
         // Glass, as the composer's menus: the chat blurred under it.
         <div
           role="tooltip"
-          className="text-popover-foreground ring-foreground/12 dark:ring-foreground/15 bg-popover/40 dark:bg-muted/45 pointer-events-none absolute left-9 flex w-80 -translate-y-1/2 flex-col gap-1.5 rounded-2xl px-4 py-3.5 text-[13px] shadow-[0_12px_40px_-8px_rgb(0_0_0/0.45),inset_0_1px_0_0_rgb(255_255_255/0.06)] ring-1 before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-xl before:backdrop-saturate-[1.8]"
+          className="text-popover-foreground ring-foreground/12 dark:ring-foreground/15 bg-popover/40 dark:bg-muted/45 pointer-events-none absolute left-9 flex w-80 -translate-y-1/2 flex-col gap-1.5 rounded-2xl px-4 py-3.5 text-[length:calc(13px*var(--lw-font-scale,1))] shadow-[0_12px_40px_-8px_rgb(0_0_0/0.45),inset_0_1px_0_0_rgb(255_255_255/0.06)] ring-1 before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-xl before:backdrop-saturate-[1.8]"
           style={{ top: hover.top }}
         >
           {shown.compacted && (
-            <p className="text-muted-foreground text-[11.5px]">
+            <p className="text-muted-foreground text-[length:calc(11.5px*var(--lw-font-scale,1))]">
               Compacted: out of the model's context
               {shown.folded ? ", folded in the chat" : ""}
             </p>
           )}
-          <p className="truncate text-[14px] font-medium">{shown.prompt}</p>
+          <p className="truncate text-[length:calc(14px*var(--lw-font-scale,1))] font-medium">
+            {shown.prompt}
+          </p>
           {shown.reply && (
             <p className="text-muted-foreground line-clamp-2 leading-relaxed">
               {shown.reply}

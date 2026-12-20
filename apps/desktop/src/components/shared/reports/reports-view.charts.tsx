@@ -84,7 +84,11 @@ export function StatRow({ children }: { children: ReactNode }) {
 
 /** A small heading inside a section's card. */
 export function ChartTitle({ children }: { children: ReactNode }) {
-  return <h3 className="text-[13px] font-medium">{children}</h3>;
+  return (
+    <h3 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+      {children}
+    </h3>
+  );
 }
 
 // ── Share bar ───────────────────────────────────────────────────────────────
@@ -207,7 +211,7 @@ export function HarnessBreakdown({
               style={{ backgroundColor: AGENT_COLOR[entry.agent] }}
             />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex items-center gap-1.5 text-[13px] font-medium">
+              <span className="flex items-center gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                 <AgentMark kind={entry.agent} className="size-3.5 shrink-0" />
                 {AGENT_NAMES[entry.agent]}
               </span>
@@ -220,7 +224,7 @@ export function HarnessBreakdown({
                 {entry.detail}
               </span>
             </span>
-            <span className="text-[13px] font-medium tabular-nums">
+            <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium tabular-nums">
               {entry.amount ?? format(entry.value)}
             </span>
           </li>
@@ -362,7 +366,7 @@ export function DailyAreaChart({
           {ticks.map((value) => (
             <span
               key={value}
-              className="text-muted-foreground absolute right-0 -translate-y-1/2 text-[10px] tabular-nums"
+              className="text-muted-foreground absolute right-0 -translate-y-1/2 text-[length:calc(10px*var(--lw-font-scale,1))] tabular-nums"
               style={{ top: `${(toY(value) / VIEW_H) * 100}%` }}
             >
               {value === 0 ? "0" : tick(value)}
@@ -484,7 +488,7 @@ export function DailyAreaChart({
       </div>
       <div
         aria-hidden="true"
-        className="text-muted-foreground flex justify-between pl-14 text-[10px] uppercase"
+        className="text-muted-foreground flex justify-between pl-14 text-[length:calc(10px*var(--lw-font-scale,1))] uppercase"
       >
         <span>{days[0] ? formatShortDay(days[0]) : ""}</span>
         {days.length > 2 && middle && <span>{formatShortDay(middle)}</span>}

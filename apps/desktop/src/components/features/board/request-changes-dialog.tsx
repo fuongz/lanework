@@ -120,7 +120,7 @@ export function RequestChangesDialog() {
                 void submit();
               }}
             />
-            <div className="text-muted-foreground flex items-center gap-2 text-[11px]">
+            <div className="text-muted-foreground flex items-center gap-2 text-[length:calc(11px*var(--lw-font-scale,1))]">
               <span>
                 <Kbd>⇧↩</Kbd> new line
               </span>

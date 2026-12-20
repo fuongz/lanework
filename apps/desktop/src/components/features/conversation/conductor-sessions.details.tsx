@@ -13,7 +13,7 @@ import {
   Robot02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
   useCallback,
@@ -64,6 +64,7 @@ import {
   PanelPages,
   usePanelPage,
 } from "#/components/shared/common/panel-pages";
+import { SubagentStatusIcon } from "#/components/shared/conversation/subagent-row";
 import {
   TOKENS_ICON,
   TokenTooltip,
@@ -90,6 +91,7 @@ import { mergeWebSearches, type WebSearch } from "#/lib/web-sources";
 import { useAgentFacts } from "#/stores/agent-facts";
 import { agentKey } from "#/stores/agent-sessions";
 import { useProjectPull, useSessionPulls } from "#/stores/project-pulls";
+import { useSidePane } from "#/stores/side-pane";
 import { useWorktree } from "#/stores/worktree";
 import { SourceRows } from "./conductor-sessions.sources";
 import { PanelTabsContext } from "./conductor-sessions.tabs";
@@ -111,7 +113,12 @@ interface Reads {
   /** The web searches it ran and pages it read; null when unread. */
   web: { searches: WebSearch[]; partial: boolean } | null;
   /** Who it talked with, and the conversation it is (for its sub-agents). */
-  contacts: (ConversationContacts & { conversation: string }) | null;
+  contacts:
+    | (ConversationContacts & {
+        conversation: string;
+        agent: ConversationAgent;
+      })
+    | null;
   /** Its thread's sessions, when it switched agents (FE-170). */
   thread: ThreadPart[] | null;
   /** The pull requests it printed or wrote about, newest first (FE-174). */
@@ -184,7 +191,7 @@ function useReads(project: string, slug: string, sources: ReadSource[]) {
           web: chat.status === "fulfilled" ? chat.value.web : null,
           contacts:
             chat.status === "fulfilled" && chat.value.contacts
-              ? { ...chat.value.contacts, conversation: id }
+              ? { ...chat.value.contacts, conversation: id, agent }
               : null,
           thread:
             chat.status === "fulfilled" ? (chat.value.thread ?? null) : null,
@@ -242,7 +249,10 @@ function merge(reads: Reads[]) {
   let partial = false;
   let webPartial = false;
   const peers = new Map<string, ConversationPeer>();
-  const subagents: (ConversationSubagent & { conversation: string })[] = [];
+  const subagents: (ConversationSubagent & {
+    conversation: string;
+    agent?: ConversationAgent;
+  })[] = [];
   const pulls = new Map<string, PullRef>();
   for (const read of reads) {
     for (const pull of read.pulls ?? []) {
@@ -269,6 +279,7 @@ function merge(reads: Reads[]) {
       subagents.push({
         ...agent,
         conversation: read.contacts?.conversation ?? "",
+        agent: read.contacts?.agent,
       });
     webPartial ||= read.web?.partial ?? false;
     const where = read.workspace?.worktree;
@@ -370,11 +381,15 @@ export function SessionDetails({
         {usage}
       </>
     );
+  const merged = merge([read]);
+  const withSession = mergeSessionSubagents(merged.subagents, [
+    { id: session.id, subagents: session.subagents },
+  ]);
   return (
     <Facts
       slug={slug}
       now={now}
-      merged={merge([read])}
+      merged={{ ...merged, subagents: withSession }}
       usage={usage}
       tasks={
         tasks ? (
@@ -477,6 +492,7 @@ export function ConductorOverview({
   sessions,
   now,
   onOpenSession,
+  team,
 }: {
   project: string;
   slug: string;
@@ -485,6 +501,8 @@ export function ConductorOverview({
   sessions: OverviewSession[];
   now: number;
   onOpenSession: (id: string) => void;
+  /** The conductor's Chats, Runs and Sessions, shown in Team with Sub-agents. */
+  team?: ReactNode;
 }) {
   const sources = useMemo(
     () => [
@@ -539,7 +557,7 @@ export function ConductorOverview({
               <span className="min-w-0 flex-1 truncate">
                 {session.title || "Session"}
               </span>
-              <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+              <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
                 {session.background.running} running
               </span>
             </button>
@@ -547,7 +565,79 @@ export function ConductorOverview({
         ))}
       </Group>
     ) : null;
-  return <Facts slug={slug} now={now} merged={merge(reads)} tasks={tasks} />;
+  const merged = merge(reads);
+  const subagents = mergeSessionSubagents(merged.subagents, [
+    ...(self?.session
+      ? [{ id: self.id, subagents: self.session.subagents }]
+      : []),
+    ...sessions.map(({ session }) => ({
+      id: session.id,
+      subagents: session.subagents,
+    })),
+  ]);
+  const showTeam = Boolean(team) || subagents.length > 0;
+  return (
+    <>
+      <Facts
+        slug={slug}
+        now={now}
+        merged={{ ...merged, subagents }}
+        tasks={tasks}
+        hideSubagents={showTeam}
+      />
+      {showTeam && (
+        <Section label="Team">
+          {team}
+          {subagents.length > 0 && (
+            <SubagentsGroup slug={slug} subagents={subagents} />
+          )}
+        </Section>
+      )}
+    </>
+  );
+}
+
+/**
+ * Append any sub-agent listed on `AgentSession.subagents` that `contactsOf`
+ * did not already return (matched by `id`).
+ */
+function mergeSessionSubagents(
+  fromReads: (ConversationSubagent & { conversation: string })[],
+  sources: { id: string; subagents: AgentSession["subagents"] }[],
+): (ConversationSubagent & { conversation: string })[] {
+  const result = fromReads.map((agent) => ({ ...agent }));
+  const seen = new Set(
+    result.map((agent) => agent.id).filter((id): id is string => Boolean(id)),
+  );
+  for (const source of sources) {
+    for (const sub of source.subagents) {
+      if (seen.has(sub.id)) continue;
+      seen.add(sub.id);
+      const label = sub.title || sub.type || "Sub-agent";
+      // A still-running Agent tool call in `contactsOf` has `id: null` until
+      // its tool_result lands; match it by conversation + description so we
+      // enrich it with `sub.id` instead of adding a duplicate row.
+      const pending = result.find(
+        (agent) =>
+          agent.id === null &&
+          agent.conversation === source.id &&
+          agent.description === label,
+      );
+      if (pending) {
+        pending.id = sub.id;
+        continue;
+      }
+      result.push({
+        id: sub.id,
+        description: label,
+        at: sub.updatedAt,
+        running: sub.working,
+        messages: 0,
+        conversation: source.id,
+      });
+    }
+  }
+  return result;
 }
 
 /**
@@ -561,6 +651,7 @@ function Facts({
   merged,
   tasks,
   usage = null,
+  hideSubagents = false,
 }: {
   slug: string;
   now: number;
@@ -571,6 +662,8 @@ function Facts({
    * and nothing below them moves when they do.
    */
   usage?: ReactNode;
+  /** Sub-agents are shown in Team instead of Activity. */
+  hideSubagents?: boolean;
 }) {
   const { workspaces, files, commits, web, peers, subagents, thread, pulls } =
     merged;
@@ -611,7 +704,7 @@ function Facts({
                   {placeName(workspace)}
                 </span>
                 <span
-                  className="text-muted-foreground shrink-0 text-[11px] tabular-nums"
+                  className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums"
                   title={`${workspace.count} ${workspace.count === 1 ? "conversation works" : "conversations work"} here`}
                 >
                   {workspace.count}
@@ -632,7 +725,7 @@ function Facts({
     files.files.length > 0 ||
     web.searches.length > 0 ||
     peers.length > 0 ||
-    subagents.length > 0 ||
+    (!hideSubagents && subagents.length > 0) ||
     thread.length > 0 ||
     tasks ? (
       <Section label="Activity">
@@ -653,7 +746,7 @@ function Facts({
         )}
         {thread.length > 0 && <ThreadGroup slug={slug} thread={thread} />}
         {peers.length > 0 && <PeersGroup slug={slug} peers={peers} />}
-        {subagents.length > 0 && (
+        {!hideSubagents && subagents.length > 0 && (
           <SubagentsGroup slug={slug} subagents={subagents} />
         )}
         {tasks}
@@ -868,17 +961,23 @@ function PeerRow({ slug, peer }: { slug: string; peer: ConversationPeer }) {
       <span className={cn("min-w-0 flex-1 truncate font-medium", tone.name)}>
         {name}
       </span>
-      <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+      <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
         {counts}
       </span>
       {peer.sender && (
-        <Link
-          to="/w/$slug/agents/chat/$conversation"
-          params={{ slug, conversation: peer.sender.conversation }}
+        <button
+          type="button"
+          onClick={() =>
+            useSidePane.getState().openConversation({
+              slug,
+              id: peer.sender?.conversation ?? "",
+              title: name,
+            })
+          }
           className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] shrink-0 rounded-md px-1.5 py-0.5 text-xs transition-colors"
         >
           Open
-        </Link>
+        </button>
       )}
     </li>
   );
@@ -890,9 +989,14 @@ function SubagentsGroup({
   subagents,
 }: {
   slug: string;
-  subagents: (ConversationSubagent & { conversation: string })[];
+  subagents: (ConversationSubagent & {
+    conversation: string;
+    agent?: ConversationAgent;
+  })[];
 }) {
   const running = subagents.filter((agent) => agent.running).length;
+  const openSubagent = useSidePane((state) => state.openSubagent);
+  const openConversation = useSidePane((state) => state.openConversation);
   return (
     <Group
       icon={Robot02Icon}
@@ -900,31 +1004,74 @@ function SubagentsGroup({
       count={running ? `${running} running` : subagents.length}
       live={running > 0}
     >
-      {subagents.map((agent, index) => (
-        <li key={agent.id ?? `pending-${index}`} className={SUB_ROW}>
-          <span className="min-w-0 flex-1 truncate" title={agent.description}>
-            {agent.description}
-          </span>
-          {agent.running ? (
-            <span className="text-tone-blue shrink-0 text-[11px]">Running</span>
-          ) : agent.messages > 0 ? (
-            <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
-              {agent.messages}{" "}
-              {agent.messages === 1 ? "follow-up" : "follow-ups"}
-            </span>
-          ) : null}
-          {agent.id && agent.conversation && (
-            <Link
-              to="/w/$slug/agents/sub/$conversation/$sub"
-              params={{ slug, conversation: agent.conversation, sub: agent.id }}
-              search={{ agent: "claude" }}
-              className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] shrink-0 rounded-md px-1.5 py-0.5 text-xs transition-colors"
-            >
-              Open
-            </Link>
-          )}
-        </li>
-      ))}
+      {subagents.map((agent, index) => {
+        const canOpen = Boolean(agent.id && agent.conversation);
+        const open = () => {
+          if (!agent.id || !agent.conversation) return;
+          if (agent.agent === "antigravity") {
+            openConversation({
+              slug,
+              id: agent.id,
+              title: agent.description,
+            });
+          } else {
+            openSubagent({
+              slug,
+              conversation: agent.conversation,
+              sub: agent.id,
+              agent: agent.agent,
+              title: agent.description,
+            });
+          }
+        };
+        const rowContent = (
+          <>
+            <SubagentStatusIcon running={agent.running} />
+            <Tooltip>
+              <TooltipTrigger
+                render={<span className="min-w-0 flex-1 truncate" />}
+              >
+                {agent.description}
+              </TooltipTrigger>
+              <TooltipContent className="max-w-md break-words">
+                {agent.description}
+              </TooltipContent>
+            </Tooltip>
+            {agent.messages > 0 && (
+              <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
+                {agent.messages}{" "}
+                {agent.messages === 1 ? "follow-up" : "follow-ups"}
+              </span>
+            )}
+            {canOpen && (
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                className="text-muted-foreground size-3.5 shrink-0"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            )}
+          </>
+        );
+        return (
+          <li key={agent.id ?? `pending-${index}`}>
+            {canOpen ? (
+              <button
+                type="button"
+                onClick={open}
+                className={cn(
+                  SUB_ROW,
+                  "hover:bg-foreground/[0.03] focus-visible:ring-accent-brand text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                )}
+              >
+                {rowContent}
+              </button>
+            ) : (
+              <div className={SUB_ROW}>{rowContent}</div>
+            )}
+          </li>
+        );
+      })}
     </Group>
   );
 }
@@ -947,7 +1094,7 @@ function CommitsGroup({
         >
           <span
             className={cn(
-              "text-muted-foreground shrink-0 font-mono text-[11px]",
+              "text-muted-foreground shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]",
               !commit.onBranch && "line-through",
             )}
           >
@@ -962,7 +1109,7 @@ function CommitsGroup({
             {commit.subject}
           </span>
           {!commit.onBranch && (
-            <span className="text-muted-foreground shrink-0 text-[11px]">
+            <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
               Not on branch
             </span>
           )}
@@ -1029,9 +1176,11 @@ export function Section({
 }
 
 /** A row of the card: its icon, what it says, anything at its end. */
-const ROW = "flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-[13px]";
+const ROW =
+  "flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-[length:calc(13px*var(--lw-font-scale,1))]";
 /** A row inside an unfolded group: flush with the card's edge, as Runs. */
-const SUB_ROW = "flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-[13px]";
+const SUB_ROW =
+  "flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-[length:calc(13px*var(--lw-font-scale,1))]";
 
 /** The row's icon and its value: a step lighter than the label. */
 const QUIET = "text-muted-foreground/80";
@@ -1109,6 +1258,7 @@ export function Group({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [inlineOpen, setInlineOpen] = useState(true);
   const id = useId();
   // In the panel's card (FE-210) a group shows its rows at once, under its
   // row: the 5 newest first, five more on each Show more.
@@ -1121,7 +1271,10 @@ export function Group({
         live
           ? "bg-tone-blue/10 text-tone-blue gap-1.5"
           : // The same size as a fact's value ("main").
-            cn(QUIET, "bg-transparent px-0 text-[13px]"),
+            cn(
+              QUIET,
+              "bg-transparent px-0 text-[length:calc(13px*var(--lw-font-scale,1))]",
+            ),
       )}
     >
       {live && (
@@ -1149,14 +1302,31 @@ export function Group({
     </>
   );
   // Its title as the sidebar's section labels are: no icon, small caps
-  // muted, its count and aside at the end.
+  // muted, its count and aside at the end. Clickable to fold/unfold.
   if (inline)
     return (
       // A gap under each group, so the next one's title stands apart.
       <section aria-label={label} className="flex flex-col pb-3">
-        <h4 className="text-muted-foreground flex h-7 min-w-0 items-center gap-2 px-3 pt-2 text-[11px] font-medium tracking-wide uppercase">
-          <span className="min-w-0 truncate">{label}</span>
-          <span className="ml-auto flex items-center normal-case tracking-normal">
+        <div className="text-muted-foreground flex h-7 min-w-0 items-center gap-1 px-3 pt-2 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase">
+          <button
+            type="button"
+            onClick={() => setInlineOpen((value) => !value)}
+            aria-expanded={inlineOpen}
+            aria-controls={id}
+            className="hover:text-foreground focus-visible:ring-accent-brand flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left transition-colors outline-none focus-visible:ring-2"
+          >
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              className={cn(
+                "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                !inlineOpen && "-rotate-90",
+              )}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+            <span className="min-w-0 truncate">{label}</span>
+          </button>
+          <span className="flex items-center normal-case tracking-normal">
             {aside}
           </span>
           {live ? (
@@ -1166,8 +1336,10 @@ export function Group({
               {count}
             </span>
           )}
-        </h4>
-        <ShownRows>{children}</ShownRows>
+        </div>
+        <div id={id} hidden={!inlineOpen}>
+          <ShownRows>{children}</ShownRows>
+        </div>
       </section>
     );
   return (
@@ -1259,7 +1431,7 @@ function folderName(path: string): string {
 function LineCounts({ added, removed }: { added: number; removed: number }) {
   if (added === 0 && removed === 0) return null;
   return (
-    <span className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums">
+    <span className="flex shrink-0 items-center gap-1 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
       {added > 0 && (
         <span className="text-emerald-600 dark:text-emerald-400">+{added}</span>
       )}
@@ -1387,14 +1559,14 @@ function ChangesGroup({
           <button
             type="button"
             onClick={() => setAll(true)}
-            className="text-muted-foreground hover:text-foreground h-6 px-3 text-left text-[11px] transition-colors"
+            className="text-muted-foreground hover:text-foreground h-6 px-3 text-left text-[length:calc(11px*var(--lw-font-scale,1))] transition-colors"
           >
             Show all {files.files.length}
           </button>
         </li>
       )}
       {files.partial && (
-        <li className="text-muted-foreground px-3 pt-1 text-[11px]">
+        <li className="text-muted-foreground px-3 pt-1 text-[length:calc(11px*var(--lw-font-scale,1))]">
           A long transcript: older edits may be missing.
         </li>
       )}
@@ -1436,7 +1608,7 @@ function FileRow({
       ) : null}
       <span
         className={cn(
-          "w-2.5 shrink-0 font-mono text-[10px] font-semibold",
+          "w-2.5 shrink-0 font-mono text-[length:calc(10px*var(--lw-font-scale,1))] font-semibold",
           mark.tone,
         )}
         title={touch.op}

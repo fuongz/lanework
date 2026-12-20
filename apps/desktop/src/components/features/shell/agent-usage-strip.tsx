@@ -323,13 +323,13 @@ function UsageDetails({
             read wins over the one the usage named. */}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <h2 className="shrink-0 text-[13px] leading-4 font-medium">
+            <h2 className="shrink-0 text-[length:calc(13px*var(--lw-font-scale,1))] leading-4 font-medium">
               {view.name}
             </h2>
             {plan && (
               <span
                 data-testid={`${view.agent}-usage-plan`}
-                className="bg-muted text-muted-foreground truncate rounded-md px-1.5 text-[11px] leading-4"
+                className="bg-muted text-muted-foreground truncate rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
               >
                 {plan}
               </span>
@@ -339,7 +339,7 @@ function UsageDetails({
             <HarnessAccountLine kind={view.agent} account={signedIn} />
           ) : (
             view.planNote && (
-              <p className="text-muted-foreground truncate text-[11px] leading-4">
+              <p className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))] leading-4">
                 {view.planNote}
               </p>
             )
@@ -379,7 +379,7 @@ function UsageDetails({
         <CodexResets resets={view.resets} now={now} onUse={onUseReset} />
       )}
       <p
-        className="text-muted-foreground px-1 pb-0.5 text-[11px] leading-4"
+        className="text-muted-foreground px-1 pb-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
         data-testid={`${view.agent}-usage-updated`}
       >
         {updatedText(view.at, now)}
@@ -388,7 +388,7 @@ function UsageDetails({
       {view.error && (
         <p
           role="alert"
-          className="text-tone-amber px-1 pb-0.5 text-[11px] leading-4"
+          className="text-tone-amber px-1 pb-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
           data-testid={`${view.agent}-usage-error`}
         >
           {view.error}
@@ -464,9 +464,11 @@ function CodexResets({
       className="flex flex-col gap-2 border-t px-1 pt-2.5"
     >
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-foreground/80 text-[13px]">Usage limit resets</h3>
+        <h3 className="text-foreground/80 text-[length:calc(13px*var(--lw-font-scale,1))]">
+          Usage limit resets
+        </h3>
         {resets.availableCount > 0 && (
-          <span className="bg-tone-emerald/15 text-tone-emerald shrink-0 rounded-full px-2 text-[11px] leading-5 font-medium tabular-nums">
+          <span className="bg-tone-emerald/15 text-tone-emerald shrink-0 rounded-full px-2 text-[length:calc(11px*var(--lw-font-scale,1))] leading-5 font-medium tabular-nums">
             {resets.availableCount} available
           </span>
         )}
@@ -475,7 +477,7 @@ function CodexResets({
         <p
           role="status"
           className={cn(
-            "text-[11px] leading-4",
+            "text-[length:calc(11px*var(--lw-font-scale,1))] leading-4",
             said.ok ? "text-tone-emerald" : "text-tone-amber",
           )}
         >
@@ -489,11 +491,11 @@ function CodexResets({
         >
           <div className="flex items-center gap-3">
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[12px] leading-4 font-medium">
+              <span className="truncate text-[length:calc(12px*var(--lw-font-scale,1))] leading-4 font-medium">
                 {credit.title ?? "Usage limit reset"}
               </span>
               <span
-                className="text-muted-foreground truncate text-[11px] leading-4 tabular-nums"
+                className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))] leading-4 tabular-nums"
                 title={credit.description ?? undefined}
               >
                 {credit.expiresAt === null
@@ -504,7 +506,7 @@ function CodexResets({
               </span>
             </div>
             {using === credit.id ? (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[11px]">
+              <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[length:calc(11px*var(--lw-font-scale,1))]">
                 <HugeiconsIcon
                   icon={Refresh01Icon}
                   className="size-3 animate-spin motion-reduce:animate-none"
@@ -528,7 +530,7 @@ function CodexResets({
           </div>
           {confirming === credit.id && (
             <div className="flex items-center justify-between gap-2 border-t pt-2">
-              <span className="text-muted-foreground text-[11px] leading-4">
+              <span className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] leading-4">
                 Spend this reset now? It can’t be undone.
               </span>
               <div className="flex shrink-0 gap-1">
@@ -815,7 +817,7 @@ function AntigravityUsage() {
           <span className="bg-muted grid size-8 shrink-0 place-items-center rounded-lg">
             <AgentMark kind="antigravity" className="size-4" />
           </span>
-          <h2 className="min-w-0 flex-1 text-[13px] leading-4 font-medium">
+          <h2 className="min-w-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))] leading-4 font-medium">
             Antigravity
           </h2>
           <Button
@@ -845,7 +847,7 @@ function AntigravityUsage() {
             className="flex flex-col gap-3 border-t px-1 pt-2.5"
             data-testid={`antigravity-quota-${entry.group}`}
           >
-            <h3 className="text-foreground/80 text-[13px]">
+            <h3 className="text-foreground/80 text-[length:calc(13px*var(--lw-font-scale,1))]">
               {ANTIGRAVITY_QUOTA_GROUP_LABELS[entry.group]}
             </h3>
             <UsageBar
@@ -865,7 +867,7 @@ function AntigravityUsage() {
           </div>
         ))}
         <p
-          className="text-muted-foreground px-1 pb-0.5 text-[11px] leading-4"
+          className="text-muted-foreground px-1 pb-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
           data-testid="antigravity-usage-updated"
         >
           {updatedText(

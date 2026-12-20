@@ -204,7 +204,7 @@ export function CardAgentsLine({ card }: { card: CardRef }) {
             <div
               key={agentKey(agent)}
               data-card-agent="cloud"
-              className="flex min-w-0 items-center gap-2 px-1.5 py-1 text-[13px]"
+              className="flex min-w-0 items-center gap-2 px-1.5 py-1 text-[length:calc(13px*var(--lw-font-scale,1))]"
             >
               <span className="relative grid size-4 shrink-0 place-items-center">
                 <WorkingMark />
@@ -237,7 +237,7 @@ export function CardAgentsLine({ card }: { card: CardRef }) {
             type="button"
             onClick={() => void open(session)}
             aria-label={`Open ${describe(agent, now)}`}
-            className="hover:bg-foreground/[0.06] flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] transition-colors"
+            className="hover:bg-foreground/[0.06] flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
           >
             <span className="relative grid size-4 shrink-0 place-items-center">
               <WorkingMark />

@@ -118,7 +118,7 @@ function EditField({
           }}
           rows={2}
           aria-label="Edit comment"
-          className="placeholder:text-muted-foreground field-sizing-content max-h-96 min-h-12 w-full resize-none bg-transparent text-[13px] outline-none"
+          className="placeholder:text-muted-foreground field-sizing-content max-h-96 min-h-12 w-full resize-none bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
         />
         <div className="flex items-center justify-end gap-1.5">
           <Button variant="ghost" size="sm" onClick={onCancel}>
@@ -304,11 +304,13 @@ export function GitHubComment({
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-7 min-w-0 items-center gap-2">
-          <span className="truncate text-[13px] font-semibold">{who}</span>
+          <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold">
+            {who}
+          </span>
           {verdict && (
             <span
               className={cn(
-                "shrink-0 rounded-full bg-current/10 px-2 text-[11px] leading-5 font-medium",
+                "shrink-0 rounded-full bg-current/10 px-2 text-[length:calc(11px*var(--lw-font-scale,1))] leading-5 font-medium",
                 verdict.tone,
               )}
             >
@@ -339,7 +341,7 @@ export function GitHubComment({
             }}
           />
         ) : (
-          <div className="text-[13px]">
+          <div className="text-[length:calc(13px*var(--lw-font-scale,1))]">
             {/* Elements, never HTML (see `lib/markdown`): this is text other
                 people wrote, arriving in a web origin. */}
             <MarkdownBody

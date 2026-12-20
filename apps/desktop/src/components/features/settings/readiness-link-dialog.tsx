@@ -105,7 +105,10 @@ function LinkConfirm({
         </AlertDialogDescription>
       </AlertDialogHeader>
       {error && (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {error}
         </p>
       )}

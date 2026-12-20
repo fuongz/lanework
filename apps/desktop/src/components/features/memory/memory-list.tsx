@@ -28,7 +28,9 @@ function Row({
       search={{ project: slug }}
       className="hover:bg-foreground/[0.04] aria-[current]:bg-foreground/[0.06] focus-visible:ring-accent-brand flex min-w-0 flex-col gap-0.5 rounded-md px-2.5 py-2 outline-none focus-visible:ring-2"
     >
-      <span className="min-w-0 truncate text-[13px]">{name}</span>
+      <span className="min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
+        {name}
+      </span>
       {description && (
         <span className="text-muted-foreground min-w-0 truncate text-xs">
           {description}
@@ -73,7 +75,7 @@ export function MemoryList({
       )}
       {groups.map((group) => (
         <div key={group.type} className="flex flex-col">
-          <h3 className="text-muted-foreground px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide uppercase">
+          <h3 className="text-muted-foreground px-2.5 pt-3 pb-1 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase">
             {MEMORY_TYPE_LABELS[group.type]}
           </h3>
           {group.entries.map((entry) => (

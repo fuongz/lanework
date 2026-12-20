@@ -26,7 +26,7 @@ import { IssueStreams, StreamKey } from "./issue-streams";
 
 /** One box in the checklist's card: the control, then its words. */
 const ROW =
-  "flex items-start gap-3 px-3.5 text-[13px] leading-relaxed transition-colors duration-500 motion-reduce:transition-none";
+  "flex items-start gap-3 px-3.5 text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed transition-colors duration-500 motion-reduce:transition-none";
 
 /** How long the rows a move was refused over stay marked (FE-119/D3). */
 const FLASH_MS = 2400;
@@ -137,7 +137,7 @@ function ItemProof({
           />
           <span className="sr-only">{evidence.ok ? "Passed:" : "Failed:"}</span>
           <code
-            className="text-foreground/80 max-w-[48ch] truncate font-mono text-[11px]"
+            className="text-foreground/80 max-w-[48ch] truncate font-mono text-[length:calc(11px*var(--lw-font-scale,1))]"
             title={evidence.command}
           >
             {evidence.command}
@@ -191,7 +191,9 @@ function ChangedMark({ stale }: { stale: StaleVerifyItem }) {
       <TooltipContent className="max-w-sm flex-col items-start gap-0.5">
         {stale.commits.map((commit) => (
           <span key={commit.sha} className="flex max-w-full gap-2">
-            <code className="shrink-0 font-mono text-[11px]">{commit.sha}</code>
+            <code className="shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
+              {commit.sha}
+            </code>
             <span className="truncate">{commit.subject}</span>
           </span>
         ))}
@@ -242,7 +244,7 @@ function RowText({
     <label htmlFor={htmlFor} className="relative block cursor-pointer">
       {/* The key as a quiet tag: what an agent's note says ("D1"), never
           the first thing read. */}
-      <span className="bg-foreground/[0.05] text-muted-foreground mr-2 inline-flex rounded px-1 align-[1px] font-mono text-[10.5px] leading-4">
+      <span className="bg-foreground/[0.05] text-muted-foreground mr-2 inline-flex rounded px-1 align-[1px] font-mono text-[length:calc(10.5px*var(--lw-font-scale,1))] leading-4">
         {item.key}
       </span>
       {/* The stream this row proves; untagged rows are the lead's. */}
@@ -385,7 +387,7 @@ export function Checklist({ card }: { card: BoardCard }) {
                       tell everyone that ticking one unticks the rest. */}
                   <span
                     aria-hidden="true"
-                    className="text-muted-foreground px-3.5 pt-1 pb-1 text-[11px] font-medium"
+                    className="text-muted-foreground px-3.5 pt-1 pb-1 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium"
                   >
                     Pick one
                   </span>

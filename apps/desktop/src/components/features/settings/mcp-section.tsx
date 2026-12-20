@@ -71,6 +71,7 @@ const AGENT_NAMES: Record<SetupAgent, string> = {
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 const AGENTS: { agent: SetupAgent; title: string }[] = [
@@ -93,11 +94,13 @@ const FILES: Record<Scope, Record<SetupAgent, string>> = {
     claude: "~/.claude.json",
     codex: "~/.codex/config.toml",
     opencode: "~/.config/opencode/opencode.json",
+    antigravity: "~/.gemini/config/mcp_config.json",
   },
   project: {
     claude: ".mcp.json or this project’s entry in ~/.claude.json",
     codex: ".codex/config.toml",
     opencode: "opencode.json",
+    antigravity: "~/.gemini/config/mcp_config.json",
   },
 };
 
@@ -198,7 +201,7 @@ function ServerRow({
           </span>
           <Badge variant="outline">{SCOPES[server.scope]}</Badge>
           <span
-            className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]"
+            className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[length:calc(11px*var(--lw-font-scale,1))]"
             title={server.source}
           >
             {where}
@@ -430,7 +433,10 @@ function notices(
       title: "Error",
       hideTitle: true,
       content: (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {error}
         </p>
       ),

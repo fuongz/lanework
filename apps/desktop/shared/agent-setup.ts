@@ -1,7 +1,9 @@
 // A project's agent setup: every MCP server, skill, command, hook, permission
-// and plugin Claude Code and Codex would load in its folder, as their config
-// files on this machine say. Read-only, but for one thing: the user's answer
-// to each CLI's trust question for the folder (FE-101).
+// and plugin Claude Code, Codex, OpenCode and Antigravity would load in its
+// folder, as their config files on this machine say. Read-only, but for one
+// thing: the user's answer to each CLI's trust question for the folder
+// (FE-101). Antigravity's `~/.gemini` is never written, not even that
+// (FE-249/D9).
 //
 // NOTE: Cleaned in MAIN, before it crosses. No `env`, `headers`, `args` value,
 // token or URL query string ever reaches the renderer. An MCP server is its
@@ -13,19 +15,20 @@
 import type { LaneworkMcpAgent } from "./auth";
 
 /**
- * The CLIs whose setup is read; OpenCode since FE-104.
+ * The CLIs whose setup is read; OpenCode since FE-104, Antigravity (`agy`)
+ * since FE-249.
  *
- * NOTE: OpenCode asks no trust question for a folder, so {@link ProjectTrust}
- * has no `opencode` and main refuses `setTrust` for it.
+ * NOTE: OpenCode and Antigravity ask no trust question Lanework can answer,
+ * so {@link ProjectTrust} has neither and main refuses `setTrust` for them.
  */
-export type SetupAgent = "claude" | "codex" | "opencode";
+export type SetupAgent = "claude" | "codex" | "opencode" | "antigravity";
 
 /**
  * Where an entry comes from (FE-40/D3).
  *
  * The user's own config, the repo's, the user's config for this one folder, a
- * plugin, or Codex itself for the skills it ships in
- * `$CODEX_HOME/skills/.system`.
+ * plugin, or the CLI itself: Codex's skills in `$CODEX_HOME/skills/.system`,
+ * Antigravity's built-in plugins.
  */
 export type SetupScope = "user" | "project" | "local" | "plugin" | "system";
 
@@ -49,6 +52,34 @@ export interface SetupMcpServer extends SetupOrigin {
   transport: SetupTransport;
   /** The command's file name or the URL's host, and nothing else of either. */
   target: string | null;
+  /**
+   * The NAMES of the env variables and HTTP headers its entry sets (FE-249
+   * V5). Never a value: those stay in main, unread.
+   */
+  envKeys: string[];
+  headerKeys: string[];
+  /** Where else the same server is set up; absent when nowhere (FE-249). */
+  clash?: SetupMcpClash;
+}
+
+/**
+ * The same MCP server set up more than once (FE-249/D1), by row id.
+ *
+ * Lanework's own `lanework` and `lanework-kit` are set up in every agent on
+ * purpose and never flagged.
+ */
+export interface SetupMcpClash {
+  /** Rows of another agent, or another scope, with the same name. */
+  sameName: string[];
+  /**
+   * Rows with another name that reach the same URL host, or run the same
+   * program (`npx`, `node` and other launchers left out: they say nothing).
+   */
+  sameTarget: string[];
+  /** This agent's rows of the same name, in a wider scope, this one hides. */
+  hides: string[];
+  /** The row of this agent that hides this one; null when none does. */
+  hiddenBy: string | null;
 }
 
 /** A skill (`SKILL.md`) or a slash command (`.md`). */
@@ -96,9 +127,22 @@ export interface SetupPermission extends SetupOrigin {
   value: string;
 }
 
+/**
+ * A plugin. What it bundles is not listed here: every MCP server, skill,
+ * command and hook it brings is in its own list with `plugin` set to this
+ * row's `name` (and `scope: "plugin"`), so a view groups them by that.
+ *
+ * Its state is `disabled`: null when on, else why it is off.
+ */
 export interface SetupPlugin extends SetupOrigin {
-  /** `name@marketplace`. */
+  /**
+   * `name@marketplace` for Claude Code and Codex; for Antigravity its folder
+   * name, the key `config.json` switches it by.
+   */
   name: string;
+  /** The name its manifest gives it, when that differs from `name`. */
+  displayName?: string;
+  description?: string | null;
   version: string | null;
 }
 
@@ -216,6 +260,9 @@ export function mcpActionRefusal(
   server: Pick<SetupMcpServer, "name" | "agent" | "scope" | "plugin">,
   action: McpServerAction,
 ): string | null {
+  // FE-249/D9: Lanework only ever reads Antigravity's config.
+  if (server.agent === "antigravity")
+    return "Antigravity's config is only read here: change it in Antigravity.";
   if (server.plugin)
     return `It comes with the plugin ${server.plugin}: change the plugin instead.`;
   if (server.name === "lanework" || server.name === "lanework-kit")
@@ -293,4 +340,104 @@ export interface DesktopAgentSetupApi {
    * @returns The switch read again.
    */
   setChatManagement: (on: boolean) => Promise<boolean>;
+}
+
+/** Programs that start some other server: the same one says nothing. */
+const LAUNCHERS = new Set([
+  "npx",
+  "node",
+  "bunx",
+  "bun",
+  "deno",
+  "uvx",
+  "uv",
+  "python",
+  "python3",
+  "pipx",
+  "docker",
+  "podman",
+  "sh",
+  "bash",
+  "zsh",
+  "env",
+  "pnpm",
+  "yarn",
+  "npm",
+]);
+
+const NARROW: Record<SetupScope, number> = {
+  local: 0,
+  project: 1,
+  user: 2,
+  plugin: 3,
+  system: 4,
+};
+
+/** What `server` reaches, as one key; null when it says nothing. */
+function reachOf(server: SetupMcpServer): string | null {
+  if (!server.target) return null;
+  if (server.transport === "stdio")
+    return LAUNCHERS.has(server.target.toLowerCase())
+      ? null
+      : `run:${server.target}`;
+  return server.transport === "unknown" ? null : `host:${server.target}`;
+}
+
+/**
+ * Mark every MCP server set up more than once (FE-249/D1): `clash` on each
+ * such row, in place. Rows that clash with nothing are left without one.
+ */
+export function markMcpClashes(mcp: SetupMcpServer[]): void {
+  const rows = mcp.filter(
+    (server) => server.name !== "lanework" && server.name !== "lanework-kit",
+  );
+  const clashOf = (server: SetupMcpServer): SetupMcpClash => {
+    server.clash ??= {
+      sameName: [],
+      sameTarget: [],
+      hides: [],
+      hiddenBy: null,
+    };
+    return server.clash;
+  };
+  const byName = new Map<string, SetupMcpServer[]>();
+  const byReach = new Map<string, SetupMcpServer[]>();
+  for (const server of rows) {
+    byName.set(server.name, [...(byName.get(server.name) ?? []), server]);
+    const reach = reachOf(server);
+    if (reach) byReach.set(reach, [...(byReach.get(reach) ?? []), server]);
+  }
+  for (const same of byName.values()) {
+    if (same.length < 2) continue;
+    for (const server of same)
+      for (const other of same)
+        if (other !== server) clashOf(server).sameName.push(other.id);
+    // Per agent: the narrowest row in effect hides the wider ones. A plugin's
+    // server is namespaced by its plugin, so it hides and is hidden by none.
+    const byAgent = new Map<SetupAgent, SetupMcpServer[]>();
+    for (const server of same)
+      if (server.scope !== "plugin")
+        byAgent.set(server.agent, [
+          ...(byAgent.get(server.agent) ?? []),
+          server,
+        ]);
+    for (const list of byAgent.values()) {
+      list.sort((a, b) => NARROW[a.scope] - NARROW[b.scope]);
+      const winner = list.find(
+        (server) =>
+          !server.disabled || server.disabled.startsWith("Replaced by"),
+      );
+      if (!winner) continue;
+      for (const server of list)
+        if (NARROW[server.scope] > NARROW[winner.scope]) {
+          clashOf(server).hiddenBy = winner.id;
+          clashOf(winner).hides.push(server.id);
+        }
+    }
+  }
+  for (const same of byReach.values())
+    for (const server of same)
+      for (const other of same)
+        if (other.name !== server.name)
+          clashOf(server).sameTarget.push(other.id);
 }

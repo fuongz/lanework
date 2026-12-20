@@ -31,6 +31,7 @@ import { shortAge } from "#/lib/relative-time";
 import { readStored, writeStored } from "#/lib/stored";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
+import { useSidePane } from "#/stores/side-pane";
 import {
   ConductorOverview,
   Group,
@@ -169,7 +170,7 @@ export function ConductorSessionsToggle({
       {working > 0 && (
         <span
           aria-hidden="true"
-          className="bg-tone-blue ring-background absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums ring-2"
+          className="bg-tone-blue ring-background absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-[3px] text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-semibold text-white tabular-nums ring-2"
         >
           {working}
         </span>
@@ -296,7 +297,7 @@ export function ConductorSessionsPanel({
             {/* An open page's Back and name take the tabs' place. */}
             <div
               ref={setPageHead}
-              className="peer flex min-w-0 flex-1 items-center ps-1 text-[14px] leading-5 font-medium empty:hidden"
+              className="peer flex min-w-0 flex-1 items-center ps-1 text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 font-medium empty:hidden"
             />
             <PanelTabBar
               tabs={tabs}
@@ -430,6 +431,46 @@ function SessionsList({
       </aside>
     );
 
+  const team = conductor ? (
+    <>
+      <ChatsGroup
+        project={project}
+        slug={slug}
+        conductor={conductor}
+        current={self?.id ?? null}
+        now={now}
+      />
+      {runs}
+      {sessions.length > 0 && (
+        <Group
+          icon={UserGroupIcon}
+          label="Sessions"
+          count={working > 0 ? `${working} working` : sessions.length}
+          live={working > 0}
+        >
+          {sessions.map(({ session, activity }) => (
+            <li key={session.id}>
+              <SessionItem
+                session={session}
+                activity={activity}
+                project={project}
+                slug={slug}
+                now={now}
+                onSelect={() =>
+                  useSidePane.getState().openConversation({
+                    slug,
+                    id: session.id,
+                    title: session.title || "Session",
+                  })
+                }
+              />
+            </li>
+          ))}
+        </Group>
+      )}
+    </>
+  ) : null;
+
   return (
     <aside
       aria-label="The conductor's work and its sessions"
@@ -438,7 +479,7 @@ function SessionsList({
       <div className="min-h-0 overflow-y-auto">
         {/* One card, a tab of it at a time: Needs you, where (with the
             chat's session id) and what (the overview), then the team: its
-            chats, the runs, the sessions. */}
+            chats, the runs, the sessions, and sub-agents. */}
         <PanelCard>
           {needsYou}
           {listing ? (
@@ -453,40 +494,8 @@ function SessionsList({
               sessions={overviewSessions}
               now={now}
               onOpenSession={select}
+              team={team}
             />
-          )}
-          {conductor && (
-            <Section label="Team">
-              <ChatsGroup
-                project={project}
-                slug={slug}
-                conductor={conductor}
-                current={self?.id ?? null}
-                now={now}
-              />
-              {runs}
-              {sessions.length > 0 && (
-                <Group
-                  icon={UserGroupIcon}
-                  label="Sessions"
-                  count={working > 0 ? `${working} working` : sessions.length}
-                  live={working > 0}
-                >
-                  {sessions.map(({ session, activity }) => (
-                    <li key={session.id}>
-                      <SessionItem
-                        session={session}
-                        activity={activity}
-                        project={project}
-                        slug={slug}
-                        now={now}
-                        onSelect={() => select(session.id)}
-                      />
-                    </li>
-                  ))}
-                </Group>
-              )}
-            </Section>
           )}
           {routines && <Section label="Routines">{routines}</Section>}
         </PanelCard>
@@ -538,20 +547,42 @@ function ChatsGroup({
         const isCurrent = session.conductor === conductor;
         return (
           <li key={`${session.agent}:${session.id}`}>
-            <Link
-              to="/w/$slug/agents/chat/$conversation"
-              params={{ slug, conversation: session.id }}
-              aria-current={session.id === current ? "page" : undefined}
-              className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 min-w-0 items-center gap-2.5 px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
-            >
-              <AgentMark kind={session.agent} className="size-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">
-                {session.title || "Untitled chat"}
-              </span>
-              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                {isCurrent ? "Current" : shortAge(session.updatedAt, now)}
-              </span>
-            </Link>
+            {session.id === current ? (
+              <Link
+                to="/w/$slug/agents/chat/$conversation"
+                params={{ slug, conversation: session.id }}
+                aria-current="page"
+                className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 min-w-0 items-center gap-2.5 px-3 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+              >
+                <AgentMark kind={session.agent} className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  {session.title || "Untitled chat"}
+                </span>
+                <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                  {isCurrent ? "Current" : shortAge(session.updatedAt, now)}
+                </span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  useSidePane.getState().openConversation({
+                    slug,
+                    id: session.id,
+                    title: session.title || "Untitled chat",
+                  })
+                }
+                className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+              >
+                <AgentMark kind={session.agent} className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  {session.title || "Untitled chat"}
+                </span>
+                <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                  {isCurrent ? "Current" : shortAge(session.updatedAt, now)}
+                </span>
+              </button>
+            )}
           </li>
         );
       })}

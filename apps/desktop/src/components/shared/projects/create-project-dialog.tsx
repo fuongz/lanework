@@ -237,13 +237,15 @@ export function CreateProjectDialog({
               maxLength={200}
               disabled={working}
               autoFocus
-              className="h-9 text-[13px] md:text-[13px]"
+              className="h-9 text-[length:calc(13px*var(--lw-font-scale,1))] md:text-[length:calc(13px*var(--lw-font-scale,1))]"
               onChange={(event) => setName(event.target.value)}
             />
           </InputGroup>
 
           <div className="flex min-w-0 flex-col gap-1.5">
-            <h3 className="text-[13px] font-medium">Source folders</h3>
+            <h3 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+              Source folders
+            </h3>
             <SourceFolders
               folders={folders}
               onChange={setFolders}
@@ -255,7 +257,10 @@ export function CreateProjectDialog({
 
           {folders.length > 0 && (
             <div className="flex min-w-0 flex-col gap-1.5">
-              <h3 id="project-where" className="text-[13px] font-medium">
+              <h3
+                id="project-where"
+                className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+              >
                 Where this project lives
               </h3>
               {origins.scanning && !origins.scan ? (

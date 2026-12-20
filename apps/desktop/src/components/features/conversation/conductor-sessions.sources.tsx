@@ -20,7 +20,8 @@ import type { WebSearch, WebSource } from "#/lib/web-sources";
 const SHOWN = 8;
 
 /** A row flush with the card's edge, as the panel's other groups. */
-const ROW = "flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-[13px]";
+const ROW =
+  "flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-[length:calc(13px*var(--lw-font-scale,1))]";
 
 /**
  * The web searches the conductor and its sessions ran, newest first, each
@@ -156,7 +157,7 @@ function SourceRow({ source }: { source: WebSource }) {
         <LinkIcon host={source.host} className="text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">{source.host}</span>
         {source.fetched && (
-          <span className="bg-foreground/[0.05] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[11px]">
+          <span className="bg-foreground/[0.05] text-muted-foreground shrink-0 rounded px-1.5 py-px text-[length:calc(11px*var(--lw-font-scale,1))]">
             Read
           </span>
         )}

@@ -127,7 +127,7 @@ export function PermissionAlwaysAllow({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-8 rounded-full px-4 text-[13px]"
+          className="h-8 rounded-full px-4 text-[length:calc(13px*var(--lw-font-scale,1))]"
           disabled={busy}
           onClick={onCancel}
         >
@@ -136,7 +136,7 @@ export function PermissionAlwaysAllow({
         <Button
           type="submit"
           size="sm"
-          className="h-8 rounded-full px-5 text-[13px]"
+          className="h-8 rounded-full px-5 text-[length:calc(13px*var(--lw-font-scale,1))]"
           disabled={busy || problem !== null}
         >
           Save and allow

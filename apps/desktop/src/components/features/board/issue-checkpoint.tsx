@@ -158,7 +158,7 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2">
-              <span className="min-w-0 text-[13px] font-semibold">
+              <span className="min-w-0 text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold">
                 {who} stopped here
               </span>
               <time
@@ -172,7 +172,7 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
             <p
               ref={summaryRef}
               className={cn(
-                "text-muted-foreground text-[13px] leading-relaxed whitespace-pre-wrap",
+                "text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed whitespace-pre-wrap",
                 !expanded && "line-clamp-2",
               )}
             >
@@ -192,7 +192,7 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
 
         {/* BE-33: what to re-run before moving on, the amber of the row marks. */}
         {staleKeys.length > 0 && (
-          <p className="border-t px-4 py-2.5 text-[13px] leading-relaxed text-amber-600 dark:text-amber-400">
+          <p className="border-t px-4 py-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed text-amber-600 dark:text-amber-400">
             {staleSentence(staleKeys)}
           </p>
         )}
@@ -210,14 +210,14 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
               />
             </span>
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="text-accent-brand text-[11px] font-medium">
+              <span className="text-accent-brand text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
                 Next step
               </span>
               <p
                 ref={nextRef}
                 title={expanded ? undefined : nextStep}
                 className={cn(
-                  "text-[13px] leading-relaxed font-medium",
+                  "text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed font-medium",
                   expanded ? "whitespace-pre-wrap" : "line-clamp-2",
                 )}
               >
@@ -267,13 +267,13 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
               {(repo?.branch || shortHead) && (
                 <Detail term={repo?.branch ? "Branch" : "Commit"}>
                   {repo?.branch && (
-                    <code className="mr-2 font-mono text-[11px]">
+                    <code className="mr-2 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
                       {repo.branch}
                     </code>
                   )}
                   {shortHead && (
                     <code
-                      className="font-mono text-[11px]"
+                      className="font-mono text-[length:calc(11px*var(--lw-font-scale,1))]"
                       title={repo?.head ?? undefined}
                     >
                       {shortHead}
@@ -283,7 +283,9 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
               )}
               {repo?.wipRef && (
                 <Detail term="Unfinished code">
-                  <code className="font-mono text-[11px]">{repo.wipRef}</code>
+                  <code className="font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
+                    {repo.wipRef}
+                  </code>
                 </Detail>
               )}
               {checkpoint.files.length > 0 && (
@@ -292,7 +294,7 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
                     {checkpoint.files.map((file) => (
                       <li
                         key={file}
-                        className="truncate font-mono text-[11px]"
+                        className="truncate font-mono text-[length:calc(11px*var(--lw-font-scale,1))]"
                         title={file}
                       >
                         {file}
@@ -312,7 +314,7 @@ export function IssueCheckpoint({ card }: { card: BoardCard }) {
                         className="flex min-w-0 items-center"
                       >
                         <code
-                          className="truncate font-mono text-[11px]"
+                          className="truncate font-mono text-[length:calc(11px*var(--lw-font-scale,1))]"
                           title={command}
                         >
                           {command}

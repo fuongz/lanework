@@ -223,7 +223,7 @@ function FieldError({ id, message }: { id: string; message?: string | null }) {
   return (
     <p
       id={id}
-      className="text-destructive mt-1 max-w-64 text-right text-[12px] leading-snug [overflow-wrap:anywhere]"
+      className="text-destructive mt-1 max-w-64 text-right text-[length:calc(12px*var(--lw-font-scale,1))] leading-snug [overflow-wrap:anywhere]"
     >
       {message}
     </p>
@@ -427,7 +427,10 @@ export function JevSection() {
             title: "Judge",
             hideTitle: true,
             content: loadError ? (
-              <p role="alert" className="text-destructive text-[13px]">
+              <p
+                role="alert"
+                className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+              >
                 {loadError}
               </p>
             ) : (
@@ -798,7 +801,7 @@ export function JevSection() {
                 />
                 <span
                   aria-hidden="true"
-                  className="text-muted-foreground text-[13px]"
+                  className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]"
                 >
                   %
                 </span>
@@ -903,7 +906,7 @@ export function JevSection() {
                   <p
                     id="jev-save-error"
                     role="alert"
-                    className="text-destructive max-w-64 text-right text-[12px] leading-snug [overflow-wrap:anywhere]"
+                    className="text-destructive max-w-64 text-right text-[length:calc(12px*var(--lw-font-scale,1))] leading-snug [overflow-wrap:anywhere]"
                   >
                     {saveError}
                   </p>
@@ -950,7 +953,7 @@ export function JevSection() {
                 role="status"
                 aria-live="polite"
                 className={cn(
-                  "mt-1 max-w-64 text-right text-[12px] leading-snug [overflow-wrap:anywhere] empty:mt-0",
+                  "mt-1 max-w-64 text-right text-[length:calc(12px*var(--lw-font-scale,1))] leading-snug [overflow-wrap:anywhere] empty:mt-0",
                   outcome?.failed
                     ? "text-destructive"
                     : "text-muted-foreground",
@@ -991,14 +994,14 @@ function AgreementValue({
   // A failed read is not an empty log: say it failed.
   if (error)
     return (
-      <span className="text-destructive max-w-64 text-right text-[13px]">
+      <span className="text-destructive max-w-64 text-right text-[length:calc(13px*var(--lw-font-scale,1))]">
         {error}
       </span>
     );
   if (!log) return <TextSkeleton label="Reading the judge's log" />;
   const rate = agreement(log);
   return (
-    <span className="text-muted-foreground text-[13px] tabular-nums">
+    <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
       {rate
         ? `${percent(rate.agreed / rate.total)} of ${rate.total}`
         : log.length

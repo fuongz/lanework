@@ -71,7 +71,7 @@ export function CompactionDivider({ turn }: { turn: CompactionTurn }) {
         <span aria-hidden="true" className="bg-border h-px flex-1" />
       </div>
       {turn.taskId && (
-        <span className="text-muted-foreground/80 text-[11px]">
+        <span className="text-muted-foreground/80 text-[length:calc(11px*var(--lw-font-scale,1))]">
           Checkpoint saved for{" "}
           <span className="text-muted-foreground font-medium">
             {turn.taskId}

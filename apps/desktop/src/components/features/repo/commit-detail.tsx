@@ -63,7 +63,7 @@ function CommitHeader({ commit }: { commit: CommitSummary }) {
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 items-start gap-2">
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[13px] font-medium">
+            <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
               {commit.authorName}
             </span>
             <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
@@ -84,7 +84,9 @@ function CommitHeader({ commit }: { commit: CommitSummary }) {
           </div>
           <CopySha sha={commit.sha} />
         </div>
-        <p className="text-[13px] break-words">{commit.subject}</p>
+        <p className="text-[length:calc(13px*var(--lw-font-scale,1))] break-words">
+          {commit.subject}
+        </p>
         {commit.body && (
           <p className="text-muted-foreground text-xs/relaxed break-words whitespace-pre-wrap">
             {commit.body}

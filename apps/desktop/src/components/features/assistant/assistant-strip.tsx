@@ -158,7 +158,7 @@ function StripRow({
         render={
           <button
             type="button"
-            className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex min-h-8 w-full min-w-0 items-start gap-2.5 px-3 py-1.5 text-left text-[13px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-inset"
+            className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex min-h-8 w-full min-w-0 items-start gap-2.5 px-3 py-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-inset"
           >
             <HugeiconsIcon
               icon={look.icon}
@@ -242,7 +242,9 @@ function StripItem({
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate text-[13px] font-medium">{item.title}</span>
+          <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+            {item.title}
+          </span>
           {age && (
             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
               {age}
@@ -253,7 +255,7 @@ function StripItem({
           {detailOf(payload)}
         </span>
         {payload.kind === "permission" && payload.input && (
-          <code className="bg-foreground/[0.04] text-muted-foreground mt-1 line-clamp-2 rounded px-1.5 py-1 font-mono text-[11px] break-all">
+          <code className="bg-foreground/[0.04] text-muted-foreground mt-1 line-clamp-2 rounded px-1.5 py-1 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] break-all">
             {payload.input}
           </code>
         )}

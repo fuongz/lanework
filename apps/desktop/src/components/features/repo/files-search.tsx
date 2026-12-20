@@ -118,7 +118,7 @@ function Preview({ line }: { line: MatchLine }) {
   if (at < text.length) parts.push(text.slice(at));
 
   return (
-    <span className="min-w-0 flex-1 truncate font-mono text-[12px]">
+    <span className="min-w-0 flex-1 truncate font-mono text-[length:calc(12px*var(--lw-font-scale,1))]">
       {from > indent && <span className="text-muted-foreground">…</span>}
       {parts}
     </span>
@@ -147,7 +147,7 @@ function FileGroup({
         onClick={onToggle}
         aria-expanded={!collapsed}
         title={file.path}
-        className="hover:bg-muted/60 flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[13px]"
+        className="hover:bg-muted/60 flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))]"
       >
         <HugeiconsIcon
           icon={collapsed ? ArrowRight01Icon : ArrowDown01Icon}
@@ -158,11 +158,11 @@ function FileGroup({
         <FileTypeIcon path={file.path} className="size-4 shrink-0" />
         <span className="shrink-0 truncate">{name}</span>
         {dir && (
-          <span className="text-muted-foreground min-w-0 truncate text-[12px]">
+          <span className="text-muted-foreground min-w-0 truncate text-[length:calc(12px*var(--lw-font-scale,1))]">
             {dir}
           </span>
         )}
-        <span className="text-muted-foreground ml-auto shrink-0 pl-1 text-[11px] tabular-nums">
+        <span className="text-muted-foreground ml-auto shrink-0 pl-1 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
           {file.lines.length.toLocaleString()}
         </span>
       </button>
@@ -176,7 +176,7 @@ function FileGroup({
                 title={`${file.path}:${line.line}`}
                 className="hover:bg-muted/60 focus-visible:bg-muted/60 flex h-6 w-full items-center gap-2 rounded-md pr-1.5 pl-6 text-left outline-none"
               >
-                <span className="text-muted-foreground w-8 shrink-0 text-right text-[11px] tabular-nums">
+                <span className="text-muted-foreground w-8 shrink-0 text-right text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
                   {line.line}
                 </span>
                 <Preview line={line} />
@@ -247,7 +247,7 @@ function Toggle({
       onClick={onPress}
       className={cn(
         LIST_ACTION,
-        "font-mono text-[11px]",
+        "font-mono text-[length:calc(11px*var(--lw-font-scale,1))]",
         pressed
           ? "bg-primary/15 text-foreground hover:bg-primary/20"
           : "text-muted-foreground",

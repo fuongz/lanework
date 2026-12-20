@@ -72,7 +72,7 @@ function CopyValue({
   const [copied, copy] = useCopy();
   return (
     <div className="flex items-center gap-1">
-      <code className="text-muted-foreground max-w-[18rem] truncate text-[13px] select-all">
+      <code className="text-muted-foreground max-w-[18rem] truncate text-[length:calc(13px*var(--lw-font-scale,1))] select-all">
         {value}
       </code>
       <Button
@@ -245,8 +245,8 @@ export function MobileSection() {
                   <span
                     className={
                       status.state === "error"
-                        ? "text-destructive text-[13px] font-medium"
-                        : "text-muted-foreground text-[13px] font-medium"
+                        ? "text-destructive text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+                        : "text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
                     }
                   >
                     {STATE_LABEL[status.state]}

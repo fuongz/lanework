@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { useCopy } from "#/hooks/use-copy";
 import { useSession } from "#/stores/session";
 
@@ -39,6 +40,7 @@ export function AccountSection() {
   const signOut = useSession((state) => state.signOut);
   const [confirming, setConfirming] = useState(false);
   const [copied, copy] = useCopy();
+  const { maskText } = useBroadcast();
 
   /**
    * A value with a button that copies the ID behind it.
@@ -104,7 +106,7 @@ export function AccountSection() {
                   content: (
                     <p
                       role="alert"
-                      className="text-destructive text-[13px] break-words"
+                      className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))] break-words"
                     >
                       {error}
                     </p>
@@ -128,13 +130,17 @@ export function AccountSection() {
               {
                 label: "Name",
                 keywords: "user owner person who",
-                control: <SettingsValue>{owner?.name ?? "—"}</SettingsValue>,
+                control: (
+                  <SettingsValue>
+                    {owner?.name ? maskText(owner.name) : "—"}
+                  </SettingsValue>
+                ),
               },
               {
                 label: "Email",
                 keywords: "address user owner account id uuid copy",
                 control: withCopy(
-                  owner?.email ?? "—",
+                  owner?.email ? maskText(owner.email) : "—",
                   machine?.userId,
                   "account ID",
                 ),
@@ -144,7 +150,7 @@ export function AccountSection() {
                 description: "How your account names this computer.",
                 keywords: "hostname computer machine id identifier copy",
                 control: withCopy(
-                  machine?.name ?? "—",
+                  machine?.name ? maskText(machine.name) : "—",
                   machine?.machineId,
                   "machine ID",
                 ),
@@ -160,7 +166,7 @@ export function AccountSection() {
                       keywords:
                         "credential token secret keychain encrypted unencrypted plain text storage security",
                       control: (
-                        <span className="text-[13px] text-amber-600 dark:text-amber-400">
+                        <span className="text-[length:calc(13px*var(--lw-font-scale,1))] text-amber-600 dark:text-amber-400">
                           Stored unencrypted on this machine
                         </span>
                       ),

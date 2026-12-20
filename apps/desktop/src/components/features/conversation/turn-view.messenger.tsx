@@ -89,7 +89,11 @@ export function LeftRow({
 
 /** Something that is not a message (tools, cards): under the bubbles. */
 export function Aside({ children }: { children: ReactNode }) {
-  return <div className="min-w-0 ps-9 text-[13px]">{children}</div>;
+  return (
+    <div className="min-w-0 ps-9 text-[length:calc(13px*var(--lw-font-scale,1))]">
+      {children}
+    </div>
+  );
 }
 
 /** Three dots in a grey bubble: the Assistant is writing. */
@@ -148,7 +152,7 @@ export function MessengerDay({ at }: { at: string }) {
             : {}),
         });
   return (
-    <div className="text-muted-foreground flex justify-center py-1 text-[11.5px] font-medium">
+    <div className="text-muted-foreground flex justify-center py-1 text-[length:calc(11.5px*var(--lw-font-scale,1))] font-medium">
       {label}
     </div>
   );

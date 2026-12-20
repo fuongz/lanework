@@ -115,7 +115,7 @@ export function DiffFileHeader({
         aria-expanded={!collapsed}
         aria-label={`${collapsed ? "Expand" : "Collapse"} ${path}`}
         onClick={onToggle}
-        className="focus-visible:ring-accent-brand flex min-w-0 items-center rounded text-[13px] outline-none focus-visible:ring-2"
+        className="focus-visible:ring-accent-brand flex min-w-0 items-center rounded text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2"
       >
         {dir && (
           // `direction: rtl` puts the ellipsis at the START of the directory.
@@ -129,7 +129,7 @@ export function DiffFileHeader({
       </button>
 
       {previousPath !== null && (
-        <span className="text-muted-foreground shrink-0 text-[11px]">
+        <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
           renamed from <bdi>{previousPath}</bdi>
         </span>
       )}
@@ -137,7 +137,7 @@ export function DiffFileHeader({
       {/* Pushed right only when there are actions to sit beside; the pull
           request's header keeps its counts beside the name. */}
       <span
-        className={`${actions ? "ml-auto " : ""}shrink-0 font-mono text-[11px] tabular-nums`}
+        className={`${actions ? "ml-auto " : ""}shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums`}
       >
         {additions > 0 && (
           <span className="text-emerald-600 dark:text-emerald-400">

@@ -165,7 +165,7 @@ export function AntigravitySignInDialog({
 
           {browser && login.state === "awaiting-code" && (
             <div className="flex flex-col gap-2">
-              <p className="text-muted-foreground text-[13px]">
+              <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]">
                 Your browser opened Google's sign-in. Approve it, then paste the
                 code it shows, or the callback URL.
               </p>
@@ -210,7 +210,7 @@ export function AntigravitySignInDialog({
           {login.state === "failed" && (
             <p
               role="alert"
-              className="text-destructive text-[13px] whitespace-pre-line"
+              className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))] whitespace-pre-line"
             >
               {login.message}
             </p>

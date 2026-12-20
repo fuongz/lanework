@@ -218,7 +218,7 @@ function WorkerError({ id, error }: { id: string; error: string }) {
       <p
         id={id}
         className={cn(
-          "text-destructive min-w-0 text-[11px] break-words select-text",
+          "text-destructive min-w-0 text-[length:calc(11px*var(--lw-font-scale,1))] break-words select-text",
           open ? "whitespace-pre-wrap" : "line-clamp-2",
         )}
       >
@@ -230,7 +230,7 @@ function WorkerError({ id, error }: { id: string; error: string }) {
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-[11px]"
+          className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-[length:calc(11px*var(--lw-font-scale,1))]"
         >
           <HugeiconsIcon
             icon={open ? ArrowDown01Icon : ArrowRight01Icon}
@@ -251,7 +251,7 @@ function LeftoverList({ left }: { left: RunLeftovers }) {
     !left.worktrees.length && !left.branches.length && !left.refs.length;
   if (empty)
     return (
-      <p className="text-muted-foreground text-[12px]">
+      <p className="text-muted-foreground text-[length:calc(12px*var(--lw-font-scale,1))]">
         Nothing is left in git: no checkout, branch or ref.
       </p>
     );
@@ -277,7 +277,7 @@ function LeftoverList({ left }: { left: RunLeftovers }) {
       {groups.map((group) =>
         group.items.length ? (
           <section key={group.label} className="flex min-w-0 flex-col gap-1">
-            <h3 className="text-[12px] font-medium">
+            <h3 className="text-[length:calc(12px*var(--lw-font-scale,1))] font-medium">
               {group.label}{" "}
               <span className="text-muted-foreground tabular-nums">
                 {group.items.length}
@@ -287,7 +287,7 @@ function LeftoverList({ left }: { left: RunLeftovers }) {
               {group.items.map((item) => (
                 <li
                   key={item.key}
-                  className="text-muted-foreground font-mono text-[11px] break-all select-text"
+                  className="text-muted-foreground font-mono text-[length:calc(11px*var(--lw-font-scale,1))] break-all select-text"
                 >
                   {item.text}
                 </li>
@@ -435,13 +435,13 @@ function RetryMenu({
             <AgentMark kind={choice.agent} className="size-3.5" />
             {choice.label}
             {choice.nearLimit && (
-              <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[11px] font-normal">
+              <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[length:calc(11px*var(--lw-font-scale,1))] font-normal">
                 near limit
               </span>
             )}
           </span>
           {hint && (
-            <span className="text-muted-foreground text-[11px] tabular-nums">
+            <span className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
               {hint}
             </span>
           )}
@@ -592,7 +592,7 @@ function WorkerRow({
           <Tip
             label={`${modelName(task.model) ?? task.model}${task.effort ? `, ${EFFORT_LABELS[task.effort]} effort` : ""}${task.tier ? `, ${task.tier} tier` : ""}`}
           >
-            <span className="border-border bg-background text-muted-foreground hidden h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] sm:flex">
+            <span className="border-border bg-background text-muted-foreground hidden h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))] sm:flex">
               <AgentMark kind={task.agent} className="size-3.5 shrink-0" />
               <span>{modelName(task.model) ?? task.model}</span>
               {(task.effort || task.tier) && (
@@ -603,7 +603,7 @@ function WorkerRow({
             </span>
           </Tip>
           {time && (
-            <span className="text-muted-foreground min-w-10 shrink-0 text-right text-[11.5px] whitespace-nowrap tabular-nums">
+            <span className="text-muted-foreground min-w-10 shrink-0 text-right text-[length:calc(11.5px*var(--lw-font-scale,1))] whitespace-nowrap tabular-nums">
               {time}
             </span>
           )}
@@ -615,7 +615,7 @@ function WorkerRow({
             size="sm"
             variant="ghost"
             onClick={onOpen}
-            className="hover:bg-background h-7 rounded-full px-2.5 text-[12px]"
+            className="hover:bg-background h-7 rounded-full px-2.5 text-[length:calc(12px*var(--lw-font-scale,1))]"
           >
             <HugeiconsIcon
               icon={ArrowUpRight01Icon}
@@ -638,7 +638,7 @@ function WorkerRow({
               the chat's own badges, click to open, right-click for more.
               Read only says so beside the title instead. */}
         {task.files.length > 0 && (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
             {task.files.map((file) => (
               <ScopeBadge key={file} slug={slug} scope={file} />
             ))}
@@ -648,7 +648,7 @@ function WorkerRow({
           <Tip label={waitingFor}>
             <p
               className={cn(
-                "line-clamp-2 text-[11px] break-words",
+                "line-clamp-2 text-[length:calc(11px*var(--lw-font-scale,1))] break-words",
                 task.cancelledDependency
                   ? "text-tone-amber"
                   : "text-muted-foreground",
@@ -659,33 +659,33 @@ function WorkerRow({
           </Tip>
         )}
         {task.needsInput && (
-          <p className="text-tone-amber line-clamp-2 text-[11px]">
+          <p className="text-tone-amber line-clamp-2 text-[length:calc(11px*var(--lw-font-scale,1))]">
             {needsInputText(task.needsInput)}
           </p>
         )}
         {task.needsInput?.kind === "permission" && task.needsInput.input && (
           <Tip label={task.needsInput.input}>
-            <span className="text-muted-foreground line-clamp-3 font-mono text-[11px] break-all whitespace-pre-wrap">
+            <span className="text-muted-foreground line-clamp-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] break-all whitespace-pre-wrap">
               {task.needsInput.input}
             </span>
           </Tip>
         )}
         {wider && (
-          <span className="text-tone-amber text-[11px] break-words">
+          <span className="text-tone-amber text-[length:calc(11px*var(--lw-font-scale,1))] break-words">
             The lead wants it to write beyond what you approved:{" "}
             <span className="font-mono">{wider.join(", ")}</span>
           </span>
         )}
         {task.error && <WorkerError id={`${id}-error`} error={task.error} />}
         {task.limited && (
-          <p className="text-tone-amber text-[11px]">
+          <p className="text-tone-amber text-[length:calc(11px*var(--lw-font-scale,1))]">
             {task.resumeAt
               ? `Resume at ${resumeTimeText(task.resumeAt)}`
               : "Limit reached"}
           </p>
         )}
         {task.limited && task.resumeAt && autoResume && (
-          <div className="flex w-fit items-center gap-2 text-[12px]">
+          <div className="flex w-fit items-center gap-2 text-[length:calc(12px*var(--lw-font-scale,1))]">
             <Switch
               id={`${id}-auto`}
               size="sm"
@@ -697,7 +697,7 @@ function WorkerRow({
           </div>
         )}
         {task.adoptedNote && (
-          <p className="text-muted-foreground text-[11px] break-words whitespace-pre-wrap select-text">
+          <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] break-words whitespace-pre-wrap select-text">
             Marked done by hand: {task.adoptedNote}
           </p>
         )}
@@ -1049,14 +1049,14 @@ export function RunPanel({
                 // Not in the tab order: the focus is only moved here, from the
                 // card an approval replaced.
                 tabIndex={-1}
-                className="focus-visible:ring-ring/30 min-w-0 truncate rounded-sm text-[14px] leading-5 font-medium outline-none focus-visible:ring-2"
+                className="focus-visible:ring-ring/30 min-w-0 truncate rounded-sm text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 font-medium outline-none focus-visible:ring-2"
               >
                 {heading}
                 <span className="sr-only">, {RUN_LABELS[run.status]}</span>
               </h2>
             </Tip>
             {(done > accepted || running > 0 || waiting > 0 || yours > 0) && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-x-2.5 text-[12px] tabular-nums">
+              <span className="text-muted-foreground flex shrink-0 items-center gap-x-2.5 text-[length:calc(12px*var(--lw-font-scale,1))] tabular-nums">
                 {done > accepted && <span>{done - accepted} in review</span>}
                 {running > 0 && <span>{running} working</span>}
                 {waiting > 0 && (
@@ -1185,10 +1185,10 @@ export function RunPanel({
                     // soft badge with how many of it are done.
                     <h3
                       id={stepId}
-                      className="flex items-center gap-2 px-2 pt-2 pb-1 text-[13px] font-medium"
+                      className="flex items-center gap-2 px-2 pt-2 pb-1 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
                     >
                       Step {index + 1}
-                      <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[11px] font-normal tabular-nums">
+                      <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-px text-[length:calc(11px*var(--lw-font-scale,1))] font-normal tabular-nums">
                         {
                           wave.filter(
                             (task) => shownStatus(task) === "completed",
@@ -1216,7 +1216,7 @@ export function RunPanel({
         {error && (
           <p
             role="alert"
-            className="text-destructive border-border border-t px-3 py-2 text-[12px]"
+            className="text-destructive border-border border-t px-3 py-2 text-[length:calc(12px*var(--lw-font-scale,1))]"
           >
             {error}
           </p>
@@ -1363,7 +1363,10 @@ export function RunPanel({
               </AlertDialogDescription>
             </AlertDialogHeader>
             {leftError ? (
-              <p role="alert" className="text-destructive text-[12px]">
+              <p
+                role="alert"
+                className="text-destructive text-[length:calc(12px*var(--lw-font-scale,1))]"
+              >
                 {leftError}
               </p>
             ) : left ? (

@@ -491,7 +491,7 @@ function Item({
       {icon && <span className="mt-[2px] flex shrink-0">{icon}</span>}
       <span
         className={cn(
-          "min-w-0 flex-1 text-[13px] leading-snug [overflow-wrap:anywhere]",
+          "min-w-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))] leading-snug [overflow-wrap:anywhere]",
           mono && "font-mono text-xs leading-5",
           muted && "text-muted-foreground",
         )}

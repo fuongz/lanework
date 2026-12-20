@@ -257,7 +257,7 @@ export function GitHubIssueDetail({
           <MarkdownBody source={detail.body} link={githubLink} />
 
           <section className="flex flex-col gap-3 pt-2">
-            <h2 className="text-[13px] font-medium">
+            <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
               Comments{" "}
               <span className="text-muted-foreground tabular-nums">
                 {detail.comments.length}

@@ -110,7 +110,7 @@ export function SourceFolders({
         disabled={picking || disabled}
         {...dropTarget}
         className={cn(
-          "border-border text-muted-foreground hover:bg-foreground/[0.03] hover:text-foreground focus-visible:ring-ring/30 flex h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-[13px] transition-colors duration-150 outline-none focus-visible:ring-2 disabled:opacity-50",
+          "border-border text-muted-foreground hover:bg-foreground/[0.03] hover:text-foreground focus-visible:ring-ring/30 flex h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors duration-150 outline-none focus-visible:ring-2 disabled:opacity-50",
           dragging && "border-ring bg-foreground/[0.04] text-foreground",
         )}
       >
@@ -147,7 +147,7 @@ export function SourceFolders({
           {/* The name and the path: two checkouts of one repo share a
               basename, and only the path tells them apart. */}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] leading-tight">
+            <span className="block truncate text-[length:calc(13px*var(--lw-font-scale,1))] leading-tight">
               {folder.name}
             </span>
             {/* NOTE: Truncated from the left. Two checkouts of one repo share
@@ -159,7 +159,7 @@ export function SourceFolders({
             <span
               title={folder.path}
               dir="rtl"
-              className="text-muted-foreground block truncate text-left text-[11px] leading-tight"
+              className="text-muted-foreground block truncate text-left text-[length:calc(11px*var(--lw-font-scale,1))] leading-tight"
             >
               <bdi>{folder.path}</bdi>
             </span>
@@ -168,7 +168,7 @@ export function SourceFolders({
               on the only folder answers a question nobody has yet. */}
           {folders.length > 1 &&
             (index === 0 ? (
-              <span className="text-muted-foreground border-border shrink-0 rounded-md border px-2 py-0.5 text-[11px]">
+              <span className="text-muted-foreground border-border shrink-0 rounded-md border px-2 py-0.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
                 Primary
               </span>
             ) : (
@@ -176,7 +176,7 @@ export function SourceFolders({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="shrink-0 text-[11px]"
+                className="shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]"
                 disabled={disabled}
                 aria-label={`Make ${folder.name} the primary folder`}
                 onClick={() =>
@@ -215,7 +215,7 @@ export function SourceFolders({
           type="button"
           onClick={() => void add()}
           disabled={picking || disabled}
-          className="hover:bg-foreground/[0.03] focus-visible:ring-ring/30 flex h-11 w-full items-center gap-2.5 rounded-b-lg px-2.5 text-left text-[13px] transition-colors duration-150 outline-none focus-visible:ring-2 disabled:opacity-50"
+          className="hover:bg-foreground/[0.03] focus-visible:ring-ring/30 flex h-11 w-full items-center gap-2.5 rounded-b-lg px-2.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors duration-150 outline-none focus-visible:ring-2 disabled:opacity-50"
         >
           <HugeiconsIcon
             icon={FolderAddIcon}
@@ -234,7 +234,7 @@ export function SourceFolders({
 export function PrimaryFolderHint({ folders }: { folders: PickedFolder[] }) {
   if (folders.length < 2) return null;
   return (
-    <p className="text-muted-foreground text-[11px]">
+    <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))]">
       Cards and files are read from the primary folder.
     </p>
   );

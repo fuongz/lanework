@@ -109,12 +109,17 @@ function SkillPane({ slug, skill }: { slug: string; skill: SetupDoc }) {
         )}
         {file && <MarkdownBody source={file.body} />}
         {error && (
-          <p role="alert" className="text-destructive text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {error}
           </p>
         )}
         {!file && !error && (
-          <p className="text-muted-foreground text-[13px]">Opening…</p>
+          <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]">
+            Opening…
+          </p>
         )}
       </div>
     </div>
@@ -158,8 +163,10 @@ function Skills({ project, scope }: { project: Project; scope: ReactNode }) {
   const [tabs, setTabs] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
 
+  // Antigravity reads the same `.agents/skills` Codex does (FE-249): its rows
+  // would list each of those skills twice here.
   const skills = (setup?.skills ?? []).filter(
-    (skill) => skill.scope === "project",
+    (skill) => skill.scope === "project" && skill.agent !== "antigravity",
   );
   const byId = new Map(skills.map((skill) => [skill.id, skill]));
   const current = active ? (byId.get(active) ?? null) : null;
@@ -221,7 +228,10 @@ function Skills({ project, scope }: { project: Project; scope: ReactNode }) {
       toolbar={scope}
       sidebar={
         error ? (
-          <p role="alert" className="text-destructive px-3.5 py-2 text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive px-3.5 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {error}
           </p>
         ) : setup ? (

@@ -107,6 +107,7 @@ import {
 } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
 import { TooltipProvider } from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { readProjectRoots } from "#/hooks/use-project-folders";
@@ -265,7 +266,30 @@ function MentionDots({
   return null;
 }
 
-export function ConversationView() {
+export interface ConversationEmbeddedProps {
+  slug: string;
+  id: string;
+}
+
+export function ConversationView({
+  embedded,
+}: {
+  embedded?: ConversationEmbeddedProps;
+}) {
+  if (embedded) {
+    return (
+      <ConversationPage
+        key={`${embedded.slug}:${embedded.id}`}
+        slug={embedded.slug}
+        id={embedded.id}
+        embedded
+      />
+    );
+  }
+  return <ConversationRouteView />;
+}
+
+function ConversationRouteView() {
   const { slug, conversation } = useParams({ from: ROUTE });
   // NOTE: Keyed by WHICH conversation: the route stays mounted from one to the
   // next, and the last one's scroll, draft and folds are not this one's.
@@ -278,7 +302,15 @@ export function ConversationView() {
   );
 }
 
-function ConversationPage({ slug, id }: { slug: string; id: string }) {
+function ConversationPage({
+  slug,
+  id,
+  embedded = false,
+}: {
+  slug: string;
+  id: string;
+  embedded?: boolean;
+}) {
   const project = useProjectKey(slug);
   const navigate = useNavigate();
   const {
@@ -306,25 +338,27 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
       ? conversation.id
       : null;
   useEffect(() => {
-    if (headId && headId !== id)
+    if (!embedded && headId && headId !== id)
       void navigate({
         to: "/w/$slug/agents/chat/$conversation",
         params: { slug, conversation: headId },
         replace: true,
       });
-  }, [headId, id, navigate, slug]);
+  }, [embedded, headId, id, navigate, slug]);
   // The CLI whose conversation it is — Claude Code or Codex — once read.
   const agent = conversation?.agent ?? null;
   // FE-168: its CLI is older than Lanework needs.
   const outdated = useOutdated(conversation?.agent ?? null);
   const label = AGENT_LABELS[agent ?? "claude"];
   useEffect(() => {
+    if (embedded) return;
     setChatAgent(agent);
     return () => setChatAgent(null);
-  }, [agent]);
+  }, [agent, embedded]);
   // A worker of an orchestration run (FE-87): read-only here, its title bar
   // leads back to the lead's conversation.
   const runs = useOrchestrationRuns(project);
+  const { maskText } = useBroadcast();
   const asWorker = useMemo(() => {
     for (const run of runs) {
       const task = run.tasks.find((entry) => entry.conversation === id);
@@ -704,6 +738,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
   });
   // The composer's `/mcp` (FE-245): Claude only.
   const mcp = useMcpPanel({ project, agent, id });
+  const [contextDialogOpen, setContextDialogOpen] = useState(false);
   // `@id` in a prompt shows the conductor's name (FE-95).
   const conductorNames = useMemo(
     () =>
@@ -1487,7 +1522,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
     permissions.length === 0;
   // Docked, the Sessions panel takes its width from the header and the chat
   // rather than covering them (FE-128).
-  const dockedPx = project && sessionsPanel.open ? sessionsPanel.width : 0;
+  const dockedPx =
+    !embedded && project && sessionsPanel.open ? sessionsPanel.width : 0;
 
   // Notices stacked in the composer's ear above any queued messages.
   const leadRows: { key: string; node: ReactNode }[] = [];
@@ -1544,130 +1580,131 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
         {/* The chat's own header, on the page's card rather than in the
             window's title bar: its mark, its title and the Sessions toggle
             belong to this chat, not to the window. */}
-        <header
-          style={{ marginRight: dockedPx }}
-          className={cn(
-            "flex h-12 min-w-0 shrink-0 items-center gap-2.5 px-5",
-            DOCK_EASE,
-          )}
-        >
-          {/* A worker's way back to its lead's conversation: Back, its
+        {!embedded && (
+          <header
+            style={{ marginRight: dockedPx }}
+            className={cn(
+              "flex h-12 min-w-0 shrink-0 items-center gap-2.5 px-5",
+              DOCK_EASE,
+            )}
+          >
+            {/* A worker's way back to its lead's conversation: Back, its
               title only in the tooltip, so the worker's own name has the
               bar. */}
-          {asWorker && (
-            <>
-              <button
-                type="button"
-                onClick={openLead}
-                aria-label={`Back to the lead: ${leadTitle ?? "its conversation"}`}
-                title={`Back to the lead: ${leadTitle ?? "its conversation"}`}
-                className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[13px] transition-colors"
-              >
-                <HugeiconsIcon
-                  icon={ArrowLeft01Icon}
-                  className="size-3.5 shrink-0"
-                  strokeWidth={2}
+            {asWorker && (
+              <>
+                <button
+                  type="button"
+                  onClick={openLead}
+                  aria-label={`Back to the lead: ${leadTitle ?? "its conversation"}`}
+                  title={`Back to the lead: ${leadTitle ?? "its conversation"}`}
+                  className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
+                >
+                  <HugeiconsIcon
+                    icon={ArrowLeft01Icon}
+                    className="size-3.5 shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  Back
+                </button>
+                <span
                   aria-hidden="true"
+                  className="bg-border h-3.5 w-px shrink-0"
                 />
-                Back
-              </button>
-              <span
-                aria-hidden="true"
-                className="bg-border h-3.5 w-px shrink-0"
-              />
-            </>
-          )}
-          {/* A breadcrumb (FE-144): the tabs above say which session, this
+              </>
+            )}
+            {/* A breadcrumb (FE-144): the tabs above say which session, this
               says where it sits. A worker has Back to its lead instead. */}
-          {!asWorker && !placeKnown && (
-            <Skeleton className="h-4 w-24 shrink-0 rounded" />
-          )}
-          {!asWorker && placeKnown && (
-            <>
-              {/* Where it sits in the rail: a conductor's own chat under
+            {!asWorker && !placeKnown && (
+              <Skeleton className="h-4 w-24 shrink-0 rounded" />
+            )}
+            {!asWorker && placeKnown && (
+              <>
+                {/* Where it sits in the rail: a conductor's own chat under
                   Conductors, any other under Sessions. The Assistant is a
                   row of Project itself (FE-206): no parent to name. */}
-              {!conductor?.assistant && (
-                <>
-                  <span className="text-muted-foreground shrink-0 text-[14px] leading-5">
-                    {conductor || launcher ? "Conductors" : "Sessions"}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="text-muted-foreground/60 shrink-0 text-[14px] leading-5"
-                  >
-                    /
-                  </span>
-                </>
-              )}
-              {/* NOTE: A session a conductor started (FE-128) is hidden from
+                {!conductor?.assistant && (
+                  <>
+                    <span className="text-muted-foreground shrink-0 text-[length:calc(14px*var(--lw-font-scale,1))] leading-5">
+                      {conductor || launcher ? "Conductors" : "Sessions"}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="text-muted-foreground/60 shrink-0 text-[length:calc(14px*var(--lw-font-scale,1))] leading-5"
+                    >
+                      /
+                    </span>
+                  </>
+                )}
+                {/* NOTE: A session a conductor started (FE-128) is hidden from
                   the rail: its conductor is the way back, so it is a step of
                   the breadcrumb, not a dead end under Sessions. */}
-              {launcher && (
-                <>
-                  <Link
-                    to="/w/$slug/conductors/$lead"
-                    params={{ slug, lead: launcher.id }}
-                    className="text-muted-foreground hover:text-foreground flex min-w-0 shrink items-center gap-1.5 text-[14px] leading-5 transition-colors"
-                  >
-                    <ConductorMark
-                      lead={launcher}
-                      className="size-3.5 shrink-0"
-                      strokeWidth={1.5}
-                    />
-                    <span className="truncate">{launcher.name}</span>
-                  </Link>
-                  <span
-                    aria-hidden="true"
-                    className="text-muted-foreground/60 shrink-0 text-[14px] leading-5"
-                  >
-                    /
-                  </span>
-                </>
-              )}
-            </>
-          )}
-          {working ? (
-            <span role="img" aria-label="Working" className={TITLE_MARK}>
-              <OrbitSpinner className="text-foreground size-3.5" />
-            </span>
-          ) : conductor ? (
-            <span className={TITLE_MARK}>
-              <ConductorMark
-                lead={conductor}
-                className="size-3.5"
-                strokeWidth={1.5}
-              />
-            </span>
-          ) : (
-            agent && (
-              <span className={TITLE_MARK}>
-                <AgentMark kind={agent} className="size-3.5" />
-              </span>
-            )
-          )}
-          <h1
-            className={cn(
-              "min-w-0 truncate text-[14px] leading-5 font-semibold",
-              working && "text-shimmer",
+                {launcher && (
+                  <>
+                    <Link
+                      to="/w/$slug/conductors/$lead"
+                      params={{ slug, lead: launcher.id }}
+                      className="text-muted-foreground hover:text-foreground flex min-w-0 shrink items-center gap-1.5 text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 transition-colors"
+                    >
+                      <ConductorMark
+                        lead={launcher}
+                        className="size-3.5 shrink-0"
+                        strokeWidth={1.5}
+                      />
+                      <span className="truncate">{launcher.name}</span>
+                    </Link>
+                    <span
+                      aria-hidden="true"
+                      className="text-muted-foreground/60 shrink-0 text-[length:calc(14px*var(--lw-font-scale,1))] leading-5"
+                    >
+                      /
+                    </span>
+                  </>
+                )}
+              </>
             )}
-            title={title}
-          >
-            {title}
-          </h1>
-          <span className="ml-auto" />
-          {/* A conductor's own sessions (FE-128): hidden from the rail, so
+            {working ? (
+              <span role="img" aria-label="Working" className={TITLE_MARK}>
+                <OrbitSpinner className="text-foreground size-3.5" />
+              </span>
+            ) : conductor ? (
+              <span className={TITLE_MARK}>
+                <ConductorMark
+                  lead={conductor}
+                  className="size-3.5"
+                  strokeWidth={1.5}
+                />
+              </span>
+            ) : (
+              agent && (
+                <span className={TITLE_MARK}>
+                  <AgentMark kind={agent} className="size-3.5" />
+                </span>
+              )
+            )}
+            <h1
+              className={cn(
+                "min-w-0 truncate text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 font-semibold",
+                working && "text-shimmer",
+              )}
+            >
+              {maskText(title)}
+            </h1>
+            <span className="ml-auto" />
+            {/* A conductor's own sessions (FE-128): hidden from the rail, so
               its chat is where they are found, in a panel beside it. */}
-          {project && (
-            <ConductorSessionsToggle
-              project={project}
-              conductor={conductor?.id ?? null}
-              chat={sessionsChat}
-              open={sessionsPanel.open}
-              onOpenChange={sessionsPanel.setOpen}
-            />
-          )}
-        </header>
+            {project && (
+              <ConductorSessionsToggle
+                project={project}
+                conductor={conductor?.id ?? null}
+                chat={sessionsChat}
+                open={sessionsPanel.open}
+                onOpenChange={sessionsPanel.setOpen}
+              />
+            )}
+          </header>
+        )}
 
         <div className="relative flex min-h-0 flex-1">
           <div
@@ -1688,7 +1725,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                 <div
                   ref={content}
                   className={cn(
-                    "mx-auto flex w-full max-w-[920px] min-w-0 flex-col px-10 pt-6 pb-10",
+                    "mx-auto flex w-full max-w-[920px] min-w-0 flex-col",
+                    embedded ? "px-5 pt-4 pb-8" : "px-10 pt-6 pb-10",
                     // FE-213: a messenger's turns sit closer.
                     messenger ? "gap-2" : "gap-6",
                   )}
@@ -2002,7 +2040,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                   </div>
                 )}
                 {asWorker && (
-                  <p className="text-muted-foreground border-border rounded-xl border px-4 py-3 text-[13px]">
+                  <p className="text-muted-foreground border-border rounded-xl border px-4 py-3 text-[length:calc(13px*var(--lw-font-scale,1))]">
                     Read-only. This worker takes its instructions from{" "}
                     <button
                       type="button"
@@ -2074,6 +2112,8 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                           costNote={contextNote}
                           project={project}
                           conversation={id}
+                          dialogOpen={contextDialogOpen}
+                          onDialogOpenChange={setContextDialogOpen}
                           footer={
                             conductorId ? (
                               <SessionsRollup
@@ -2099,6 +2139,11 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
                       onClear={clearing.onClear}
                       onWrap={conductor ? wrap.start : undefined}
                       onMcp={mcp.onMcp}
+                      onContext={
+                        facts?.model
+                          ? () => setContextDialogOpen(true)
+                          : undefined
+                      }
                       mentions={mentions}
                       onStop={stop}
                       onEditLastQueued={() => {
@@ -2130,7 +2175,7 @@ function ConversationPage({ slug, id }: { slug: string; id: string }) {
             </div>
           </div>
         </div>
-        {project && (
+        {!embedded && project && (
           // Its files open in Files, as the chat's file badges do. A chat
           // that is no conductor's gets the panel too, with its own
           // details only.
@@ -2296,7 +2341,7 @@ function WorkingLine({
     return (
       <div
         role="status"
-        className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]"
+        className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
       >
         <OrbitSpinner className="size-[13px]" />
         <span className="text-foreground">{retry.reason}.</span>
@@ -2313,7 +2358,7 @@ function WorkingLine({
   return (
     <div
       role="status"
-      className="text-muted-foreground flex items-center gap-2 text-[13px]"
+      className="text-muted-foreground flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
     >
       <OrbitSpinner className="size-[13px]" />
       <span className="text-shimmer">{label}</span>

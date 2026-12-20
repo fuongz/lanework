@@ -135,7 +135,7 @@ export function HistoryList({ query }: { query: string }) {
                 className="hover:bg-foreground/[0.04] aria-[current]:bg-foreground/[0.06] focus-visible:ring-accent-brand flex min-w-0 flex-col gap-1 rounded-md px-2.5 py-2 outline-none focus-visible:ring-2"
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[13px]">
+                  <span className="min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
                     {commit.subject}
                   </span>
                   {commit.unpushed && (

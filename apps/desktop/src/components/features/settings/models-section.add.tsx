@@ -85,7 +85,7 @@ function AddModelForm({
         save();
       }}
     >
-      <div className="flex flex-col gap-1.5 text-[13px]">
+      <div className="flex flex-col gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
         <label htmlFor="custom-model-id">Model id</label>
         <Input
           id="custom-model-id"
@@ -105,7 +105,7 @@ function AddModelForm({
           </span>
         )}
       </div>
-      <div className="flex flex-col gap-1.5 text-[13px]">
+      <div className="flex flex-col gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
         <label htmlFor="custom-model-name">Name</label>
         <Input
           id="custom-model-name"

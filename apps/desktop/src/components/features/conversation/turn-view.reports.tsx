@@ -86,7 +86,7 @@ function ConductorLine({ group, slug }: { group: Conductor; slug: string }) {
         type="button"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="border-border/60 bg-foreground/[0.02] hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex min-h-8 w-full min-w-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-[13px] leading-5 outline-none focus-visible:ring-2"
+        className="group/peer-line focus-visible:ring-accent-brand flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 outline-none focus-visible:rounded-sm focus-visible:ring-2"
       >
         <PeerAvatar
           lead={lead}
@@ -98,21 +98,23 @@ function ConductorLine({ group, slug }: { group: Conductor; slug: string }) {
           <span className={cn("mr-2 font-medium", tone.name)}>
             {many ? `${group.name}, ${group.turns.length} reports` : group.name}
           </span>
-          <span className="text-muted-foreground">{last.report.summary}</span>
+          <span className="text-muted-foreground decoration-foreground/30 underline-offset-2 group-hover/peer-line:text-foreground group-hover/peer-line:underline group-focus-visible/peer-line:text-foreground group-focus-visible/peer-line:underline">
+            {last.report.summary}
+          </span>
         </span>
         {!many && last.report.card && (
-          <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded-md px-1.5 text-[11px]">
+          <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
             {last.report.card}
           </span>
         )}
         {time && (
-          <span className="text-muted-foreground/80 shrink-0 text-xs tabular-nums">
+          <span className="text-muted-foreground/80 group-hover/peer-line:text-foreground group-focus-visible/peer-line:text-foreground shrink-0 text-xs tabular-nums">
             {time}
           </span>
         )}
         <HugeiconsIcon
           icon={ArrowRight01Icon}
-          className="text-muted-foreground/80 size-4 shrink-0"
+          className="text-muted-foreground/80 group-hover/peer-line:text-foreground group-focus-visible/peer-line:text-foreground size-4 shrink-0"
           strokeWidth={1.8}
           aria-hidden="true"
         />

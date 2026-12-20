@@ -14,6 +14,7 @@
 
 import {
   Alert02Icon,
+  ArrowRight01Icon,
   Calendar03Icon,
   Database01Icon,
   DropboxIcon,
@@ -31,6 +32,7 @@ import {
   StripeIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { useNavigate } from "@tanstack/react-router";
 import {
   memo,
   useCallback,
@@ -77,6 +79,7 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
+import { useSettingsProjectPick } from "#/stores/settings-project";
 
 /** The page's tabs, each a set of sources, in the order drawn. */
 const TABS = [
@@ -192,8 +195,10 @@ const ConnectorLine = memo(function ConnectorLine({
         />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-[14px] font-medium">{name}</span>
-        <span className="text-muted-foreground text-[13px] leading-snug">
+        <span className="truncate text-[length:calc(14px*var(--lw-font-scale,1))] font-medium">
+          {name}
+        </span>
+        <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-snug">
           {describe(row)}
         </span>
       </span>
@@ -225,6 +230,7 @@ export function ConductorConnectors({
   connectors: TeamLeadInput["connectors"];
   onChange: (connectors: TeamLeadInput["connectors"]) => void;
 }) {
+  const navigate = useNavigate();
   const [inventory, setInventory] = useState<ConnectorInventory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -359,7 +365,7 @@ export function ConductorConnectors({
                           aria-selected={selected}
                           onClick={() => setPicked(tab.key)}
                           className={cn(
-                            "flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors",
+                            "flex h-8 items-center gap-1.5 rounded-lg px-3 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors",
                             selected
                               ? "bg-foreground/[0.06] text-foreground"
                               : "text-muted-foreground hover:text-foreground",
@@ -413,17 +419,34 @@ export function ConductorConnectors({
                         !anyOn,
                       )
                     }
-                    className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[12px]"
+                    className="text-muted-foreground h-7 shrink-0 rounded-lg px-2 text-[length:calc(12px*var(--lw-font-scale,1))]"
                   >
                     {anyOn ? "Disable all" : "Enable all"}
                   </Button>
                 )}
                 <Button
                   size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    useSettingsProjectPick.getState().pick(project);
+                    void navigate({ to: "/settings/attached" });
+                  }}
+                  className="text-muted-foreground h-7 shrink-0 gap-1 rounded-lg px-2 text-[length:calc(12px*var(--lw-font-scale,1))]"
+                >
+                  Attached settings
+                  <HugeiconsIcon
+                    icon={ArrowRight01Icon}
+                    className="size-3.5"
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </Button>
+                <Button
+                  size="sm"
                   variant="outline"
                   disabled={refreshing || !inventory}
                   onClick={() => void refresh()}
-                  className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[12px]"
+                  className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[length:calc(12px*var(--lw-font-scale,1))]"
                 >
                   <HugeiconsIcon
                     icon={refreshing ? Loading03Icon : Refresh01Icon}

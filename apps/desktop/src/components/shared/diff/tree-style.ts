@@ -31,7 +31,7 @@ export function treeHostStyle(
     "--trees-border-color-override": "var(--color-sidebar-border)",
     "--trees-focus-ring-color-override": "var(--color-accent-brand)",
     "--trees-font-family-override": "inherit",
-    "--trees-font-size-override": "12px",
+    "--trees-font-size-override": "calc(12px * var(--lw-font-scale, 1))",
     // 8px rather than 16. The pane is 240px, and every one of those pixels is a
     // character of a filename at the bottom of a deep path.
     "--trees-padding-inline-override": "8px",

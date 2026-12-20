@@ -102,7 +102,7 @@ export function PaletteInput({
         // biome-ignore lint/a11y/noAutofocus: the field is what the palette opens for
         autoFocus
         ref={inputRef}
-        className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[14px] outline-none"
+        className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(14px*var(--lw-font-scale,1))] outline-none"
         {...input}
       />
       {trailing}
@@ -201,7 +201,7 @@ export function PaletteList({
             className="m-0 min-w-0 border-0 p-0"
           >
             {group && (
-              <div className="text-muted-foreground px-2.5 pt-2.5 pb-1 text-[12px] font-medium">
+              <div className="text-muted-foreground px-2.5 pt-2.5 pb-1 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium">
                 {group}
               </div>
             )}
@@ -255,17 +255,17 @@ export function PaletteList({
                       ))}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-[13.5px] leading-5">
+                    <span className="truncate text-[length:calc(13.5px*var(--lw-font-scale,1))] leading-5">
                       {command.label}
                     </span>
                     {command.detail && (
-                      <span className="text-muted-foreground truncate text-[12px] leading-4">
+                      <span className="text-muted-foreground truncate text-[length:calc(12px*var(--lw-font-scale,1))] leading-4">
                         {command.detail}
                       </span>
                     )}
                   </span>
                   {command.hint && (
-                    <span className="text-muted-foreground shrink-0 font-mono text-[11.5px] leading-5">
+                    <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))] leading-5">
                       {command.hint}
                     </span>
                   )}
@@ -334,7 +334,7 @@ export function EnterPill({
         type="button"
         tabIndex={-1}
         onClick={onClick}
-        className="hover:bg-foreground/5 flex h-7 cursor-default items-center gap-2 rounded-full px-2.5 text-[13px] outline-none"
+        className="hover:bg-foreground/5 flex h-7 cursor-default items-center gap-2 rounded-full px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
       >
         {label}
         <Kbd className="h-5 rounded-md">↵</Kbd>

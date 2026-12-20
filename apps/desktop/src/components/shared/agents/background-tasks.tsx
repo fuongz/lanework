@@ -255,7 +255,7 @@ export function WorkflowPhases({
             aria-label={phase.name ?? "Agents"}
             className="flex min-w-0 flex-col"
           >
-            <h3 className="text-muted-foreground flex h-6 items-baseline gap-1.5 px-1.5 pt-1 text-[11px] font-medium">
+            <h3 className="text-muted-foreground flex h-6 items-baseline gap-1.5 px-1.5 pt-1 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
               {phase.name ?? "Agents"}
               <span className="tabular-nums font-normal">
                 {done}/{phase.agents.length}
@@ -267,7 +267,7 @@ export function WorkflowPhases({
                 type="button"
                 onClick={() => onOpen(agent)}
                 aria-label={`${agent.label}, ${agent.working ? "working" : "done"}`}
-                className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-7 min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] outline-none focus-visible:ring-2"
+                className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-7 min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2"
               >
                 <HugeiconsIcon
                   icon={Robot02Icon}
@@ -286,7 +286,7 @@ export function WorkflowPhases({
                 {agent.working ? (
                   <WorkingMark />
                 ) : (
-                  <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+                  <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
                     done
                   </span>
                 )}
@@ -369,7 +369,7 @@ export function BackgroundTaskRow({
           aria-label={`${label}, ${task.kind}, ${status}`}
           title={`${task.command ?? task.description}\n${status}${pid ? ` (${pid})` : ""}, started ${relativeTime(task.startedAt, now)}${task.summary ? `\n${task.summary}` : ""}`}
           className={cn(
-            "hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[13px] outline-none focus-visible:ring-2 disabled:pointer-events-none",
+            "hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2 disabled:pointer-events-none",
             task.status === "lost" && "opacity-50",
           )}
         >
@@ -389,7 +389,7 @@ export function BackgroundTaskRow({
             {label}
           </span>
           {counts && counts.total > 0 && (
-            <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+            <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
               {running
                 ? `${counts.working}/${counts.total} working`
                 : `${counts.total} agent${counts.total === 1 ? "" : "s"}`}
@@ -400,7 +400,7 @@ export function BackgroundTaskRow({
             // glance.
             <span
               className={cn(
-                "flex shrink-0 items-center gap-1 text-[11px] tabular-nums",
+                "flex shrink-0 items-center gap-1 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums",
                 STATUS_LOOK[task.status]?.tone ?? "text-muted-foreground",
               )}
             >
@@ -415,11 +415,11 @@ export function BackgroundTaskRow({
           )}
           {running && <WorkingMark />}
           {pid && (
-            <span className="text-muted-foreground/70 shrink-0 font-mono text-[11px] tabular-nums">
+            <span className="text-muted-foreground/70 shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
               {pid}
             </span>
           )}
-          <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+          <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
             {shortAge(task.endedAt ?? task.startedAt, now)}
           </span>
         </button>
@@ -540,7 +540,9 @@ export function BackgroundTasksButton({
         </PopoverTrigger>
         <PopoverContent align="end" className="w-[26rem] gap-2 p-1.5">
           <div className="flex items-baseline gap-2 px-1.5 pt-1">
-            <span className="text-[13px] font-medium">Background tasks</span>
+            <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+              Background tasks
+            </span>
             <span className="text-muted-foreground tabular-nums">
               {list.length}
             </span>

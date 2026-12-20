@@ -185,7 +185,7 @@ function ProjectPorts({ project }: { project: string }) {
           data-testid="ports-details"
         >
           <div className="flex items-center gap-2 px-1 pt-0.5">
-            <h2 className="flex-1 text-[13px] leading-4 font-medium">
+            <h2 className="flex-1 text-[length:calc(13px*var(--lw-font-scale,1))] leading-4 font-medium">
               Listening ports
             </h2>
             <Button
@@ -225,13 +225,13 @@ function ProjectPorts({ project }: { project: string }) {
                   className="bg-tone-emerald size-1.5 shrink-0 rounded-full"
                   aria-hidden="true"
                 />
-                <span className="w-16 shrink-0 font-mono text-[13px] font-medium tabular-nums">
+                <span className="w-16 shrink-0 font-mono text-[length:calc(13px*var(--lw-font-scale,1))] font-medium tabular-nums">
                   :{row.port}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[12px]">
+                <span className="min-w-0 flex-1 truncate text-[length:calc(12px*var(--lw-font-scale,1))]">
                   {row.name}
                 </span>
-                <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+                <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
                   PID {row.pid}
                 </span>
                 <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/port:opacity-100 group-hover/port:opacity-100">
@@ -275,7 +275,7 @@ function ProjectPorts({ project }: { project: string }) {
           {notice && (
             <p
               role="alert"
-              className="text-tone-amber px-1 text-[11px] leading-4"
+              className="text-tone-amber px-1 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
             >
               {notice}
             </p>

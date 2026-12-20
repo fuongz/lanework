@@ -229,7 +229,7 @@ export function useHarnessInstancesCard(
           <span className="text-sm font-medium">Problem</span>
           <span
             role="alert"
-            className="text-destructive text-[13px] leading-relaxed"
+            className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed"
           >
             {problem}
           </span>
@@ -523,12 +523,12 @@ export function InstanceAccountLine({
       <HarnessAccountState
         kind={kind}
         account={who}
-        className="gap-2.5 text-[13px]"
+        className="gap-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
       />
     );
   // A dot as Ready's: amber while it waits on Terminal, rose when signed out.
   return (
-    <span className="text-muted-foreground flex items-center gap-1.5 text-[13px]">
+    <span className="text-muted-foreground flex items-center gap-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
       <span
         className={cn(
           "size-1.5 shrink-0 rounded-full",
@@ -567,7 +567,7 @@ function InstanceLimits({
     return (
       <span
         className={cn(
-          "text-[13px]",
+          "text-[length:calc(13px*var(--lw-font-scale,1))]",
           view?.error ? "text-tone-amber" : "text-muted-foreground",
         )}
       >
@@ -595,7 +595,10 @@ function InstanceLimits({
         />
       </div>
       {view?.error && (
-        <span role="alert" className="text-tone-amber text-[11px] leading-4">
+        <span
+          role="alert"
+          className="text-tone-amber text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
+        >
           {view.error} Showing the last known usage.
         </span>
       )}
@@ -645,7 +648,7 @@ function LimitBar({
           />
         }
       >
-        <div className="flex items-baseline justify-between gap-2 text-[12px] tabular-nums">
+        <div className="flex items-baseline justify-between gap-2 text-[length:calc(12px*var(--lw-font-scale,1))] tabular-nums">
           <span className="text-foreground/80 shrink-0">{label}</span>
           <span
             className={cn(
@@ -671,7 +674,7 @@ function LimitBar({
             />
           )}
         </div>
-        <span className="text-muted-foreground truncate text-[11px] leading-4 tabular-nums">
+        <span className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))] leading-4 tabular-nums">
           {used === null
             ? "No usage data yet"
             : reset === null
@@ -774,7 +777,7 @@ function AddAccountDialog({
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
             <label
-              className="text-[13px] font-medium"
+              className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
               htmlFor="add-account-label"
             >
               Name

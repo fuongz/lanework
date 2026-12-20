@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { cn } from "#/lib/utils";
 /** The chip's frame: tinted in the accent the user picked in Appearance. */
 export const BRANCH_CHIP =
-  "bg-accent-brand/10 text-accent-brand inline-flex h-6 max-w-64 min-w-0 items-center rounded-md font-mono text-[11.5px]";
+  "bg-accent-brand/10 text-accent-brand inline-flex h-6 max-w-64 min-w-0 items-center rounded-md font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))]";
 
 /** The hairline between a chip's name and its button. */
 export function ChipDivider() {

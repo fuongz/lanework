@@ -14,7 +14,7 @@ export function LaneworkLine({ row }: { row: LaneworkRow }) {
           className={cn(
             part.kind === "verb" && "shrink-0",
             part.kind === "id" &&
-              "text-foreground/80 shrink-0 font-mono text-[12px]",
+              "text-foreground/80 shrink-0 font-mono text-[length:calc(12px*var(--lw-font-scale,1))]",
             part.kind === "name" && "text-foreground/80 shrink-0",
             part.kind === "text" && "text-muted-foreground min-w-0 truncate",
           )}
@@ -117,7 +117,7 @@ export function LaneworkBody({
 }) {
   if (row.fields.length === 0) return null;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 font-sans text-[12.5px] leading-relaxed">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 font-sans text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-relaxed">
       {row.fields.map((entry, index) => (
         <div
           // biome-ignore lint/suspicious/noArrayIndexKey: fields of one fixed call, never reordered.
@@ -128,7 +128,8 @@ export function LaneworkBody({
           <dd
             className={cn(
               "text-foreground/90 min-w-0 break-words",
-              entry.mono && "font-mono text-[11.5px]",
+              entry.mono &&
+                "font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))]",
             )}
           >
             {!entry.block ? (

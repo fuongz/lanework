@@ -61,15 +61,15 @@ export function InboxRow({
           <NotifyIcon type={entry.tone} surface="page" className="size-4" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-foreground line-clamp-2 text-[13px] font-medium">
+          <span className="text-foreground line-clamp-2 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
             {entry.title}
           </span>
           {entry.description && (
-            <p className="text-muted-foreground line-clamp-2 text-[12px] break-words whitespace-pre-line">
+            <p className="text-muted-foreground line-clamp-2 text-[length:calc(12px*var(--lw-font-scale,1))] break-words whitespace-pre-line">
               {entry.description}
             </p>
           )}
-          <span className="text-muted-foreground mt-0.5 flex min-w-0 items-center gap-2 text-[11.5px]">
+          <span className="text-muted-foreground mt-0.5 flex min-w-0 items-center gap-2 text-[length:calc(11.5px*var(--lw-font-scale,1))]">
             <time
               dateTime={iso}
               title={new Date(entry.updatedAt).toLocaleString()}

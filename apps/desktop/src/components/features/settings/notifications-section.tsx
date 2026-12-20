@@ -61,7 +61,7 @@ function PermissionNotice({
     : "Push shows nothing until they are allowed.";
   if (permission === "unsupported")
     return (
-      <p className="text-muted-foreground text-[13px] leading-relaxed">
+      <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
         This system cannot show notifications, so Push is not available. The
         Inbox still keeps every notification.
       </p>
@@ -75,7 +75,7 @@ function PermissionNotice({
         <span className="text-sm font-medium">
           Notifications are turned off for Lanework
         </span>
-        <span className="text-muted-foreground text-[13px] leading-relaxed">
+        <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
           {failed
             ? "Could not open System Settings. Open it and allow notifications for Lanework."
             : `Allow them in System Settings, then try again. ${what}`}

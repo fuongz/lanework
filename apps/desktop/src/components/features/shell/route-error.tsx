@@ -56,7 +56,7 @@ function Fallback({
           {backdrop && (
             <span
               aria-hidden="true"
-              className="text-foreground/[0.05] pointer-events-none absolute -top-16 text-[140px] leading-none font-bold tracking-tighter tabular-nums select-none"
+              className="text-foreground/[0.05] pointer-events-none absolute -top-16 text-[length:calc(140px*var(--lw-font-scale,1))] leading-none font-bold tracking-tighter tabular-nums select-none"
             >
               {backdrop}
             </span>
@@ -82,7 +82,7 @@ function Fallback({
         </p>
         {detail && (
           <figure className="bg-card ring-border/80 mt-6 w-full max-w-lg overflow-hidden rounded-xl text-left shadow-xs ring-1">
-            <figcaption className="text-muted-foreground flex items-center gap-2 border-b px-3 py-1.5 text-[11px] font-medium">
+            <figcaption className="text-muted-foreground flex items-center gap-2 border-b px-3 py-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
               <span className="bg-destructive size-1.5 rounded-full" />
               <span className="flex-1">Error</span>
               <button

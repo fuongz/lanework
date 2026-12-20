@@ -219,12 +219,12 @@ export function PairDialog({
               >
                 {phase.request.sas}
               </span>
-              <span className="text-muted-foreground max-w-full truncate px-4 text-[13px]">
+              <span className="text-muted-foreground max-w-full truncate px-4 text-[length:calc(13px*var(--lw-font-scale,1))]">
                 {phase.request.deviceName}
               </span>
             </div>
             <div className="flex min-h-0 flex-col gap-1">
-              <span className="text-[13px] font-medium">
+              <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                 Projects this phone may see
               </span>
               <span className="text-muted-foreground text-xs">
@@ -302,7 +302,7 @@ export function PairDialog({
               ) : (
                 <div className="bg-muted size-56 animate-pulse rounded-lg" />
               )}
-              <span className="text-muted-foreground text-[13px] tabular-nums">
+              <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
                 {phase.kind === "code"
                   ? `Expires in ${clock(left)}`
                   : "Opening a code"}

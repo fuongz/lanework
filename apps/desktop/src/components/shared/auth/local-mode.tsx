@@ -18,6 +18,11 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
@@ -228,12 +233,12 @@ export function LocalBoardBar({ project }: { project: Project }) {
 }
 
 /**
- * The rail's local-mode badge, beside Settings (FE-52/D5).
+ * The bottom bar's local-mode badge, at the far right (FE-52/D5).
  *
  * Nobody is signed in, and this is the way to change that without hunting
  * through Settings: one click opens what local mode means and the Sign in
  * button. Draws nothing once signed in: a local board then says "Local" in
- * the rail's sync banner and in the project list, and the rail is as before.
+ * the rail's sync banner and in the project list.
  */
 export function LocalModeRail() {
   const local = useSession(
@@ -244,36 +249,42 @@ export function LocalModeRail() {
   if (!local) return null;
   return (
     <Popover>
-      <PopoverTrigger
-        render={
-          <Badge
-            variant={error ? "destructive" : "outline"}
-            render={<button type="button" />}
-            aria-label="Local mode"
-            title="Saved on this machine only"
-            className="hover:bg-muted cursor-pointer"
-          />
-        }
-      >
-        {busy ? (
-          <span
-            aria-hidden
-            className="startup-loading-spinner border-foreground/20 border-t-foreground/75 size-2.5 rounded-full border-[1.5px]"
-          />
-        ) : (
-          <HugeiconsIcon
-            icon={LaptopIcon}
-            strokeWidth={1.8}
-            data-icon="inline-start"
-            aria-hidden="true"
-          />
-        )}
-        Local
-      </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-64">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Badge
+                  variant={error ? "destructive" : "outline"}
+                  render={<button type="button" />}
+                  aria-label="Local mode"
+                  className="hover:bg-muted cursor-pointer"
+                />
+              }
+            />
+          }
+        >
+          {busy ? (
+            <span
+              aria-hidden
+              className="startup-loading-spinner border-foreground/20 border-t-foreground/75 size-2.5 rounded-full border-[1.5px]"
+            />
+          ) : (
+            <HugeiconsIcon
+              icon={LaptopIcon}
+              strokeWidth={1.8}
+              data-icon="inline-start"
+              aria-hidden="true"
+            />
+          )}
+          Local
+        </TooltipTrigger>
+        <TooltipContent side="top">Saved on this machine only</TooltipContent>
+      </Tooltip>
+      <PopoverContent side="top" align="end" className="w-64">
         <section aria-label="Local mode" className="flex flex-col gap-2.5">
           <PopoverHeader>
-            <PopoverTitle className="flex items-center gap-2 text-[13px]">
+            <PopoverTitle className="flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))]">
               <HugeiconsIcon
                 icon={LaptopIcon}
                 className="text-muted-foreground size-4 shrink-0"

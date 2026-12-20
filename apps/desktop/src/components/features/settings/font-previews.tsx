@@ -4,7 +4,7 @@ import { MarkdownBody } from "#/components/shared/common/markdown-body";
 
 /** The box each font's sample sits in, under its row. */
 const BOX =
-  "border-border rounded-lg border px-4 py-3 text-[14px] leading-relaxed";
+  "border-border rounded-lg border px-4 py-3 text-[length:calc(14px*var(--lw-font-scale,1))] leading-relaxed";
 
 /**
  * The interface font, as an agent's reply reads in it: files, a colour and
@@ -34,7 +34,7 @@ export function ContentFontPreview() {
       aria-label="Content font preview"
       className={`${BOX} font-content m-0 flex flex-col gap-1.5 [font-weight:var(--content-font-weight)]`}
     >
-      <span className="text-[15px] font-semibold">
+      <span className="text-[length:calc(15px*var(--lw-font-scale,1))] font-semibold">
         Each harness owns its models
       </span>
       <span className="text-muted-foreground">
@@ -111,7 +111,7 @@ export function TerminalPreview(): ReactNode {
   return (
     <figure
       aria-label="Terminal preview"
-      className="border-border m-0 overflow-hidden rounded-lg border bg-black/[0.03] px-4 py-3 font-mono text-[12.5px] leading-[1.6] [font-weight:var(--code-font-weight)] dark:bg-black/40"
+      className="border-border m-0 overflow-hidden rounded-lg border bg-black/[0.03] px-4 py-3 font-mono text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-[1.6] [font-weight:var(--code-font-weight)] dark:bg-black/40"
     >
       {TERMINAL.map((line, at) => (
         <div

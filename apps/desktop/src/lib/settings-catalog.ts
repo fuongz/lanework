@@ -14,6 +14,7 @@ import {
   McpServerIcon,
   Mic01Icon,
   Notification01Icon,
+  PuzzleIcon,
   Shield01Icon,
   SmartPhone01Icon,
   Sun01Icon,
@@ -156,6 +157,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         icon: MagicWand01Icon,
         keywords:
           "skills skill SKILL.md claude codex agents edit global user project .claude .agents .codex repo",
+      },
+      {
+        to: "/settings/attached",
+        label: "Attached",
+        icon: PuzzleIcon,
+        keywords:
+          "attached mcp connectors skills plugins claude codex opencode antigravity claude.ai duplicate conflict shadow",
       },
       {
         to: "/settings/mcp",

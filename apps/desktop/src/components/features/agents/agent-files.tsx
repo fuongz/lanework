@@ -86,7 +86,7 @@ function FolderRow({
         <bdi>{folder.name}</bdi>
       </span>
       {shut && (
-        <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+        <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
           {folder.files.length}
         </span>
       )}
@@ -126,20 +126,20 @@ function FileRow({
       </span>
       {mark && changed && (
         <span
-          className={`shrink-0 font-mono text-[10px] font-semibold ${mark.tone}`}
+          className={`shrink-0 font-mono text-[length:calc(10px*var(--lw-font-scale,1))] font-semibold ${mark.tone}`}
           title={changed.status}
         >
           {mark.letter}
         </span>
       )}
       {touch.via && (
-        <span className="text-muted-foreground shrink-0 truncate text-[11px]">
+        <span className="text-muted-foreground shrink-0 truncate text-[length:calc(11px*var(--lw-font-scale,1))]">
           via {touch.via.type ?? "sub-agent"}
         </span>
       )}
       <span className="ml-auto" />
       <span
-        className="text-muted-foreground flex shrink-0 items-center gap-2 text-[11px] tabular-nums"
+        className="text-muted-foreground flex shrink-0 items-center gap-2 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums"
         title={`${touch.edits === 1 ? "1 edit" : `${touch.edits} edits`}, the last ${relativeTime(touch.lastAt, now)}`}
       >
         <span className="flex items-center gap-0.5">
@@ -361,7 +361,9 @@ export function AgentFilesButton({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[26rem] gap-2 p-1.5">
         <div className="flex items-center gap-2 px-1.5 pt-1">
-          <span className="text-[13px] font-medium">Files it edited</span>
+          <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+            Files it edited
+          </span>
           <span className="text-muted-foreground tabular-nums">
             {files.length}
           </span>
@@ -419,7 +421,7 @@ export function AgentFilesButton({
                 ),
               )}
             </div>
-            <p className="text-muted-foreground px-1.5 pb-1 text-[11px]/relaxed">
+            <p className="text-muted-foreground px-1.5 pb-1 text-[length:calc(11px*var(--lw-font-scale,1))]/relaxed">
               {found?.partial &&
                 "This conversation is longer than Lanework reads; edits before its newest part may be missing. "}
               {SHELL_NOTE}

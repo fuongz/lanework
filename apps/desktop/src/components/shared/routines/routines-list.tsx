@@ -155,7 +155,7 @@ function Row({
         <span className="flex min-w-0 items-baseline gap-2">
           <span
             className={cn(
-              "min-w-0 flex-1 truncate text-[13px]/5 font-medium",
+              "min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))]/5 font-medium",
               state === "paused" && "text-muted-foreground",
             )}
           >
@@ -164,7 +164,7 @@ function Row({
           {when?.text && (
             <span
               className={cn(
-                "text-muted-foreground/80 shrink-0 text-[11px] tabular-nums",
+                "text-muted-foreground/80 shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums",
                 when.tone,
               )}
               title={when.title}
@@ -176,7 +176,7 @@ function Row({
         {/* One line of facts, set apart by space rather than "·". A fact
             that does not fit wraps onto a clipped second line and drops
             whole, as the Issues rows do, rather than cutting mid-word. */}
-        <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[11.5px] leading-4">
+        <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[length:calc(11.5px*var(--lw-font-scale,1))] leading-4">
           <RoutineStateMark state={state} />
           {/* Whose chat it runs in; a project's runs in a new one. */}
           {owner && <RoutineOwner lead={owner} className="shrink-0" />}

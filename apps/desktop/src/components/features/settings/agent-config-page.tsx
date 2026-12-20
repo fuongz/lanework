@@ -215,7 +215,10 @@ export function AgentConfigPage({ kind }: { kind: "config" | "skill" }) {
       }
       sidebar={
         error ? (
-          <p role="alert" className="text-destructive px-3.5 py-2 text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive px-3.5 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {error}
           </p>
         ) : files ? (

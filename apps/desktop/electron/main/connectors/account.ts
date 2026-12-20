@@ -10,7 +10,9 @@
 // with `scannedAt` and read back lazily, once.
 //
 // Only each connector's name and status leave this file: the URL on its line
-// is read past, never stored (a query string may hold a token).
+// is read past, never stored (a query string may hold a token). A status that
+// is not `Connected` is kept as the CLI said it (FE-249), with any URL in it
+// cut to its host and the rest through `redact()`.
 //
 // One scan per Claude account (FE-195): each account has its own connectors,
 // so the scan runs with that account's env and is kept under its key.
@@ -19,6 +21,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Connector } from "../../../shared/connectors";
+import { redact } from "../../hook/redact";
 import { afterMarker, runInLoginShell } from "../harness/shell";
 import { appHomeDir } from "../paths";
 import { exportWords } from "../terminal/shell-env";
@@ -26,8 +29,30 @@ import { exportWords } from "../terminal/shell-env";
 /** What one account scan found; `scannedAt` is ISO 8601. */
 export type AccountScan = {
   scannedAt: string;
-  connectors: { name: string; auth: NonNullable<Connector["auth"]> }[];
+  connectors: {
+    name: string;
+    auth: NonNullable<Connector["auth"]>;
+    /** The status as the CLI said it, when not `ok` (FE-249). */
+    error?: string;
+  }[];
 };
+
+/** How much of a status is kept: one line, not a log. */
+const STATUS_MAX = 300;
+
+/**
+ * A status as it may be shown: without its leading mark, with any URL cut to
+ * its host and the rest through the checkpoint hook's `redact()`, one line.
+ */
+export function shownStatus(status: string): string {
+  const plain = status
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/\bhttps?:\/\/([^/\s?#]+)[^\s]*/gi, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  const safe = redact(plain);
+  return safe.length > STATUS_MAX ? `${safe.slice(0, STATUS_MAX - 1)}…` : safe;
+}
 
 /** How long `claude mcp list` may take, shell start included. */
 const SCAN_MS = 20_000;
@@ -61,7 +86,7 @@ export function accountCachePath(
  * `… - ✘ Failed to connect — …`. Every other line is skipped.
  */
 export function parseClaudeMcpList(output: string): AccountScan["connectors"] {
-  const found = new Map<string, NonNullable<Connector["auth"]>>();
+  const found = new Map<string, AccountScan["connectors"][number]>();
   for (const line of output.split(/\r?\n/)) {
     const match =
       /^(claude\.ai [^:]{1,200}): \S+(?: \([A-Za-z]+\))? +- +(.+)$/.exec(
@@ -70,17 +95,19 @@ export function parseClaudeMcpList(output: string): AccountScan["connectors"] {
     const name = match?.[1]?.trim();
     if (!name || found.has(name)) continue;
     const status = match?.[2] ?? "";
-    found.set(
-      name,
-      /needs auth/i.test(status)
-        ? "needs-auth"
-        : /^\W*connected\b/i.test(status)
-          ? "ok"
-          : "unknown",
-    );
+    const auth: NonNullable<Connector["auth"]> = /needs auth/i.test(status)
+      ? "needs-auth"
+      : /^\W*connected\b/i.test(status)
+        ? "ok"
+        : /fail|error|✘|✗/i.test(status)
+          ? "failed"
+          : "unknown";
+    // FE-249: keep what the CLI said, not just "unknown".
+    const error = auth === "ok" ? "" : shownStatus(status);
+    found.set(name, { name, auth, ...(error ? { error } : {}) });
     if (found.size >= SCAN_MAX) break;
   }
-  return [...found].map(([name, auth]) => ({ name, auth }));
+  return [...found.values()];
 }
 
 function isScan(value: unknown): value is AccountScan {
@@ -93,7 +120,8 @@ function isScan(value: unknown): value is AccountScan {
       (entry) =>
         !!entry &&
         typeof entry.name === "string" &&
-        ["ok", "needs-auth", "unknown"].includes(entry.auth),
+        ["ok", "needs-auth", "failed", "unknown"].includes(entry.auth) &&
+        (entry.error === undefined || typeof entry.error === "string"),
     )
   );
 }

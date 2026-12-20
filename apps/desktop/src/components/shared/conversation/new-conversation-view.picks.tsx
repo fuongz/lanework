@@ -15,7 +15,7 @@ import { cn } from "#/lib/utils";
 const SHOWN = 5;
 
 const HEADING =
-  "text-muted-foreground px-1 text-[11px] font-medium tracking-wide uppercase";
+  "text-muted-foreground px-1 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase";
 
 /**
  * "Hand it to" (FE-98/D3a): the project's conductors as chips. Picking one
@@ -55,7 +55,7 @@ export function ConductorPicks({
               }
               onClick={() => onPick(on ? null : lead)}
               className={cn(
-                "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04] flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[13px] transition-colors",
+                "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04] flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors",
                 on &&
                   "border-tone-teal/50 bg-tone-teal/[0.06] text-tone-teal hover:text-tone-teal hover:bg-tone-teal/[0.08]",
               )}
@@ -132,7 +132,7 @@ export function BoardPicks({
               type="button"
               onClick={() => onPick(card)}
               title={`Put ${card.taskId ?? "this card"} in the composer`}
-              className="hover:bg-foreground/[0.04] flex h-8 w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 text-left text-[13px] transition-colors"
+              className="hover:bg-foreground/[0.04] flex h-8 w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
             >
               <StatusIcon column={column(card)} />
               {card.taskId && (

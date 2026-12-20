@@ -31,7 +31,7 @@ const CLAUDE_AUTH_ISLAND_ID = "claudeAuth";
 const SAID = "Claude needs to sign in again.";
 
 const PILL_BUTTON =
-  "h-7 rounded-full px-3 text-[12px] focus-visible:ring-white/40 disabled:opacity-100";
+  "h-7 rounded-full px-3 text-[length:calc(12px*var(--lw-font-scale,1))] focus-visible:ring-white/40 disabled:opacity-100";
 
 /**
  * Claude's own sign-in ran out, on the island (FE-139).
@@ -94,7 +94,7 @@ export function ClaudeAuthIsland() {
               onClick={() => context.setOpen(true, true)}
               aria-expanded={false}
               aria-label={`${SAID} Show sign-in.`}
-              className="flex h-7 items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className="flex h-7 items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
               <HugeiconsIcon
                 icon={Alert02Icon}
@@ -150,10 +150,10 @@ function Panel({
       <header className="flex items-start gap-2.5">
         <HarnessIcon agent="claude" className="mt-0.5 size-4 shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="text-[13px] font-semibold tracking-tight">
+          <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
             Claude needs to sign in again
           </h2>
-          <p className="text-[12px] text-white/60">
+          <p className="text-[length:calc(12px*var(--lw-font-scale,1))] text-white/60">
             {opened
               ? "Finish in Terminal and your browser, then send your message again."
               : "Its sign-in ran out, so the last message did not go through."}
@@ -180,7 +180,7 @@ function Panel({
         </Button>
       </header>
       {message && (
-        <p className="line-clamp-3 rounded-md bg-white/[0.06] px-2.5 py-1.5 font-mono text-[11px] text-white/70">
+        <p className="line-clamp-3 rounded-md bg-white/[0.06] px-2.5 py-1.5 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] text-white/70">
           {message}
         </p>
       )}
@@ -241,7 +241,9 @@ function Panel({
         )}
       </div>
       {error && (
-        <p className="line-clamp-3 text-[12px] text-red-300">{error}</p>
+        <p className="line-clamp-3 text-[length:calc(12px*var(--lw-font-scale,1))] text-red-300">
+          {error}
+        </p>
       )}
     </section>
   );

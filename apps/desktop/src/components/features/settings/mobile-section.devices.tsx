@@ -192,7 +192,10 @@ function DeviceApproval({
   return (
     <div className="bg-foreground/[0.02] border-border flex items-center justify-between gap-6 border-t py-3 pr-4 pl-11">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span id={`approval-${device.id}`} className="text-[13px] font-medium">
+        <span
+          id={`approval-${device.id}`}
+          className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+        >
           Sending requires approval on the Mac
         </span>
         <span className="text-muted-foreground text-xs">
@@ -418,7 +421,7 @@ export function MobileDevices({
                       </span>
                     )}
                   </span>
-                  <span className="text-muted-foreground text-[13px]">
+                  <span className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]">
                     Paired {day(device.createdAt)}
                     {", "}
                     {device.lastSeenAt === null

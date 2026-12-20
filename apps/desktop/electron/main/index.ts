@@ -53,6 +53,7 @@ import {
 } from "./assistant";
 import { registerAuth } from "./auth";
 import { registerAutonomy } from "./autonomy";
+import { registerBroadcast } from "./broadcast";
 import {
   APP_CHANNEL,
   APP_DISPLAY_NAME,
@@ -799,6 +800,7 @@ app
     // BE-39: the opt-in mobile gateway. Off by default: nothing listens.
     registerMobile(devUrl);
     registerStorage(devUrl);
+    registerBroadcast(devUrl);
     // INF-11: what a restart to install an update would stop.
     registerUpdater(devUrl, {
       liveWork: async () => ({

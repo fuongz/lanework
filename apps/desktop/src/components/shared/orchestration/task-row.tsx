@@ -88,7 +88,7 @@ export function TaskRow({
           <span className="flex shrink-0">{mark}</span>
           <span className="flex min-w-0 flex-1 items-center gap-2">
             <span
-              className="text-foreground min-w-0 truncate text-[13px] leading-snug font-normal"
+              className="text-foreground min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))] leading-snug font-normal"
               title={tip}
             >
               {title}
@@ -129,7 +129,7 @@ export function TaskRow({
       {below}
       {open && expandable && (
         // Lined up with the title: the row's padding, the mark, the gap.
-        <div className="mt-2 mr-2 mb-3 ml-9 flex min-w-0 flex-col gap-2.5 text-[12px]">
+        <div className="mt-2 mr-2 mb-3 ml-9 flex min-w-0 flex-col gap-2.5 text-[length:calc(12px*var(--lw-font-scale,1))]">
           {children}
         </div>
       )}
@@ -151,7 +151,7 @@ export function TaskBadge({
   return (
     <span
       className={cn(
-        "flex h-5 shrink-0 items-center gap-1 rounded-full border border-current/25 bg-current/10 px-2 text-[10.5px] font-semibold tracking-[0.05em] uppercase",
+        "flex h-5 shrink-0 items-center gap-1 rounded-full border border-current/25 bg-current/10 px-2 text-[length:calc(10.5px*var(--lw-font-scale,1))] font-semibold tracking-[0.05em] uppercase",
         tone,
       )}
     >
@@ -179,7 +179,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-current/20 bg-current/10 px-2.5 text-[11px] font-semibold tracking-[0.06em] uppercase",
+        "flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-current/20 bg-current/10 px-2.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-semibold tracking-[0.06em] uppercase",
         tone,
       )}
     >

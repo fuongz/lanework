@@ -97,7 +97,7 @@ export function ProjectsList() {
           >
             <ProjectTile
               project={project}
-              className="mt-0.5 size-6 rounded-[6px] text-[11px]"
+              className="mt-0.5 size-6 rounded-[6px] text-[length:calc(11px*var(--lw-font-scale,1))]"
             />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="flex min-w-0 items-center gap-2">
@@ -107,7 +107,7 @@ export function ProjectsList() {
                 {isLocalProject(project) && <LocalBadge />}
               </span>
               <span
-                className="text-muted-foreground truncate text-[13px]"
+                className="text-muted-foreground truncate text-[length:calc(13px*var(--lw-font-scale,1))]"
                 title={folder}
               >
                 {folder ?? "No folder on this machine"}

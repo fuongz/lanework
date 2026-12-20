@@ -84,10 +84,10 @@ function FirstProject({
         draggable={false}
       />
       <div className="flex flex-col items-center gap-2">
-        <h1 className="text-[22px] leading-tight font-semibold tracking-tight">
+        <h1 className="text-[length:calc(22px*var(--lw-font-scale,1))] leading-tight font-semibold tracking-tight">
           No projects yet
         </h1>
-        <p className="text-muted-foreground max-w-xs text-[13px] leading-relaxed text-balance">
+        <p className="text-muted-foreground max-w-xs text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed text-balance">
           A project is a folder on this Mac and the board its agents work from.
         </p>
       </div>
@@ -112,7 +112,7 @@ function FirstProject({
               />
             </span>
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[13px] leading-5 font-medium">
+              <span className="text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 font-medium">
                 {step.title}
               </span>
               <span className="text-muted-foreground text-xs leading-relaxed">
@@ -195,7 +195,7 @@ function Landing() {
           </p>
         ) : projects.length > 0 ? (
           <div className="flex flex-col gap-3">
-            <h1 className="text-[15px] font-semibold tracking-tight">
+            <h1 className="text-[length:calc(15px*var(--lw-font-scale,1))] font-semibold tracking-tight">
               Choose a project
             </h1>
             <ul aria-label="Projects" className="flex flex-col">
@@ -205,7 +205,7 @@ function Landing() {
                     to="/w/$slug/issues"
                     params={{ slug: project.slug }}
                     search={{}}
-                    className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-9 items-center gap-2.5 rounded-md px-2 text-[13px] outline-none focus-visible:ring-2"
+                    className="hover:bg-foreground/[0.04] focus-visible:ring-accent-brand flex h-9 items-center gap-2.5 rounded-md px-2 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2"
                   >
                     <span className="truncate">{project.name}</span>
                     {isLocalProject(project) && <LocalBadge />}

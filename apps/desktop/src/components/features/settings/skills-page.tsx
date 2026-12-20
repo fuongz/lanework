@@ -276,7 +276,7 @@ function GlobalSkills({ scope }: { scope: ReactNode }) {
             {listError ? (
               <p
                 role="alert"
-                className="text-destructive px-3.5 py-2 text-[13px]"
+                className="text-destructive px-3.5 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
               >
                 {listError}
               </p>
@@ -296,7 +296,7 @@ function GlobalSkills({ scope }: { scope: ReactNode }) {
             {revealError && (
               <p
                 role="alert"
-                className="text-destructive border-border shrink-0 border-t px-3.5 py-2 text-[13px]"
+                className="text-destructive border-border shrink-0 border-t px-3.5 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
               >
                 {revealError}
               </p>
@@ -330,7 +330,7 @@ function GlobalSkills({ scope }: { scope: ReactNode }) {
                 {skill.error && (
                   <p
                     role="alert"
-                    className="text-destructive border-border shrink-0 border-t px-4 py-2.5 text-[13px]"
+                    className="text-destructive border-border shrink-0 border-t px-4 py-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
                   >
                     {skill.error}
                   </p>
@@ -409,7 +409,7 @@ function SkillList({
                           onClick={() => onOpen(file.id)}
                           className={cn(
                             RAIL_ROW,
-                            "relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]",
+                            "relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none transition-[background-color,scale] duration-150 ease-out active:scale-[0.98]",
                             "focus-visible:ring-ring/30 focus-visible:ring-2",
                             // As the Settings sections mark the open one.
                             current && "bg-foreground/[0.08] font-medium",
@@ -484,7 +484,7 @@ function RootMark({ root }: { root: SkillRoot }) {
 /** The open skill's header: whose folder it is, and its path. */
 function PathBar({ file }: { file: ConfigFile }) {
   return (
-    <header className="border-border text-muted-foreground flex h-9 shrink-0 items-center gap-2 border-b px-3 text-[12px]">
+    <header className="border-border text-muted-foreground flex h-9 shrink-0 items-center gap-2 border-b px-3 text-[length:calc(12px*var(--lw-font-scale,1))]">
       <RootMark root={rootOf(file)} />
       <span className="text-foreground min-w-0 truncate" title={file.path}>
         {file.path}
@@ -502,7 +502,7 @@ function StatusBar({ file }: { file: ConfigFile }) {
   }, []);
   const age = relativeTime(file.modifiedAt, now);
   return (
-    <footer className="border-border text-muted-foreground flex h-7 shrink-0 items-center gap-3 border-t px-3 text-[11px] tabular-nums">
+    <footer className="border-border text-muted-foreground flex h-7 shrink-0 items-center gap-3 border-t px-3 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
       {file.size !== null && (
         <span className="shrink-0">{fileSize(file.size)}</span>
       )}

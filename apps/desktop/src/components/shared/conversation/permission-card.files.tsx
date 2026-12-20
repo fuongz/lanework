@@ -98,22 +98,24 @@ function Row({
       <span className="min-w-0 truncate">{name}</span>
       {mark && (
         <span
-          className={`shrink-0 font-mono text-[10px] font-semibold ${mark.tone}`}
+          className={`shrink-0 font-mono text-[length:calc(10px*var(--lw-font-scale,1))] font-semibold ${mark.tone}`}
         >
           {mark.letter}
         </span>
       )}
       <span className="ml-auto" />
       {file.state === "new" && (
-        <span className="text-muted-foreground shrink-0 text-[11px]">new</span>
+        <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
+          new
+        </span>
       )}
       {file.state === "binary" && (
-        <span className="text-muted-foreground shrink-0 text-[11px]">
+        <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
           binary
         </span>
       )}
       {file.state === "none" && (
-        <span className="text-muted-foreground shrink-0 text-[11px]">
+        <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))]">
           no changes
         </span>
       )}
@@ -132,7 +134,7 @@ export function FlagLabels({ flags }: { flags: string[] }) {
   return flags.map((flag) => (
     <span
       key={flag}
-      className="bg-foreground/[0.07] text-foreground/80 rounded px-1.5 py-px font-mono text-[10px] font-normal"
+      className="bg-foreground/[0.07] text-foreground/80 rounded px-1.5 py-px font-mono text-[length:calc(10px*var(--lw-font-scale,1))] font-normal"
     >
       {flag}
     </span>
@@ -194,7 +196,7 @@ function FolderRow({
       </span>
       <span className="ml-auto" />
       {counted && fresh > 0 && (
-        <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+        <span className="text-muted-foreground shrink-0 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
           {fresh} new
         </span>
       )}
@@ -270,7 +272,7 @@ export function FilesBlock({
     // No box: the tree sits on the card, inset like the Commit message
     // block's text (ps-2.5/pe-2.5) so the two line up.
     <div className="px-2.5">
-      <div className="text-muted-foreground flex items-center gap-2 pb-1 font-sans text-[11px] font-medium">
+      <div className="text-muted-foreground flex items-center gap-2 pb-1 font-sans text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
         Files
         {all && <span className="font-normal">All changes</span>}
         <FlagLabels flags={flags} />

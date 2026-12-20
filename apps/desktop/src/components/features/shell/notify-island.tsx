@@ -34,7 +34,7 @@ function useShownToast(): Toast | null {
 function Count({ count }: { count: number }) {
   if (count < 2) return null;
   return (
-    <span className="shrink-0 text-[11.5px] text-white/50 tabular-nums">
+    <span className="shrink-0 text-[length:calc(11.5px*var(--lw-font-scale,1))] text-white/50 tabular-nums">
       ×{count}
     </span>
   );
@@ -43,7 +43,7 @@ function Count({ count }: { count: number }) {
 function Meta({ meta }: { meta?: string }) {
   if (!meta) return null;
   return (
-    <span className="ml-auto shrink-0 ps-1 text-[11.5px] text-white/50 tabular-nums">
+    <span className="ml-auto shrink-0 ps-1 text-[length:calc(11.5px*var(--lw-font-scale,1))] text-white/50 tabular-nums">
       {meta}
     </span>
   );
@@ -67,7 +67,7 @@ function NotifyPill({ context }: { context: IslandRenderContext }) {
     </>
   );
   const classes =
-    "flex h-7 max-w-[min(360px,calc(100vw-48px))] min-w-0 items-center gap-1.5 rounded-[inherit] pl-2 text-[12px] font-medium whitespace-nowrap";
+    "flex h-7 max-w-[min(360px,calc(100vw-48px))] min-w-0 items-center gap-1.5 rounded-[inherit] pl-2 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium whitespace-nowrap";
   if (hasPanel(toast))
     return (
       <button
@@ -115,7 +115,7 @@ function NotifyPanel({ context }: { context: IslandRenderContext }) {
         <NotifyIcon type={toast.type} className="mt-0.5" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-baseline gap-1.5">
-            <h2 className="min-w-0 text-[13px] font-semibold tracking-tight break-words">
+            <h2 className="min-w-0 text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight break-words">
               {toast.title}
             </h2>
             <Count count={toast.count} />
@@ -125,7 +125,7 @@ function NotifyPanel({ context }: { context: IslandRenderContext }) {
             // NOTE: Scrolls rather than clamps: an error's description is
             // git's or the tool's own message, and its end is often the part
             // that says what to do.
-            <p className="max-h-40 overflow-y-auto text-[12px] break-words whitespace-pre-wrap text-white/70">
+            <p className="max-h-40 overflow-y-auto text-[length:calc(12px*var(--lw-font-scale,1))] break-words whitespace-pre-wrap text-white/70">
               {toast.description}
             </p>
           )}
@@ -143,7 +143,7 @@ function NotifyPanel({ context }: { context: IslandRenderContext }) {
             <Button
               tabIndex={tabIndex}
               onClick={() => void press(toast.id, secondary)}
-              className="h-7 rounded-full bg-white/[0.14] px-3 text-[12px] text-white hover:bg-white/[0.22] focus-visible:ring-white/40"
+              className="h-7 rounded-full bg-white/[0.14] px-3 text-[length:calc(12px*var(--lw-font-scale,1))] text-white hover:bg-white/[0.22] focus-visible:ring-white/40"
             >
               {secondary.label}
             </Button>
@@ -152,7 +152,7 @@ function NotifyPanel({ context }: { context: IslandRenderContext }) {
             <Button
               tabIndex={tabIndex}
               onClick={() => void press(toast.id, action)}
-              className="h-7 rounded-full bg-white px-3 text-[12px] text-black hover:bg-white/85 focus-visible:ring-white/40"
+              className="h-7 rounded-full bg-white px-3 text-[length:calc(12px*var(--lw-font-scale,1))] text-black hover:bg-white/85 focus-visible:ring-white/40"
             >
               {action.label}
             </Button>

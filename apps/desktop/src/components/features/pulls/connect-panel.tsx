@@ -91,7 +91,9 @@ export function ConnectPanel() {
           strokeWidth={1.5}
           aria-hidden="true"
         />
-        <h2 className="text-[13px] font-medium">{step.title}</h2>
+        <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+          {step.title}
+        </h2>
       </div>
       <p className="text-muted-foreground text-xs/relaxed">{step.body}</p>
 

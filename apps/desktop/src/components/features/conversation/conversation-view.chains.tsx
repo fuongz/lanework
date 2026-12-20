@@ -194,7 +194,7 @@ function ChainRow({
       <div className="flex min-w-0 items-start gap-2.5">
         <ChainMark status={chain.status} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="truncate text-[13px] leading-5 font-medium">
+          <p className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 font-medium">
             {chain.title}
           </p>
           <p className="text-muted-foreground flex min-w-0 flex-wrap gap-x-3 text-xs tabular-nums">
@@ -439,7 +439,7 @@ function CheckApproval({
   return (
     <section aria-label="Approve the check" className={PERMISSION_CARD}>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className="flex min-w-0 items-start gap-2 text-[14px] leading-snug font-medium text-pretty">
+        <h3 className="flex min-w-0 items-start gap-2 text-[length:calc(14px*var(--lw-font-scale,1))] leading-snug font-medium text-pretty">
           <HugeiconsIcon
             icon={SquareUnlock02Icon}
             className="text-tone-amber mt-[0.2em] size-4 shrink-0"
@@ -448,11 +448,11 @@ function CheckApproval({
           />
           <span className="min-w-0 flex-1">Run this check?</span>
         </h3>
-        <p className="text-muted-foreground ps-6 text-[13px]">
+        <p className="text-muted-foreground ps-6 text-[length:calc(13px*var(--lw-font-scale,1))]">
           Lanework runs it in this checkout after each round.
         </p>
       </div>
-      <pre className="bg-foreground/[0.04] max-h-40 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+      <pre className="bg-foreground/[0.04] max-h-40 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed whitespace-pre-wrap break-all">
         <code>{chain.checkCommand}</code>
       </pre>
       <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -624,7 +624,7 @@ function SpecialistApproval({
       className={PERMISSION_CARD}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className="flex min-w-0 items-start gap-2 text-[14px] leading-snug font-medium text-pretty">
+        <h3 className="flex min-w-0 items-start gap-2 text-[length:calc(14px*var(--lw-font-scale,1))] leading-snug font-medium text-pretty">
           <HugeiconsIcon
             icon={SquareUnlock02Icon}
             className="text-tone-amber mt-[0.2em] size-4 shrink-0"
@@ -635,10 +635,12 @@ function SpecialistApproval({
             Start “{title}”?
           </span>
         </h3>
-        <p className="text-muted-foreground ps-6 text-[13px]">{reason}</p>
+        <p className="text-muted-foreground ps-6 text-[length:calc(13px*var(--lw-font-scale,1))]">
+          {reason}
+        </p>
       </div>
       {specialist && (
-        <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-1 ps-6 text-[13px]">
+        <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-1 ps-6 text-[length:calc(13px*var(--lw-font-scale,1))]">
           <div className="flex min-w-0 gap-1.5">
             <dt className="text-muted-foreground">Specialist</dt>
             <dd className="min-w-0 truncate font-medium">

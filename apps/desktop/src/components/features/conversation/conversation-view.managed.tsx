@@ -18,7 +18,7 @@ export function ManagedNotice({
   conductor: Pick<TeamLead, "id" | "name" | "icon"> | null;
 }) {
   return (
-    <p className="text-muted-foreground border-border rounded-xl border px-4 py-3 text-[13px]">
+    <p className="text-muted-foreground border-border rounded-xl border px-4 py-3 text-[length:calc(13px*var(--lw-font-scale,1))]">
       Managed by{" "}
       {conductor ? (
         <Link

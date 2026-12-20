@@ -2,6 +2,12 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { readAccent } from "#/lib/accent";
 import {
+  applyContentFontSize,
+  type ContentFontSize,
+  DEFAULT_CONTENT_FONT_SIZE,
+  readContentFontSize,
+} from "#/lib/content-font-size";
+import {
   CUSTOM_MODELS_MAX,
   type CustomModel,
   isModelIdFor,
@@ -67,6 +73,31 @@ function readFonts(value: unknown): FontPreferences {
 /** How the project switcher orders its list. */
 export const PROJECT_SORTS = ["default", "name", "activate"] as const;
 export type ProjectSort = (typeof PROJECT_SORTS)[number];
+
+/** Fixed interface zoom presets (1 is 100%). */
+export const INTERFACE_SCALES = [0.9, 1, 1.1, 1.25] as const;
+export type InterfaceScale = (typeof INTERFACE_SCALES)[number];
+
+export function nearestInterfaceScale(factor: number): InterfaceScale {
+  if (!Number.isFinite(factor) || factor <= 0) return 1;
+  let best: InterfaceScale = 1;
+  let bestDist = Infinity;
+  for (const scale of INTERFACE_SCALES) {
+    const dist = Math.abs(scale - factor);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = scale;
+    }
+  }
+  return best;
+}
+
+function isInterfaceScale(value: unknown): value is InterfaceScale {
+  return (
+    typeof value === "number" &&
+    (INTERFACE_SCALES as readonly number[]).includes(value)
+  );
+}
 
 function readCorrections(value: unknown): DictationCorrection[] | null {
   if (!Array.isArray(value)) return null;
@@ -163,6 +194,9 @@ function isProjectSort(value: unknown): value is ProjectSort {
 interface Preferences {
   theme: ThemeSource;
   setTheme: (value: ThemeSource) => void;
+  /** Whole-window zoom preset applied via Electron's webFrame.setZoomFactor. */
+  interfaceScale: InterfaceScale;
+  setInterfaceScale: (scale: InterfaceScale) => void;
   /**
    * The accent colour picked on this machine, as `#rrggbb` (FE-143). Null is
    * Lanework's own orange.
@@ -172,6 +206,9 @@ interface Preferences {
   /** The fonts picked on this machine, like the theme. */
   fonts: FontPreferences;
   setFont: (role: FontRole, value: FontChoice | null) => void;
+  /** Size preset for chat messages, composer, and code/diff editors. */
+  contentFontSize: ContentFontSize;
+  setContentFontSize: (value: ContentFontSize) => void;
   /**
    * Whether the first-run tour has been walked through on this machine.
    *
@@ -279,11 +316,23 @@ export const usePreferences = create<Preferences>()(
     (set) => ({
       theme: "system",
       setTheme: (theme) => set({ theme }),
+      interfaceScale: 1,
+      setInterfaceScale: (interfaceScale) => {
+        set({ interfaceScale });
+        if (typeof window !== "undefined") {
+          window.desktop?.setZoomFactor?.(interfaceScale);
+        }
+      },
       accent: null,
       setAccent: (value) => set({ accent: readAccent(value) }),
       fonts: NO_FONTS,
       setFont: (role, value) =>
         set((state) => ({ fonts: { ...state.fonts, [role]: value } })),
+      contentFontSize: DEFAULT_CONTENT_FONT_SIZE,
+      setContentFontSize: (contentFontSize) => {
+        set({ contentFontSize });
+        applyContentFontSize(contentFontSize);
+      },
       onboarded: false,
       completeOnboarding: () => set({ onboarded: true }),
       projectSort: "default",
@@ -387,9 +436,11 @@ export const usePreferences = create<Preferences>()(
       skipHydration: true,
       partialize: ({
         theme,
+        interfaceScale,
         accent,
         onboarded,
         fonts,
+        contentFontSize,
         projectSort,
         collapsedNamespaces,
         groupProjects,
@@ -405,9 +456,11 @@ export const usePreferences = create<Preferences>()(
         usageForecast,
       }) => ({
         theme,
+        interfaceScale,
         accent,
         onboarded,
         fonts,
+        contentFontSize,
         projectSort,
         collapsedNamespaces,
         groupProjects,
@@ -422,8 +475,16 @@ export const usePreferences = create<Preferences>()(
         islandSound,
         usageForecast,
       }),
-      onRehydrateStorage: () => () =>
-        usePreferences.setState({ hydrated: true }),
+      onRehydrateStorage: () => (state) => {
+        const scale = state?.interfaceScale ?? 1;
+        if (typeof window !== "undefined") {
+          window.desktop?.setZoomFactor?.(scale);
+        }
+        applyContentFontSize(
+          state?.contentFontSize ?? DEFAULT_CONTENT_FONT_SIZE,
+        );
+        usePreferences.setState({ hydrated: true });
+      },
       // NOTE: Stays version 1; a dropped key such as `compact` is just not
       // read. A bump would discard everyone's saved theme, and an unknown
       // value falls back here either way.
@@ -432,11 +493,31 @@ export const usePreferences = create<Preferences>()(
         return {
           ...current,
           theme: isThemeSource(saved?.theme) ? saved.theme : "system",
+          interfaceScale: (() => {
+            if (isInterfaceScale(saved?.interfaceScale)) {
+              return saved.interfaceScale;
+            }
+            if (
+              saved?.interfaceScale === undefined &&
+              typeof window !== "undefined"
+            ) {
+              const currentZoom = window.desktop?.zoomFactor?.();
+              if (
+                typeof currentZoom === "number" &&
+                Number.isFinite(currentZoom) &&
+                currentZoom !== 1
+              ) {
+                return nearestInterfaceScale(currentZoom);
+              }
+            }
+            return 1;
+          })(),
           // Missing or malformed reads as Lanework's own orange.
           accent: readAccent(saved?.accent),
           // A record without fonts reads as the defaults, and a malformed one
           // as the defaults role by role.
           fonts: readFonts(saved?.fonts),
+          contentFontSize: readContentFontSize(saved?.contentFontSize),
           // Missing or unknown reads as the default order.
           projectSort: isProjectSort(saved?.projectSort)
             ? saved.projectSort

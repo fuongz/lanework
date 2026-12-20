@@ -30,8 +30,11 @@ import {
 import { MessengerContext } from "#/components/features/conversation/turn-view.context";
 import {
   LinkedText,
+  MarkdownBlocks,
   MarkdownBody,
+  splitChatBlocks,
 } from "#/components/shared/common/markdown-body";
+import { CodeBlock } from "#/components/shared/common/markdown-body.code-block";
 import {
   IssuePill,
   issueMentions,
@@ -41,6 +44,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { OWN_BUBBLE } from "#/lib/assistant-appearance";
 import {
   clock,
@@ -48,6 +52,7 @@ import {
   fileNameFor,
   turnText,
 } from "#/lib/conversation-format";
+import { type Block, parseMarkdown } from "#/lib/markdown";
 import { splitQuotes } from "#/lib/quote";
 import { cn } from "#/lib/utils";
 import { answerSources } from "#/lib/web-sources";
@@ -369,6 +374,7 @@ export function UserBubble({
 }) {
   const [open, setOpen] = useState(false);
   const messenger = useContext(MessengerContext) !== null;
+  const { maskText } = useBroadcast();
   const folded = !!summary && !open;
   const { quotes, rest } = splitQuotes(text);
   const body = rest.trim();
@@ -377,6 +383,30 @@ export function UserBubble({
     [body, attachments],
   );
   const above = attachments.filter((_, index) => !placement.used.has(index));
+  const useMarkdown =
+    !folded && !!body && placement.at.size === 0 && looksLikeMarkdown(body);
+  const segments = useMemo(
+    () =>
+      useMarkdown
+        ? splitChatBlocks(
+            parseMarkdown(maskText(body), { links: true, breaks: false }),
+          )
+        : null,
+    [useMarkdown, body, maskText],
+  );
+  const bubbleClass = messenger
+    ? `${OWN_BUBBLE} rounded-[18px] px-3.5 py-2`
+    : "bg-muted rounded-2xl px-3.5 py-2.5 dark:bg-foreground/[0.07]";
+  const hasBubbleChrome = Boolean(summary || (!folded && above.length > 0));
+  const leadingBlocks =
+    hasBubbleChrome && segments?.[0]?.kind === "blocks"
+      ? segments[0].blocks
+      : null;
+  const trailingSegments = segments
+    ? leadingBlocks
+      ? segments.slice(1)
+      : segments
+    : [];
   return (
     <div className="group/turn flex flex-col items-end">
       {/* The bubble and, on its top edge, a tab with what it replies to or
@@ -416,68 +446,96 @@ export function UserBubble({
             ))}
           </div>
         )}
-        <div
-          className={cn(
-            "flex min-w-0 flex-col gap-2",
-            messenger
-              ? `${OWN_BUBBLE} rounded-[18px] px-3.5 py-2`
-              : "bg-muted rounded-2xl px-3.5 py-2.5 dark:bg-foreground/[0.07]",
-          )}
-        >
-          {summary && (
-            <button
-              type="button"
-              onClick={() => setOpen(!open)}
-              aria-expanded={open}
-              className="flex min-w-0 items-start gap-1.5 text-left text-[14px] font-medium"
+        <div className="flex min-w-0 flex-col items-end gap-1.5">
+          {(hasBubbleChrome || !segments) && (
+            <div
+              className={cn(
+                "flex w-fit max-w-full min-w-0 flex-col gap-2",
+                bubbleClass,
+              )}
             >
-              <HugeiconsIcon
-                icon={open ? ArrowDown01Icon : ArrowRight01Icon}
-                className="text-muted-foreground mt-[3px] size-3.5 shrink-0"
-                strokeWidth={2}
-                aria-hidden="true"
-                data-bubble-ink="dim"
-              />
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {summary}
-              </span>
-            </button>
-          )}
-          {!folded && above.length > 0 && (
-            <div className="flex flex-wrap justify-end gap-1.5">
-              {above.map((attachment, index) => (
-                <AttachmentChip
-                  // biome-ignore lint/suspicious/noArrayIndexKey: attachments are positional and never reorder.
-                  key={index}
-                  attachment={attachment}
-                />
-              ))}
+              {summary && (
+                <button
+                  type="button"
+                  onClick={() => setOpen(!open)}
+                  aria-expanded={open}
+                  className="flex min-w-0 items-start gap-1.5 text-left text-[length:calc(14px*var(--lw-font-scale,1))] font-medium"
+                >
+                  <HugeiconsIcon
+                    icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+                    className="text-muted-foreground mt-[3px] size-3.5 shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    data-bubble-ink="dim"
+                  />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {summary}
+                  </span>
+                </button>
+              )}
+              {!folded && above.length > 0 && (
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  {above.map((attachment, index) => (
+                    <AttachmentChip
+                      // biome-ignore lint/suspicious/noArrayIndexKey: attachments are positional and never reorder.
+                      key={index}
+                      attachment={attachment}
+                    />
+                  ))}
+                </div>
+              )}
+              {!folded &&
+                body &&
+                (leadingBlocks ? (
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <MarkdownBlocks
+                      blocks={leadingBlocks}
+                      link={chatLink}
+                      variant="chat"
+                    />
+                  </div>
+                ) : !segments ? (
+                  <p className="font-content text-[length:calc(14px*var(--lw-font-scale,1))] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    <PromptText text={body} placement={placement} />
+                  </p>
+                ) : null)}
             </div>
           )}
-          {!folded &&
-            body &&
-            (placement.at.size === 0 && looksLikeMarkdown(body) ? (
-              // Code blocks, lists, headings, emphasis: drawn as a reply is.
-              <div className="min-w-0 [overflow-wrap:anywhere]">
-                <MarkdownBody
-                  source={body}
-                  link={chatLink}
-                  variant="chat"
-                  empty=""
-                />
+          {trailingSegments.map((segment, index) =>
+            segment.kind === "code" ? (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
+                key={`code-${index}`}
+                className="w-fit max-w-full min-w-0"
+              >
+                <CodeBlock text={segment.text} lang={segment.lang} />
               </div>
             ) : (
-              <p className="font-content text-[14px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]">
-                <PromptText text={body} placement={placement} />
-              </p>
-            ))}
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
+                key={`blocks-${index}`}
+                className={cn(
+                  "flex w-fit max-w-full min-w-0 flex-col gap-2",
+                  bubbleClass,
+                )}
+              >
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <MarkdownBlocks
+                    blocks={segment.blocks}
+                    link={chatLink}
+                    variant="chat"
+                  />
+                </div>
+              </div>
+            ),
+          )}
         </div>
       </div>
       {pending ? (
         // Signal's "sending" mark: a dashed ring turning slowly, then the word.
         <span
           role="status"
-          className="text-muted-foreground flex h-8 items-center gap-1.5 text-[11px] tabular-nums"
+          className="text-muted-foreground flex h-8 items-center gap-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums"
         >
           <svg
             viewBox="0 0 14 14"
@@ -560,6 +618,7 @@ function AssistantView({
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sourcesId = useId();
   const messenger = useContext(MessengerContext);
+  const { maskText } = useBroadcast();
   const actions = !turn.open && (
     <AssistantActions
       text={text}
@@ -585,16 +644,32 @@ function AssistantView({
     // FE-213: each paragraph a bubble; the tools and cards between them
     // small, under the bubbles; the mark beside each cluster's last.
     type Entry =
-      | { kind: "bubble"; key: string; text: string }
+      | { kind: "bubble"; key: string; blocks: Block[] }
+      | { kind: "code"; key: string; text: string; lang: string | null }
       | { kind: "aside"; key: string; node: ReactNode };
     const entries: Entry[] = [];
     blocks.forEach((block, index) => {
       if (block.type === "text")
         messageParts(block.text).forEach((part, at) => {
-          entries.push({
-            kind: "bubble",
-            key: `text-${index}-${at}`,
-            text: part,
+          const parsed = parseMarkdown(maskText(part), {
+            links: true,
+            breaks: handlers.kind === "antigravity",
+          });
+          splitChatBlocks(parsed).forEach((segment, segAt) => {
+            if (segment.kind === "code") {
+              entries.push({
+                kind: "code",
+                key: `code-${index}-${at}-${segAt}`,
+                text: segment.text,
+                lang: segment.lang,
+              });
+            } else {
+              entries.push({
+                kind: "bubble",
+                key: `text-${index}-${at}-${segAt}`,
+                blocks: segment.blocks,
+              });
+            }
           });
         });
       else if (block.type === "tools") {
@@ -640,23 +715,32 @@ function AssistantView({
         {entries.map((entry, at) => {
           if (entry.kind === "aside")
             return <Aside key={entry.key}>{entry.node}</Aside>;
+          const next = entries[at + 1];
+          const showMark = next === undefined || next.kind === "aside";
+          if (entry.kind === "code") {
+            return (
+              <LeftRow
+                key={entry.key}
+                mark={messenger.mark}
+                showMark={showMark}
+              >
+                <div className="w-fit max-w-[78%] min-w-0">
+                  <CodeBlock text={entry.text} lang={entry.lang} />
+                </div>
+              </LeftRow>
+            );
+          }
           const place = {
             first: entries[at - 1]?.kind !== "bubble",
             last: entries[at + 1]?.kind !== "bubble",
           };
           return (
-            <LeftRow
-              key={entry.key}
-              mark={messenger.mark}
-              showMark={place.last}
-            >
+            <LeftRow key={entry.key} mark={messenger.mark} showMark={showMark}>
               <Bubble side="left" place={place}>
-                <MarkdownBody
-                  source={entry.text}
+                <MarkdownBlocks
+                  blocks={entry.blocks}
                   link={turn.open ? liveChatLink : chatLink}
                   variant="chat"
-                  breaks={handlers.kind === "antigravity"}
-                  empty=""
                 />
               </Bubble>
             </LeftRow>

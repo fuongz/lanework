@@ -121,7 +121,7 @@ export function IssueDetail() {
           >
             <span className={WINDOW_TITLE}>{active?.name ?? "Issues"}</span>
           </Link>
-          <span className="text-muted-foreground shrink-0 text-[13px] @max-[520px]/issue-detail:hidden">
+          <span className="text-muted-foreground shrink-0 text-[length:calc(13px*var(--lw-font-scale,1))] @max-[520px]/issue-detail:hidden">
             ›
           </span>
           {/* The id is under the title too: in a narrow pane it gives its
@@ -441,7 +441,7 @@ function RailActions({ card }: { card: BoardCard }) {
           {items.map((item) => (
             <DropdownMenuItem
               key={item.key}
-              className="gap-2.5 text-[13px]"
+              className="gap-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
               onClick={() => copy(item.key, item.value)}
             >
               <HugeiconsIcon
@@ -451,7 +451,7 @@ function RailActions({ card }: { card: BoardCard }) {
               />
               <span className="shrink-0">{item.label}</span>
               <span
-                className="text-muted-foreground ml-auto min-w-0 truncate font-mono text-[11.5px]"
+                className="text-muted-foreground ml-auto min-w-0 truncate font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))]"
                 title={item.value}
               >
                 {item.value}
@@ -518,7 +518,7 @@ function Article({ card, slug }: { card: BoardCard; slug: string }) {
         <IssueSection title="Description">
           <div className="flex flex-col gap-3">
             {/* `MarkdownBody` draws its own empty state for a blank body. */}
-            <div className="rounded-xl border px-4 py-3 text-[13px] [&>div>:first-child]:mt-0">
+            <div className="rounded-xl border px-4 py-3 text-[length:calc(13px*var(--lw-font-scale,1))] [&>div>:first-child]:mt-0">
               <MarkdownBody source={card.body} />
             </div>
             {attachments && <Attachments card={card} />}
@@ -583,7 +583,9 @@ function AttachmentRow({
       >
         <FileTypeIcon path={file.name} className="size-5 shrink-0" />
         <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[13px]">{file.name}</span>
+          <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))]">
+            {file.name}
+          </span>
           <span className="text-muted-foreground truncate text-xs">
             {copied
               ? "Reference copied"
@@ -631,7 +633,7 @@ function SubIssues({ card, slug }: { card: BoardCard; slug: string }) {
             <Link
               to="/w/$slug/issues/$taskId"
               params={{ slug, taskId: child.taskId ?? child.id }}
-              className="hover:bg-foreground/[0.03] focus-visible:outline-ring flex min-h-10 items-center gap-2.5 px-3.5 py-2 text-[13px] outline-none transition-colors focus-visible:-outline-offset-2 focus-visible:outline-2"
+              className="hover:bg-foreground/[0.03] focus-visible:outline-ring flex min-h-10 items-center gap-2.5 px-3.5 py-2 text-[length:calc(13px*var(--lw-font-scale,1))] outline-none transition-colors focus-visible:-outline-offset-2 focus-visible:outline-2"
             >
               <StatusIcon
                 column={columnOf(view?.columns ?? [], child.columnKey)}
@@ -658,7 +660,7 @@ function SubIssues({ card, slug }: { card: BoardCard; slug: string }) {
                   </span>
                 )}
                 {child.taskId && (
-                  <span className="hidden font-mono text-[11px] tabular-nums @md:inline">
+                  <span className="hidden font-mono text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums @md:inline">
                     {child.taskId}
                   </span>
                 )}

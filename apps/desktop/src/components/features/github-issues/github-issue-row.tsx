@@ -29,7 +29,7 @@ function labelColor(label: IssueLabel): string | null {
 function _GitHubLabel({ label }: { label: IssueLabel }) {
   const color = labelColor(label);
   return (
-    <span className="bg-foreground/[0.05] text-muted-foreground inline-flex max-w-28 items-center gap-1.5 rounded px-1.5 text-[11px] leading-[15px]">
+    <span className="bg-foreground/[0.05] text-muted-foreground inline-flex max-w-28 items-center gap-1.5 rounded px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-[15px]">
       <span
         aria-hidden="true"
         className="bg-tone-neutral size-1.5 shrink-0 rounded-full"
@@ -82,10 +82,10 @@ export function GitHubIssueRow({
           />
           {/* The number leads the title, quiet, so the line under it has
               room for the rest. */}
-          <span className="text-muted-foreground shrink-0 text-[13px] tabular-nums">
+          <span className="text-muted-foreground shrink-0 text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
             #{issue.number}
           </span>
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+          <span className="min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
             {issue.title}
           </span>
         </span>

@@ -193,7 +193,9 @@ function _Field({
   return (
     <div className="flex items-center justify-between gap-8 px-3.5 py-2.5">
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-[13px] font-medium">{label}</span>
+        <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+          {label}
+        </span>
         {description ? (
           <span className="text-muted-foreground text-xs leading-relaxed">
             {description}

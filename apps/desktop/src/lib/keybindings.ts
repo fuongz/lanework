@@ -19,7 +19,7 @@ interface Keybinding {
   /** Where it is handled — for whoever changes it. */
   where: string;
   /**
-   * The system's or Electron's own (Hide, Quit, Copy, Paste, Zoom, Reload,
+   * The system's or Electron's own (Hide, Quit, Copy, Paste, Reload,
    * Full Screen…), or a form's usual keys (↩ or ⌘↩ to send, Esc to cancel,
    * ⌘S to save): kept here so the list stays whole, but not shown in
    * Settings, which lists what Lanework itself adds.
@@ -32,6 +32,12 @@ export const KEYBINDINGS: Keybinding[] = [
   {
     command: "App: Settings",
     keys: ["⌘,"],
+    when: "Always",
+    where: "electron/main/menu.ts",
+  },
+  {
+    command: "App: Broadcast Mode",
+    keys: ["⇧⌘B"],
     when: "Always",
     where: "electron/main/menu.ts",
   },
@@ -201,27 +207,6 @@ export const KEYBINDINGS: Keybinding[] = [
     command: "View: Toggle Developer Tools",
     standard: true,
     keys: ["⌥⌘I"],
-    when: "Always",
-    where: "electron/main/menu.ts",
-  },
-  {
-    command: "View: Actual Size",
-    standard: true,
-    keys: ["⌘0"],
-    when: "Always",
-    where: "electron/main/menu.ts",
-  },
-  {
-    command: "View: Zoom In",
-    standard: true,
-    keys: ["⌘+"],
-    when: "Always",
-    where: "electron/main/menu.ts",
-  },
-  {
-    command: "View: Zoom Out",
-    standard: true,
-    keys: ["⌘−"],
     when: "Always",
     where: "electron/main/menu.ts",
   },

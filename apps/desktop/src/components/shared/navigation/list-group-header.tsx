@@ -25,7 +25,7 @@ export function ListGroupHeader({
       type="button"
       aria-expanded={open}
       onClick={onToggle}
-      className="text-muted-foreground hover:text-foreground flex h-7 w-full items-center gap-1.5 rounded-md px-3 text-[11px] font-medium tracking-wide uppercase transition-colors"
+      className="text-muted-foreground hover:text-foreground flex h-7 w-full items-center gap-1.5 rounded-md px-3 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium tracking-wide uppercase transition-colors"
     >
       <HugeiconsIcon
         icon={ArrowRight01Icon}

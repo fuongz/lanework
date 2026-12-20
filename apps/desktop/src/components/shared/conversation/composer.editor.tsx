@@ -401,7 +401,7 @@ export const ChipEditor = forwardRef<
             </span>
             <span>{spec.label}</span>
             {spec.detail && (
-              <span className="text-muted-foreground text-[11px] font-normal tabular-nums">
+              <span className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] font-normal tabular-nums">
                 {spec.detail}
               </span>
             )}

@@ -4,7 +4,7 @@ import {
   isWorkflowRunId,
   type TerminalAgent,
 } from "#/../shared/terminal";
-import { SubagentView } from "#/components/features/agents/subagent-view";
+import { SubagentView } from "#/components/shared/agents/embedded-subagent";
 export const Route = createFileRoute(
   "/_app/w/$slug/agents/sub/$conversation/$sub",
 )({

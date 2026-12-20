@@ -74,7 +74,7 @@ export function AssistantUpdates({
   return frame(
     shown.length,
     shown.length === 0 ? (
-      <li className="text-muted-foreground px-3 py-2 text-[13px]">
+      <li className="text-muted-foreground px-3 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]">
         Nothing new.
       </li>
     ) : (
@@ -107,7 +107,7 @@ export function AssistantNeedsYou({
   return frame(
     items.length,
     items.length === 0 ? (
-      <li className="text-muted-foreground px-3 py-2 text-[13px]">
+      <li className="text-muted-foreground px-3 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]">
         Nothing waits on you.
       </li>
     ) : (
@@ -118,7 +118,7 @@ export function AssistantNeedsYou({
             <button
               type="button"
               onClick={() => open(item)}
-              className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+              className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2 focus-visible:ring-inset"
             >
               <HugeiconsIcon
                 icon={KIND_ICON[item.kind]}
@@ -215,7 +215,7 @@ function AwayRows({
               strokeWidth={1.5}
               aria-hidden="true"
             />
-            <span className="min-w-0 flex-1 text-[13px] leading-5">
+            <span className="min-w-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))] leading-5">
               {look.verb && <span className="font-medium">{look.verb} </span>}
               {brief ? (
                 <span className="text-muted-foreground mt-0.5 block break-words whitespace-pre-line">

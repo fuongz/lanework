@@ -172,7 +172,7 @@ export function NewIssue() {
               // say which one you are in; this is the page's heading, and the
               // caret carries it. A textarea so a long title wraps, as the
               // saved issue's does.
-              className="placeholder:text-muted-foreground/70 field-sizing-content -mx-1.5 block w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[18px] leading-snug font-semibold tracking-tight text-balance outline-none @lg:text-[22px]"
+              className="placeholder:text-muted-foreground/70 field-sizing-content -mx-1.5 block w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[length:calc(18px*var(--lw-font-scale,1))] leading-snug font-semibold tracking-tight text-balance outline-none @lg:text-[length:calc(22px*var(--lw-font-scale,1))]"
               onChange={(event) =>
                 setTitle(event.target.value.replace(/\n/g, " "))
               }
@@ -201,7 +201,7 @@ export function NewIssue() {
                 onSubmit={() => void save()}
                 onCancel={leave}
                 readOnly={stale}
-                className="-mx-1.5 min-h-0 flex-1 text-[13px]"
+                className="-mx-1.5 min-h-0 flex-1 text-[length:calc(13px*var(--lw-font-scale,1))]"
               />
             </div>
           </div>
@@ -215,7 +215,9 @@ export function NewIssue() {
         {/* The rail's own header band. It is no drag region: it does not sit
             at the window's top edge. */}
         <header className="border-border flex h-11 shrink-0 items-center border-b px-4">
-          <span className="text-[13px] font-medium">Details</span>
+          <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+            Details
+          </span>
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">

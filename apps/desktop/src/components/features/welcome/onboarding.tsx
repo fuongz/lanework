@@ -67,10 +67,10 @@ export function Onboarding({ lock }: { lock: Locked }) {
             draggable={false}
           />
           <div className="flex flex-col items-center gap-2">
-            <h1 className="text-[28px] leading-tight font-semibold tracking-tight">
+            <h1 className="text-[length:calc(28px*var(--lw-font-scale,1))] leading-tight font-semibold tracking-tight">
               Welcome to Lanework
             </h1>
-            <p className="text-muted-foreground text-[13px] leading-relaxed text-balance">
+            <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed text-balance">
               Lanework turns the review cards your coding agents write into a
               board you can work from.
             </p>
@@ -86,10 +86,10 @@ export function Onboarding({ lock }: { lock: Locked }) {
       ) : (
         <>
           <div className="flex flex-col items-center gap-2">
-            <h1 className="text-[22px] leading-tight font-semibold tracking-tight">
+            <h1 className="text-[length:calc(22px*var(--lw-font-scale,1))] leading-tight font-semibold tracking-tight">
               Choose your style
             </h1>
-            <p className="text-muted-foreground text-[13px] leading-relaxed text-balance">
+            <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed text-balance">
               You can change this at any time in Settings, or from the command
               menu.
             </p>

@@ -113,7 +113,7 @@ function AuthorAvatar({
     <span
       title={title}
       aria-hidden="true"
-      className="bg-muted text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-medium select-none"
+      className="bg-muted text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-[length:calc(10px*var(--lw-font-scale,1))] font-medium select-none"
     >
       {initials(name)}
     </span>
@@ -316,7 +316,7 @@ export function CommitDialog({
                         >
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span className="truncate">{person.name}</span>
-                            <span className="text-muted-foreground truncate text-[11px]">
+                            <span className="text-muted-foreground truncate text-[length:calc(11px*var(--lw-font-scale,1))]">
                               {person.email}
                             </span>
                           </span>
@@ -330,14 +330,14 @@ export function CommitDialog({
           </div>
           {coAuthors.length > 0 && (
             <div className="border-input flex flex-wrap items-center gap-1.5 border-t px-2 py-1.5">
-              <span className="text-muted-foreground mr-0.5 text-[11px] font-medium">
+              <span className="text-muted-foreground mr-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
                 Co-Authors
               </span>
               {coAuthors.map((person) => (
                 <span
                   key={person.email}
                   title={`${person.name} <${person.email}>`}
-                  className="bg-foreground/[0.06] flex h-5 items-center gap-0.5 rounded pl-1.5 text-[11px]"
+                  className="bg-foreground/[0.06] flex h-5 items-center gap-0.5 rounded pl-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]"
                 >
                   @{githubLogin(person.email) ?? person.name}
                   <button
@@ -403,7 +403,7 @@ export function CommitDialog({
           </Button>
           <span
             className={cn(
-              "text-muted-foreground text-center text-[11px]",
+              "text-muted-foreground text-center text-[length:calc(11px*var(--lw-font-scale,1))]",
               !ready && "invisible",
             )}
           >

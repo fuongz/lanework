@@ -285,7 +285,7 @@ function Pill({ notice, onOpen }: { notice: Notice; onOpen: () => void }) {
       onClick={onOpen}
       aria-expanded={false}
       aria-label={`${text.replace(/\.$/, "")}. Show details.`}
-      className="flex h-7 max-w-[min(360px,calc(100vw-48px))] items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+      className="flex h-7 max-w-[min(360px,calc(100vw-48px))] items-center gap-1.5 rounded-[inherit] pr-2.5 pl-2 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-white/40"
     >
       <Glyph kind={kind} />
       <span className="truncate">{text}</span>
@@ -312,10 +312,10 @@ function Panel({
         <div className="flex items-start gap-2">
           <Glyph kind="conflict" className="mt-0.5" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="text-[13px] font-semibold tracking-tight">
+            <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
               {CONFLICT_TITLE}
             </h2>
-            <p className="line-clamp-4 text-[12px] text-white/70">
+            <p className="line-clamp-4 text-[length:calc(12px*var(--lw-font-scale,1))] text-white/70">
               {conflictLead(conflict.message)}The board now shows “
               {conflict.current.title}”. Your change was not applied.
             </p>
@@ -330,13 +330,17 @@ function Panel({
               is on screen would be headed as a lost edit. Only with no board
               to show is there a heading, because then nothing else says it. */}
           {hasView ? (
-            <p className="line-clamp-4 text-[13px] text-white/90">{error}</p>
+            <p className="line-clamp-4 text-[length:calc(13px*var(--lw-font-scale,1))] text-white/90">
+              {error}
+            </p>
           ) : (
             <div className="flex min-w-0 flex-col gap-0.5">
-              <h2 className="text-[13px] font-semibold tracking-tight">
+              <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
                 {LOAD_TITLE}
               </h2>
-              <p className="line-clamp-4 text-[12px] text-white/70">{error}</p>
+              <p className="line-clamp-4 text-[length:calc(12px*var(--lw-font-scale,1))] text-white/70">
+                {error}
+              </p>
             </div>
           )}
         </div>
@@ -345,10 +349,12 @@ function Panel({
         <div className="flex items-start gap-2">
           <Glyph kind="offline" className="mt-0.5" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="text-[13px] font-semibold tracking-tight">
+            <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
               {OFFLINE_TITLE}
             </h2>
-            <p className="text-[12px] text-white/70">{OFFLINE_TEXT}</p>
+            <p className="text-[length:calc(12px*var(--lw-font-scale,1))] text-white/70">
+              {OFFLINE_TEXT}
+            </p>
           </div>
         </div>
       )}
@@ -357,7 +363,7 @@ function Panel({
         <div className="flex justify-end">
           <Button
             onClick={onDismiss}
-            className="h-7 rounded-full bg-white/[0.14] px-3 text-[12px] text-white hover:bg-white/[0.22] focus-visible:ring-white/40"
+            className="h-7 rounded-full bg-white/[0.14] px-3 text-[length:calc(12px*var(--lw-font-scale,1))] text-white hover:bg-white/[0.22] focus-visible:ring-white/40"
           >
             Dismiss
           </Button>

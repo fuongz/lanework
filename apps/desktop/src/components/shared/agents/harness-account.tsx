@@ -70,7 +70,7 @@ export function HarnessAccountRow({
       <HarnessAccountState
         kind={kind}
         account={account}
-        className="gap-2.5 text-[13px]"
+        className="gap-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
       />
     </div>
   );
@@ -88,7 +88,7 @@ export function HarnessOrgBadge({
   return (
     <span
       data-testid={`harness-org-${kind}`}
-      className="bg-muted text-muted-foreground truncate rounded-md px-1.5 py-0.5 text-[11px] leading-4"
+      className="bg-muted text-muted-foreground truncate rounded-md px-1.5 py-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4"
     >
       {account.org}
     </span>
@@ -148,7 +148,7 @@ export function HarnessAccountLine({
   account: HarnessAccount;
 }) {
   return (
-    <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-[11px] leading-4">
+    <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-[length:calc(11px*var(--lw-font-scale,1))] leading-4">
       <span
         role="img"
         aria-label="Signed in"

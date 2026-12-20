@@ -304,7 +304,7 @@ function HandoffDialog({
             value={value}
             maxLength={HANDOFF_MAX}
             rows={10}
-            className="max-h-[50vh] text-[13px]"
+            className="max-h-[50vh] text-[length:calc(13px*var(--lw-font-scale,1))]"
             onChange={(event) => setValue(event.target.value)}
           />
           {error && (

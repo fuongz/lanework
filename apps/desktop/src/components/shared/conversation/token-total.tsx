@@ -108,7 +108,7 @@ export function TokenTotal({
   className?: string;
 }) {
   const slot = cn(
-    "text-muted-foreground inline-flex shrink-0 items-center justify-end gap-0.5 text-[11px] tabular-nums",
+    "text-muted-foreground inline-flex shrink-0 items-center justify-end gap-0.5 text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums",
     className,
   );
   const inner = (mark: boolean, text: ReactNode) => (

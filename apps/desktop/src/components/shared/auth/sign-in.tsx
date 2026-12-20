@@ -51,10 +51,10 @@ export function SignIn({ lock, step }: { lock: Locked | null; step?: Step }) {
         draggable={false}
       />
       <div className="flex flex-col items-center gap-2">
-        <h1 className="text-[22px] leading-tight font-semibold tracking-tight">
+        <h1 className="text-[length:calc(22px*var(--lw-font-scale,1))] leading-tight font-semibold tracking-tight">
           {heading}
         </h1>
-        <p className="text-muted-foreground text-[13px] leading-relaxed text-balance">
+        <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed text-balance">
           {body}
         </p>
       </div>
@@ -66,7 +66,7 @@ export function SignIn({ lock, step }: { lock: Locked | null; step?: Step }) {
               minute with nothing moving reads as hung. */}
           <div
             role="status"
-            className="text-muted-foreground flex items-center gap-2 text-[13px]"
+            className="text-muted-foreground flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
           >
             {/* NOTE: `startup-loading-spinner` carries the keyframes and the
                 reduced-motion fallback (a static, darker ring) from app.css.

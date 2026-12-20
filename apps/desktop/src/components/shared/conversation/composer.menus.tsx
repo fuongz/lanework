@@ -67,7 +67,7 @@ import { handoffAgent } from "./composer-limit.utils";
 
 /** A pill in the composer's bottom row. */
 export const PILL =
-  "text-foreground hover:bg-foreground/[0.08] aria-expanded:bg-foreground/[0.08] flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50";
+  "text-foreground hover:bg-foreground/[0.08] aria-expanded:bg-foreground/[0.08] flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50";
 
 /** Every CLI a chat runs on, in {@link AGENT_LABELS}' order: one tab each. */
 const AGENTS = Object.keys(AGENT_LABELS) as readonly ConversationAgent[];
@@ -188,14 +188,14 @@ function ModelPanel({
     <DropdownMenuItem
       key={entry.id}
       onClick={() => onPick(entry.id)}
-      className="group/model h-9 gap-2 rounded-lg px-2.5 text-[13px]"
+      className="group/model h-9 gap-2 rounded-lg px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
     >
       {only === "favorites" && (
         <AgentMark kind={entry.agent} className="size-3.5 shrink-0" />
       )}
       <span className="flex-1 truncate">{entry.label}</span>
       {entry.preferred && (
-        <span className="text-muted-foreground shrink-0 text-[12px]">
+        <span className="text-muted-foreground shrink-0 text-[length:calc(12px*var(--lw-font-scale,1))]">
           Default
         </span>
       )}
@@ -299,7 +299,7 @@ function ModelPanel({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search models"
             aria-label="Search models"
-            className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+            className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
           />
         </label>
         <div className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -311,7 +311,7 @@ function ModelPanel({
                     // The group being scrolled through stays named on top. No
                     // fill of its own, so it is the panel's colour; the blur
                     // keeps the rows passing under it from showing through.
-                    className="sticky -top-1 z-10 -mx-1 px-3.5 pt-2.5 pb-1 text-[12px] backdrop-blur-xl"
+                    className="sticky -top-1 z-10 -mx-1 px-3.5 pt-2.5 pb-1 text-[length:calc(12px*var(--lw-font-scale,1))] backdrop-blur-xl"
                   >
                     {run.group}
                   </DropdownMenuLabel>
@@ -498,7 +498,7 @@ export function ModelMenu({
           <DropdownMenuItem
             closeOnClick={false}
             onClick={() => onChange({ fast: !isFast })}
-            className="h-9 rounded-lg px-2.5 text-[13px]"
+            className="h-9 rounded-lg px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
           >
             <span className="flex-1">Fast</span>
             <Switch
@@ -521,7 +521,7 @@ export function ModelMenu({
           <DropdownMenuItem
             onClick={auto.onPick}
             className={cn(
-              "h-9 rounded-lg px-2.5 text-[13px]",
+              "h-9 rounded-lg px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]",
               automatic && "bg-foreground/[0.08]",
             )}
           >
@@ -529,7 +529,7 @@ export function ModelMenu({
           </DropdownMenuItem>
         )}
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger className="h-9 rounded-lg px-2.5 text-[13px]">
+          <DropdownMenuSubTrigger className="h-9 rounded-lg px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
             <span className="shrink-0">Model</span>
             {/* One line however long the name: OpenCode's run long. */}
             <span className="text-muted-foreground ml-auto flex min-w-0 items-center gap-1.5">
@@ -676,7 +676,7 @@ function EffortSlider({
       onKeyDownCapture={onKeyDownCapture}
       onKeyDown={(event) => event.stopPropagation()}
     >
-      <div className="flex items-center text-[13px]">
+      <div className="flex items-center text-[length:calc(13px*var(--lw-font-scale,1))]">
         <span className="flex-1">Effort</span>
         <span className="text-muted-foreground tabular-nums">
           {EFFORT_LABELS[shown]}
@@ -731,7 +731,7 @@ function EffortSlider({
       </SliderPrimitive.Root>
       {shown === "max" && (
         // Max costs far more than the steps below it: say so as it is chosen.
-        <span className="text-tone-amber bg-tone-amber/10 flex h-6 items-center gap-1.5 self-start rounded-full px-2.5 text-[12px] font-medium">
+        <span className="text-tone-amber bg-tone-amber/10 flex h-6 items-center gap-1.5 self-start rounded-full px-2.5 text-[length:calc(12px*var(--lw-font-scale,1))] font-medium">
           <HugeiconsIcon
             icon={Alert02Icon}
             className="size-3.5 shrink-0"
@@ -825,7 +825,7 @@ export function PermissionMenu({
           >
             <PermissionIcon permission={entry} className="mt-0.5" />
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[13px] font-medium">
+              <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                 {copy[entry].label}
               </span>
               <span className="text-muted-foreground text-xs leading-snug">
@@ -854,7 +854,8 @@ export function AttachMenu({
   disabled?: boolean;
 }) {
   // One line each: the icon, what it adds, and a muted word on how.
-  const item = "gap-3 rounded-lg px-2.5 py-2 text-[13px]";
+  const item =
+    "gap-3 rounded-lg px-2.5 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]";
   const icon = "text-muted-foreground size-4 shrink-0";
   const how = "text-muted-foreground ms-1 truncate";
   return (

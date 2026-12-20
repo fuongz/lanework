@@ -24,7 +24,7 @@ function Item({ item }: { item: PromptItem }) {
       <span className="min-w-0 flex-1 break-words">
         {item.text}
         {item.stream && (
-          <span className="text-muted-foreground ms-1.5 font-mono text-[11px]">
+          <span className="text-muted-foreground ms-1.5 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
             {item.stream}
           </span>
         )}
@@ -49,11 +49,11 @@ function Section({ label, items }: { label: string; items: PromptItem[] }) {
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <h4 className="text-muted-foreground flex items-baseline gap-1.5 text-[11px] font-medium">
+      <h4 className="text-muted-foreground flex items-baseline gap-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
         {label}
         <span className="tabular-nums">{items.length}</span>
       </h4>
-      <ul className="flex flex-col gap-1.5 text-[12.5px] leading-snug">
+      <ul className="flex flex-col gap-1.5 text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-snug">
         {groups.map((group, at) =>
           group.name ? (
             <li
@@ -61,7 +61,7 @@ function Section({ label, items }: { label: string; items: PromptItem[] }) {
               key={at}
               className="flex flex-col gap-1"
             >
-              <span className="text-muted-foreground text-[11px]">
+              <span className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))]">
                 Pick one: {group.name}
               </span>
               <ul className="border-border/60 flex flex-col gap-1.5 border-s ps-2.5">
@@ -92,12 +92,12 @@ function Checklist({ checklist }: { checklist: PromptChecklist }) {
 function MessageBlock({ to, text }: { to: string; text: string }) {
   return (
     <div className="bg-foreground/[0.04] rounded-lg">
-      <div className="text-muted-foreground flex items-center gap-2 ps-2.5 pe-1 pt-1 font-sans text-[11px] font-medium">
+      <div className="text-muted-foreground flex items-center gap-2 ps-2.5 pe-1 pt-1 font-sans text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
         <span className="min-w-0 truncate">To {to}</span>
         <span className="ml-auto" />
         <CopyButton text={text} label="Copy message" className="size-5" />
       </div>
-      <div className="text-foreground/90 px-2.5 pt-0.5 pb-2 font-sans text-[12.5px] leading-relaxed">
+      <div className="text-foreground/90 px-2.5 pt-0.5 pb-2 font-sans text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-relaxed">
         <Clamp text={text} />
       </div>
     </div>
@@ -109,7 +109,7 @@ export function LanePromptBody({ prompt }: { prompt: LanePrompt }) {
   return (
     <div className="flex min-w-0 flex-col gap-3 ps-6">
       {lead && (
-        <div className="flex min-w-0 items-center gap-2 text-[13px]">
+        <div className="flex min-w-0 items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))]">
           <div className="min-w-0 flex-1">
             <LaneworkLine row={{ line: prompt.lead, fields: [] }} />
           </div>
@@ -117,7 +117,7 @@ export function LanePromptBody({ prompt }: { prompt: LanePrompt }) {
         </div>
       )}
       {prompt.headline && (
-        <p className="text-[13px] leading-snug font-medium [overflow-wrap:anywhere]">
+        <p className="text-[length:calc(13px*var(--lw-font-scale,1))] leading-snug font-medium [overflow-wrap:anywhere]">
           {prompt.headline}
         </p>
       )}
@@ -131,7 +131,7 @@ export function LanePromptBody({ prompt }: { prompt: LanePrompt }) {
         </div>
       )}
       {prompt.prose && (
-        <div className="text-muted-foreground text-[12.5px] leading-relaxed">
+        <div className="text-muted-foreground text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-relaxed">
           <Clamp text={prompt.prose} />
         </div>
       )}

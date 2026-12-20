@@ -7,7 +7,8 @@
 // `connectorInventory()` and memoized until `refreshConnectors()` or
 // `forgetConnectors()`. Only `refreshConnectors(…, "claude")` starts a process
 // (`claude mcp list`); for Codex and OpenCode a refresh just reads the files
-// again. The flags each process gets are in `flags.ts`.
+// again. The flags each process gets are in `flags.ts`. Antigravity (FE-249)
+// is a file read like Codex's, and never written.
 //
 // Nothing here imports Electron.
 
@@ -16,6 +17,7 @@ import type {
   Connector,
   ConnectorAgent,
   ConnectorInventory,
+  ConnectorPlace,
   ConnectorSource,
 } from "../../../shared/connectors";
 import type { AgentHome } from "../agent-home";
@@ -66,9 +68,62 @@ function nameOf(server: SetupMcpServer): string {
   return `plugin:${plugin}:${server.name}`;
 }
 
+/** Where `ids` are set up, each place once and never `self`'s own. */
+function placesOf(
+  ids: string[],
+  rows: Map<string, SetupMcpServer>,
+  self: SetupMcpServer,
+): ConnectorPlace[] {
+  const places = new Map<string, ConnectorPlace>();
+  for (const id of ids) {
+    const row = rows.get(id);
+    if (!row) continue;
+    const place = { agent: row.agent, source: SOURCE[row.scope] };
+    if (place.agent === self.agent && place.source === SOURCE[self.scope])
+      continue;
+    places.set(`${place.agent}\u0000${place.source}`, place);
+  }
+  return [...places.values()];
+}
+
+/** The clash flags `read.ts` marked on `server`, as a connector says them. */
+function clashFields(
+  server: SetupMcpServer,
+  rows: Map<string, SetupMcpServer>,
+): Pick<Connector, "alsoIn" | "sameTarget" | "hides"> {
+  const { clash } = server;
+  if (!clash) return {};
+  const alsoIn = placesOf(clash.sameName, rows, server);
+  const sameTarget = clash.sameTarget.flatMap((id) => {
+    const row = rows.get(id);
+    return row
+      ? [{ agent: row.agent, source: SOURCE[row.scope], name: nameOf(row) }]
+      : [];
+  });
+  const hides = [
+    ...new Set(
+      clash.hides.flatMap((id) => {
+        const row = rows.get(id);
+        return row ? [SOURCE[row.scope]] : [];
+      }),
+    ),
+  ];
+  return {
+    ...(alsoIn.length ? { alsoIn } : {}),
+    ...(sameTarget.length ? { sameTarget } : {}),
+    ...(hides.length ? { hides } : {}),
+  };
+}
+
 /** The servers in effect, the nearest scope first, one row per name. */
 function fromSetup(mcp: SetupMcpServer[]): FileScan["byAgent"] {
-  const byAgent: FileScan["byAgent"] = { claude: [], codex: [], opencode: [] };
+  const byAgent: FileScan["byAgent"] = {
+    claude: [],
+    codex: [],
+    opencode: [],
+    antigravity: [],
+  };
+  const rows = new Map(mcp.map((server) => [server.id, server]));
   const seen = new Set<string>();
   for (const server of mcp) {
     // Off in its own config, or shadowed by a nearer one: not reachable.
@@ -84,6 +139,7 @@ function fromSetup(mcp: SetupMcpServer[]): FileScan["byAgent"] {
       source: SOURCE[server.scope],
       ...(transport ? { transport } : {}),
       lanework: isLaneworkConnector(name),
+      ...clashFields(server, rows),
     });
   }
   return byAgent;
@@ -120,15 +176,16 @@ function readFiles(folder: string, where: AgentHome): Promise<FileScan> {
 
 /** The claude.ai rows: the last scan's, else the hint with unknown auth. */
 function accountRows(account: AccountScan | null, hint: string[]): Connector[] {
-  const list =
+  const list: AccountScan["connectors"] =
     account?.connectors ??
     hint.map((name) => ({ name, auth: "unknown" as const }));
-  return list.map(({ name, auth }) => ({
+  return list.map(({ name, auth, error }) => ({
     name,
     agent: "claude",
     source: "claude-ai",
     transport: "http",
     auth,
+    ...(error ? { error } : {}),
     lanework: isLaneworkConnector(name),
   }));
 }

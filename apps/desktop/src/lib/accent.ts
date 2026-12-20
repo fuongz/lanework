@@ -28,14 +28,20 @@ export const ACCENT_PRESETS: readonly AccentPreset[] = [
   { name: "Graphite", value: "#52525b", swatch: "#52525b" },
 ];
 
+export function isLightHex(hex: string): boolean {
+  return linearToOklch(hexToLinear(hex)).l >= 0.78;
+}
+
+const HEX_PATTERN = /^#[0-9a-f]{6}$/;
+
 /**
- * A saved accent, or null (the default) for anything that is not one of the
- * presets: the picker offers no free colour, so a stray value is not kept.
+ * A saved accent, or null (the default) for anything that is not a valid
+ * `#rrggbb` hex colour.
  */
 export function readAccent(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const hex = value.toLowerCase();
-  return ACCENT_PRESETS.some((preset) => preset.value === hex) ? hex : null;
+  const hex = value.trim().toLowerCase();
+  return HEX_PATTERN.test(hex) ? hex : null;
 }
 
 type Rgb = [number, number, number];
@@ -134,25 +140,38 @@ const css = ({ l, c, h }: Lch, alpha?: number) =>
   `oklch(${l.toFixed(3)} ${c.toFixed(3)} ${h.toFixed(1)}${alpha === undefined ? "" : ` / ${alpha}`})`;
 
 /**
+ * Safe OKLCH lightness bounds for `--primary` across both light and dark
+ * themes: dark enough to stand out on white, light enough to stand out on
+ * dark surfaces (`--background` 0.168 / `--card` 0.205 / `--secondary` 0.269).
+ */
+const MIN_PRIMARY_L = 0.44;
+const MAX_PRIMARY_L = 0.78;
+
+/**
+ * Clamps a colour's OKLCH lightness into `[MIN_PRIMARY_L, MAX_PRIMARY_L]`
+ * while preserving hue and fitting chroma to sRGB.
+ */
+export function clampAccentLightness(color: Lch): Lch {
+  const l = Math.min(MAX_PRIMARY_L, Math.max(MIN_PRIMARY_L, color.l));
+  return fit({ ...color, l });
+}
+
+/**
  * The stylesheet that puts `hex` in place of the brand, for both themes.
  *
+ * Extreme custom colours are clamped in OKLCH lightness so buttons, switches,
+ * links and foreground text stay legible in both light and dark themes.
  * The primary keeps white text at AA by darkening; a colour already too light
- * for that (a yellow, a mint) takes the dark ink instead, and is lightened as
- * far as the ink needs. Hairlines (links, focus) hold AA on the page in light
- * mode and use a lifted shade in dark mode, as the stylesheet does for
- * #bb4d00, whose values this reproduces.
+ * for that (a yellow, a mint, a pale tint) takes the dark ink instead, and is
+ * clamped below white so buttons and switches stay visible on light surfaces.
+ * Hairlines (links, focus) hold AA on the page in light mode and use a lifted
+ * shade in dark mode, as the stylesheet does for #bb4d00, whose values this
+ * reproduces.
  */
 export function accentStylesheet(hex: string): string {
-  const picked = fit(linearToOklch(hexToLinear(hex)));
+  const picked = clampAccentLightness(fit(linearToOklch(hexToLinear(hex))));
   const light = picked.l >= 0.78;
-  // Never lighter than 0.9: a white button on a white page is no button.
-  const primary = fit(
-    settle(
-      { ...picked, l: Math.min(picked.l, 0.9) },
-      light ? INK : WHITE,
-      !light,
-    ),
-  );
+  const primary = fit(settle(picked, light ? INK : WHITE, !light));
   const onPrimary = light ? "oklch(0.145 0 0)" : "oklch(0.985 0 0)";
   // A link or focus ring is a hairline on the page: light mode darkens a
   // light pick until it reads on white; dark mode lifts it off the ground.

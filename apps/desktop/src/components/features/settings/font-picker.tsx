@@ -54,8 +54,31 @@ function useFontCatalog() {
       () => setFailed(true),
     );
   };
-  // Once per mount; `load` only sets state.
-  useEffect(load, []);
+  // Only query on mount when a user gesture is active; otherwise `queryLocalFonts()`
+  // can hang in Chromium/Electron and leave the cached promise pending when the
+  // user later opens the picker (`onOpen`).
+  useEffect(() => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.userActivation?.isActive
+    ) {
+      return;
+    }
+    let active = true;
+    loadFontCatalog().then(
+      (fonts) => {
+        if (!active) return;
+        setCatalog(fonts);
+        setFailed(false);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
   const retry = () => {
     if (!catalog) load();
   };

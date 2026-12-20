@@ -113,7 +113,10 @@ export function useInstanceChoice({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
-          <p role="alert" className="text-destructive text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {error}
           </p>
         )}
@@ -174,7 +177,7 @@ export function useInstanceChoice({
 export function AccountSubmenu({ choice }: { choice: InstanceChoice }) {
   return (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger className="h-9 rounded-lg px-2.5 text-[13px]">
+      <DropdownMenuSubTrigger className="h-9 rounded-lg px-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
         <span className="shrink-0">Account</span>
         <span className="text-muted-foreground ml-auto min-w-0 truncate">
           {accountName(choice.selected)}
@@ -194,11 +197,11 @@ export function AccountSubmenu({ choice }: { choice: InstanceChoice }) {
               disabled={
                 !choice.ready.has(entry.id) && entry.id !== choice.selected.id
               }
-              className="h-9 gap-3 rounded-lg pr-8 pl-2.5 text-[13px]"
+              className="h-9 gap-3 rounded-lg pr-8 pl-2.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
             >
               <span className="flex-1">{accountName(entry)}</span>
               {!choice.ready.has(entry.id) && (
-                <span className="text-muted-foreground flex items-center gap-1.5 text-[12px]">
+                <span className="text-muted-foreground flex items-center gap-1.5 text-[length:calc(12px*var(--lw-font-scale,1))]">
                   <span
                     className="bg-tone-rose size-1.5 rounded-full"
                     aria-hidden="true"

@@ -320,7 +320,7 @@ export function CommitBox({
           </p>
         )}
         <div className="flex items-center gap-2">
-          <span className="text-muted-foreground min-w-0 truncate text-[11px]">
+          <span className="text-muted-foreground min-w-0 truncate text-[length:calc(11px*var(--lw-font-scale,1))]">
             {commitScopeLabel(plan)}
           </span>
           <Button

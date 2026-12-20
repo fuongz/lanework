@@ -248,6 +248,7 @@ async function bootApp() {
     stdio: ["ignore", openLog(out), openLog(out)],
     env: {
       ...process.env,
+      LANEWORK_BROADCAST: "1",
       LANEWORK_HOME: APP_HOME,
       LANEWORK_DEV_USER_DATA: USER_DATA,
       LANEWORK_DEV_DEBUG_PORT: String(PORT),

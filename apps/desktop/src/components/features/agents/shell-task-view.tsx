@@ -271,7 +271,7 @@ function ShellTaskPage({
               onClick={openParent}
               aria-label={`Open its conversation, “${parent.title}”, in Claude`}
               title={parent.title}
-              className="text-muted-foreground hover:text-foreground flex min-w-0 max-w-[40%] shrink items-center gap-1 text-[13px] transition-colors"
+              className="text-muted-foreground hover:text-foreground flex min-w-0 max-w-[40%] shrink items-center gap-1 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
             >
               <HugeiconsIcon
                 icon={ArrowLeft01Icon}
@@ -349,12 +349,14 @@ function ShellTaskPage({
       ) : task.workflow ? (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
           {task.description !== title && (
-            <p className="text-muted-foreground text-[13px]">
+            <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))]">
               {task.description}
             </p>
           )}
           <section aria-label="Agents" className="flex flex-col gap-1">
-            <h2 className="text-foreground text-[13px] font-medium">Agents</h2>
+            <h2 className="text-foreground text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
+              Agents
+            </h2>
             <WorkflowPhases
               workflow={task.workflow}
               className="-mx-1.5"
@@ -380,11 +382,11 @@ function ShellTaskPage({
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">
           {task.command && (
             <section aria-label="Command" className="flex flex-col gap-2">
-              <h2 className="text-foreground text-[13px] font-medium">
+              <h2 className="text-foreground text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                 Command
               </h2>
               {/* Wide or long, it scrolls inside its own box. */}
-              <pre className="bg-foreground/[0.04] max-h-40 shrink-0 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed">
+              <pre className="bg-foreground/[0.04] max-h-40 shrink-0 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed">
                 <code>{task.command}</code>
               </pre>
             </section>
@@ -393,7 +395,7 @@ function ShellTaskPage({
             aria-label="Output"
             className="flex min-h-0 flex-1 flex-col gap-2"
           >
-            <h2 className="text-foreground flex items-baseline gap-2 text-[13px] font-medium">
+            <h2 className="text-foreground flex items-baseline gap-2 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
               Output
               {output?.truncated && (
                 <span className="text-muted-foreground text-xs font-normal">
@@ -430,7 +432,7 @@ function ShellTaskPage({
                         element.clientHeight <
                       BOTTOM_SLACK;
                   }}
-                  className="bg-foreground/[0.04] min-h-0 flex-1 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed whitespace-pre"
+                  className="bg-foreground/[0.04] min-h-0 flex-1 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed whitespace-pre"
                 >
                   <code>{output.text}</code>
                 </pre>

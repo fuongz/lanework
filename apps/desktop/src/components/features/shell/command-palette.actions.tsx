@@ -300,7 +300,7 @@ export function CardActionsView({
               <TooltipTrigger
                 render={
                   <div
-                    className={`${BAR_SURFACE} pointer-events-auto flex h-9 max-w-[55%] min-w-0 items-center gap-2 rounded-full px-3 text-[13px]`}
+                    className={`${BAR_SURFACE} pointer-events-auto flex h-9 max-w-[55%] min-w-0 items-center gap-2 rounded-full px-3 text-[length:calc(13px*var(--lw-font-scale,1))]`}
                   />
                 }
               >
@@ -308,7 +308,7 @@ export function CardActionsView({
                   <StatusIcon column={status.current} />
                 </span>
                 {card.taskId && (
-                  <span className="text-muted-foreground shrink-0 font-mono text-[11.5px]">
+                  <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))]">
                     {card.taskId}
                   </span>
                 )}

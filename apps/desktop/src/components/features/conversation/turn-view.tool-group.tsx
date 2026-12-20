@@ -1,5 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
+  ArrowDown01Icon,
   ArrowRight01Icon,
   CommandLineIcon,
   File01Icon,
@@ -13,7 +14,6 @@ import {
   Wrench01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { Link } from "@tanstack/react-router";
 import {
   type MouseEvent,
   memo,
@@ -37,6 +37,10 @@ import {
   LaneworkLine,
 } from "#/components/shared/conversation/lanework-row";
 import { laneworkRow } from "#/components/shared/conversation/lanework-tools";
+import {
+  SubagentOpenLink,
+  SubagentStatusIcon,
+} from "#/components/shared/conversation/subagent-row";
 import { ToolName } from "#/components/shared/conversation/tool-name";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { Badge } from "#/components/ui/badge";
@@ -51,6 +55,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useBroadcast } from "#/hooks/use-broadcast";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { commandProgram, commandText } from "#/lib/command-label";
 import {
@@ -63,6 +68,7 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { type JsonTokenKind, jsonTokens, prettyJson } from "#/lib/json-tokens";
 import { cn } from "#/lib/utils";
+import { useSidePane } from "#/stores/side-pane";
 
 const KIND_ICONS: Record<ToolKind, IconSvgElement> = {
   edit: PencilEdit02Icon,
@@ -233,12 +239,14 @@ function FullOutputButton({
 }
 
 function OutputCode({ text, error }: { text: string; error: boolean }) {
+  const { maskText } = useBroadcast();
+  const masked = maskText(text);
   const pretty = useMemo(
-    () => (error || !text ? null : prettyJson(text)),
-    [text, error],
+    () => (error || !masked ? null : prettyJson(masked)),
+    [masked, error],
   );
   if (pretty) return <JsonCode text={pretty} />;
-  return <code>{text || "(no output)"}</code>;
+  return <code>{masked || "(no output)"}</code>;
 }
 
 /**
@@ -264,7 +272,7 @@ function FileChip({ path }: { path: string }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <span className="text-foreground/80 inline-flex min-w-0 items-center gap-1.5 font-mono text-[12px]" />
+          <span className="text-foreground/80 inline-flex min-w-0 items-center gap-1.5 font-mono text-[length:calc(12px*var(--lw-font-scale,1))]" />
         }
       >
         <FileTypeIcon path={path} className="size-3.5 shrink-0" />
@@ -341,6 +349,7 @@ function CallLine({
   call: ToolCall;
   lanework: ReturnType<typeof laneworkRow>;
 }) {
+  const { maskText } = useBroadcast();
   if (lanework) return <LaneworkLine row={lanework} />;
   const sent = sentMessage(call);
   if (sent)
@@ -354,7 +363,8 @@ function CallLine({
                 <span
                   className={cn(
                     "text-foreground/80 shrink-0",
-                    !sent.to.startsWith("uds:") && "font-mono text-[12px]",
+                    !sent.to.startsWith("uds:") &&
+                      "font-mono text-[length:calc(12px*var(--lw-font-scale,1))]",
                   )}
                 />
               }
@@ -390,22 +400,26 @@ function CallLine({
           <span className="shrink-0">
             {call.output === null ? "Running" : "Ran"}
           </span>
-          <span className="text-foreground/80 min-w-0 truncate font-mono text-[12px]">
+          <span className="text-foreground/80 min-w-0 truncate font-mono text-[length:calc(12px*var(--lw-font-scale,1))]">
             {program}
           </span>
         </span>
       );
     return (
-      <span className="min-w-0 truncate font-mono text-[12px]">
-        {call.summary ? commandText(call.summary) : call.tool}
+      <span className="min-w-0 truncate font-mono text-[length:calc(12px*var(--lw-font-scale,1))]">
+        {call.summary ? maskText(commandText(call.summary)) : call.tool}
       </span>
     );
   }
+  if (call.kind === "agent")
+    return (
+      <span className="min-w-0 truncate">
+        {call.summary ? maskText(maskToolNames(call.summary)) : "Sub-agent"}
+      </span>
+    );
   const name =
     call.kind === "mcp" ? (
       <ToolName tool={call.tool} fallback={mcpName(call.tool)} />
-    ) : call.kind === "agent" ? (
-      "Agent"
     ) : call.kind === "search" ? (
       "Searched"
     ) : call.kind === "fetch" ? (
@@ -417,7 +431,7 @@ function CallLine({
     <span className="flex min-w-0 items-center gap-2">
       <span className="shrink-0">{name}</span>
       {call.summary && (
-        <span className="text-muted-foreground min-w-0 truncate font-mono text-[12px]">
+        <span className="text-muted-foreground min-w-0 truncate font-mono text-[length:calc(12px*var(--lw-font-scale,1))]">
           {maskToolNames(call.summary)}
         </span>
       )}
@@ -449,6 +463,7 @@ function CallRow({
   live: boolean;
 }) {
   const running = call.output === null;
+  const { maskText } = useBroadcast();
   const image = madeImage(call);
   const sent = sentMessage(call);
   const lanework = useMemo(
@@ -464,6 +479,7 @@ function CallRow({
       ? now - Date.parse(call.startedAt)
       : null
     : call.durationMs;
+  const isAgent = call.kind === "agent";
   return (
     <Collapsible.Root
       render={<li />}
@@ -474,13 +490,19 @@ function CallRow({
         aria-hidden="true"
         className="border-foreground/15 absolute top-0 -left-3 h-3 w-2.5 rounded-bl-md border-b border-l"
       />
-      <div className="flex min-w-0 items-center gap-1">
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          isAgent && "w-fit max-w-full",
+        )}
+      >
         <Tooltip>
           <TooltipTrigger
             render={
               <Collapsible.Trigger
                 className={cn(
-                  "hover:bg-foreground/[0.04] flex h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[13px] transition-colors",
+                  "hover:bg-foreground/[0.04] flex h-6 min-w-0 items-center rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors",
+                  isAgent ? "gap-2.5" : "flex-1 gap-2",
                   call.error ? "text-destructive" : "text-muted-foreground",
                   // Breathes, not shimmers: several calls may run at once.
                   running && "text-breathe",
@@ -488,12 +510,16 @@ function CallRow({
               />
             }
           >
-            <HugeiconsIcon
-              icon={KIND_ICONS[call.kind]}
-              className="size-3.5 shrink-0"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
+            {isAgent ? (
+              <SubagentStatusIcon running={running} error={call.error} />
+            ) : (
+              <HugeiconsIcon
+                icon={KIND_ICONS[call.kind]}
+                className="size-3.5 shrink-0"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            )}
             <CallLine call={call} lanework={lanework} />
             {call.filePath && call.kind !== "read" && call.kind !== "edit" && (
               <span className="shrink-0 text-xs">
@@ -501,30 +527,56 @@ function CallRow({
               </span>
             )}
             {elapsed !== null && Number.isFinite(elapsed) && (
-              <Elapsed ms={elapsed} className="ms-auto" />
+              <Elapsed
+                ms={elapsed}
+                className={isAgent ? undefined : "ms-auto"}
+              />
             )}
           </TooltipTrigger>
           <TooltipContent className="max-w-md break-all">
             {call.kind === "command" && call.summary
-              ? commandText(call.summary)
-              : call.summary || call.tool}
+              ? maskText(commandText(call.summary))
+              : maskText(call.summary || call.tool)}
           </TooltipContent>
         </Tooltip>
-        {(call.kind === "agent" || call.kind === "message") &&
-          call.subagent && (
-            <Link
-              to="/w/$slug/agents/sub/$conversation/$sub"
-              params={{ slug, conversation, sub: call.subagent }}
-              search={{ agent: "claude" }}
-              className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] shrink-0 rounded-md px-1.5 py-0.5 text-xs transition-colors"
-            >
-              Open
-            </Link>
-          )}
+        {isAgent && call.subagent && (
+          <SubagentOpenLink
+            slug={slug}
+            conversation={conversation}
+            subagent={call.subagent}
+            agent={agent}
+            title={call.summary || undefined}
+          />
+        )}
+        {call.kind === "message" && call.subagent && (
+          <button
+            type="button"
+            onClick={() => {
+              if (agent === "antigravity") {
+                useSidePane.getState().openConversation({
+                  slug,
+                  id: call.subagent ?? "",
+                  title: sent?.summary || undefined,
+                });
+              } else {
+                useSidePane.getState().openSubagent({
+                  slug,
+                  conversation,
+                  sub: call.subagent ?? "",
+                  agent,
+                  title: sent?.summary || undefined,
+                });
+              }
+            }}
+            className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] shrink-0 rounded-md px-1.5 py-0.5 text-xs transition-colors"
+          >
+            Open
+          </button>
+        )}
       </div>
       <Collapsible.Panel className={atOnce ? PANEL_AT_ONCE : PANEL}>
         {/* Wide output scrolls inside its own box; the page never scrolls sideways. */}
-        <div className="bg-foreground/[0.04] my-1 ms-6 flex max-h-96 flex-col gap-2 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed">
+        <div className="bg-foreground/[0.04] my-1 ms-6 flex max-h-96 flex-col gap-2 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed">
           {lanework && (
             <>
               <LaneworkBody row={lanework} />
@@ -534,10 +586,10 @@ function CallRow({
           )}
           {sent ? (
             // A message reads as prose: who it went to, its title, its text.
-            <div className="flex flex-col gap-1.5 font-sans text-[12.5px] leading-relaxed">
+            <div className="flex flex-col gap-1.5 font-sans text-[length:calc(12.5px*var(--lw-font-scale,1))] leading-relaxed">
               <p className="text-muted-foreground">
                 To{" "}
-                <span className="text-foreground font-mono text-[11.5px]">
+                <span className="text-foreground font-mono text-[length:calc(11.5px*var(--lw-font-scale,1))]">
                   {sent.to || "?"}
                 </span>
                 {sent.summary && (
@@ -558,9 +610,9 @@ function CallRow({
               {call.kind === "command" &&
               call.input &&
               !call.input.startsWith("{") ? (
-                <code>{commandText(call.input)}</code>
+                <code>{maskText(commandText(call.input))}</code>
               ) : (
-                <JsonCode text={call.input || "{}"} />
+                <JsonCode text={maskText(call.input || "{}")} />
               )}
             </pre>
           )}
@@ -654,6 +706,16 @@ export const ToolGroup = memo(function ToolGroup({
   const live = running && calls.some((call) => call.output === null);
   const now = useNow(live);
   const total = groupElapsed(calls, now, live);
+  const agentGroup =
+    calls.length > 0 && calls.every((call) => call.kind === "agent");
+  const title =
+    agentGroup && running
+      ? calls.length === 1
+        ? "Running a sub-agent"
+        : calls.some((call) => call.output !== null)
+          ? `Started ${calls.length} sub-agents`
+          : `Running ${calls.length} sub-agents`
+      : groupTitle(calls);
   // The images the group made stay in sight while it is folded; open, each
   // one sits in its own call's output instead.
   const images = calls.flatMap((call) => {
@@ -671,49 +733,67 @@ export const ToolGroup = memo(function ToolGroup({
     >
       <Collapsible.Trigger
         className={cn(
-          "group/tools text-muted-foreground hover:text-foreground flex h-7 min-w-0 items-center gap-2 self-start rounded-md text-left text-[13px] transition-colors",
+          "group/tools text-muted-foreground hover:text-foreground flex h-7 min-w-0 items-center gap-2 self-start rounded-md text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors",
           running && "text-shimmer",
         )}
       >
-        <span className="relative flex size-3.5 shrink-0 items-center justify-center">
+        {agentGroup ? (
+          lead && <AgentMark kind={kind} className="size-3.5 shrink-0" />
+        ) : (
+          <span className="relative flex size-3.5 shrink-0 items-center justify-center">
+            <HugeiconsIcon
+              icon={ArrowRight01Icon}
+              className={cn(
+                "absolute size-3.5 transition-[transform,opacity] motion-reduce:transition-none",
+                EASE,
+                open
+                  ? "rotate-90 opacity-100"
+                  : "opacity-0 group-hover/tools:opacity-100 group-focus-visible/tools:opacity-100",
+              )}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+            <span
+              aria-hidden="true"
+              className={cn(
+                "flex transition-opacity",
+                open
+                  ? "opacity-0"
+                  : "group-hover/tools:opacity-0 group-focus-visible/tools:opacity-0",
+              )}
+            >
+              {lead ? (
+                <AgentMark kind={kind} className="size-3.5" />
+              ) : (
+                <HugeiconsIcon
+                  icon={KIND_ICONS[calls[0]?.kind ?? "other"]}
+                  className="size-3.5"
+                  strokeWidth={1.8}
+                />
+              )}
+            </span>
+          </span>
+        )}
+        <span className="min-w-0 truncate">{title}</span>
+        {total !== null && <Elapsed ms={total} />}
+        {failed && (
+          <Badge
+            variant="destructive"
+            className="h-[18px] px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]"
+          >
+            Failed
+          </Badge>
+        )}
+        {agentGroup && (
           <HugeiconsIcon
-            icon={ArrowRight01Icon}
+            icon={ArrowDown01Icon}
             className={cn(
-              "absolute size-3.5 transition-[transform,opacity] motion-reduce:transition-none",
-              EASE,
-              open
-                ? "rotate-90 opacity-100"
-                : "opacity-0 group-hover/tools:opacity-100 group-focus-visible/tools:opacity-100",
+              "text-muted-foreground size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+              open && "rotate-180",
             )}
             strokeWidth={2}
             aria-hidden="true"
           />
-          <span
-            aria-hidden="true"
-            className={cn(
-              "flex transition-opacity",
-              open
-                ? "opacity-0"
-                : "group-hover/tools:opacity-0 group-focus-visible/tools:opacity-0",
-            )}
-          >
-            {lead ? (
-              <AgentMark kind={kind} className="size-3.5" />
-            ) : (
-              <HugeiconsIcon
-                icon={KIND_ICONS[calls[0]?.kind ?? "other"]}
-                className="size-3.5"
-                strokeWidth={1.8}
-              />
-            )}
-          </span>
-        </span>
-        <span className="min-w-0 truncate">{groupTitle(calls)}</span>
-        {total !== null && <Elapsed ms={total} />}
-        {failed && (
-          <Badge variant="destructive" className="h-[18px] px-1.5 text-[11px]">
-            Failed
-          </Badge>
         )}
       </Collapsible.Trigger>
       {!open && images.length > 0 && (

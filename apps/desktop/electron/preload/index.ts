@@ -34,6 +34,11 @@ import {
   autonomyChannels,
   type DesktopAutonomyApi,
 } from "../../shared/autonomy";
+import {
+  type BroadcastMachineContext,
+  broadcastChannels,
+  type DesktopBroadcastApi,
+} from "../../shared/broadcast";
 import { type ChainEvent, chainChannels } from "../../shared/conductor-chains";
 import {
   conductorChannels,
@@ -1535,12 +1540,27 @@ const connectors: DesktopConnectorsApi = {
     ipcRenderer.invoke(connectorsChannels.refresh, project, agent),
 };
 
+const broadcast: DesktopBroadcastApi = {
+  getState: () => ipcRenderer.invoke(broadcastChannels.getState),
+  setEnabled: (enabled) =>
+    ipcRenderer.invoke(broadcastChannels.setEnabled, enabled),
+  onChanged: (listener) => subscribe(broadcastChannels.changed, listener),
+  onContextChanged: (listener) =>
+    subscribe(
+      broadcastChannels.contextChanged,
+      listener as (value: BroadcastMachineContext) => void,
+    ),
+};
+
 const desktop: DesktopApi = {
   getAppInfo: () => ipcRenderer.invoke(channels.appInfo),
   setTheme: (source) => ipcRenderer.invoke(channels.setTheme, source),
   onThemeChange: (listener) => subscribe(channels.themeChanged, listener),
   onViewCommand: (listener) => subscribe(channels.viewCommand, listener),
   zoomFactor: () => webFrame.getZoomFactor(),
+  setZoomFactor: (factor) => {
+    if (Number.isFinite(factor) && factor > 0) webFrame.setZoomFactor(factor);
+  },
   auth,
   projects,
   git,
@@ -1575,5 +1595,6 @@ const desktop: DesktopApi = {
   connectors,
   autonomy,
   assistant,
+  broadcast,
 };
 contextBridge.exposeInMainWorld("desktop", desktop);

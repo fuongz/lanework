@@ -451,7 +451,10 @@ function Field({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={htmlFor} className="text-[13px] font-medium">
+      <label
+        htmlFor={htmlFor}
+        className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
+      >
         {label}
       </label>
       {children}
@@ -1197,7 +1200,7 @@ function WorkspaceMenu({
               aria-hidden="true"
             />
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[13px] font-medium">
+              <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
                 {WORKSPACES[entry].label}
               </span>
               <span className="text-muted-foreground text-xs leading-snug">

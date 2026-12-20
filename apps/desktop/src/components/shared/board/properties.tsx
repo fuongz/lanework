@@ -48,7 +48,7 @@ export function RailGroup({
 }) {
   return (
     <div className="border-border flex flex-col gap-0.5 border-t px-2 py-3 first:border-t-0">
-      <span className="text-muted-foreground/80 px-2 pb-1 text-[11px] font-medium">
+      <span className="text-muted-foreground/80 px-2 pb-1 text-[length:calc(11px*var(--lw-font-scale,1))] font-medium">
         {title}
       </span>
       {children}
@@ -77,7 +77,7 @@ export function RailProgress({ done, total }: { done: number; total: number }) {
           style={{ width: `${share * 100}%` }}
         />
       </span>
-      <span className="shrink-0 text-[13px] tabular-nums">
+      <span className="shrink-0 text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
         {done}/{total}
       </span>
     </span>
@@ -95,7 +95,7 @@ export const RAIL =
   // The base trigger carries `dark:bg-input/30` and `dark:hover:bg-input/50`,
   // which are different variants that class merging does not cancel, so
   // without these the rail keeps a filled box per row in dark mode only.
-  "h-7 w-full justify-start rounded-md border-0 bg-transparent px-1.5 text-[13px] shadow-none transition-colors hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-accent-brand dark:bg-transparent dark:hover:bg-foreground/[0.06] [&>svg:last-child]:hidden";
+  "h-7 w-full justify-start rounded-md border-0 bg-transparent px-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] shadow-none transition-colors hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-accent-brand dark:bg-transparent dark:hover:bg-foreground/[0.06] [&>svg:last-child]:hidden";
 
 /**
  * A read-only fact in the rail, aligned to the text of the controls above it.
@@ -104,5 +104,9 @@ export const RAIL =
  * proportional digits make a column of them look kerned by hand.
  */
 export function RailValue({ children }: { children: React.ReactNode }) {
-  return <span className="px-1.5 text-[13px] tabular-nums">{children}</span>;
+  return (
+    <span className="px-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] tabular-nums">
+      {children}
+    </span>
+  );
 }

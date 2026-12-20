@@ -1,6 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import type { TeamLead } from "#/../shared/orchestration";
-import { MarkdownBody } from "#/components/shared/common/markdown-body";
+import {
+  MarkdownBlocks,
+  splitChatBlocks,
+} from "#/components/shared/common/markdown-body";
+import { CodeBlock } from "#/components/shared/common/markdown-body.code-block";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import {
@@ -9,6 +13,7 @@ import {
 } from "#/components/shared/conversation/turn-view.peer.utils";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { clock } from "#/lib/conversation-format";
+import { parseMarkdown } from "#/lib/markdown";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { type PeerTurn, splitSummary } from "../../../../shared/conversation";
@@ -89,7 +94,9 @@ export function PeerAvatar({
       className={cn(
         "grid shrink-0 place-items-center rounded-full font-semibold",
         box,
-        size === "sm" ? "text-[9px]" : "text-[11px]",
+        size === "sm"
+          ? "text-[length:calc(9px*var(--lw-font-scale,1))]"
+          : "text-[length:calc(11px*var(--lw-font-scale,1))]",
         tone.avatar,
       )}
     >
@@ -131,7 +138,7 @@ export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
         <PeerAvatar lead={lead} name={name} toneKey={turn.name ?? turn.from} />
       </span>
       <div className="flex max-w-[85%] min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 items-center gap-2 text-[12px]">
+        <div className="flex min-w-0 items-center gap-2 text-[length:calc(12px*var(--lw-font-scale,1))]">
           <span
             className={cn("min-w-0 truncate font-medium", tone.name)}
             title={`Another Claude session, ${turn.from}`}
@@ -140,7 +147,7 @@ export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
           </span>
           {bypass && (
             <span
-              className="bg-tone-amber/10 text-tone-amber shrink-0 rounded-md px-1.5 text-[11px]"
+              className="bg-tone-amber/10 text-tone-amber shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]"
               title="The sending session runs without permission prompts"
             >
               Bypass permissions
@@ -161,24 +168,66 @@ export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
             </Link>
           )}
         </div>
-        <div
-          className={cn(
-            "w-fit max-w-full min-w-0 rounded-2xl rounded-tl-md px-3.5 py-2.5 [overflow-wrap:anywhere]",
-            tone.bubble,
-          )}
-        >
-          {titled && (
-            <p className="mb-1 text-[14px] font-semibold [overflow-wrap:anywhere]">
-              {titled.summary}
-            </p>
-          )}
-          <MarkdownBody
-            source={titled?.text ?? turn.text}
-            link={chatLink}
-            variant="chat"
-            empty=""
-          />
-        </div>
+        {(() => {
+          const body = titled?.text ?? turn.text;
+          const segments = body.trim()
+            ? splitChatBlocks(parseMarkdown(body, { links: true }))
+            : [];
+          const leadingBlocks =
+            titled && segments[0]?.kind === "blocks"
+              ? segments[0].blocks
+              : null;
+          const trailingSegments = leadingBlocks ? segments.slice(1) : segments;
+          return (
+            <>
+              {titled && (
+                <div
+                  className={cn(
+                    "w-fit max-w-full min-w-0 rounded-2xl rounded-tl-md px-3.5 py-2.5 [overflow-wrap:anywhere]",
+                    tone.bubble,
+                  )}
+                >
+                  <p className="mb-1 text-[length:calc(14px*var(--lw-font-scale,1))] font-semibold [overflow-wrap:anywhere]">
+                    {titled.summary}
+                  </p>
+                  {leadingBlocks && (
+                    <MarkdownBlocks
+                      blocks={leadingBlocks}
+                      link={chatLink}
+                      variant="chat"
+                    />
+                  )}
+                </div>
+              )}
+              {trailingSegments.map((segment, index) =>
+                segment.kind === "code" ? (
+                  <div
+                    // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
+                    key={`code-${index}`}
+                    className="w-full min-w-0"
+                  >
+                    <CodeBlock text={segment.text} lang={segment.lang} />
+                  </div>
+                ) : (
+                  <div
+                    // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
+                    key={`blocks-${index}`}
+                    className={cn(
+                      "w-fit max-w-full min-w-0 rounded-2xl rounded-tl-md px-3.5 py-2.5 [overflow-wrap:anywhere]",
+                      tone.bubble,
+                    )}
+                  >
+                    <MarkdownBlocks
+                      blocks={segment.blocks}
+                      link={chatLink}
+                      variant="chat"
+                    />
+                  </div>
+                ),
+              )}
+            </>
+          );
+        })()}
       </div>
     </section>
   );

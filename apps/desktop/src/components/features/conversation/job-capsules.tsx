@@ -73,7 +73,7 @@ function ModelDetail({
 }) {
   const effort = settings ? effortFor(settings.model, settings.effort) : null;
   return (
-    <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[11px]">
+    <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[length:calc(11px*var(--lw-font-scale,1))]">
       <AgentMark kind={agent} className="size-3 shrink-0 opacity-60" />
       {settings && <span>{modelName(settings.model) ?? settings.model}</span>}
       {effort && (
@@ -180,7 +180,9 @@ function CapsuleMark({ running }: { running: number }) {
           className="stroke-foreground"
         />
       </svg>
-      <span className="text-[10px] font-semibold tabular-nums">{running}</span>
+      <span className="text-[length:calc(10px*var(--lw-font-scale,1))] font-semibold tabular-nums">
+        {running}
+      </span>
     </span>
   );
 }
@@ -195,7 +197,6 @@ function Capsule({
   aside,
   rows,
   running: going,
-  ended = "Completed",
 }: {
   title: string;
   meta: ReactNode;
@@ -204,13 +205,12 @@ function Capsule({
   rows: CapsuleRow[];
   /** How many are going, when the rows alone do not say; else theirs. */
   running?: number;
-  /** What it says once none runs: a workflow's own end. */
-  ended?: string;
 }) {
   const running = going ?? rows.filter((row) => row.running).length;
   const [choice, setChoice] = useState<boolean | null>(null);
   // Open while one runs, unless the reader said otherwise.
   const open = choice ?? running > 0;
+  if (running === 0) return null;
   return (
     <section
       aria-label={title}
@@ -223,25 +223,13 @@ function Capsule({
         className="flex h-10 w-full min-w-0 items-center gap-2.5 px-3 text-left"
       >
         <CapsuleMark running={running} />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+        <span className="min-w-0 flex-1 truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
           {title}
         </span>
         {aside}
         <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
           {meta}
         </span>
-        {running === 0 && (
-          <span
-            className={cn(
-              "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
-              ended === "Completed"
-                ? "bg-tone-emerald/12 text-tone-emerald"
-                : "bg-foreground/[0.06] text-muted-foreground",
-            )}
-          >
-            {ended}
-          </span>
-        )}
         <HugeiconsIcon
           icon={ArrowDown01Icon}
           className={cn(
@@ -260,7 +248,7 @@ function Capsule({
                 type="button"
                 disabled={!row.onOpen}
                 onClick={row.onOpen}
-                className="hover:bg-foreground/[0.04] flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] disabled:pointer-events-none"
+                className="hover:bg-foreground/[0.04] flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] disabled:pointer-events-none"
               >
                 {row.icon}
                 <span
@@ -273,7 +261,7 @@ function Capsule({
                 </span>
                 {row.detail}
                 {row.status ?? (
-                  <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+                  <span className="text-muted-foreground shrink-0 font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
                     {row.value}
                   </span>
                 )}
@@ -373,19 +361,31 @@ export function JobCapsules({
 
   const going = subagents.filter((entry) => entry.working).length;
   const runningJobs = jobs.filter((task) => task.status === "running").length;
+  const runningWorkflows = workflows.filter(
+    (task) => task.status === "running",
+  );
   // A session whose turn ended but left jobs going is background, not working.
   const busy = launched.filter((entry) => entry.activity !== "idle").length;
   const backgroundJobs = launched.reduce(
     (sum, entry) => sum + (entry.activity === "idle" ? entry.background : 0),
     0,
   );
+  if (
+    going === 0 &&
+    runningJobs === 0 &&
+    runningWorkflows.length === 0 &&
+    busy === 0 &&
+    backgroundJobs === 0
+  )
+    return null;
+
   const launchedTokens = launched.reduce<SessionTokens | null>(
     (sum, entry) => addTokens(sum, factsById[entry.session.id]?.tokens ?? null),
     null,
   );
   return (
     <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
-      {launched.length > 0 && (
+      {(busy > 0 || backgroundJobs > 0) && (
         <Capsule
           title="Sessions"
           meta={
@@ -442,7 +442,7 @@ export function JobCapsules({
           })}
         />
       )}
-      {subagents.length > 0 && (
+      {going > 0 && (
         <Capsule
           title="Sub-agents"
           meta={
@@ -468,7 +468,7 @@ export function JobCapsules({
           }))}
         />
       )}
-      {workflows.map((task) => {
+      {runningWorkflows.map((task) => {
         const workflow = task.workflow;
         if (!workflow) return null;
         const counts = workflowCounts(workflow);
@@ -484,13 +484,6 @@ export function JobCapsules({
             }
             // Between two phases no agent works, yet the run goes on.
             running={running ? Math.max(1, counts.working) : 0}
-            ended={
-              task.status === "completed"
-                ? "Completed"
-                : taskStatusText(task).replace(/^./, (first) =>
-                    first.toUpperCase(),
-                  )
-            }
             rows={workflow.phases.flatMap((phase) =>
               phase.agents.map((agent) => ({
                 key: agent.id,
@@ -508,7 +501,7 @@ export function JobCapsules({
           />
         );
       })}
-      {jobs.length > 0 && (
+      {runningJobs > 0 && (
         <Capsule
           title="Background jobs"
           meta={

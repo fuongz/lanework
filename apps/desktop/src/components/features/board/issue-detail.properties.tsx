@@ -114,7 +114,7 @@ function AssigneeRow({
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={disabled}
-        className="hover:bg-foreground/[0.06] focus-visible:ring-accent-brand flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-[13px] transition-colors focus-visible:ring-2 disabled:opacity-50"
+        className="hover:bg-foreground/[0.06] focus-visible:ring-accent-brand flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors focus-visible:ring-2 disabled:opacity-50"
       >
         {users.length === 0 && agents.length > 0 ? (
           agentIcons

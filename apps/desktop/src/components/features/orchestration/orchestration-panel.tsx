@@ -392,7 +392,7 @@ export function LeadRuns({
                 type="button"
                 onClick={() => setOpened(run.id)}
                 aria-label={`${title}, ${run.status}${waiting ? ", waiting for you" : ""}: show the run`}
-                className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset"
+                className="hover:bg-foreground/[0.03] focus-visible:ring-accent-brand flex h-8 w-full min-w-0 items-center gap-2.5 px-3 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none focus-visible:ring-2 focus-visible:ring-inset"
               >
                 <span className="relative flex shrink-0">
                   <AgentMark kind={agent} className="size-4" />

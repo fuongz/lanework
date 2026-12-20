@@ -979,7 +979,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       <p
         key="enabled-alert"
         role="alert"
-        className="text-destructive px-4 py-2 text-[13px]"
+        className="text-destructive px-4 py-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
       >
         {enabledError}
       </p>
@@ -1174,7 +1174,10 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
     ? {
         title: "Problem",
         content: (
-          <p role="alert" className="text-destructive text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {error}
           </p>
         ),
@@ -1206,7 +1209,10 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
           />
         ),
         enabledAlert: enabledError && savingEnabled === null && (
-          <p role="alert" className="text-destructive text-[13px]">
+          <p
+            role="alert"
+            className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+          >
             {enabledError}
           </p>
         ),
@@ -1372,7 +1378,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             disabled={checking || !window.desktop?.harness}
             aria-busy={checking}
             onClick={() => void check()}
-            className="h-8 shrink-0 gap-1.5 rounded-lg px-3 text-[13px]"
+            className="h-8 shrink-0 gap-1.5 rounded-lg px-3 text-[length:calc(13px*var(--lw-font-scale,1))]"
           />
         }
       >
@@ -1398,7 +1404,10 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
     sections.push({
       title: "Updates",
       content: (
-        <p role="alert" className="text-destructive text-[13px]">
+        <p
+          role="alert"
+          className="text-destructive text-[length:calc(13px*var(--lw-font-scale,1))]"
+        >
           {harnessError}
         </p>
       ),
