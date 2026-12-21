@@ -5200,7 +5200,10 @@ export function registerConversation(
         (await folderOf(project));
       const agent = await agentOf(folder, conversation);
       const pending = engines.pending(project, conversation);
-      if (pending && !agent) return latestReadyProposal(pending.turns, leads);
+      // BE-57: no transcript yet (a new chat, a reserved conductor): no
+      // proposal waits, rather than the fold's "no transcript" error.
+      if (!agent)
+        return pending ? latestReadyProposal(pending.turns, leads) : null;
       switch (agent) {
         case "opencode": {
           const read = await readOpenCodeConversation(
@@ -5596,7 +5599,12 @@ export function registerConversation(
           "This conversation is a worker of an orchestration run. Hand off its lead instead.",
         );
       const target = raw.agent;
-      if (target !== "claude" && target !== "codex" && target !== "opencode")
+      if (
+        target !== "claude" &&
+        target !== "codex" &&
+        target !== "opencode" &&
+        target !== "antigravity"
+      )
         throw new Error("A valid agent is required");
       const text = raw.text;
       if (typeof text !== "string" || !text.trim())
@@ -5610,7 +5618,7 @@ export function registerConversation(
       const settings = await handoffSettings(raw, source.before);
       if (agentOfModel(settings.model) !== target)
         throw new Error(
-          `Pick ${target === "opencode" ? "an" : "a"} ${AGENT_LABELS[target]} model to hand off to.`,
+          `Pick ${target === "opencode" || target === "antigravity" ? "an" : "a"} ${AGENT_LABELS[target]} model to hand off to.`,
         );
       const from = source.thread.newest;
       // The person's own message and attachments, checked as a send's are
@@ -6493,7 +6501,8 @@ export function registerConversation(
         agent !== null &&
         agent !== "claude" &&
         agent !== "codex" &&
-        agent !== "opencode"
+        agent !== "opencode" &&
+        agent !== "antigravity"
       )
         throw new Error("A valid agent is required");
       if (kind === "command")

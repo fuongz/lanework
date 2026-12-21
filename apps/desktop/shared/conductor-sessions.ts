@@ -919,6 +919,7 @@ const ROUTINE_TOOL_FIELDS = [
   "schedule",
   "timezone",
   "allowWrites",
+  "agent",
   "model",
   "effort",
   "allowCommands",
@@ -1406,6 +1407,12 @@ function routineFields(input: Record<string, unknown>): RoutineToolFields {
   }
   if (input.allowWrites !== undefined)
     out.allowWrites = flag(input.allowWrites, "allowWrites");
+  // BE-56: Claude unless named; Antigravity is the one other routines run on.
+  if (input.agent !== undefined) {
+    if (input.agent !== "claude" && input.agent !== "antigravity")
+      fail('agent must be "claude" or "antigravity"');
+    out.agent = input.agent;
+  }
   // BE-53: their meaning (which model, which rule) is main's to judge.
   if (input.model !== undefined)
     out.model = controlText(input.model, "model", 100);

@@ -654,7 +654,12 @@ export interface RoutineToolFields {
   schedule?: Record<string, unknown>;
   timezone?: string;
   allowWrites?: boolean;
-  /** A Claude model models_list offers, never Opus or Fable (BE-53/D1). */
+  /** The agent it runs on (BE-56): Claude unless named. */
+  agent?: "claude" | "antigravity";
+  /**
+   * A model models_list offers for `agent`: for Claude never Opus or Fable
+   * (BE-53/D1), for Antigravity any `agy:` model (BE-56/D1).
+   */
   model?: string;
   /** low, medium or high. */
   effort?: string;
@@ -672,6 +677,7 @@ export interface RoutineToolView {
   timezone: string;
   enabled: boolean;
   allowWrites: boolean;
+  agent: string;
   model: string;
   effort: string;
   allowCommands: string[];

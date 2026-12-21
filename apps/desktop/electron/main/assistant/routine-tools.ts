@@ -70,24 +70,57 @@ const ROUTINE_EFFORTS = ["low", "medium", "high"] as const;
 /** Models a routine never runs on (BE-53/D1): routines stay cheap. */
 const COSTLY_MODEL = /opus|fable/i;
 
+/** The agents a routine made here may run on (BE-56/D3). */
+type ToolAgent = "claude" | "antigravity";
+
 /**
- * `model`, checked for a routine (BE-53/D1): one of the current Claude
- * models `models_list` offers, but never Opus or Fable.
+ * The models `models_list` offers `agent` for a routine, its preferred one
+ * first: Claude's current ones but Opus and Fable (BE-53/D1), any of agy's
+ * (BE-56/D1).
  */
-function modelChecked(model: string): string {
-  if (COSTLY_MODEL.test(model))
+function offeredModels(agent: ToolAgent): string[] {
+  const listed = allModels().filter(
+    (entry) =>
+      entry.agent === agent &&
+      !entry.legacy &&
+      !(agent === "claude" && COSTLY_MODEL.test(entry.id)),
+  );
+  return [
+    ...listed.filter((entry) => entry.preferred),
+    ...listed.filter((entry) => !entry.preferred),
+  ].map((entry) => entry.id);
+}
+
+/** `model`, checked for a routine on `agent`; the refusal names the offer. */
+function modelChecked(model: string, agent: ToolAgent): string {
+  if (agent === "claude" && COSTLY_MODEL.test(model))
     throw new Error(
       `${model} is not allowed for a routine: Opus and Fable are left out so routines stay cheap. Use claude-sonnet-5-5 or claude-haiku-5-5.`,
     );
-  const offered = allModels()
-    .filter((entry) => entry.agent === "claude" && !entry.legacy)
-    .map((entry) => entry.id)
-    .filter((id) => !COSTLY_MODEL.test(id));
+  const offered = offeredModels(agent);
   if (!offered.includes(model))
     throw new Error(
-      `${model} is not a model models_list offers for Claude. Use one of: ${offered.join(", ")}.`,
+      offered.length
+        ? `${model} is not a model models_list offers for ${AGENT_NAMES[agent]}. Use one of: ${offered.join(", ")}.`
+        : `${AGENT_NAMES[agent]} lists no models here: is it on and signed in?`,
     );
   return model;
+}
+
+const AGENT_NAMES: Record<ToolAgent, string> = {
+  claude: "Claude",
+  antigravity: "Antigravity",
+};
+
+/** The model a routine on `agent` runs on when none is named. */
+function defaultModelOf(agent: ToolAgent): string {
+  if (agent === "claude") return ROUTINE_SETTINGS.model;
+  const first = offeredModels(agent)[0];
+  if (!first)
+    throw new Error(
+      "Antigravity lists no models here: is it on and signed in?",
+    );
+  return first;
 }
 
 function effortChecked(effort: string): ComposerSettings["effort"] {
@@ -96,16 +129,24 @@ function effortChecked(effort: string): ComposerSettings["effort"] {
   return effort as ComposerSettings["effort"];
 }
 
-/** `base` with the model and effort the call names, checked. */
+/**
+ * `base` with the model and effort the call names, checked for `agent`.
+ *
+ * @param switched The agent changed: with no model named, `agent`'s default.
+ */
 function settingsOf(
   base: ComposerSettings,
   fields: { model?: string; effort?: string },
+  agent: ToolAgent,
+  switched = false,
 ): ComposerSettings {
   return {
     ...base,
     ...(fields.model !== undefined
-      ? { model: modelChecked(fields.model) }
-      : {}),
+      ? { model: modelChecked(fields.model, agent) }
+      : switched
+        ? { model: defaultModelOf(agent) }
+        : {}),
     ...(fields.effort !== undefined
       ? { effort: effortChecked(fields.effort) }
       : {}),
@@ -159,6 +200,7 @@ function viewOf(routine: Routine): RoutineToolView {
     timezone: routine.timezone,
     enabled: routine.enabled,
     allowWrites: routine.allowWrites === true,
+    agent: routine.agent,
     model: routine.settings.model,
     effort: routine.settings.effort,
     allowCommands: routine.allowCommands ?? [],
@@ -259,11 +301,17 @@ export async function routineToolCall(
         );
       if (!fields.name || !fields.prompt || !fields.schedule)
         throw new Error("name, prompt and schedule are required.");
+      const agent = fields.agent ?? "claude";
       const input = checked({
         name: fields.name,
         prompt: withRules(fields.prompt),
-        agent: "claude",
-        settings: settingsOf({ ...ROUTINE_SETTINGS }, fields),
+        agent,
+        settings: settingsOf(
+          { ...ROUTINE_SETTINGS },
+          fields,
+          agent,
+          agent !== "claude",
+        ),
         workspace: "current",
         schedule: fields.schedule as unknown as RoutineSchedule,
         timezone: zoneChecked(fields.timezone, slug),
@@ -290,8 +338,20 @@ export async function routineToolCall(
         throw new Error(
           "The Assistant's morning brief and evening wrap are edited on the Routines page.",
         );
+      // NOTE: A Codex routine (made on the page) keeps Codex unless the call
+      // names an agent; its model is then not this tool's to check.
+      const agent = fields.agent ?? before.agent;
+      const switched = agent !== before.agent;
+      if (
+        agent === "codex" &&
+        (fields.model !== undefined || fields.effort !== undefined)
+      )
+        throw new Error(
+          "This routine runs on Codex: its model and effort are edited on the Routines page.",
+        );
       const input = checked({
         ...inputOf(before),
+        agent,
         ...(fields.name !== undefined ? { name: fields.name } : {}),
         ...(fields.prompt !== undefined
           ? { prompt: withRules(fields.prompt) }
@@ -305,8 +365,9 @@ export async function routineToolCall(
         ...(fields.allowWrites !== undefined
           ? { allowWrites: fields.allowWrites }
           : {}),
-        ...(fields.model !== undefined || fields.effort !== undefined
-          ? { settings: settingsOf(before.settings, fields) }
+        ...(agent !== "codex" &&
+        (switched || fields.model !== undefined || fields.effort !== undefined)
+          ? { settings: settingsOf(before.settings, fields, agent, switched) }
           : {}),
         // [] clears them.
         ...(fields.allowCommands !== undefined

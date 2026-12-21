@@ -123,8 +123,15 @@ export function isReadOnlyCommand(command: string): boolean {
 function commandOf(asked: AskedTool): string | null {
   if (asked.tool !== "Bash") return null;
   try {
-    const input = JSON.parse(asked.input) as { command?: unknown };
-    return typeof input.command === "string" ? input.command : null;
+    const input = JSON.parse(asked.input) as Record<string, unknown>;
+    // NOTE: Antigravity's card carries agy's own input, the command named
+    // as antigravity-protocol.ts COMMAND_FIELDS reads it (BE-56).
+    const command =
+      input.command ??
+      input.CommandLine ??
+      input.commandLine ??
+      input.command_line;
+    return typeof command === "string" ? command : null;
   } catch {
     // Cut short, so not read whole: no.
     return null;

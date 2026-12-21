@@ -447,9 +447,11 @@ async function finish(run: Live, error: string | null): Promise<void> {
     (run.tree || status !== "succeeded")
   )
     await engines.close(run.key ?? project, run.conversation).catch(() => {});
+  // NOTE: Antigravity keeps no archive: its quiet run stays listed.
   if (
     !run.builtin &&
     status === "nothing_to_report" &&
+    run.routine.agent !== "antigravity" &&
     run.conversation &&
     run.folder &&
     !closed
@@ -674,9 +676,14 @@ async function start(run: Live): Promise<void> {
   // Supervised. Read for the project's own folder: a worktree is a copy of
   // the same repository, and the CLI keeps no trust record for it. A read
   // that fails counts as untrusted.
-  const trusted = await projectTrust(routine.project)
-    .then((found) => found[agent].trusted)
-    .catch(() => false);
+  // NOTE: Lanework keeps no folder trust for Antigravity (BE-56), as for
+  // OpenCode: its run takes the permission it was given. A read-only run
+  // is Supervised anyway (`unattendedSettings`).
+  const trusted =
+    agent === "antigravity" ||
+    (await projectTrust(routine.project)
+      .then((found) => found[agent].trusted)
+      .catch(() => false));
   const prompt = routineRunPrompt(routine);
   const settings = unattendedSettings(
     run,
@@ -706,7 +713,14 @@ async function start(run: Live): Promise<void> {
       instance,
     );
   } else {
-    const started = await engines.startCodex(project, folder, out, instance);
+    const started = await engines.startNamed(
+      agent,
+      project,
+      folder,
+      out,
+      null,
+      instance,
+    );
     attach(run, started.conversation);
     engine = started.engine;
   }
@@ -791,7 +805,7 @@ function pump(): void {
     const routine = store().getRoutine(run.routineId);
     if (!routine) continue;
     // A run queued before a pause began does not start under it.
-    const paused = pausedReason();
+    const paused = pausedReason(routine);
     if (paused) {
       store().updateRoutineRun(run.id, {
         status: "skipped",
@@ -900,9 +914,16 @@ function startedLastHour(now: Date): number {
   );
 }
 
-/** `paused_all` or `quota_paused` while routines may not start, else null. */
-function pausedReason(): "paused_all" | "quota_paused" | null {
+/**
+ * `paused_all` or `quota_paused` while `routine` may not start, else null.
+ *
+ * NOTE: The quota pause reads Claude's weekly window, so an Antigravity
+ * routine runs through it (BE-56/D5); Pause all, the run window and the
+ * hourly cap still hold for it.
+ */
+function pausedReason(routine: Routine): "paused_all" | "quota_paused" | null {
   if (store().routinesPausedAll()) return "paused_all";
+  if (routine.agent === "antigravity") return null;
   return quotaPause ? "quota_paused" : null;
 }
 
@@ -927,7 +948,7 @@ function blockedBy(
   now: Date,
   caughtUp: boolean,
 ): RoutineSkipReason | null {
-  const paused = pausedReason();
+  const paused = pausedReason(routine);
   if (paused) return paused;
   if (!inWindow(routine, slot) || (caughtUp && !inWindow(routine, now)))
     return "outside_hours";
@@ -1642,7 +1663,7 @@ export function registerRoutines(devUrl?: string): void {
     // NOTE: A Test ignores the run window, not the pauses or the cap.
     const now = new Date();
     await refreshQuota(now, routine.project);
-    if (pausedReason())
+    if (pausedReason(routine))
       throw new Error(
         routineError(
           ROUTINE_ERROR_CODES.paused,

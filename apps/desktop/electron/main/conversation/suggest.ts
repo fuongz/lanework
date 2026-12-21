@@ -328,7 +328,7 @@ function claudeGroups(home: string, folder: string | null) {
  *
  * The project's come first, then the user's, then the agent's built-in
  * ones. OpenCode's are read from its own folders (FE-105/D3); Claude's and
- * Codex's as before.
+ * Codex's as before. Antigravity has none (BE-57).
  *
  * @param folder The project's folder; null leaves out the project's own.
  * @param agent The conversation's agent; Claude's list when not known.
@@ -338,6 +338,9 @@ export async function listCommands(
   folder: string | null,
   agent: ConversationAgent = "claude",
 ): Promise<Suggestion[]> {
+  // NOTE: agy has no command or skill list Lanework can read, and Claude's
+  // would reach it as plain text (BE-57).
+  if (agent === "antigravity") return [];
   const opencode = agent === "opencode";
   const groups = await Promise.all(
     opencode ? opencodeGroups(home, folder) : claudeGroups(home, folder),

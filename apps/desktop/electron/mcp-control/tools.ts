@@ -245,11 +245,17 @@ const ROUTINE_FIELDS: Record<string, ToolParam> = {
     description:
       "Only when the user named write kinds it may use; left out, read-only. Commit, push, release and moving a card to done always ask",
   },
+  agent: {
+    type: "string",
+    enum: ["claude", "antigravity"],
+    description:
+      "The agent it runs on, only when the user named Antigravity; left out, claude. Changing it on an update resets the model to that agent's default unless model is sent",
+  },
   model: {
     type: "string",
     maxLength: 100,
     description:
-      "A Claude model id from models_list, never Opus or Fable; left out, claude-sonnet-5-5",
+      "A model id models_list offers for the agent: for claude never Opus or Fable, left out claude-sonnet-5-5; for antigravity an agy: id, left out agy's preferred one",
   },
   effort: {
     type: "string",
@@ -269,7 +275,7 @@ const ROUTINE_TOOLS: ControlToolContract[] = [
     action: "routines.list" as ControlToolContract["action"],
     role: "assistant",
     description:
-      "This project's routines: id, name, schedule, zone, on or off, allowWrites, model, effort, allowCommands and next run.",
+      "This project's routines: id, name, schedule, zone, on or off, allowWrites, agent, model, effort, allowCommands and next run.",
     readOnly: true,
     properties: {},
   },

@@ -131,7 +131,7 @@ const WORKSPACES: Record<
   },
 };
 
-/** A conversation's other CLI never runs a routine. */
+/** OpenCode has no headless engine, so it never runs a routine. */
 const NOT_HEADLESS = ["opencode"] as const;
 
 /** The form as typed: numbers stay text until Save reads them. */
@@ -1126,7 +1126,8 @@ function PromptBox({
               const settings = { ...draft.settings, ...next };
               const agent = agentOfModel(settings.model);
               update({
-                agent: agent === "codex" ? "codex" : "claude",
+                // OpenCode is left out of the menu, so it never lands here.
+                agent: agent === "opencode" ? "claude" : agent,
                 settings,
               });
             }}

@@ -3,11 +3,18 @@
 // scheduler, and starts each run as a fresh headless conversation; the page
 // at `/w/$slug/routines` lists, edits and runs them by hand.
 
-import { type ComposerSettings, checkSettings } from "./conversation";
+import {
+  ANTIGRAVITY_MODEL_PREFIX,
+  type ComposerSettings,
+  checkSettings,
+} from "./conversation";
 import { LEAD_REF_PATTERN } from "./orchestration";
 
-/** The agents a routine can run: the two with a headless engine. */
-export const ROUTINE_AGENTS = ["claude", "codex"] as const;
+/**
+ * The agents a routine can run: the ones with a headless engine. Antigravity
+ * (BE-56) runs through its named engine, like a conductor's agy turn.
+ */
+export const ROUTINE_AGENTS = ["claude", "codex", "antigravity"] as const;
 export type RoutineAgent = (typeof ROUTINE_AGENTS)[number];
 
 /**
@@ -487,6 +494,10 @@ export function checkRoutineInput(value: unknown): RoutineInput | null {
     v.prompt.length > 20_000 ||
     !ROUTINE_AGENTS.includes(v.agent as RoutineAgent) ||
     !settings ||
+    // BE-56: an `agy:` model runs only on Antigravity, and Antigravity only
+    // on one: the engine is picked by the agent, not by the model.
+    (v.agent === "antigravity") !==
+      settings.model.startsWith(ANTIGRAVITY_MODEL_PREFIX) ||
     !ROUTINE_WORKSPACES.includes(v.workspace as RoutineWorkspace) ||
     !schedule ||
     !isTimeZone(v.timezone) ||

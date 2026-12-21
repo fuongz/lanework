@@ -9,11 +9,13 @@ import { ipcMessage } from "#/lib/ipc-error";
 const LOADS: Record<RoutineAgent, string> = {
   claude: "the project’s .claude settings",
   codex: "the project’s .codex config and AGENTS.md",
+  antigravity: "the project’s agy settings",
 };
 
 const NAMES: Record<RoutineAgent, string> = {
   claude: "Claude",
   codex: "Codex",
+  antigravity: "Antigravity",
 };
 
 /** The project's folder and whether an agent trusts it. */
@@ -60,7 +62,15 @@ export function useFolderTrust(
         if (gone) return;
         setFolder(found.folder);
         // A project with no folder here has nothing to trust.
-        setTrusted(found.folder ? found[agent].trusted : null);
+        // NOTE: Lanework keeps no folder trust for Antigravity (BE-56), so
+        // there is nothing to warn about; main runs it as trusted too.
+        setTrusted(
+          !found.folder
+            ? null
+            : agent === "antigravity"
+              ? true
+              : found[agent].trusted,
+        );
       })
       .catch(() => {
         if (!gone) setTrusted(null);
@@ -71,7 +81,7 @@ export function useFolderTrust(
   }, [slug, agent]);
 
   const trust = useCallback(async () => {
-    if (!slug) return;
+    if (!slug || agent === "antigravity") return;
     setBusy(true);
     setError(null);
     try {
