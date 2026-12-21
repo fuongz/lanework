@@ -68,7 +68,6 @@ import { useAttentionCount } from "#/stores/assistant";
 import { useChatEngines } from "#/stores/chat-engines";
 import { useContextCost } from "#/stores/context-cost";
 import { notify } from "#/stores/notify";
-import { useSessionTabs } from "#/stores/session-tabs";
 import { ConductorDialog, type ConductorDialogMode } from "./conductor-dialog";
 import { ConductorProfile } from "./conductor-profile";
 
@@ -691,13 +690,6 @@ export function ConductorsNav({
                         <button
                           type="button"
                           onClick={() => open(lead)}
-                          // A double click keeps its conversation's tab.
-                          onDoubleClick={() => {
-                            if (status.conversation)
-                              useSessionTabs
-                                .getState()
-                                .open(slug, status.conversation);
-                          }}
                           aria-current={current ? "page" : undefined}
                           aria-label={`${lead.name}, ${status.reason.toLowerCase()}${assistantPart && waiting > 0 ? `, ${waitingLabel}` : ""}`}
                           aria-busy={status.state === "working" || undefined}

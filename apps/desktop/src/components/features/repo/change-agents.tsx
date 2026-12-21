@@ -60,7 +60,8 @@ function Stack({ marks }: { marks: AgentFileMark[] }) {
  * through the shell carries no mark, which is not proof it did not.
  */
 export function ChangeAgents({ path }: { path: string }) {
-  const { slug } = useParams({ from: "/_app/w/$slug/_git" });
+  const params = useParams({ strict: false }) as { slug?: string };
+  const slug = params.slug ?? "";
   const project = useProjectKey(slug);
   const navigate = useNavigate();
   const resume = useAgentTerminals((state) => state.resume);
@@ -79,7 +80,7 @@ export function ChangeAgents({ path }: { path: string }) {
     const session = find();
     if (!session) return;
     const terminal = await resume(project, session);
-    if (terminal)
+    if (terminal && slug)
       void navigate({
         to: "/w/$slug/agents/$terminalId",
         params: { slug, terminalId: terminal.id },

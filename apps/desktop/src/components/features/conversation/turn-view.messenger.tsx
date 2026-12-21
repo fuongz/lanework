@@ -3,6 +3,7 @@
 // on the right in the brand colour or the one picked (FE-216); dots while it types.
 import type { ReactNode } from "react";
 import { OWN_BUBBLE } from "#/lib/assistant-appearance";
+import { messengerDayLabel } from "#/lib/conversation-format";
 import { cn } from "#/lib/utils";
 
 /**
@@ -132,25 +133,8 @@ export function TypingBubble({
 
 /** "Today", "Yesterday" or the date, centred over the day's first message. */
 export function MessengerDay({ at }: { at: string }) {
-  const parsed = Date.parse(at);
-  if (Number.isNaN(parsed)) return null;
-  const day = new Date(parsed);
-  const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
-  const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-  const label = same(day, today)
-    ? "Today"
-    : same(day, yesterday)
-      ? "Yesterday"
-      : day.toLocaleDateString([], {
-          weekday: "short",
-          month: "short",
-          day: "numeric",
-          ...(day.getFullYear() !== today.getFullYear()
-            ? { year: "numeric" }
-            : {}),
-        });
+  const label = messengerDayLabel(at);
+  if (!label) return null;
   return (
     <div className="text-muted-foreground flex justify-center py-1 text-[length:calc(11.5px*var(--lw-font-scale,1))] font-medium">
       {label}

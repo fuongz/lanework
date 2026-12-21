@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { create } from "zustand";
+import { useLastConversation } from "#/stores/last-conversation";
 
 /**
  * Where each project was last looked at: the full href, search included.
@@ -39,8 +40,16 @@ export function useOpenProject() {
   return useCallback(
     (slug: string) => {
       const href = useLastRoute.getState().bySlug[slug];
-      void (href
-        ? navigate({ href })
+      if (href) {
+        void navigate({ href });
+        return;
+      }
+      const conversation = useLastConversation.getState().bySlug[slug];
+      void (conversation
+        ? navigate({
+            to: "/w/$slug/agents/chat/$conversation",
+            params: { slug, conversation },
+          })
         : navigate({ to: "/w/$slug/assistant", params: { slug } }));
     },
     [navigate],

@@ -1,5 +1,6 @@
 import {
   ChartHistogramIcon,
+  LaptopIcon,
   SidebarLeftIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -17,20 +18,17 @@ import {
   useState,
 } from "react";
 import { usePanelRef } from "react-resizable-panels";
-import { NotificationBell } from "#/components/features/inbox/notification-center";
 import { QuickOpen } from "#/components/features/repo/quick-open";
 import { PortsStrip } from "#/components/features/terminal/ports-strip";
-import { TerminalMinibar } from "#/components/features/terminal/terminal-minibar";
-import { TerminalPanel } from "#/components/features/terminal/terminal-panel";
 import { useTerminalSessions } from "#/components/features/terminal/use-terminal-sessions";
 import { UpdateIsland } from "#/components/features/updater/update-island";
 import { HarnessIsland } from "#/components/shared/agents/harness-island";
-import { LocalModeRail } from "#/components/shared/auth/local-mode";
 import {
   BroadcastBadge,
   WindowTitlebarHost,
 } from "#/components/shared/navigation/window-titlebar";
 import { ReportsDialog } from "#/components/shared/reports/reports-view";
+import { TerminalPanel } from "#/components/shared/terminal/embedded-terminal";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -49,6 +47,7 @@ import { useBoard } from "#/stores/board";
 import { useClaudeAuthWatch } from "#/stores/claude-auth";
 import { useLayout } from "#/stores/layout";
 import { useMcpAuthWatch } from "#/stores/mcp-auth";
+import { isLocalProject } from "#/stores/session";
 import { useSidePane } from "#/stores/side-pane";
 import { terminalShown, useTerminal } from "#/stores/terminal";
 import { AgentUsageStrip } from "./agent-usage-strip";
@@ -64,8 +63,7 @@ import { IslandHost } from "./island-host";
 import { McpAuthIsland } from "./mcp-auth-island";
 import { NotifyIsland } from "./notify-island";
 import { ReopenTabsPrompt } from "./reopen-tabs-prompt";
-import { SessionTabs } from "./session-tabs";
-import { SidePane, SidePaneTabs } from "./side-pane";
+import { openSidePaneTerminal, SidePane } from "./side-pane";
 import { UsageForecastIsland } from "./usage-forecast-island";
 
 const RAIL_DEFAULT_PX = 260;
@@ -249,11 +247,17 @@ export function AppShell() {
   // picker there is no project, so no terminal (neither the panel nor its
   // bar) rather than whichever project's was open last.
   const { slug } = useParams({ strict: false }) as { slug?: string };
+  const sidePaneOpen = useSidePane((state) => state.open);
   const sidePaneTabs = useSidePane((state) => state.tabs);
-  const sidePaneOpen = sidePaneTabs.length > 0;
+  const sidePaneActiveId = useSidePane((state) => state.activeId);
   const sidePaneWidth = useSidePane((state) => state.width);
   const setSidePaneWidth = useSidePane((state) => state.setWidth);
   const closeAllSidePane = useSidePane((state) => state.closeAll);
+  const activeSideTab =
+    sidePaneTabs.find((tab) => tab.key === sidePaneActiveId) ??
+    sidePaneTabs[0] ??
+    null;
+  const terminalInSidePane = sidePaneOpen && activeSideTab?.kind === "terminal";
   useEffect(() => {
     if (
       sidePaneTabs.length > 0 &&
@@ -263,32 +267,39 @@ export function AppShell() {
     }
   }, [sidePaneTabs, slug, closeAllSidePane]);
   const [reportsOpen, setReportsOpen] = useState(false);
-  const projectKey = useBoard((state) => {
-    const found = slug
-      ? state.projects.find((entry) => entry.slug === slug)
-      : undefined;
-    return found ? (found.id ?? found.slug) : null;
-  });
+  const activeProject = useBoard((state) =>
+    slug ? (state.projects.find((entry) => entry.slug === slug) ?? null) : null,
+  );
+  const projectKey = activeProject
+    ? (activeProject.id ?? activeProject.slug)
+    : null;
   // For the menu listener below; written once the render commits.
   const keyRef = useRef(projectKey);
+  const slugRef = useRef(slug);
   useLayoutEffect(() => {
     keyRef.current = projectKey;
+    slugRef.current = slug;
   });
   const terminalShowing = useTerminal((state) =>
     terminalShown(state, projectKey),
   );
+  const bottomTerminalShowing = terminalShowing && !terminalInSidePane;
   const setTerminalHeight = useTerminal((state) => state.setHeight);
   const setTerminalOpen = useTerminal((state) => state.setOpen);
   useTerminalSessions(projectKey);
 
-  // View › Toggle Terminal (⌘`, and ⌃`) and New Terminal (⌃⇧`), from
-  // the app menu.
+  // View › Open Terminal (⌘`, and ⌃`) opens a terminal tab in the right side
+  // pane; New Terminal (⌃⇧`) starts a new terminal.
   useEffect(
     () =>
       window.desktop?.terminal.onCommand((command) => {
-        const terminal = useTerminal.getState();
-        if (command === "toggle") void terminal.toggle(keyRef.current);
-        else void terminal.newTerminal(keyRef.current);
+        if (command === "toggle") {
+          if (slugRef.current && keyRef.current) {
+            openSidePaneTerminal(slugRef.current, keyRef.current);
+          }
+          return;
+        }
+        void useTerminal.getState().newTerminal(keyRef.current);
       }),
     [],
   );
@@ -302,9 +313,10 @@ export function AppShell() {
   useLayoutEffect(() => {
     const panel = terminalRef.current;
     if (!panel) return;
-    if (terminalShowing) panel.resize(`${useTerminal.getState().height}%`);
+    if (bottomTerminalShowing)
+      panel.resize(`${useTerminal.getState().height}%`);
     else panel.collapse();
-  }, [terminalShowing, terminalRef]);
+  }, [bottomTerminalShowing, terminalRef]);
 
   // Where back, forward and the sidebar button sit, and how tall the title
   // bar is, in this page's CSS px (app.css). The window controls sit at fixed
@@ -424,24 +436,7 @@ export function AppShell() {
     // strays inside the shell; `clip`, unlike `hidden`, is no scroll
     // container, so nothing can scroll the shell itself either.
     <div className="window-ground bg-sidebar relative flex h-screen flex-col overflow-clip">
-      {/* The window's title bar across its whole width, open or folded: the
-          window controls, back and forward over the rail, and the page's
-          header (`<WindowTitlebar>`) beside them. The rail and the page's
-          card start under it, so no header has to step around the controls.
-          `app-titlebar` keeps its slot clear of back and forward too
-          (app.css). */}
-      <WindowTitlebarHost
-        className="app-titlebar"
-        // The open sessions as tabs, first in the slot (FE-144); a page's
-        // own header follows them.
-        lead={<SessionTabs />}
-        trail={
-          <div className="ml-auto flex h-full min-w-0 items-center gap-2">
-            <SidePaneTabs />
-            <BroadcastBadge className="ml-0" />
-          </div>
-        }
-      />
+      <BroadcastBadge className="fixed top-2.5 right-3 z-50" />
       <ResizablePanelGroup
         className="h-auto min-h-0 flex-1"
         id="lanework:shell"
@@ -510,7 +505,7 @@ export function AppShell() {
               bar sits under it, outside, as the window's status bar.
               `overflow-hidden` clips the page and the terminal to the
               card's corners; each still scrolls on its own. */}
-          <div className="mb-1.5 mr-1.5 flex min-h-0 flex-1 flex-col gap-1">
+          <div className="mt-1.5 mb-1.5 mr-1.5 flex min-h-0 flex-1 flex-col gap-1">
             <div className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-edge">
               <div className="min-h-0 flex-1">
                 <ResizablePanelGroup
@@ -563,7 +558,7 @@ export function AppShell() {
                   </ResizablePanel>
                   <ResizableHandle
                     aria-label="Resize terminal"
-                    className={terminalShowing ? undefined : "hidden"}
+                    className={bottomTerminalShowing ? undefined : "hidden"}
                   />
                   <ResizablePanel
                     id="terminal"
@@ -574,7 +569,7 @@ export function AppShell() {
                     collapsible
                     collapsedSize="0px"
                   >
-                    {terminalShowing && projectKey && (
+                    {bottomTerminalShowing && projectKey && (
                       <TerminalPanel project={projectKey} />
                     )}
                   </ResizablePanel>
@@ -582,11 +577,6 @@ export function AppShell() {
               </div>
             </div>
             <div className="flex h-7 shrink-0 items-center justify-end gap-2 px-1">
-              {!terminalShowing && projectKey && (
-                <div className="min-w-0 flex-1">
-                  <TerminalMinibar project={projectKey} />
-                </div>
-              )}
               {projectKey && <BarStrips project={projectKey} />}
               {slug && (
                 <Tooltip>
@@ -614,8 +604,6 @@ export function AppShell() {
                   <TooltipContent side="top">Reports</TooltipContent>
                 </Tooltip>
               )}
-              <NotificationBell slug={slug} />
-              <LocalModeRail />
             </div>
           </div>
         </ResizablePanel>
@@ -656,6 +644,28 @@ export function AppShell() {
           aria-hidden="true"
         />
       </button>
+      {!railHidden && activeProject && isLocalProject(activeProject) && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                aria-label="Local project"
+                role="img"
+                className="window-local-indicator text-muted-foreground h-6 items-center gap-1 rounded-md px-1.5 text-[length:calc(11.5px*var(--lw-font-scale,1))] font-medium"
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={LaptopIcon}
+              className="size-3.5 shrink-0"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <span>Local</span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Local project</TooltipContent>
+        </Tooltip>
+      )}
       {/* The island, fixed at the top centre over the title bar's edge and
           the page, and what it may say: dictation, board notices, an agent
           waiting on the person (FE-97), the Lanework MCP sign-in, `notify()`

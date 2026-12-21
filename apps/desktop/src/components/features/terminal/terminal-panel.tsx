@@ -55,11 +55,17 @@ const DRAG_PX = 6;
  */
 export function TerminalPanel({
   project,
+  sessionId,
   usage,
+  onHide,
 }: {
   project: string;
+  /** Render a single terminal session without the inner tab strip (e.g. in the side pane). */
+  sessionId?: string;
   /** What sits left of + and hide: Claude's usage strip. */
   usage?: ReactNode;
+  /** Override the hide button (e.g. when embedded in the side pane). */
+  onHide?: () => void;
 }) {
   const sessions = useTerminal(
     (state) => state.sessions[project] ?? NO_SESSIONS,
@@ -80,8 +86,9 @@ export function TerminalPanel({
     if (!broadcastEnabled) setRevealed(false);
   }, [broadcastEnabled]);
 
-  const active =
-    sessions.find((session) => session.id === activeId) ?? sessions.at(-1);
+  const active = sessionId
+    ? sessions.find((session) => session.id === sessionId)
+    : (sessions.find((session) => session.id === activeId) ?? sessions.at(-1));
   const full = sessions.length >= TERMINAL_LIMITS.perProject;
   // Shells only (FE-26/D3). Claude and Codex start from the rail's
   // Agents group and run full size in the main view, not as tabs down here.
@@ -120,90 +127,92 @@ export function TerminalPanel({
       aria-label="Terminal"
       className="bg-background flex h-full min-h-0 flex-col"
     >
-      <div className="flex h-8 shrink-0 items-center gap-1 pr-1.5 pl-1">
-        {/* NOTE: Outside the list. dnd-kit renders its screen-reader text in
+      {!sessionId && (
+        <div className="flex h-8 shrink-0 items-center gap-1 pr-1.5 pl-1">
+          {/* NOTE: Outside the list. dnd-kit renders its screen-reader text in
             place, not in a portal, and a div is not a list item. */}
-        <DndContext
-          sensors={sensors}
-          onDragEnd={onDragEnd}
-          modifiers={[alongStrip]}
-        >
-          {/* NOTE: The strip's own padding is the room a lifted tab's ring
+          <DndContext
+            sensors={sensors}
+            onDragEnd={onDragEnd}
+            modifiers={[alongStrip]}
+          >
+            {/* NOTE: The strip's own padding is the room a lifted tab's ring
               and shadow draw into. `overflow-x-auto` clips both axes, so a
               tab that filled the strip's height would lose them at the
               edges. */}
-          <ul
-            ref={stripRef}
-            aria-label="Terminals"
-            className="no-scrollbar flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1"
-          >
-            {sessions.map((session, index) => (
-              <TerminalTab
-                key={session.id}
-                session={session}
-                index={index}
-                current={session.id === active?.id}
-                onSelect={() => select(project, session.id)}
-                onClose={() => void close(project, session.id)}
-                onMove={(delta) => moveTab(project, session.id, delta)}
+            <ul
+              ref={stripRef}
+              aria-label="Terminals"
+              className="no-scrollbar flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1"
+            >
+              {sessions.map((session, index) => (
+                <TerminalTab
+                  key={session.id}
+                  session={session}
+                  index={index}
+                  current={session.id === active?.id}
+                  onSelect={() => select(project, session.id)}
+                  onClose={() => void close(project, session.id)}
+                  onMove={(delta) => moveTab(project, session.id, delta)}
+                />
+              ))}
+            </ul>
+          </DndContext>
+          {usage}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6"
+                  aria-label="New terminal"
+                  title={
+                    full
+                      ? `At most ${TERMINAL_LIMITS.perProject} terminals per project`
+                      : "New terminal"
+                  }
+                  disabled={spawning || full}
+                />
+              }
+            >
+              <HugeiconsIcon
+                icon={Add01Icon}
+                className="size-3.5"
+                strokeWidth={2}
               />
-            ))}
-          </ul>
-        </DndContext>
-        {usage}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6"
-                aria-label="New terminal"
-                title={
-                  full
-                    ? `At most ${TERMINAL_LIMITS.perProject} terminals per project`
-                    : "New terminal"
-                }
-                disabled={spawning || full}
-              />
-            }
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              {kinds.map((kind) => (
+                <DropdownMenuItem
+                  key={kind}
+                  onClick={() => void spawn(project, kind)}
+                >
+                  <TerminalKindIcon kind={kind} className="size-4 shrink-0" />
+                  {TERMINAL_KIND_LABELS[kind]}
+                  {kind === "shell" && (
+                    <DropdownMenuShortcut>⌃⇧`</DropdownMenuShortcut>
+                  )}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            aria-label="Hide terminal"
+            title="Hide terminal (⌘`)"
+            onClick={onHide ?? (() => setOpen(project, false))}
           >
             <HugeiconsIcon
-              icon={Add01Icon}
+              icon={ArrowDown01Icon}
               className="size-3.5"
               strokeWidth={2}
             />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-44">
-            {kinds.map((kind) => (
-              <DropdownMenuItem
-                key={kind}
-                onClick={() => void spawn(project, kind)}
-              >
-                <TerminalKindIcon kind={kind} className="size-4 shrink-0" />
-                {TERMINAL_KIND_LABELS[kind]}
-                {kind === "shell" && (
-                  <DropdownMenuShortcut>⌃⇧`</DropdownMenuShortcut>
-                )}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-6"
-          aria-label="Hide terminal"
-          title="Hide terminal (⌘`)"
-          onClick={() => setOpen(project, false)}
-        >
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            className="size-3.5"
-            strokeWidth={2}
-          />
-        </Button>
-      </div>
+          </Button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-destructive px-3 pb-1 text-xs">
           {error}

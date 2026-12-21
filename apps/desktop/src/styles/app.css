@@ -680,6 +680,28 @@ html[data-window-inactive] .text-shimmer {
   .app-sidebar {
     background-color: var(--sidebar);
   }
+  .app-sidebar-drag {
+    display: none;
+  }
+  html[data-vibrancy="true"] .app-sidebar-drag {
+    display: block;
+    height: var(--titlebar-height, 44px);
+    flex-shrink: 0;
+    app-region: drag;
+  }
+  /* When the rail is folded to 56px on macOS, the fixed sidebar toggle and
+     back/forward buttons sit over the top-left of the content card; clear them
+     in the card's top header row. */
+  html[data-vibrancy="true"][data-rail-mini="true"] [data-slot="page-header"],
+  html[data-vibrancy="true"][data-rail-mini="true"]
+    [data-slot="conversation-header"] {
+    padding-left: calc(
+      var(--sidebar-nav-left) +
+      var(--sidebar-nav-width) -
+      56px +
+      12px
+    );
+  }
   /* The window controls live in the window's title bar above the rail, so
      the rail itself is no drag region; its controls say so anyway, for a
      rail drawn inside one. */
@@ -745,14 +767,6 @@ html[data-window-inactive] .text-shimmer {
     align-items: center;
     min-width: 0;
   }
-  /* The session tabs (FE-144) start on the page card's left edge, not at
-     the slot's 17px inset that lines a page's title up with its content.
-     Not with the rail folded: the slot then starts after back and forward,
-     and the tabs would slide under them. On macOS the tabs follow back and
-     forward instead (below). */
-  html:not([data-vibrancy="true"]):not([data-rail-mini="true"]) .session-tabs {
-    margin-left: -17px;
-  }
   /* Settings' bar: its card starts 6px (`my-1.5`) under the bar, so what
      sits in it (the project picker, a page's title and search) is centred
      3px lower, over the space between the bar's top and the card. One offset
@@ -769,7 +783,8 @@ html[data-window-inactive] .text-shimmer {
   }
   /* The sidebar button, on its own beside the window controls; its display
      here too, for the same reason as the group's. */
-  .window-sidebar-toggle {
+  .window-sidebar-toggle,
+  .window-local-indicator {
     display: none;
   }
   html[data-vibrancy="true"] .window-sidebar-toggle {
@@ -780,6 +795,15 @@ html[data-window-inactive] .text-shimmer {
     top: var(--sidebar-toggle-top, 10px);
     app-region: no-drag;
   }
+  html[data-vibrancy="true"] .window-local-indicator {
+    display: flex;
+    position: fixed;
+    z-index: 60;
+    left: var(--sidebar-nav-left);
+    top: var(--sidebar-toggle-top, 10px);
+    transform: translateX(calc(-100% - 4px));
+    app-region: no-drag;
+  }
   /* Folded, the sidebar button stays in the title bar, so the mini rail's
      own (the way back on other platforms) is not drawn.
      NOTE: `!important` because this is the base layer and the slot's `grid`
@@ -788,20 +812,17 @@ html[data-window-inactive] .text-shimmer {
     /* biome-ignore lint/complexity/noImportantStyles: the slot's `grid` utility outranks the base layer. */
     display: none !important;
   }
-  /* The sidebar button stays beside the window controls, open or folded,
-     and the open rail's project switcher follows it. Back and forward sit
-     at the page card's edge while the rail is open, and follow the sidebar
-     button (24px and a 2px gap past it) once it is folded and the mini rail
-     ends under the controls. 50px is their group: two 24px buttons and a
-     2px gap. */
+  /* The sidebar button stays beside the window controls, open or folded.
+     Back and forward align to the right edge of the sidebar-width region
+     when open, and sit right after the rail toggle when collapsed (FE-251/D5).
+     50px is their group: two 24px buttons and a 2px gap. */
   html[data-vibrancy="true"] {
     --window-nav-left: var(--sidebar-toggle-left, 94px);
     --sidebar-nav-width: 50px;
     --sidebar-nav-left: max(
       calc(var(--window-nav-left) + 26px),
-      calc(var(--rail-width, 240px) + 4px)
+      calc(var(--rail-width, 240px) - var(--sidebar-nav-width) - 6px)
     );
-    --title-switcher-left: calc(var(--window-nav-left) + 37px);
   }
   html[data-vibrancy="true"] .sidebar-nav {
     display: flex;
@@ -811,59 +832,16 @@ html[data-window-inactive] .text-shimmer {
     top: var(--sidebar-toggle-top, 10px);
     app-region: no-drag;
   }
-  /* The open rail's project switcher, up in the title bar on macOS: after
-     the sidebar button, ending 6px before the rail does, centred on the
-     controls' line. Out of the rail's flow, so the rail starts with Search.
-     Folding sets the flag at once, so it is gone before back and forward
-     slide over it; opening clears it at the glide's end. */
-  html[data-vibrancy="true"] .rail-project-switcher {
-    position: fixed;
-    z-index: 60;
-    left: var(--title-switcher-left);
-    width: calc(var(--rail-width, 240px) - var(--title-switcher-left) - 6px);
-    top: calc(var(--titlebar-height, 44px) / 2 - 16px);
-    app-region: no-drag;
-  }
-  /* A hairline between the sidebar button and the switcher, 6px from each:
-     the button folds the rail, the switcher changes what it shows. */
-  html[data-vibrancy="true"] .rail-project-switcher::before {
-    content: "";
-    position: absolute;
-    left: -7px;
-    top: 8px;
-    width: 1px;
-    height: 16px;
-    background: color-mix(in oklch, var(--foreground) 14%, transparent);
-  }
-  /* Folded, the switcher is the project's tile alone, the size of the
-     sidebar button, in the same place and behind the same hairline. Back
-     and forward follow it. */
-  html[data-vibrancy="true"] .mini-project-switcher {
-    position: fixed;
-    z-index: 60;
-    left: var(--title-switcher-left);
-    top: var(--sidebar-toggle-top, 10px);
-    app-region: no-drag;
-  }
-  html[data-vibrancy="true"] .mini-project-switcher::before {
-    content: "";
-    position: absolute;
-    left: -7px;
-    top: 4px;
-    width: 1px;
-    height: 16px;
-    background: color-mix(in oklch, var(--foreground) 14%, transparent);
-  }
-  html[data-vibrancy="true"][data-rail-mini="true"] {
-    --sidebar-nav-left: calc(var(--title-switcher-left) + 28px);
-  }
-  html[data-vibrancy="true"][data-rail-mini="true"] .rail-project-switcher {
-    display: none;
-  }
-  /* The shell's bar holds only the session tabs, so they follow back and
-     forward with a 12px gap, open or folded. */
+  /* The shell's bar clears both the rail (when open) and the back/forward
+     buttons (when collapsed), with a 12px gap. */
   html[data-vibrancy="true"] .app-titlebar .window-titlebar-slot {
-    left: calc(var(--sidebar-nav-left) + var(--sidebar-nav-width) + 12px);
+    left: calc(
+      max(
+        var(--rail-width, 240px),
+        calc(var(--sidebar-nav-left) + var(--sidebar-nav-width))
+      ) +
+      12px
+    );
   }
 }
 

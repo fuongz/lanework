@@ -20,6 +20,78 @@ export function clock(iso: string | null): string | null {
   });
 }
 
+function localDayIndex(date: Date): number {
+  return Math.floor(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000,
+  );
+}
+
+/** Local calendar day difference: 0 = today, 1 = yesterday. */
+export function localDayDiff(at: Date, now = new Date()): number {
+  return localDayIndex(now) - localDayIndex(at);
+}
+
+/** "Today", "Yesterday", or the short date for a day divider. */
+export function messengerDayLabel(
+  iso: string | null,
+  now = new Date(),
+): string | null {
+  if (!iso) return null;
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return null;
+  const day = new Date(parsed);
+  const diff = localDayDiff(day, now);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return day.toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(day.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+/**
+ * Message timestamp label:
+ * - Today: time only (`3:06 PM`)
+ * - Yesterday: `Yesterday 3:06 PM`
+ * - Within the last 6 days: `Mon 3:06 PM`
+ * - Older (this year): `Dec 18, 3:06 PM`
+ * - Older (other year): `Dec 18, 2025, 3:06 PM`
+ */
+export function relativeClock(
+  iso: string | null,
+  now = new Date(),
+): string | null {
+  const time = clock(iso);
+  if (!iso || !time) return null;
+  const at = new Date(iso);
+  const diff = localDayDiff(at, now);
+  if (diff === 0) return time;
+  if (diff === 1) return `Yesterday ${time}`;
+  if (diff >= 2 && diff <= 6) {
+    const weekday = at.toLocaleDateString(undefined, { weekday: "short" });
+    return `${weekday} ${time}`;
+  }
+  const date = at.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(at.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+  return `${date}, ${time}`;
+}
+
+/** Full local date and time for a timestamp tooltip. */
+export function fullDateTime(iso: string | null): string | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  return at.toLocaleString(undefined, {
+    dateStyle: "full",
+    timeStyle: "short",
+  });
+}
+
 /** The first non-empty line of `text`, without markdown's leading marks. */
 export function firstLine(text: string): string {
   return textLines(text, 1)[0] ?? "";

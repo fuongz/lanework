@@ -64,9 +64,19 @@ export function NewConversationView() {
 export function NewConversationPage({
   slug,
   conductor: own = null,
+  embedded = false,
+  draftKey,
+  preferredModel,
+  notice,
+  onStarted,
 }: {
   slug: string;
   conductor?: TeamLead | null;
+  embedded?: boolean;
+  draftKey?: string;
+  preferredModel?: string;
+  notice?: string | null;
+  onStarted?: (conversationId: string, title?: string) => void;
 }) {
   const project = useProjectKey(slug);
   const composer = useRef<ComposerHandle>(null);
@@ -88,7 +98,7 @@ export function NewConversationPage({
       ? account.id
       : (conductor.instance ?? null)
     : undefined;
-  const offers = own === null;
+  const offers = own === null && !embedded;
   const leads = useTeamLeads(project, offers);
   const sessions = useAgentSessions((state) =>
     project ? state.byProject[project] : undefined,
@@ -120,13 +130,15 @@ export function NewConversationPage({
     return folder?.split(/[\\/]/).filter(Boolean).at(-1) ?? found.name;
   });
   const [settings, setSettings] = useState<ComposerSettings | null>(null);
+  const [userPickedModel, setUserPickedModel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The usage strip follows the model picked: its CLI's quota.
   const model = settings?.model ?? null;
   useEffect(() => {
+    if (embedded) return;
     setChatAgent(model ? agentOfModel(model) : null);
     return () => setChatAgent(null);
-  }, [model]);
+  }, [embedded, model]);
 
   useEffect(() => {
     let gone = false;
@@ -134,15 +146,28 @@ export function NewConversationPage({
     void (surface ? surface.lastSettings() : Promise.resolve(DEFAULT_SETTINGS))
       .catch(() => DEFAULT_SETTINGS)
       .then((last) => {
-        if (!gone)
-          setSettings(
-            (current) => current ?? conductorSettings(last, conductor),
-          );
+        if (gone) return;
+        setSettings((current) => {
+          if (current) return current;
+          const base = conductorSettings(last, conductor);
+          return preferredModel && !conductor
+            ? { ...base, model: preferredModel }
+            : base;
+        });
       });
     return () => {
       gone = true;
     };
-  }, [conductor]);
+  }, [conductor, preferredModel]);
+
+  useEffect(() => {
+    if (!preferredModel || userPickedModel || conductor) return;
+    setSettings((current) =>
+      current && current.model !== preferredModel
+        ? { ...current, model: preferredModel }
+        : current,
+    );
+  }, [preferredModel, userPickedModel, conductor]);
 
   const send = async (
     text: string,
@@ -174,12 +199,16 @@ export function NewConversationPage({
         conductor,
         instance: conductorAccount,
       });
-      if (mounted.current)
+      if (onStarted) {
+        const firstLine = text.trim().split(/\r?\n/)[0]?.slice(0, 60);
+        onStarted(conversation, firstLine || undefined);
+      } else if (mounted.current) {
         void navigate({
           to: "/w/$slug/agents/chat/$conversation",
           params: { slug, conversation },
           replace: true,
         });
+      }
       return true;
     } catch (caught) {
       setError(ipcMessage(caught, "Could not start the conversation."));
@@ -246,10 +275,14 @@ export function NewConversationPage({
     // started again beside it.
     const existing = lead ? conversationOf(lead) : null;
     if (existing) {
-      void navigate({
-        to: "/w/$slug/agents/chat/$conversation",
-        params: { slug, conversation: existing },
-      });
+      if (onStarted) {
+        onStarted(existing, lead?.name);
+      } else {
+        void navigate({
+          to: "/w/$slug/agents/chat/$conversation",
+          params: { slug, conversation: existing },
+        });
+      }
       return;
     }
     if (lead) {
@@ -275,7 +308,7 @@ export function NewConversationPage({
     >
       {/* A plain new chat is named by its "New conversation" tab in the
           title bar (FE-144); a conductor's keeps its own name here. */}
-      {conductor && (
+      {!embedded && conductor && (
         <WindowTitlebar className="gap-2.5">
           <ConductorMark
             lead={conductor}
@@ -287,13 +320,44 @@ export function NewConversationPage({
       )}
 
       {/* A little under the middle, where the eye lands on an empty page. */}
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-8 pt-[30vh] pb-10">
-        <div className="flex w-full max-w-[760px] min-w-0 flex-col gap-4">
-          <h2 className="px-1 text-[length:calc(22px*var(--lw-font-scale,1))] font-medium tracking-tight text-balance">
-            {conductor
-              ? `What should ${conductor.name} take on in ${name}?`
-              : `What should we work on in ${name}?`}
-          </h2>
+      <div
+        className={
+          embedded
+            ? "flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-6 pb-4"
+            : "flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-8 pt-[30vh] pb-10"
+        }
+      >
+        <div
+          className={
+            embedded
+              ? "flex w-full max-w-[760px] min-w-0 flex-1 flex-col gap-3"
+              : "flex w-full max-w-[760px] min-w-0 flex-col gap-4"
+          }
+        >
+          <div
+            className={
+              embedded
+                ? "flex min-h-0 flex-1 flex-col items-center justify-center px-2 text-center"
+                : undefined
+            }
+          >
+            <h2
+              className={
+                embedded
+                  ? "text-[length:calc(18px*var(--lw-font-scale,1))] font-medium tracking-tight text-balance"
+                  : "px-1 text-[length:calc(22px*var(--lw-font-scale,1))] font-medium tracking-tight text-balance"
+              }
+            >
+              {conductor
+                ? `What should ${conductor.name} take on in ${name}?`
+                : `What should we work on in ${name}?`}
+            </h2>
+          </div>
+          {notice && !userPickedModel && !conductor && (
+            <p className="text-muted-foreground px-1 text-[length:calc(12px*var(--lw-font-scale,1))]">
+              {notice}
+            </p>
+          )}
           {error && (
             <p role="alert" className="text-destructive px-1 text-xs">
               {error}
@@ -307,15 +371,21 @@ export function NewConversationPage({
               <Composer
                 ref={composer}
                 slug={slug}
-                draftKey={own ? `conductor:${slug}:${own.id}` : `new:${slug}`}
+                draftKey={
+                  draftKey ??
+                  (own ? `conductor:${slug}:${own.id}` : `new:${slug}`)
+                }
                 autoFocus
                 project={project}
                 settings={settings}
-                onSettings={(next) =>
+                onSettings={(next) => {
+                  if (next.model && next.model !== settings.model) {
+                    setUserPickedModel(true);
+                  }
                   setSettings((previous) =>
                     previous ? { ...previous, ...next } : previous,
-                  )
-                }
+                  );
+                }}
                 working={false}
                 queued={0}
                 onSend={send}

@@ -47,9 +47,10 @@ import {
 import { useBroadcast } from "#/hooks/use-broadcast";
 import { OWN_BUBBLE } from "#/lib/assistant-appearance";
 import {
-  clock,
   downloadMarkdown,
   fileNameFor,
+  fullDateTime,
+  relativeClock,
   turnText,
 } from "#/lib/conversation-format";
 import { type Block, parseMarkdown } from "#/lib/markdown";
@@ -358,12 +359,14 @@ export function UserBubble({
   text,
   attachments,
   time,
+  fullTime,
   pending,
   summary,
 }: {
   text: string;
   attachments: Attachment[];
   time: string | null;
+  fullTime?: string | null;
   /** Sent from here, not in the transcript yet: queued or starting. */
   pending?: string;
   /**
@@ -555,6 +558,7 @@ export function UserBubble({
         <UserActions
           text={text}
           time={time}
+          fullTime={fullTime}
           onSave={() => downloadMarkdown(text, fileNameFor(text, "prompt"))}
         />
       )}
@@ -622,7 +626,8 @@ function AssistantView({
   const actions = !turn.open && (
     <AssistantActions
       text={text}
-      time={clock(turn.endedAt ?? turn.at)}
+      time={relativeClock(turn.endedAt ?? turn.at)}
+      fullTime={fullDateTime(turn.endedAt ?? turn.at)}
       usage={turn.usage}
       forking={forking}
       onSave={() => downloadMarkdown(text, fileNameFor(text, "note"))}
@@ -975,7 +980,8 @@ function UserTurnView({ turn }: { turn: UserTurn }) {
     <UserBubble
       text={titled?.text ?? text}
       attachments={turn.attachments}
-      time={clock(turn.at)}
+      time={relativeClock(turn.at)}
+      fullTime={fullDateTime(turn.at)}
       summary={titled?.summary}
     />
   );

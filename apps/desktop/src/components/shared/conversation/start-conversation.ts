@@ -17,7 +17,6 @@ import {
 } from "#/stores/conductor-context";
 import { handSentMessage } from "#/stores/conversation-sends";
 import { useNewChats } from "#/stores/new-chats";
-import { useSessionTabs } from "#/stores/session-tabs";
 
 /**
  * The first message of a conductor's conversation: `request` wrapped as a
@@ -106,8 +105,6 @@ export async function startConversation({
       ...(instance !== undefined ? { instance } : {}),
     });
     end(project, conversation);
-    // Started working: its tab is kept, not a preview.
-    useSessionTabs.getState().open(slug, conversation);
     handSentMessage(JSON.stringify([slug, conversation]), {
       key: "first",
       since: null,

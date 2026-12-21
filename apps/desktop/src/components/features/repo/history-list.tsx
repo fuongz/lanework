@@ -44,7 +44,8 @@ import { useWorktree } from "#/stores/worktree";
  * tabs (`GitLayout`), as Inbox's does, and its query comes in as a prop.
  */
 export function HistoryList({ query }: { query: string }) {
-  const { slug } = useParams({ from: "/_app/w/$slug/_git" });
+  const params = useParams({ strict: false }) as { slug?: string };
+  const slug = params.slug ?? "";
   const commits = useWorktree((state) => state.history);
   const more = useWorktree((state) => state.historyMore);
   const loading = useWorktree((state) => state.historyLoading);
@@ -227,7 +228,8 @@ export function HistoryList({ query }: { query: string }) {
  * keeps its Refresh beside its list's search.
  */
 export function HistoryRefresh() {
-  const { slug } = useParams({ from: "/_app/w/$slug/_git" });
+  const params = useParams({ strict: false }) as { slug?: string };
+  const slug = params.slug ?? "";
   const refresh = useWorktree((state) => state.refresh);
   const openHistory = useWorktree((state) => state.openHistory);
   const loading = useWorktree((state) => state.historyLoading);
@@ -238,7 +240,9 @@ export function HistoryRefresh() {
       aria-label="Refresh history"
       title="Refresh"
       disabled={loading}
-      onClick={() => void refresh().then(() => openHistory(slug))}
+      onClick={() =>
+        void refresh().then(() => (slug ? openHistory(slug) : undefined))
+      }
       className={LIST_ACTION}
     >
       <HugeiconsIcon

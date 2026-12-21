@@ -35,8 +35,9 @@ import { FolderSwitcher } from "./folder-switcher";
 /** The last ⌘-click search (FE-215) opened, so a remount does not reopen it. */
 let findsOpened = 0;
 
-export function FilesLayout() {
-  const { slug } = useParams({ from: "/_app/w/$slug/files" });
+export function FilesLayout({ slug: slugProp }: { slug?: string } = {}) {
+  const params = useParams({ strict: false }) as { slug?: string };
+  const slug = slugProp ?? params.slug ?? "";
   const openWorktree = useWorktree((state) => state.open);
   const refreshWorktree = useWorktree((state) => state.refresh);
   const primaryState = useWorktree((state) => state.state);

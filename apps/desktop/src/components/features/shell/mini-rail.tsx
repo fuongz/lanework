@@ -107,6 +107,7 @@ export function MiniRail({
         // drifting from the middle of a narrowing column to its edge.
         className={`app-sidebar flex min-h-0 w-14 flex-1 flex-col items-center ${appear ? "motion-safe:animate-in motion-safe:fade-in-0 duration-200" : ""}`}
       >
+        <div aria-hidden="true" className="app-sidebar-drag w-full" />
         {/* No spacer for the window controls: folded, the window's title bar
             above the rail holds them. On macOS the sidebar button stays there
             too, beside back and forward, so app.css hides this slot there;
@@ -125,8 +126,6 @@ export function MiniRail({
               />
             }
           />
-          {/* On macOS it moves up into the title bar, after the sidebar
-              button, as the open rail's does (app.css). */}
           <div className="mini-project-switcher">{projectSwitcher}</div>
           <Slot
             label="New issue"

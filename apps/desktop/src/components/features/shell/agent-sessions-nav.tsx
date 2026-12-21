@@ -34,14 +34,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
-import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useSessionListing } from "#/hooks/use-session-listing";
 import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useAwaiting } from "#/stores/awaiting";
-import { useSessionTabs } from "#/stores/session-tabs";
+import { useLastConversation } from "#/stores/last-conversation";
 import { AgentSessionSearch } from "./agent-session-search";
 import { AgentSessionsMini } from "./agent-sessions-nav.mini";
 import {
@@ -206,7 +205,6 @@ function AgentSessionsList({
     openSession,
   } = rail;
   const navigate = useNavigate();
-  const closeTab = useCloseSessionTab(slug);
   const stop = useAgentTerminals((state) => state.stop);
   const remove = useAgentSessions((state) => state.remove);
   const pull = useSessionsPull(project);
@@ -615,14 +613,8 @@ function AgentSessionsList({
                 remove(project, session).then(
                   () => {
                     setDeleting(null);
-                    // NOTE: Its tab goes too, as the tab's × would: left
-                    // open, it showed "has no transcript". On screen, its
-                    // neighbour opens instead.
-                    const tabbed = (
-                      useSessionTabs.getState().bySlug[slug] ?? []
-                    ).includes(session.id);
-                    closeTab(session.id);
-                    if (!tabbed && viewing === session.id)
+                    useLastConversation.getState().forget(slug, session.id);
+                    if (viewing === session.id)
                       void navigate({
                         to: "/w/$slug/issues",
                         params: { slug },

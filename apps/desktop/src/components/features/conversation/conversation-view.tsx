@@ -7,6 +7,7 @@ import {
   InboxIcon,
   MessageMultiple01Icon,
   SecurityCheckIcon,
+  SidebarRight01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
@@ -106,9 +107,13 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
-import { TooltipProvider } from "#/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useBroadcast } from "#/hooks/use-broadcast";
-import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { readProjectRoots } from "#/hooks/use-project-folders";
 import { useProjectKey } from "#/hooks/use-project-key";
@@ -148,8 +153,9 @@ import {
   turnsSince,
   useConversationSends,
 } from "#/stores/conversation-sends";
+import { useLastConversation } from "#/stores/last-conversation";
 import { useNewChats } from "#/stores/new-chats";
-import { useSessionTabs } from "#/stores/session-tabs";
+import { useSidePane } from "#/stores/side-pane";
 import {
   AwaitingProposal,
   LeadRuns,
@@ -180,7 +186,6 @@ import { ManagedNotice } from "./conversation-view.managed";
 import { useMcpPanel } from "./conversation-view.mcp";
 import { OutdatedNotice, useOutdated } from "./conversation-view.outdated";
 import { RollingText } from "./conversation-view.rolling";
-import { useStopShortcut } from "./conversation-view.stop";
 import {
   ContextCostNotice,
   ModelSwitchDialog,
@@ -350,6 +355,10 @@ function ConversationPage({
   // FE-168: its CLI is older than Lanework needs.
   const outdated = useOutdated(conversation?.agent ?? null);
   useEffect(() => {
+    if (!embedded && slug && id)
+      useLastConversation.getState().remember(slug, id);
+  }, [embedded, slug, id]);
+  useEffect(() => {
     if (embedded) return;
     setChatAgent(agent);
     return () => setChatAgent(null);
@@ -413,6 +422,8 @@ function ConversationPage({
     setError: setActionError,
   } = useConversationSends(JSON.stringify([slug, id]));
   const [forking, setForking] = useState(false);
+  const sidePaneOpen = useSidePane((state) => state.open);
+  const toggleSidePane = useSidePane((state) => state.togglePane);
   const composer = useRef<ComposerHandle>(null);
 
   // Settings are the conversation's own (D9): what it last ran with here,
@@ -1170,8 +1181,6 @@ function ConversationPage({
     ]);
     atBottom.current = true;
     requestAnimationFrame(() => toBottom(true));
-    // A message sent keeps the chat's tab: it is no preview any more.
-    useSessionTabs.getState().open(slug, id);
     try {
       const next = await surface.send({
         project,
@@ -1324,7 +1333,6 @@ function ConversationPage({
     try {
       // NOTE: No auto-continue to turn off: an opt-in left on the session
       // the thread moves on from is not the thread's any more (main).
-      useSessionTabs.getState().open(slug, id);
       await surface.switchAgent(project, id, {
         model: settings.model,
         effort: settings.effort,
@@ -1362,17 +1370,6 @@ function ConversationPage({
         setActionError(ipcMessage(caught, "Could not stop.")),
       );
   };
-  // ⌘W asks, then stops the session: the turn cut off, the agent ended.
-  const closeTab = useCloseSessionTab(slug);
-  const closeThisTab = useCallback(() => closeTab(id), [closeTab, id]);
-  const stopDialog = useStopShortcut({
-    label,
-    project,
-    id,
-    running,
-    managed,
-    onClose: closeThisTab,
-  });
 
   /**
    * Takes queued messages out: dropped, or back to the composer.
@@ -1588,14 +1585,12 @@ function ConversationPage({
         // section's full height, header included (FE-128).
         className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col"
       >
-        {/* The chat's own header, on the page's card rather than in the
-            window's title bar: its mark, its title and the Sessions toggle
-            belong to this chat, not to the window. */}
         {!embedded && (
           <header
+            data-slot="conversation-header"
             style={{ marginRight: dockedPx }}
             className={cn(
-              "flex h-12 min-w-0 shrink-0 items-center gap-2.5 px-5",
+              "window-drag-region flex h-11 min-w-0 shrink-0 items-center gap-2.5 px-5",
               DOCK_EASE,
             )}
           >
@@ -1604,21 +1599,29 @@ function ConversationPage({
               bar. */}
             {asWorker && (
               <>
-                <button
-                  type="button"
-                  onClick={openLead}
-                  aria-label={`Back to the lead: ${leadTitle ?? "its conversation"}`}
-                  title={`Back to the lead: ${leadTitle ?? "its conversation"}`}
-                  className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
-                >
-                  <HugeiconsIcon
-                    icon={ArrowLeft01Icon}
-                    className="size-3.5 shrink-0"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  Back
-                </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        onClick={openLead}
+                        aria-label={`Back to the lead: ${leadTitle ?? "its conversation"}`}
+                        className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"
+                      />
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={ArrowLeft01Icon}
+                      className="size-3.5 shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    Back
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    {`Back to the lead: ${leadTitle ?? "its conversation"}`}
+                  </TooltipContent>
+                </Tooltip>
                 <span
                   aria-hidden="true"
                   className="bg-border h-3.5 w-px shrink-0"
@@ -1718,6 +1721,31 @@ function ConversationPage({
                 onOpenChange={sessionsPanel.setOpen}
               />
             )}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="Toggle side panel"
+                    aria-pressed={sidePaneOpen}
+                    data-testid="conversation-side-pane-toggle"
+                    onClick={toggleSidePane}
+                    className={cn(
+                      "text-muted-foreground hover:bg-rail-hover hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150",
+                      sidePaneOpen && "bg-rail-hover text-foreground",
+                    )}
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={SidebarRight01Icon}
+                  className="size-4"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Toggle side panel</TooltipContent>
+            </Tooltip>
           </header>
         )}
 
@@ -2183,7 +2211,6 @@ function ConversationPage({
                         setSwitchAsk(null);
                       }}
                     />
-                    {stopDialog}
                   </div>
                 )}
               </div>

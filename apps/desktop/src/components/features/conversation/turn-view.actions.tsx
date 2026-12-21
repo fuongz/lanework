@@ -93,10 +93,12 @@ function CopyAction({ text, label }: { text: string; label: string }) {
 function Row({
   align,
   time,
+  fullTime,
   children,
 }: {
   align: "start" | "end";
   time: string | null;
+  fullTime?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -113,7 +115,16 @@ function Row({
           {align === "start" && (
             <span aria-hidden="true" className="bg-border h-3 w-px" />
           )}
-          {time}
+          {fullTime ? (
+            <Tooltip>
+              <TooltipTrigger render={<span className="cursor-default" />}>
+                {time}
+              </TooltipTrigger>
+              <TooltipContent>{fullTime}</TooltipContent>
+            </Tooltip>
+          ) : (
+            time
+          )}
         </span>
       )}
     </div>
@@ -123,14 +134,16 @@ function Row({
 export function UserActions({
   text,
   time,
+  fullTime,
   onSave,
 }: {
   text: string;
   time: string | null;
+  fullTime?: string | null;
   onSave: () => void;
 }) {
   return (
-    <Row align="end" time={time}>
+    <Row align="end" time={time} fullTime={fullTime}>
       <CopyAction text={text} label="Copy" />
       <Action label="Add as file" icon={FileAddIcon} onClick={onSave} />
     </Row>
@@ -173,6 +186,7 @@ function usageTip(usage: TurnUsage): ReactNode {
 export function AssistantActions({
   text,
   time,
+  fullTime,
   usage,
   onSave,
   onFork,
@@ -182,6 +196,7 @@ export function AssistantActions({
 }: {
   text: string;
   time: string | null;
+  fullTime?: string | null;
   usage: TurnUsage | null;
   onSave: () => void;
   /** None for a conversation that cannot be forked (Codex's). */
@@ -192,7 +207,7 @@ export function AssistantActions({
   sources?: ReactNode;
 }) {
   return (
-    <Row align="start" time={time}>
+    <Row align="start" time={time} fullTime={fullTime}>
       <CopyAction text={text} label="Copy" />
       <Action label="Save as note" icon={NoteAddIcon} onClick={onSave} />
       {onFork && (

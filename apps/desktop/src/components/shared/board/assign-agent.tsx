@@ -70,7 +70,6 @@ import {
   useInstancesWatch,
 } from "#/stores/instances";
 import { useNewChats } from "#/stores/new-chats";
-import { useSessionTabs } from "#/stores/session-tabs";
 import { useTerminal } from "#/stores/terminal";
 
 /** The lanes a card is over in: nobody is handed finished or archived work. */
@@ -328,7 +327,6 @@ export function useAssignAgent(card: BoardCard) {
         card: current.taskId ?? current.id,
       });
       end(project, conversation);
-      useSessionTabs.getState().open(slug, conversation);
       handSentMessage(JSON.stringify([slug, conversation]), {
         key: "first",
         since: null,

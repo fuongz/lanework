@@ -38,7 +38,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
-import { useCloseSessionTab } from "#/hooks/use-close-session-tab";
 import { useOpenInTerminal } from "#/hooks/use-open-in-terminal";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
@@ -55,7 +54,7 @@ import {
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { awaitingKey, useAwaiting } from "#/stores/awaiting";
 import { useChatEngines } from "#/stores/chat-engines";
-import { useSessionTabs } from "#/stores/session-tabs";
+import { useLastConversation } from "#/stores/last-conversation";
 import { CodexGoalBadge } from "./codex-goal-badge";
 
 const NO_TASKS: OrchestrationTask[] = [];
@@ -306,17 +305,9 @@ export function SessionRow({
   const stop = useAgentTerminals((state) => state.stop);
   const refreshChats = useChatEngines((state) => state.refresh);
   const openInTerminal = useOpenInTerminal(slug, project);
-  const closeTab = useCloseSessionTab(slug);
-  /**
-   * After an Archive or a Remove: its tab goes too, as Delete's does (left
-   * open, it showed a stale "Session"); else off the page it was on.
-   */
   const leave = () => {
-    const tabbed = (useSessionTabs.getState().bySlug[slug] ?? []).includes(
-      session.id,
-    );
-    closeTab(session.id);
-    if (!tabbed && viewing === session.id)
+    useLastConversation.getState().forget(slug, session.id);
+    if (viewing === session.id)
       void navigate({ to: "/w/$slug/issues", params: { slug } });
   };
   // Its agent stopped on a question or a permission (FE-97).
@@ -460,10 +451,6 @@ export function SessionRow({
                     <button
                       type="button"
                       onClick={onResume}
-                      // A double click keeps its tab, not a preview.
-                      onDoubleClick={() =>
-                        useSessionTabs.getState().open(slug, session.id)
-                      }
                       aria-current={current ? "page" : undefined}
                       aria-label={`Open “${session.title}”${awaiting ? ", waiting for you" : ""}`}
                       aria-busy={working || undefined}

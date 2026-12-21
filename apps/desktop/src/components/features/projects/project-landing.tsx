@@ -16,6 +16,7 @@ import logo from "#/components/shared/common/lanework-logo.png";
 import { CreateProjectDialog } from "#/components/shared/projects/create-project-dialog";
 import { Button } from "#/components/ui/button";
 import { useBoard } from "#/stores/board";
+import { useLastConversation } from "#/stores/last-conversation";
 import { isLocalProject, useSession } from "#/stores/session";
 
 /**
@@ -167,6 +168,15 @@ function Landing() {
   const target = active?.slug;
   useEffect(() => {
     if (!ready || !target) return;
+    const conversation = useLastConversation.getState().bySlug[target];
+    if (conversation) {
+      void navigate({
+        to: "/w/$slug/agents/chat/$conversation",
+        params: { slug: target, conversation },
+        replace: true,
+      });
+      return;
+    }
     void navigate({
       to: "/w/$slug/issues",
       params: { slug: target },

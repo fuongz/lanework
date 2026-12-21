@@ -28,11 +28,17 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
+import { Kbd } from "#/components/ui/kbd";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
 import {
   clearNotifications,
@@ -73,7 +79,15 @@ function useMinuteClock(): number {
  *
  * @param slug The project in the URL; none reads every entry.
  */
-export function NotificationBell({ slug }: { slug: string | undefined }) {
+export function NotificationBell({
+  slug,
+  side = "top",
+  align = "end",
+}: {
+  slug: string | undefined;
+  side?: "top" | "bottom";
+  align?: "start" | "end";
+}) {
   const project = slug ?? null;
   const [open, setOpen] = useState(false);
   useNotificationHistoryWatch(project);
@@ -105,34 +119,43 @@ export function NotificationBell({ slug }: { slug: string | undefined }) {
   }, []);
 
   const bell = (
-    <PopoverTrigger
-      render={
-        <button
-          type="button"
-          aria-label={label}
-          title={`${label} (⇧⌘I)`}
-          className={cn(
-            "text-muted-foreground hover:bg-rail-hover hover:text-foreground relative grid size-6 place-items-center rounded-md transition-colors duration-150",
-            open && "bg-rail-hover text-foreground",
-          )}
-        >
-          <HugeiconsIcon
-            icon={mutedLabel ? NotificationOff02Icon : Notification03Icon}
-            className="size-4"
-            strokeWidth={1.6}
-            aria-hidden="true"
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                aria-label={label}
+                className={cn(
+                  "text-muted-foreground hover:bg-rail-hover hover:text-foreground relative grid size-6 place-items-center rounded-md transition-colors duration-150",
+                  open && "bg-rail-hover text-foreground",
+                )}
+              >
+                <HugeiconsIcon
+                  icon={mutedLabel ? NotificationOff02Icon : Notification03Icon}
+                  className="size-4"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                {unread > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="bg-accent-brand text-accent-brand-foreground absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-0.5 text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-semibold tabular-nums"
+                  >
+                    {unread > 9 ? "9+" : unread}
+                  </span>
+                )}
+              </button>
+            }
           />
-          {unread > 0 && (
-            <span
-              aria-hidden="true"
-              className="bg-accent-brand text-accent-brand-foreground absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-0.5 text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-semibold tabular-nums"
-            >
-              {unread > 9 ? "9+" : unread}
-            </span>
-          )}
-        </button>
-      }
-    />
+        }
+      />
+      <TooltipContent side={side} className="flex items-center gap-1.5">
+        <span>{label}</span>
+        <Kbd>⇧⌘I</Kbd>
+      </TooltipContent>
+    </Tooltip>
   );
 
   return (
@@ -153,8 +176,8 @@ export function NotificationBell({ slug }: { slug: string | undefined }) {
           shadow and rim for everything that opens from the status bar. */}
       <PopoverContent
         variant="menu"
-        side="top"
-        align="end"
+        side={side}
+        align={align}
         sideOffset={8}
         className="flex max-h-[min(560px,80vh,var(--available-height))] w-[440px] max-w-[440px] flex-col"
       >

@@ -12,6 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { ConductorsNav } from "#/components/features/conductors/conductors-nav";
+import { NotificationBell } from "#/components/features/inbox/notification-center";
 import { CommitDialog } from "#/components/features/repo/commit-dialog";
 import { GitRailLink } from "#/components/shared/navigation/git-rail-link";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
@@ -26,6 +27,12 @@ import {
   ContextMenuTrigger,
 } from "#/components/ui/context-menu";
 import { Kbd } from "#/components/ui/kbd";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
@@ -327,36 +334,45 @@ export function AppSidebar({
     <aside
       className={`app-sidebar flex gap-1 min-h-0 flex-1 flex-col px-2.5 ${swapped ? "motion-safe:animate-in motion-safe:fade-in-0 duration-200" : ""}`}
     >
-      {/* No spacer for the window controls: the window's title bar above the
-          rail holds them, open or folded. On macOS the switcher moves up into
-          that bar, beside them (`rail-project-switcher`, app.css). */}
-      <div className="rail-project-switcher shrink-0">
-        <ProjectSwitcher />
-      </div>
-
-      {/* Search, not a compose button: the palette behind it reaches New
-          issue too, and ⌘N still opens that directly. */}
-      <div className="shrink-0">
-        <button
-          type="button"
-          onClick={open}
-          title="Search — ⌘K"
-          // A size container, so the ⌘K hint steps aside before the label
-          // has to at the rail's narrowest.
-          className="hover:bg-rail-hover bg-foreground/[0.035] text-muted-foreground @container flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors duration-150"
-        >
-          <HugeiconsIcon
-            icon={Search01Icon}
-            className="size-4 shrink-0"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          <span className="min-w-0 truncate">Search</span>
-          <Kbd className="ml-auto hidden shrink-0 @[8.5rem]:inline-flex">
-            ⌘K
-          </Kbd>
-        </button>
-      </div>
+      <div aria-hidden="true" className="app-sidebar-drag" />
+      {/* Codex-style sidebar header: project title dropdown on the left,
+          notification bell + search icon on the right (FE-251/D1, D3). */}
+      <TooltipProvider delay={300}>
+        <div className="flex h-9 shrink-0 items-center gap-1 pt-0.5">
+          <div className="rail-project-switcher min-w-0 flex-1">
+            <ProjectSwitcher />
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <NotificationBell slug={slug} side="bottom" align="start" />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={open}
+                    aria-label="Search"
+                    className="text-muted-foreground hover:bg-rail-hover hover:text-foreground grid size-6 place-items-center rounded-md transition-colors duration-150"
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={Search01Icon}
+                  className="size-4"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+              </TooltipTrigger>
+              <TooltipContent
+                side="bottom"
+                className="flex items-center gap-1.5"
+              >
+                <span>Search</span>
+                <Kbd>⌘K</Kbd>
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </div>
+      </TooltipProvider>
 
       {/* - `overflow-x-hidden`: nothing in the rail may scroll it sideways; a
             row too wide for it truncates instead.
@@ -620,8 +636,6 @@ export function AppSidebar({
             aria-hidden="true"
           />
           <span className="min-w-0 truncate">Settings</span>
-          {/* The key the app menu's Settings… answers to (`menu.ts`). */}
-          <Kbd className="ml-auto shrink-0">⌘,</Kbd>
         </Link>
       </div>
       {commitDialog}

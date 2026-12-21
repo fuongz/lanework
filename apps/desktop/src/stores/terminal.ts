@@ -95,13 +95,6 @@ interface TerminalState {
   moveTab: (project: string, id: string, delta: -1 | 1) => void;
   /** Mark a session whose shell exited, keeping its tab. */
   markExited: (project: string, id: string, code: number) => void;
-  /**
-   * View › Toggle Terminal: hide the panel, or show it.
-   *
-   * Showing it starts a terminal when the project has none, so the shortcut
-   * always ends at a prompt.
-   */
-  toggle: (project: string | null) => Promise<void>;
   /** View › New Terminal: show the panel and start one. */
   newTerminal: (project: string | null) => Promise<void>;
   /**
@@ -326,23 +319,6 @@ export const useTerminal = create<TerminalState>()((set, get) => {
           ),
         },
       })),
-
-    toggle: async (project) => {
-      // NOTE: What is on screen decides, not the flag. A panel asked for whose
-      // project has no terminal shows as the bar, and the key must open it.
-      if (!project) return;
-      if (terminalShown(get(), project)) {
-        get().setOpen(project, false);
-        return;
-      }
-      set((state) => ({
-        open: { ...state.open, [project]: true },
-        error: null,
-      }));
-      await get().refresh(project);
-      if (!(get().sessions[project]?.length ?? 0)) await get().spawn(project);
-      settle(project);
-    },
 
     newTerminal: async (project) => {
       if (!project) return;

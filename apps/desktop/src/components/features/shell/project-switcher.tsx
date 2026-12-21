@@ -1,12 +1,12 @@
 import {
   Add01Icon,
+  ArrowDown01Icon,
   ArrowRight01Icon,
   ListOrderedIcon,
   PinIcon,
   Search01Icon,
   Settings01Icon,
   Sorting05Icon,
-  UnfoldMoreIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -45,6 +45,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useBoard } from "#/stores/board";
 import { NO_CHATS, useChatEngines } from "#/stores/chat-engines";
@@ -419,65 +425,63 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
       >
         <PopoverTrigger
           render={
-            <button
-              type="button"
-              // Named for what it does, with the current project inside the
-              // name. A button whose accessible name is only "Lanework" tells
-              // a screen-reader user what they are looking at and nothing
-              // about what pressing it would do.
-              aria-label={`Switch project — currently ${active?.name ?? "none"}`}
-              title={compact ? (active?.name ?? "Choose a project") : undefined}
-              className={
-                // In the title bar (macOS, folded rail) it is the size of
-                // the sidebar button beside it. A variant, not a prop: the
-                // platform is known only after the first render.
-                compact
-                  ? "hover:bg-foreground/[0.05] grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 focus-visible:-outline-offset-2 [html[data-vibrancy=true]_.mini-project-switcher_&]:size-6 [html[data-vibrancy=true]_.mini-project-switcher_&]:rounded-md"
-                  : "hover:bg-foreground/[0.05] flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2 text-left transition-colors duration-150 focus-visible:-outline-offset-2"
-              }
-            >
-              <ProjectTile
-                project={active}
-                className={
-                  compact
-                    ? "size-6 text-[length:calc(11px*var(--lw-font-scale,1))] [html[data-vibrancy=true]_.mini-project-switcher_&]:size-4 [html[data-vibrancy=true]_.mini-project-switcher_&]:rounded-[4px] [html[data-vibrancy=true]_.mini-project-switcher_&]:text-[length:calc(8.5px*var(--lw-font-scale,1))]"
-                    : "size-4 rounded-[4px] text-[length:calc(8.5px*var(--lw-font-scale,1))]"
-                }
-              />
-              {!compact && (
-                <>
-                  {/* The name without its namespace ("owner/"): the rail is
-                      narrow, and the part after the slash is what tells
-                      projects apart. The whole name is in the tooltip. */}
-                  <span
-                    className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
-                    title={active?.name}
-                  >
-                    {active
-                      ? active.name.slice(active.name.lastIndexOf("/") + 1) ||
-                        active.name
-                      : "Choose a project"}
-                  </span>
-                  <HugeiconsIcon
-                    icon={UnfoldMoreIcon}
-                    className="text-muted-foreground ml-auto size-3.5 shrink-0"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                </>
-              )}
-            </button>
+            compact ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={`Switch project — currently ${active?.name ?? "none"}`}
+                      className="hover:bg-foreground/[0.05] grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 focus-visible:-outline-offset-2"
+                    >
+                      <ProjectTile
+                        project={active}
+                        className="size-6 text-[length:calc(11px*var(--lw-font-scale,1))]"
+                      />
+                    </button>
+                  }
+                />
+                <TooltipContent side="right">
+                  {active?.name ?? "Choose a project"}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <button
+                type="button"
+                // Named for what it does, with the current project inside the
+                // name. A button whose accessible name is only "Lanework" tells
+                // a screen-reader user what they are looking at and nothing
+                // about what pressing it would do.
+                aria-label={`Switch project — currently ${active?.name ?? "none"}`}
+                className="hover:bg-foreground/[0.05] flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors duration-150 focus-visible:-outline-offset-2"
+              >
+                <ProjectTile
+                  project={active}
+                  className="size-4 shrink-0 rounded-[4px] text-[length:calc(8.5px*var(--lw-font-scale,1))]"
+                />
+                {/* The name without its namespace ("owner/"): the rail is
+                    narrow, and the part after the slash is what tells
+                    projects apart. */}
+                <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold">
+                  {active
+                    ? active.name.slice(active.name.lastIndexOf("/") + 1) ||
+                      active.name
+                    : "Choose a project"}
+                </span>
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  className="text-muted-foreground size-3.5 shrink-0"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+              </button>
+            )
           }
         />
         <PopoverContent
           variant="menu"
           align="start"
-          // Beside the mini rail; below it once it sits in the title bar.
-          side={
-            compact && document.documentElement.dataset.vibrancy !== "true"
-              ? "right"
-              : undefined
-          }
+          side={compact ? "right" : "bottom"}
           initialFocus={reordering ? undefined : search}
           // A set width: as wide as its rows, it would narrow with every
           // letter typed.
@@ -672,113 +676,133 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
               </div>
             </RailHover>
           )}
-          <RailHover className="mt-1 flex gap-px">
-            {/* A row that opens a dialog, and the menu closes behind it. A
-              project is named and pointed at its folders in one go, which
-              neither fits nor belongs inside a menu people open to switch. */}
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                setCreating(true);
-              }}
-              className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none`}
-            >
-              <HugeiconsIcon
-                icon={Add01Icon}
-                className="text-muted-foreground size-4 shrink-0 mx-px"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              New project
-            </button>
-            {/* Every project's settings in one place: Settings → Projects. */}
-            <button
-              type="button"
-              aria-label="Project settings"
-              title="Project settings"
-              onClick={() => {
-                setOpen(false);
-                void navigate({ to: "/settings/projects" });
-              }}
-              className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] text-muted-foreground hover:text-foreground grid size-6.5 shrink-0 place-items-center rounded-md transition-colors duration-150 focus:outline-none`}
-            >
-              <HugeiconsIcon
-                icon={Settings01Icon}
-                className="size-3.5"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </button>
-            {/* Turns the list into a drag-to-reorder one: the order "Default"
-                  shows, edited in place. So the sort goes back to Default and
-                  the list reads the way it was just left. */}
-            <button
-              type="button"
-              aria-label="Reorder projects"
-              aria-pressed={reordering}
-              title={
-                projects.length > 1 && !canReorder
-                  ? "A project here has no cloud id yet, so the order cannot be saved."
-                  : "Reorder projects"
-              }
-              disabled={!canReorder}
-              onClick={() => {
-                setReorderFailed(null);
-                if (reordering) return setReordering(false);
-                setSort("default");
-                setQuery("");
-                setReordering(true);
-              }}
-              className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] text-muted-foreground hover:text-foreground aria-pressed:bg-foreground/[0.08] aria-pressed:text-foreground grid size-6.5 shrink-0 place-items-center rounded-md transition-colors duration-150 focus:outline-none disabled:opacity-40`}
-            >
-              <HugeiconsIcon
-                icon={ListOrderedIcon}
-                className="size-3.5"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Sort projects"
-                    title="Sort projects"
-                    className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] text-muted-foreground hover:text-foreground grid size-6.5 shrink-0 place-items-center rounded-md transition-colors duration-150 focus:outline-none`}
-                  >
-                    <HugeiconsIcon
-                      icon={Sorting05Icon}
-                      className="size-3.5"
-                      strokeWidth={1.8}
-                      aria-hidden="true"
+          <TooltipProvider delay={300}>
+            <RailHover className="mt-1 flex gap-px">
+              {/* A row that opens a dialog, and the menu closes behind it. A
+                project is named and pointed at its folders in one go, which
+                neither fits nor belongs inside a menu people open to switch. */}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setCreating(true);
+                }}
+                className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none`}
+              >
+                <HugeiconsIcon
+                  icon={Add01Icon}
+                  className="text-muted-foreground mx-px size-4 shrink-0"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                New project
+              </button>
+              {/* Every project's settings in one place: Settings → Projects. */}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Project settings"
+                      onClick={() => {
+                        setOpen(false);
+                        void navigate({ to: "/settings/projects" });
+                      }}
+                      className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] text-muted-foreground hover:text-foreground grid size-6.5 shrink-0 place-items-center rounded-md transition-colors duration-150 focus:outline-none`}
                     />
-                  </button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                {/* NOTE: `closeOnClick`: a radio item keeps Base UI's menu
-                    open by default, and the next press of the trigger then
-                    only closes it instead of letting a second order be
-                    picked. */}
-                <DropdownMenuRadioGroup
-                  value={sort}
-                  onValueChange={(value) => setSort(value as ProjectSort)}
+                  }
                 >
-                  <DropdownMenuRadioItem value="default" closeOnClick>
-                    Default
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="name" closeOnClick>
-                    Name
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="activate" closeOnClick>
-                    Activate
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </RailHover>
+                  <HugeiconsIcon
+                    icon={Settings01Icon}
+                    className="size-3.5"
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="top">Project settings</TooltipContent>
+              </Tooltip>
+              {/* Turns the list into a drag-to-reorder one: the order "Default"
+                    shows, edited in place. So the sort goes back to Default and
+                    the list reads the way it was just left. */}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Reorder projects"
+                      aria-pressed={reordering}
+                      disabled={!canReorder}
+                      onClick={() => {
+                        setReorderFailed(null);
+                        if (reordering) return setReordering(false);
+                        setSort("default");
+                        setQuery("");
+                        setReordering(true);
+                      }}
+                      className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] text-muted-foreground hover:text-foreground aria-pressed:bg-foreground/[0.08] aria-pressed:text-foreground grid size-6.5 shrink-0 place-items-center rounded-md transition-colors duration-150 focus:outline-none disabled:opacity-40`}
+                    />
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={ListOrderedIcon}
+                    className="size-3.5"
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {projects.length > 1 && !canReorder
+                    ? "A project here has no cloud id yet, so the order cannot be saved."
+                    : "Reorder projects"}
+                </TooltipContent>
+              </Tooltip>
+              <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <DropdownMenuTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label="Sort projects"
+                            className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] text-muted-foreground hover:text-foreground grid size-6.5 shrink-0 place-items-center rounded-md transition-colors duration-150 focus:outline-none`}
+                          >
+                            <HugeiconsIcon
+                              icon={Sorting05Icon}
+                              className="size-3.5"
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        }
+                      />
+                    }
+                  />
+                  <TooltipContent side="top">Sort projects</TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent align="end">
+                  {/* NOTE: `closeOnClick`: a radio item keeps Base UI's menu
+                      open by default, and the next press of the trigger then
+                      only closes it instead of letting a second order be
+                      picked. */}
+                  <DropdownMenuRadioGroup
+                    value={sort}
+                    onValueChange={(value) => setSort(value as ProjectSort)}
+                  >
+                    <DropdownMenuRadioItem value="default" closeOnClick>
+                      Default
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="name" closeOnClick>
+                      Name
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="activate" closeOnClick>
+                      Activate
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </RailHover>
+          </TooltipProvider>
         </PopoverContent>
       </Popover>
       {/* NOTE: Outside the popover: rendered inside it, closing the menu

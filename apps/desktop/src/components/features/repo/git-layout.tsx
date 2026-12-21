@@ -117,8 +117,15 @@ function Shown({
  * folder changes while somebody is in their editor, and coming back to this
  * window is when they want it read again.
  */
-export function GitLayout() {
-  const { slug } = useParams({ from: "/_app/w/$slug/_git" });
+export function GitLayout({
+  slug: slugProp,
+  embedded = false,
+}: {
+  slug?: string;
+  embedded?: boolean;
+} = {}) {
+  const params = useParams({ strict: false }) as { slug?: string };
+  const slug = slugProp ?? params.slug ?? "";
   const onHistory = useMatch({
     from: "/_app/w/$slug/_git/history",
     shouldThrow: false,
@@ -127,8 +134,9 @@ export function GitLayout() {
     from: "/_app/w/$slug/_git/history/$sha",
     shouldThrow: false,
   });
-  const tab: GitTab = onHistory ? "history" : "changes";
-  const urlSha = onCommit?.params.sha ?? null;
+  const [localTab, setLocalTab] = useState<GitTab>("changes");
+  const tab: GitTab = embedded ? localTab : onHistory ? "history" : "changes";
+  const urlSha = embedded ? null : (onCommit?.params.sha ?? null);
 
   const open = useWorktree((state) => state.open);
   const refresh = useWorktree((state) => state.refresh);
@@ -142,7 +150,8 @@ export function GitLayout() {
   // The History pane keeps the commit last open while Changes is shown.
   const historySha = tab === "history" ? urlSha : lastSha;
 
-  const go = useGitTabNavigate(slug);
+  const routeGo = useGitTabNavigate(slug);
+  const go = embedded ? setLocalTab : routeGo;
 
   const [seen, setSeen] = useState<Record<GitTab, boolean>>({
     changes: tab === "changes",
