@@ -1,7 +1,6 @@
 import {
   ArrowDown01Icon,
   BubbleChatAddIcon,
-  Cancel01Icon,
   Clock01Icon,
   Folder01Icon,
   GitBranchIcon,
@@ -40,6 +39,7 @@ import {
   type RoutineSchedule,
   type RoutineWorkspace,
 } from "#/../shared/routines";
+import { ToolRulesCard } from "#/components/shared/agents/tool-rules-card";
 import { SegmentedControl } from "#/components/shared/common/segmented-control";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import {
@@ -397,41 +397,6 @@ function readDraft(draft: Draft): { input: RoutineInput } | Problem {
   return input
     ? { input }
     : { problem: "Pick a model this agent offers, then save.", field: "model" };
-}
-
-/** A routine's allowed commands (BE-53), each with its remove button. */
-function AllowedCommands({
-  rules,
-  onChange,
-}: {
-  rules: string[];
-  onChange: (rules: string[]) => void;
-}) {
-  return (
-    <ul className="flex min-w-0 flex-col items-end gap-1">
-      {rules.map((rule) => (
-        <li key={rule} className="flex min-w-0 max-w-full items-center gap-1">
-          <code className="bg-muted min-w-0 truncate rounded px-1.5 py-0.5 font-mono text-xs">
-            {rule}
-          </code>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0"
-            aria-label={`Remove ${rule}`}
-            onClick={() => onChange(rules.filter((entry) => entry !== rule))}
-          >
-            <HugeiconsIcon
-              icon={Cancel01Icon}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          </Button>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /** A label above its field, for the fields too wide for a settings row. */
@@ -923,23 +888,6 @@ export function RoutineForm({
                         />
                       ),
                     },
-                    ...(draft.allowCommands.length
-                      ? [
-                          {
-                            label: "Allowed commands",
-                            description:
-                              "A run uses these without asking. Remove one to make it ask again.",
-                            control: (
-                              <AllowedCommands
-                                rules={draft.allowCommands}
-                                onChange={(allowCommands) =>
-                                  update({ allowCommands })
-                                }
-                              />
-                            ),
-                          },
-                        ]
-                      : []),
                     {
                       label: "Timeout",
                       description: "A run still going after this is stopped.",
@@ -953,6 +901,20 @@ export function RoutineForm({
                       ),
                     },
                   ],
+                },
+                {
+                  title: "Allowed commands",
+                  content: (
+                    <ToolRulesCard
+                      rules={draft.allowCommands}
+                      onChange={(allowCommands) => update({ allowCommands })}
+                      addLabel="Allow"
+                      emptyDescription="A run asks before every command."
+                      placeholder="Bash(git status:*)"
+                      listLabel="Allowed commands"
+                      inputLabel="New allowed command rule"
+                    />
+                  ),
                 },
               ]}
             />

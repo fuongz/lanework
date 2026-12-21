@@ -7,7 +7,6 @@ import {
   Add01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
-  Cancel01Icon,
   Delete02Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
@@ -25,6 +24,7 @@ import {
   type TeamLeadWorker,
   type TierModel,
 } from "#/../shared/orchestration";
+import { ToolRulesCard } from "#/components/shared/agents/tool-rules-card";
 import { ConductorContext } from "#/components/shared/conductors/conductor-context";
 import { ConductorPage } from "#/components/shared/conductors/conductor-page";
 import { ModelMenu } from "#/components/shared/conversation/composer.menus";
@@ -472,18 +472,10 @@ export function ConductorToolPolicy({
   onChange: (policy: LeadToolPolicy | undefined) => void;
 }) {
   const deny = policy?.deny ?? [];
-  const [rule, setRule] = useState("");
   const full = deny.length >= LEAD_TOOL_DENY_MAX;
-  const next = rule.trim();
-  const canAdd = !!next && !full && !deny.includes(next);
 
   const setDeny = (list: string[]) =>
     onChange(list.length ? { deny: list } : undefined);
-  const add = () => {
-    if (!canAdd) return;
-    setDeny([...deny, next]);
-    setRule("");
-  };
 
   return (
     <ConductorPage
@@ -509,75 +501,17 @@ export function ConductorToolPolicy({
           title: "Deny rules",
           content: (
             <>
-              <SettingsCard>
-                {deny.length ? (
-                  <ul
-                    aria-label="Deny rules"
-                    className="divide-border flex flex-col divide-y"
-                  >
-                    {deny.map((entry, index) => (
-                      <li
-                        key={entry}
-                        className="group flex items-center gap-2.5 px-3.5 py-2"
-                      >
-                        <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                          {entry}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${entry}`}
-                          onClick={() =>
-                            setDeny(deny.filter((_, at) => at !== index))
-                          }
-                          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/30 grid size-6 shrink-0 place-items-center rounded-md opacity-0 transition-opacity outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
-                        >
-                          <HugeiconsIcon
-                            icon={Cancel01Icon}
-                            className="size-3.5"
-                            strokeWidth={1.5}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <Empty className="px-4 py-6">
-                    <EmptyHeader>
-                      <EmptyTitle>No rules yet</EmptyTitle>
-                      <EmptyDescription>
-                        The conductor may use every tool its permissions allow.
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                )}
-                {/* The add form is the card's last row, as on Memory. */}
-                <form
-                  className="flex items-center gap-2 px-3.5 py-2.5"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    add();
-                  }}
-                >
-                  <Input
-                    aria-label="New deny rule"
-                    placeholder="Bash(ffmpeg:*)"
-                    value={rule}
-                    maxLength={LEAD_TOOL_RULE_MAX}
-                    disabled={full}
-                    onChange={(event) => setRule(event.target.value)}
-                    className="flex-1 font-mono"
-                  />
-                  <Button variant="outline" type="submit" disabled={!canAdd}>
-                    <HugeiconsIcon
-                      icon={Add01Icon}
-                      strokeWidth={1.5}
-                      aria-hidden
-                    />
-                    Deny
-                  </Button>
-                </form>
-              </SettingsCard>
+              <ToolRulesCard
+                rules={deny}
+                onChange={setDeny}
+                addLabel="Deny"
+                emptyDescription="The conductor may use every tool its permissions allow."
+                placeholder="Bash(ffmpeg:*)"
+                listLabel="Deny rules"
+                inputLabel="New deny rule"
+                maxRules={LEAD_TOOL_DENY_MAX}
+                maxLength={LEAD_TOOL_RULE_MAX}
+              />
               {full ? (
                 <p className="text-muted-foreground text-xs">
                   A conductor keeps at most {LEAD_TOOL_DENY_MAX} rules.
