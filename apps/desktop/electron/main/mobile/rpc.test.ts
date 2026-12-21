@@ -151,6 +151,16 @@ function row(
   };
 }
 
+/** The new conversation a clear or wrap-up starts (BE-55). */
+const NEXT = "00000000-0000-4000-8000-0000000000b6";
+
+/** A refusal as main's `ManageRefusal` reads to the gateway. */
+const manageRefusal = (kind: "busy" | "capped" | "gone" | "failed") =>
+  Object.assign(new Error(`refused: ${kind}`), {
+    name: "ManageRefusal",
+    kind,
+  });
+
 function setup(
   opts: {
     device?: Partial<DeviceRecord>;
@@ -171,6 +181,11 @@ function setup(
     adds?: Record<string, PermissionPreview>;
     /** The Assistant's conversation by engine key; none means never opened. */
     assistants?: Record<string, string>;
+    /** BE-55: the refusal main's reset of the Assistant throws. */
+    manageRefusal?: "busy" | "capped" | "gone" | "failed";
+    /** BE-55: a wrap-up's turn takes this long, then ends without a handoff. */
+    wrapMs?: number;
+    wrapFails?: boolean;
     /** The board `view` reads, and the cards `card` finds, by engine key. */
     boards?: Record<string, PhoneBoardRead>;
     boardCards?: Record<string, PhoneCardRead>;
@@ -241,6 +256,34 @@ function setup(
       return () => taps.delete(listener);
     },
     assistant: async (project) => opts.assistants?.[project] ?? null,
+    // BE-54: one made stays, so a second start finds it.
+    startAssistant: async (project) => {
+      const kept = opts.assistants?.[project];
+      if (kept) return { conversation: kept, created: false };
+      const conversation = "00000000-0000-4000-8000-0000000000a5";
+      opts.assistants = { ...opts.assistants, [project]: conversation };
+      return { conversation, created: true };
+    },
+    // BE-55: main's reset, as `conductor-manage.ts` refuses it.
+    clearAssistant: async (project) => {
+      if (opts.manageRefusal) throw manageRefusal(opts.manageRefusal);
+      const previous = opts.assistants?.[project];
+      if (!previous) throw manageRefusal("gone");
+      opts.assistants = { ...opts.assistants, [project]: NEXT };
+      return { conversation: NEXT, previous };
+    },
+    wrapupAssistant: async (project) => {
+      if (opts.manageRefusal) throw manageRefusal(opts.manageRefusal);
+      const previous = opts.assistants?.[project];
+      if (!previous) throw manageRefusal("gone");
+      const finished = (async () => {
+        await wait(opts.wrapMs ?? 5);
+        if (opts.wrapFails) throw manageRefusal("failed");
+        opts.assistants = { ...opts.assistants, [project]: NEXT };
+        return { conversation: NEXT, previous, summary: "Handoff: carry on." };
+      })();
+      return { finished };
+    },
     waiting: async () => opts.waiting ?? [],
     state: async () => ({ state: "idle" }),
     refusal: async (_project, conversation) =>
@@ -448,6 +491,9 @@ test("hello answers a result that fits the contract and names only what works", 
     "sessions.stop",
     "permissions.answer",
     "assistant",
+    "assistant.start",
+    "assistant.clear",
+    "assistant.wrapup",
     "board.read",
     "device.revoke",
   ]);
@@ -1962,6 +2008,94 @@ test("assistant.open writes one metadata row per call, ok or refused", async () 
   );
 });
 
+// ── BE-54: assistant.start ────────────────────────────────────────────────
+
+const MADE = "00000000-0000-4000-8000-0000000000a5";
+
+test("hello lists assistant.start; a start makes the conversation once, then finds it", async () => {
+  const t = setup({ device: { scopes: [...chatter.scopes] } });
+  await hello(t.phone);
+  assert.ok(
+    (last(t.phone).result as { capabilities: string[] }).capabilities.includes(
+      "assistant.start",
+    ),
+  );
+  t.command("assistant.start", openParams(1), "s1");
+  await wait(10);
+  assert.deepEqual(last(t.phone).result, { conversation: MADE, created: true });
+  t.command("assistant.start", openParams(2), "s2");
+  await wait(10);
+  assert.deepEqual(last(t.phone).result, {
+    conversation: MADE,
+    created: false,
+  });
+  assert.deepEqual(
+    rowsOf(t.audit, "assistant_start").map((row) => detailOf(row).result),
+    ["created", "existing"],
+  );
+});
+
+test("assistant.start unsigned or with a used proof is unauthorized and closes the socket", async () => {
+  const unsigned = setup({ device: { scopes: [...chatter.scopes] } });
+  await hello(unsigned.phone);
+  unsigned.command("assistant.start", openParams(), "s1", null);
+  await wait(10);
+  assert.equal(last(unsigned.phone).error?.code, "unauthorized");
+  assert.equal(unsigned.phone.socket.closed?.code, 4401);
+
+  const t = setup({ device: { scopes: [...chatter.scopes] } });
+  await hello(t.phone);
+  const proof = t.proofFor("assistant.start", openParams());
+  t.command("assistant.start", openParams(), "s1", proof);
+  await wait(10);
+  assert.equal(last(t.phone).ok, true);
+  t.command("assistant.start", openParams(), "s2", proof);
+  await wait(10);
+  assert.equal(last(t.phone).error?.code, "unauthorized");
+  assert.equal(detailOf(rowsOf(t.audit, "proof_refused")[0]).fault, "replay");
+});
+
+test("assistant.start without assistant:chat is forbidden_scope; an unshared project is gone", async () => {
+  const bare = setup();
+  await hello(bare.phone);
+  bare.command("assistant.start", openParams(), "s1");
+  await wait(10);
+  assert.equal(last(bare.phone).error?.code, "forbidden_scope");
+
+  const t = setup({ device: { scopes: [...chatter.scopes] } });
+  await hello(t.phone);
+  t.command("assistant.start", openParams(1, { project: HIDDEN }), "a");
+  t.command("assistant.start", openParams(2, { project: "nope" }), "b");
+  await wait(10);
+  const [a, b] = t.phone.frames().slice(-2) as Frame[];
+  assert.equal(a?.error?.code, "gone");
+  assert.deepEqual(a?.error, b?.error);
+  assert.equal(
+    rowsOf(t.audit, "assistant_start").every(
+      (row) => detailOf(row).result === "gone",
+    ),
+    true,
+  );
+});
+
+test("assistant.start with the same clientId twice answers the same and makes one", async () => {
+  const t = setup({ device: { scopes: [...chatter.scopes] } });
+  await hello(t.phone);
+  t.command("assistant.start", openParams(1), "s1");
+  await wait(10);
+  const first = last(t.phone);
+  t.command("assistant.start", openParams(1), "s2");
+  await wait(10);
+  const second = last(t.phone);
+  assert.equal(second.id, "s2");
+  assert.deepEqual(second.result, first.result);
+  assert.deepEqual(first.result, { conversation: MADE, created: true });
+  assert.deepEqual(
+    rowsOf(t.audit, "assistant_start").map((row) => detailOf(row).replayed),
+    [false, true],
+  );
+});
+
 test("a send that already is an envelope is invalid, holds nothing, and the audit says why", async () => {
   const t = setup({ device: { sendNeedsApproval: true }, heldMs: 1_000 });
   await hello(t.phone);
@@ -1992,6 +2126,132 @@ test("plain text that only mentions a tag is still sent", async () => {
   await wait(10);
   assert.equal(last(t.phone).ok, true);
   assert.equal(t.sends.length, 1);
+});
+
+// ── BE-55: assistant.clear and assistant.wrapup ─────────────────────────────
+
+test("assistant.clear lets the old conversation go and answers the new one", async () => {
+  const t = setup({
+    device: { scopes: [...chatter.scopes] },
+    assistants: { [SHARED]: ASSISTANT },
+  });
+  await hello(t.phone);
+  t.command("assistant.clear", openParams(1), "c1");
+  await wait(10);
+  assert.deepEqual(last(t.phone).result, {
+    conversation: NEXT,
+    previous: ASSISTANT,
+  });
+  assert.deepEqual(
+    rowsOf(t.audit, "assistant_clear").map((row) => detailOf(row).result),
+    ["cleared"],
+  );
+});
+
+test("assistant.clear maps main's refusals to busy, rate_limited, gone; busy is not replayed", async () => {
+  for (const [kind, code] of [
+    ["busy", "busy"],
+    ["capped", "rate_limited"],
+    ["gone", "gone"],
+  ] as const) {
+    const t = setup({
+      device: { scopes: [...chatter.scopes] },
+      assistants: { [SHARED]: ASSISTANT },
+      manageRefusal: kind,
+    });
+    await hello(t.phone);
+    t.command("assistant.clear", openParams(1), "c1");
+    await wait(10);
+    assert.equal(last(t.phone).error?.code, code);
+    assert.equal(detailOf(rowsOf(t.audit, "assistant_clear")[0]).result, code);
+  }
+  // The same clientId once it is free again is run, not answered busy.
+  const opts = {
+    device: { scopes: [...chatter.scopes] },
+    assistants: { [SHARED]: ASSISTANT },
+    manageRefusal: "busy" as const,
+  };
+  const t = setup(opts);
+  await hello(t.phone);
+  t.command("assistant.clear", openParams(1), "c1");
+  await wait(10);
+  assert.equal(last(t.phone).error?.code, "busy");
+  (opts as { manageRefusal?: string }).manageRefusal = undefined;
+  t.command("assistant.clear", openParams(1), "c2");
+  await wait(10);
+  assert.equal(last(t.phone).ok, true);
+});
+
+test("assistant.wrapup answers running, then sends assistant_wrapped; a retry answers done", async () => {
+  const t = setup({
+    device: { scopes: [...chatter.scopes] },
+    assistants: { [SHARED]: ASSISTANT },
+    wrapMs: 20,
+  });
+  await hello(t.phone, ["assistant.wrapup"]);
+  t.command("assistant.wrapup", openParams(1), "w1");
+  await wait(5);
+  assert.deepEqual(last(t.phone).result, { state: "running" });
+  t.command("assistant.wrapup", openParams(1), "w2");
+  await wait(5);
+  assert.deepEqual(last(t.phone).result, { state: "running" });
+  await wait(30);
+  const event = t.phone
+    .frames()
+    .find((frame) => frame.event === "assistant_wrapped");
+  assert.deepEqual(event?.data, {
+    clientId: CID(1),
+    conversation: NEXT,
+    previous: ASSISTANT,
+    summary: "Handoff: carry on.",
+  });
+  t.command("assistant.wrapup", openParams(1), "w3");
+  await wait(5);
+  assert.deepEqual(last(t.phone).result, {
+    state: "done",
+    conversation: NEXT,
+    previous: ASSISTANT,
+    summary: "Handoff: carry on.",
+  });
+  assert.deepEqual(
+    rowsOf(t.audit, "assistant_wrapup").map((row) => detailOf(row).result),
+    ["running", "wrapped", "done"],
+  );
+});
+
+test("assistant.wrapup with no handoff sends the error event; busy answers at once", async () => {
+  const t = setup({
+    device: { scopes: [...chatter.scopes] },
+    assistants: { [SHARED]: ASSISTANT },
+    wrapFails: true,
+  });
+  await hello(t.phone, ["assistant.wrapup"]);
+  t.command("assistant.wrapup", openParams(1), "w1");
+  await wait(20);
+  const event = t.phone
+    .frames()
+    .find((frame) => frame.event === "assistant_wrapped");
+  assert.equal(
+    (event?.data as { error?: { code: string } } | undefined)?.error?.code,
+    "internal",
+  );
+  t.command("assistant.wrapup", openParams(1), "w2");
+  await wait(5);
+  assert.equal(last(t.phone).error?.code, "internal");
+
+  const busy = setup({
+    device: { scopes: [...chatter.scopes] },
+    assistants: { [SHARED]: ASSISTANT },
+    manageRefusal: "busy",
+  });
+  await hello(busy.phone, ["assistant.wrapup"]);
+  busy.command("assistant.wrapup", openParams(1), "w1");
+  await wait(10);
+  assert.equal(last(busy.phone).error?.code, "busy");
+  assert.equal(
+    busy.phone.frames().some((frame) => frame.event === "assistant_wrapped"),
+    false,
+  );
 });
 
 // ── Board, read only (BE-42 slice 7) ───────────────────────────────────────

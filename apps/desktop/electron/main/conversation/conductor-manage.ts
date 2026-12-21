@@ -43,9 +43,30 @@ import {
 export const MANAGE_PER_HOUR = 3;
 const HOUR_MS = 60 * 60_000;
 
+/**
+ * Why a reset or edit was refused, for a caller that answers in codes (the
+ * phone, BE-55): `busy` while a turn runs or another change holds the
+ * conductor, `capped` for a full hour, `gone` with no conversation, `failed`
+ * when a wrap-up ended without a handoff.
+ */
+export type ManageRefusalKind = "busy" | "capped" | "gone" | "failed";
+
+/** A {@link ControlInputError} that says which refusal it is. */
+export class ManageRefusal extends ControlInputError {
+  override name = "ManageRefusal";
+  constructor(
+    message: string,
+    readonly kind: ManageRefusalKind,
+  ) {
+    super(message);
+  }
+}
+
 /** The refusal told to the caller: retrying the same call cannot help. */
-export function refuse(message: string): never {
-  throw new ControlInputError(message);
+export function refuse(message: string, kind?: ManageRefusalKind): never {
+  throw kind
+    ? new ManageRefusal(message, kind)
+    : new ControlInputError(message);
 }
 
 // ─── The hourly cap ─────────────────────────────────────────────────────────
@@ -74,6 +95,7 @@ export function createManageCap(
       if (recent.length >= max)
         refuse(
           `${name} was reset or edited ${max} times in the last hour already, the most: wait, or ask the user.`,
+          "capped",
         );
       recent.push(at);
       done.set(key, recent);
@@ -195,10 +217,12 @@ export async function resetConductor(
   if (!conversation)
     refuse(
       `${lead.name} has no conversation to reset: its next message starts a fresh one already.`,
+      "gone",
     );
   if (deps.working(project, conversation))
     refuse(
       `${lead.name} is answering now: reset it once its turn ends, or stop it first with conductors_stop.`,
+      "busy",
     );
   let handoff: string | null = null;
   if (wrapUp) {
@@ -209,12 +233,14 @@ export async function resetConductor(
     } catch (error) {
       refuse(
         `${lead.name}'s wrap-up did not finish: ${error instanceof Error ? error.message : String(error)} Its conversation is kept.`,
+        "failed",
       );
     }
     handoff = reply ? parseHandoff(reply) : null;
     if (!handoff)
       refuse(
         `${lead.name} replied without a handoff, so its conversation is kept. Try again, or reset it without wrapUp.`,
+        "failed",
       );
   }
   await deps.close(project, conversation);

@@ -659,6 +659,9 @@ export async function bindConductorConversation(
     id: conductor,
     project,
   });
+  // BE-54: one a phone made has no process to announce it; the Mac's
+  // conductor page and rail hear of it here.
+  touchRail(project);
 }
 
 /**

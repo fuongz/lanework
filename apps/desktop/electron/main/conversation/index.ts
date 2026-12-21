@@ -151,7 +151,7 @@ import {
 } from "../antigravity/paths";
 import { settingSlot } from "../app-db/settings";
 import { AssistantProfileStore } from "../assistant/profile";
-import { assistantConversationOf } from "../assistant/project";
+import { assistantConversationOf, assistantLeadOf } from "../assistant/project";
 import {
   grantReply,
   hasReply,
@@ -680,9 +680,49 @@ export interface RemoteConversationBridge {
   /**
    * The project Assistant's conversation, as the wire names it (its thread's
    * head), or null while the user never opened it on the Mac. It never
-   * creates it.
+   * creates it: `startAssistant` does.
    */
   assistant(project: string): Promise<string | null>;
+  /**
+   * The project Assistant's conversation, made when it has none (BE-54):
+   * a Claude id kept on the rail for the Assistant, with no process and no
+   * turn, so it costs nothing until the first send (the phone's or the
+   * Mac's) starts it fresh under that id. `created` is false for one that
+   * was there. Racing calls make one. Throws when the Assistant's model is
+   * not Claude's: only Claude takes an id it is given.
+   */
+  startAssistant(
+    project: string,
+  ): Promise<{ conversation: string; created: boolean }>;
+  /**
+   * Clear the project Assistant's conversation (BE-55): the Mac's reset of a
+   * conductor, then a new id reserved as `startAssistant` makes one.
+   * `previous` is the one let go, `conversation` the new one.
+   *
+   * @throws {ManageRefusal} While it answers or another change holds it
+   *   (`busy`), after three resets this hour (`capped`), with no conversation
+   *   (`gone`).
+   */
+  clearAssistant(
+    project: string,
+  ): Promise<{ conversation: string; previous: string }>;
+  /**
+   * Wrap up the project Assistant's conversation (BE-55): the Mac's Wrap up,
+   * so it is asked for a handoff, waited for, and its next conversation
+   * starts from it. Answers once the wrap-up is asked, with `finished` for
+   * the rest: `summary` is the handoff.
+   *
+   * @throws {ManageRefusal} As `clearAssistant`, before anything is asked.
+   *   `finished` rejects with `failed` when the turn ended without a handoff
+   *   (the conversation is kept).
+   */
+  wrapupAssistant(project: string): Promise<{
+    finished: Promise<{
+      conversation: string;
+      previous: string;
+      summary: string;
+    }>;
+  }>;
   /** The conversations of `projects` an engine waits on a person in. */
   waiting(projects: readonly string[]): Promise<RemoteWaiting[]>;
   /** The engine's state for the thread `conversation` belongs to. */
@@ -2837,6 +2877,49 @@ export function registerConversation(
     const message = answer.message?.trim().slice(0, 1000);
     return message ? { behavior: "deny", message } : { behavior: "deny" };
   };
+  /**
+   * The settings the Assistant's reserved conversation starts with.
+   *
+   * @throws When its model is not Claude's: only Claude takes a given id.
+   */
+  const assistantReserveSettings = async (lead: TeamLead) => {
+    const settings = await conductorStartSettings(lead);
+    if (agentOfModel(settings.model) !== "claude")
+      throw new Error(
+        "The Assistant runs on a model other than Claude's: open its conversation on the Mac first.",
+      );
+    assertHarnessEnabled("claude");
+    return settings;
+  };
+  /**
+   * A new Claude id kept on the rail as `lead`'s conversation, with no
+   * process and no turn (BE-54): its first send starts it under that id.
+   */
+  const reserveAssistant = async (
+    project: string,
+    lead: TeamLead,
+    settings: Awaited<ReturnType<typeof conductorStartSettings>>,
+  ): Promise<string> => {
+    const conversation = randomUUID();
+    const folder = await folderOf(project);
+    // Its first send reads these, as the page's start would pick them.
+    await store.remember(conversation, settings);
+    await registerStarted(project, "claude", conversation, folder);
+    await bindConductorConversation(project, "claude", conversation, lead.id);
+    return conversation;
+  };
+  /** The Assistant's own conversation as a reset names it, and its head. */
+  const assistantOwnOf = async (project: string, lead: TeamLead) => {
+    const own = conductorConversationOf(project, lead.id);
+    if (!own) return null;
+    const { head } = await threadOf(project, own.id);
+    return { id: own.id, agent: own.agent, head };
+  };
+  /** A phone's `startAssistant` per project while it runs (BE-54). */
+  const assistantStarting = new Map<
+    string,
+    Promise<{ conversation: string; created: boolean }>
+  >();
   remoteReach = {
     has: async (project, conversation) => {
       await ready;
@@ -2953,6 +3036,73 @@ export function registerConversation(
       )
         ? head
         : null;
+    },
+    startAssistant: (project) => {
+      const running = assistantStarting.get(project);
+      if (running) return running;
+      const work = (async () => {
+        await ready;
+        const own = await assistantConversationOf(project);
+        if (own)
+          return {
+            conversation: (await threadOf(project, own)).head,
+            created: false,
+          };
+        const lead = await assistantLeadOf(project);
+        const settings = await assistantReserveSettings(lead);
+        const conversation = await reserveAssistant(project, lead, settings);
+        return { conversation, created: true };
+      })();
+      assistantStarting.set(project, work);
+      void work
+        .finally(() => assistantStarting.delete(project))
+        .catch(() => undefined);
+      return work;
+    },
+    clearAssistant: async (project) => {
+      await ready;
+      const lead = await assistantLeadOf(project);
+      return exclusive(project, lead, async () => {
+        const own = await assistantOwnOf(project, lead);
+        // Checked before the reset, so a refused reserve lets nothing go.
+        const settings = own ? await assistantReserveSettings(lead) : null;
+        await resetLead(project, lead, own, false);
+        if (!own || !settings) throw new Error("Unreachable: reset refused.");
+        const conversation = await reserveAssistant(project, lead, settings);
+        return { conversation, previous: own.head };
+      });
+    },
+    wrapupAssistant: async (project) => {
+      await ready;
+      const lead = await assistantLeadOf(project);
+      let asking = (): void => undefined;
+      let refused = (_error: unknown): void => undefined;
+      const begun = new Promise<void>((resolve, reject) => {
+        asking = resolve;
+        refused = reject;
+      });
+      const finished = exclusive(project, lead, async () => {
+        const own = await assistantOwnOf(project, lead);
+        let summary: string | null = null;
+        const result = await resetLead(
+          project,
+          lead,
+          own,
+          true,
+          (handoff) => {
+            summary = handoff;
+          },
+          asking,
+        );
+        if (!own || !result.conversation || summary === null)
+          throw new Error("The wrap-up ended without its next conversation.");
+        const { head } = await threadOf(project, result.conversation);
+        return { conversation: head, previous: own.head, summary };
+      });
+      // A refusal before the ask rejects `begun`; after it, it is a no-op.
+      finished.catch(refused);
+      await begun;
+      return { finished };
     },
     waiting: async (projects) => {
       const out: RemoteWaiting[] = [];
@@ -4160,7 +4310,10 @@ export function registerConversation(
   ): Promise<T> => {
     const busy = `${project}\0${lead.id}`;
     if (managing.has(busy) || startingConductors.has(busy))
-      refuse(`${lead.name} is being changed already: try again in a moment.`);
+      refuse(
+        `${lead.name} is being changed already: try again in a moment.`,
+        "busy",
+      );
     managing.add(busy);
     try {
       return await run();
@@ -4292,89 +4445,110 @@ export function registerConversation(
       refuse(
         "A session a conductor started takes only conductors_stop: reset its conductor instead.",
       );
-    const { lead, conversation } = target;
-    const wrapUp = input.wrapUp === true;
-    return exclusive(project, lead, async () => {
-      const giveBack = manageCap.take(project, lead.id, lead.name);
-      // A wrap-up the conductor already answered counts, handoff or not:
-      // asking again and again is what the cap is for.
-      let asked = false;
-      try {
-        const result = await resetConductor(
-          {
-            working: (at, head) =>
-              engines.pending(at, handoffs.now.newestOf(head))?.working ??
-              false,
-            close: async (at, head) => {
-              const native = handoffs.now.newestOf(head);
-              await engines.close(at, native);
-              awaiting.clear(at, native);
-            },
-            release: async (at, head) => {
-              releaseConductor(
-                sessionStore(),
-                sessionKey(conversation?.agent ?? "claude", head),
-              );
-              threadsChanged(at);
-            },
-            wrapUpPrompt: async (at, which) => {
-              const [live, roots] = await Promise.all([
-                liveLeadOf(at, which),
-                rootsOf(at),
-              ]);
-              return wrapUpPrompt(live, roots.primary, roots.others);
-            },
-            ask: (at, head, text) => {
-              asked = true;
-              return askTurn(at, head, text);
-            },
-            startFresh: async (at, which, handoff) => {
-              const settings = await conductorStartSettings(which);
-              const agent = agentOfModel(settings.model);
-              const text = await conductorFirstTurnIn(
-                at,
-                which,
-                CONTINUE_REQUEST,
-                agent,
-                handoff,
-              );
-              const started = await startNew(
-                sendRequest({
-                  project: at,
-                  conversation: randomUUID(),
-                  text,
-                  attachments: [],
-                  settings,
-                }),
-                which.id,
-                undefined,
-                which.instance ?? null,
-              );
-              return started.conversation;
-            },
+    return exclusive(project, target.lead, () =>
+      resetLead(
+        project,
+        target.lead,
+        target.conversation,
+        input.wrapUp === true,
+      ),
+    );
+  };
+  /**
+   * Reset `lead` with its lock held (`exclusive`): the cap, the working check,
+   * the wrap-up and the refresh, as `conductors_reset` and the phone's
+   * `assistant.clear`/`assistant.wrapup` (BE-55) share them. `onAsking` hears
+   * that every refusal before the wrap-up's turn passed; `onHandoff` hears
+   * its handoff before the next conversation starts.
+   */
+  const resetLead = async (
+    project: string,
+    lead: TeamLead,
+    conversation: { id: string; agent: ConversationAgent } | null,
+    wrapUp: boolean,
+    onHandoff?: (handoff: string) => void,
+    onAsking?: () => void,
+  ): Promise<SessionResults["conductors.reset"]> => {
+    const giveBack = manageCap.take(project, lead.id, lead.name);
+    // A wrap-up the conductor already answered counts, handoff or not:
+    // asking again and again is what the cap is for.
+    let asked = false;
+    try {
+      const result = await resetConductor(
+        {
+          working: (at, head) =>
+            engines.pending(at, handoffs.now.newestOf(head))?.working ?? false,
+          close: async (at, head) => {
+            const native = handoffs.now.newestOf(head);
+            await engines.close(at, native);
+            awaiting.clear(at, native);
           },
-          project,
-          lead,
-          conversation?.id ?? null,
-          wrapUp,
-        );
-        // D12: a refresh takes the old conversation's place among those the
-        // Assistant started, if it held one; it never adds a start.
-        const started = assistantStarts.get(project);
-        if (
-          result.conversation &&
-          result.previous &&
-          started?.has(result.previous)
-        ) {
-          started.delete(result.previous);
-          started.add(result.conversation);
-        }
-        return result;
-      } catch (error) {
-        if (!asked) giveBack();
-        throw error;
+          release: async (at, head) => {
+            releaseConductor(
+              sessionStore(),
+              sessionKey(conversation?.agent ?? "claude", head),
+            );
+            threadsChanged(at);
+          },
+          wrapUpPrompt: async (at, which) => {
+            const [live, roots] = await Promise.all([
+              liveLeadOf(at, which),
+              rootsOf(at),
+            ]);
+            return wrapUpPrompt(live, roots.primary, roots.others);
+          },
+          ask: (at, head, text) => {
+            asked = true;
+            onAsking?.();
+            return askTurn(at, head, text);
+          },
+          startFresh: async (at, which, handoff) => {
+            onHandoff?.(handoff);
+            const settings = await conductorStartSettings(which);
+            const agent = agentOfModel(settings.model);
+            const text = await conductorFirstTurnIn(
+              at,
+              which,
+              CONTINUE_REQUEST,
+              agent,
+              handoff,
+            );
+            const started = await startNew(
+              sendRequest({
+                project: at,
+                conversation: randomUUID(),
+                text,
+                attachments: [],
+                settings,
+              }),
+              which.id,
+              undefined,
+              which.instance ?? null,
+            );
+            return started.conversation;
+          },
+        },
+        project,
+        lead,
+        conversation?.id ?? null,
+        wrapUp,
+      );
+      // D12: a refresh takes the old conversation's place among those the
+      // Assistant started, if it held one; it never adds a start.
+      const started = assistantStarts.get(project);
+      if (
+        result.conversation &&
+        result.previous &&
+        started?.has(result.previous)
+      ) {
+        started.delete(result.previous);
+        started.add(result.conversation);
       }
-    });
+      return result;
+    } catch (error) {
+      if (!asked) giveBack();
+      throw error;
+    }
   };
   /** Edit (D17): what may only go down goes down; a repo's takes connectors. */
   const manageUpdate = async (
@@ -4551,6 +4725,19 @@ export function registerConversation(
         branch: null,
         turns: pending.turns,
         working: pending.working,
+        card: null,
+        settings: await store.of(conversation),
+        truncated: false,
+      };
+    // BE-54: a conductor's id kept for its first send reads as empty.
+    if (!agent && reservedConductor({ project, conversation }))
+      return {
+        id: conversation,
+        agent: "claude",
+        cwd: folder,
+        branch: null,
+        turns: [],
+        working: false,
         card: null,
         settings: await store.of(conversation),
         truncated: false,
@@ -5734,7 +5921,14 @@ export function registerConversation(
     const agent =
       (await agentOf(folder, request.conversation)) ??
       engines.pending(request.project, request.conversation)?.agent;
-    if (!agent) throw new Error("That conversation is not in this project.");
+    if (!agent) {
+      // BE-54: a conductor's id kept with no transcript yet (a phone's
+      // `assistant.start`) starts fresh under that id on its first send.
+      const reserved = tree ? null : reservedConductor(request);
+      if (!reserved)
+        throw new Error("That conversation is not in this project.");
+      return startReserved(request, reserved);
+    }
     // A conversation stays on the CLI that wrote it.
     if (agentOfModel(request.settings.model) !== agent)
       throw new Error(
@@ -5759,6 +5953,58 @@ export function registerConversation(
         agent,
       ),
     );
+  }
+
+  /**
+   * The conductor whose kept Claude id `request.conversation` is (BE-54):
+   * on the rail, bound to it, with no transcript and no engine yet; null
+   * for any other conversation.
+   */
+  const reservedConductor = (request: {
+    project: string;
+    conversation: string;
+  }): string | null =>
+    conductorConversationsIn(request.project).find(
+      (row) => row.id === request.conversation && row.agent === "claude",
+    )?.conductor ?? null;
+
+  /** Reserved ids starting their first process, so a second send waits. */
+  const reservedStarting = new Map<string, Promise<unknown>>();
+
+  /**
+   * The first send to a reserved id (`reservedConductor`): started as the
+   * page's start does, under that id, for `conductor` on the account it
+   * keeps. A send that comes while it starts goes after it, to its engine.
+   */
+  async function startReserved(
+    request: SendRequest,
+    conductor: string,
+  ): Promise<EngineState> {
+    const key = `${request.project}\0${request.conversation}`;
+    const running = reservedStarting.get(key);
+    if (running) {
+      await running.catch(() => undefined);
+      return sendTo(request);
+    }
+    if (agentOfModel(request.settings.model) !== "claude")
+      throw new Error("Pick a Claude model for this conversation.");
+    const work = (async () => {
+      const lead = await teamLeadOf(request.project, conductor).catch(
+        () => null,
+      );
+      return startNew(request, conductor, undefined, lead?.instance ?? null);
+    })();
+    reservedStarting.set(key, work);
+    try {
+      const { engine } = await work;
+      return noted(
+        request.project,
+        request.conversation,
+        Promise.resolve(engine),
+      );
+    } finally {
+      reservedStarting.delete(key);
+    }
   }
 
   /**

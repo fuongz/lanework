@@ -51,6 +51,11 @@ const word = (value: unknown): string | null =>
 // result is a contracts ERROR_CODES value. Anything else shows as it is.
 const RESULT_WORDS: Record<string, string> = {
   sent: "delivered",
+  created: "made a new conversation",
+  existing: "opened the one there",
+  cleared: "started over",
+  wrapped: "handed off to a new conversation",
+  running: "still wrapping up",
   held: "waiting for approval on this Mac",
   stopped: "stopped",
   allowed: "allowed",
@@ -72,6 +77,7 @@ const RESULT_WORDS: Record<string, string> = {
   revoked: "refused, the phone was revoked",
   too_large: "refused, too large",
   internal: "failed on this Mac",
+  busy: "refused, the assistant was busy",
 };
 
 const result = (value: unknown): string | undefined => {
@@ -194,6 +200,21 @@ function describe(
       };
     case "assistant_open":
       return { event: "Phone opened the assistant" };
+    case "assistant_start":
+      return {
+        event: "Phone started the assistant",
+        note: result(d.result),
+      };
+    case "assistant_clear":
+      return {
+        event: "Phone cleared the assistant",
+        note: result(d.result),
+      };
+    case "assistant_wrapup":
+      return {
+        event: "Phone wrapped up the assistant",
+        note: result(d.result),
+      };
     case "board_view":
       return { event: "Phone viewed the board" };
     case "board_card":

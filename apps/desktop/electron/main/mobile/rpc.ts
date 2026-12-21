@@ -56,8 +56,15 @@
 // engine's answer itself: no tool input, path, rule or mode comes from the
 // phone, and the contract's strict shape refuses a field that asks for one.
 import {
+  type AssistantClearParams,
+  type AssistantClearResult,
   type AssistantOpenParams,
   type AssistantOpenResult,
+  type AssistantStartParams,
+  type AssistantStartResult,
+  type AssistantWrappedEvent,
+  type AssistantWrapupParams,
+  type AssistantWrapupResult,
   type BoardCardParams,
   type BoardView,
   type BoardViewParams,
@@ -103,6 +110,7 @@ import type {
   RemoteOutcome,
   RemotePermission,
 } from "../conversation";
+import type { ManageRefusalKind } from "../conversation/conductor-manage";
 import { isEnvelope } from "../conversation/phone-turn";
 import type { AuditEntry } from "./audit";
 import type { SendResult, StopResult } from "./audit-detail";
@@ -191,6 +199,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   revoked: "This device was revoked on the Mac.",
   too_large: "That answer is too large.",
   internal: "The desktop failed to answer.",
+  busy: "The assistant is busy. Try again once it is done.",
 };
 
 /** A refusal the dispatcher answers with: a code, a fixed sentence. */
@@ -337,6 +346,43 @@ interface Conn {
   needs: boolean;
   /** The last `needs` count sent: a count is sent only when it changes. */
   lastNeeds: number | null;
+  /** The phone named `assistant.wrapup`: it hears `assistant_wrapped`. */
+  wrapped: boolean;
+}
+
+/** Where a phone's wrap-up stands (BE-55), for a retry of its `clientId`. */
+type WrapupOutcome =
+  | { state: "running" }
+  | { state: "done"; result: AssistantWrapupResult }
+  | { state: "failed"; error: RpcError };
+
+/**
+ * A refused reset of the Assistant (BE-55) in the contract's codes: a turn
+ * running or another change is `busy`, a full hour `rate_limited`, no
+ * conversation `gone`, a wrap-up with no handoff `internal` (the
+ * conversation is kept). Anything else is left to the caller.
+ */
+function manageCode(error: unknown): RpcError | null {
+  if (!(error instanceof Error) || error.name !== "ManageRefusal") return null;
+  const kind = (error as Error & { kind?: ManageRefusalKind }).kind;
+  switch (kind) {
+    case "busy":
+      return new RpcError("busy", true);
+    case "capped":
+      return new RpcError("rate_limited", true);
+    case "gone":
+      return new RpcError("gone");
+    case "failed":
+      return new RpcError("internal");
+    default:
+      return null;
+  }
+}
+
+/** `error` as the refusal a phone is told. */
+function asRpcError(error: unknown): RpcError {
+  if (error instanceof RpcError) return error;
+  return manageCode(error) ?? new RpcError("internal");
 }
 
 /** The answer to a call and what to run once it has been sent. */
@@ -365,6 +411,13 @@ export function createRpc(deps: RpcDeps): Rpc {
   const needsConns = new Set<Conn>();
   let needsChain: Promise<void> = Promise.resolve();
   const jtis = new Map<string, ReturnType<typeof createSeenSet>>();
+  /** Every open socket, for an event to one device's sockets. */
+  const conns = new Set<Conn>();
+  /**
+   * Wrap-ups by device and `clientId` (`once`'s key), oldest first: what a
+   * retry of `assistant.wrapup` answers once its first call said `running`.
+   */
+  const wrapups = new Map<string, { at: number; outcome: WrapupOutcome }>();
   /** Command answers by device, method and `clientId`, oldest first. */
   const remembered = new Map<
     string,
@@ -612,6 +665,24 @@ export function createRpc(deps: RpcDeps): Rpc {
         replayed: false,
         ...(error instanceof EnvelopeRefused ? { reason: "envelope" } : {}),
       };
+    } else if (
+      frame.method === "assistant.start" ||
+      frame.method === "assistant.clear" ||
+      frame.method === "assistant.wrapup"
+    ) {
+      // NOTE: A command: one row whatever came of it. Ids and the result.
+      kind =
+        frame.method === "assistant.start"
+          ? "assistant_start"
+          : frame.method === "assistant.clear"
+            ? "assistant_clear"
+            : "assistant_wrapup";
+      detail = {
+        method,
+        result: error.code,
+        clientId: named(params.clientId) ?? null,
+        replayed: false,
+      };
     } else if (frame.method === "assistant.open") {
       // NOTE: One row per call. Ids and the result only.
       kind = "assistant_open";
@@ -678,6 +749,9 @@ export function createRpc(deps: RpcDeps): Rpc {
     // NOTE: The card events go to a phone that named `needs` and may read.
     // The tap is asked for now when the chat is ready; when it is not, the
     // first `needs.list` asks again, so hello never waits on the chat.
+    conn.wrapped =
+      Array.isArray(params.capabilities) &&
+      params.capabilities.includes("assistant.wrapup");
     conn.needs =
       Array.isArray(params.capabilities) &&
       params.capabilities.includes("needs") &&
@@ -1116,7 +1190,13 @@ export function createRpc(deps: RpcDeps): Rpc {
   async function once(
     conn: Conn,
     frame: RequestFrame,
-    params: SessionsSendParams | SessionsStopParams | PermissionAnswerRequest,
+    params:
+      | SessionsSendParams
+      | SessionsStopParams
+      | PermissionAnswerRequest
+      | AssistantStartParams
+      | AssistantClearParams
+      | AssistantWrapupParams,
     work: () => Promise<Record<string, unknown>>,
   ): Promise<{ result: Record<string, unknown>; replayed: boolean }> {
     const at = now();
@@ -1132,8 +1212,10 @@ export function createRpc(deps: RpcDeps): Rpc {
       if (seen.hash !== hash) throw new RpcError("invalid");
       return { result: await seen.answer, replayed: true };
     }
+    // NOTE: A start makes a conversation as a first send would: it counts
+    // as one.
     const limit =
-      frame.method === "sessions.send"
+      frame.method === "sessions.send" || frame.method.startsWith("assistant.")
         ? sendLimit
         : frame.method === "permission.answer"
           ? answerLimit
@@ -1349,6 +1431,207 @@ export function createRpc(deps: RpcDeps): Rpc {
   }
 
   /**
+   * The project's Assistant conversation, made empty when it has none
+   * (BE-54): main's own `startAssistant`, which the Mac's first send then
+   * starts. A command (proof, `once`, one row); no toast on the Mac.
+   */
+  async function assistantStart(
+    conn: Conn,
+    record: DeviceRecord,
+    frame: RequestFrame,
+    params: AssistantStartParams,
+  ): Promise<Done> {
+    const { result, replayed } = await once(conn, frame, params, async () => {
+      const project = await engineKey(record, params.project);
+      const started = await bridgeOf().startAssistant(project);
+      return {
+        conversation: started.conversation,
+        created: started.created,
+      } satisfies AssistantStartResult;
+    });
+    const answer = result as unknown as AssistantStartResult;
+    deps.audit({
+      kind: "assistant_start",
+      deviceId: conn.deviceId,
+      project: lineOf(params.project, 200),
+      conversation: lineOf(answer.conversation, 200),
+      detail: JSON.stringify({
+        method: "assistant.start",
+        result: answer.created ? "created" : "existing",
+        clientId: params.clientId,
+        replayed,
+      }),
+    });
+    return { result };
+  }
+
+  /**
+   * Clear the project Assistant's conversation (BE-55): the Mac's reset of a
+   * conductor (its lock, its hourly cap shared with the Mac, its working
+   * check), then a new reserved id as `assistant.start` makes. A command
+   * (proof, `once`, one row); a refusal is forgotten, so `busy` is never
+   * replayed. No toast on the Mac.
+   */
+  async function assistantClear(
+    conn: Conn,
+    record: DeviceRecord,
+    frame: RequestFrame,
+    params: AssistantClearParams,
+  ): Promise<Done> {
+    const { result, replayed } = await once(conn, frame, params, async () => {
+      const project = await engineKey(record, params.project);
+      try {
+        const cleared = await bridgeOf().clearAssistant(project);
+        return {
+          conversation: cleared.conversation,
+          previous: cleared.previous,
+        } satisfies AssistantClearResult;
+      } catch (error) {
+        throw manageCode(error) ?? error;
+      }
+    });
+    const answer = result as unknown as AssistantClearResult;
+    deps.audit({
+      kind: "assistant_clear",
+      deviceId: conn.deviceId,
+      project: lineOf(params.project, 200),
+      conversation: lineOf(answer.previous, 200),
+      detail: JSON.stringify({
+        method: "assistant.clear",
+        result: "cleared",
+        clientId: params.clientId,
+        replayed,
+      }),
+    });
+    return { result };
+  }
+
+  /**
+   * Wrap up the project Assistant's conversation (BE-55), as the Mac's Wrap
+   * up does: answered `running` once the turn is asked, a refusal before
+   * that is the answer (and forgotten). The end goes to the device's
+   * sockets as `assistant_wrapped` and is kept for a retry of the same
+   * `clientId`, which answers `running`, `done` or the error.
+   */
+  async function assistantWrapup(
+    conn: Conn,
+    record: DeviceRecord,
+    frame: RequestFrame,
+    params: AssistantWrapupParams,
+  ): Promise<Done> {
+    const name = `${conn.deviceId}\0${frame.method}\0${params.clientId}`;
+    const at = now();
+    for (const [key, entry] of wrapups) {
+      if (entry.at + REMEMBER_MS > at) break;
+      wrapups.delete(key);
+    }
+    const deviceId = conn.deviceId;
+    const { replayed } = await once(conn, frame, params, async () => {
+      const project = await engineKey(record, params.project);
+      let finished: Awaited<
+        ReturnType<RemoteConversationBridge["wrapupAssistant"]>
+      >["finished"];
+      try {
+        ({ finished } = await bridgeOf().wrapupAssistant(project));
+      } catch (error) {
+        throw manageCode(error) ?? error;
+      }
+      if (wrapups.size >= REMEMBER_MAX)
+        wrapups.delete(wrapups.keys().next().value as string);
+      const entry: { at: number; outcome: WrapupOutcome } = {
+        at,
+        outcome: { state: "running" },
+      };
+      wrapups.set(name, entry);
+      void finished.then(
+        (done) => {
+          const result: AssistantWrapupResult = {
+            state: "done",
+            conversation: done.conversation,
+            previous: done.previous,
+            summary:
+              done.summary.slice(0, MOBILE_LIMITS.turnTextChars).trim() ||
+              "(empty handoff)",
+          };
+          entry.outcome = { state: "done", result };
+          wrapped(deviceId, params, {
+            clientId: params.clientId,
+            conversation: result.conversation,
+            previous: result.previous,
+            summary: result.summary,
+          });
+        },
+        (error: unknown) => {
+          if (!(error instanceof RpcError) && !manageCode(error))
+            console.error("[mobile] a wrap-up failed");
+          const refused = asRpcError(error);
+          entry.outcome = { state: "failed", error: refused };
+          wrapped(deviceId, params, {
+            clientId: params.clientId,
+            error: {
+              code: refused.code,
+              message: refused.text,
+              retryable: refused.retryable,
+            },
+          });
+        },
+      );
+      return { state: "running" } satisfies AssistantWrapupResult;
+    });
+    if (!replayed) return { result: { state: "running" } };
+    const outcome = wrapups.get(name)?.outcome ?? { state: "running" };
+    deps.audit({
+      kind: "assistant_wrapup",
+      deviceId: conn.deviceId,
+      project: lineOf(params.project, 200),
+      detail: JSON.stringify({
+        method: "assistant.wrapup",
+        result: outcome.state === "failed" ? outcome.error.code : outcome.state,
+        clientId: params.clientId,
+        replayed: true,
+      }),
+    });
+    if (outcome.state === "failed") throw outcome.error;
+    return {
+      result: outcome.state === "done" ? { ...outcome.result } : outcome,
+    };
+  }
+
+  /**
+   * A wrap-up's end: one row, and `assistant_wrapped` to every socket of the
+   * device that named `assistant.wrapup` (none open: the retry reads it).
+   */
+  function wrapped(
+    deviceId: string,
+    params: AssistantWrapupParams,
+    data: AssistantWrappedEvent,
+  ): void {
+    const done = "conversation" in data;
+    deps.audit({
+      kind: "assistant_wrapup",
+      deviceId,
+      project: lineOf(params.project, 200),
+      conversation: done ? lineOf(data.previous, 200) : undefined,
+      detail: JSON.stringify({
+        method: "assistant.wrapup",
+        result: done ? "wrapped" : data.error.code,
+        clientId: params.clientId,
+        replayed: false,
+      }),
+    });
+    const body = data as unknown as Record<string, unknown>;
+    if (
+      mobileShapeProblems(MOBILE_EVENTS.assistant_wrapped.data, body).length > 0
+    ) {
+      console.error("[mobile] an event did not fit the contract");
+      return;
+    }
+    for (const conn of conns)
+      if (conn.deviceId === deviceId && conn.wrapped && !conn.closed)
+        write(conn, { type: "event", event: "assistant_wrapped", data: body });
+  }
+
+  /**
    * One page of the board, read only.
    *
    * NOTE: The phone's `lane` and `cursor` are values, never a query: main
@@ -1501,6 +1784,27 @@ export function createRpc(deps: RpcDeps): Rpc {
         };
       case "needs.list":
         return { result: { ...(await needsList(conn, record)) } };
+      case "assistant.start":
+        return assistantStart(
+          conn,
+          record,
+          frame,
+          params as unknown as AssistantStartParams,
+        );
+      case "assistant.clear":
+        return assistantClear(
+          conn,
+          record,
+          frame,
+          params as unknown as AssistantClearParams,
+        );
+      case "assistant.wrapup":
+        return assistantWrapup(
+          conn,
+          record,
+          frame,
+          params as unknown as AssistantWrapupParams,
+        );
       case "assistant.open":
         return {
           result: {
@@ -1564,6 +1868,9 @@ export function createRpc(deps: RpcDeps): Rpc {
     "sessions.send",
     "sessions.stop",
     "permission.answer",
+    "assistant.start",
+    "assistant.clear",
+    "assistant.wrapup",
   ]);
 
   async function handle(conn: Conn, frame: RequestFrame): Promise<void> {
@@ -1633,9 +1940,12 @@ export function createRpc(deps: RpcDeps): Rpc {
         allow: createWindowLimiter(CALLS_PER_MINUTE, 60_000, now),
         needs: false,
         lastNeeds: null,
+        wrapped: false,
       };
+      conns.add(conn);
       socket.onClose(() => {
         conn.closed = true;
+        conns.delete(conn);
         needsConns.delete(conn);
         releaseTap();
         for (const sub of [...conn.subs.values()]) drop(sub);
