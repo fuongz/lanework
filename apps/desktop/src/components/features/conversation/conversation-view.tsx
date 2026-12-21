@@ -349,7 +349,6 @@ function ConversationPage({
   const agent = conversation?.agent ?? null;
   // FE-168: its CLI is older than Lanework needs.
   const outdated = useOutdated(conversation?.agent ?? null);
-  const label = AGENT_LABELS[agent ?? "claude"];
   useEffect(() => {
     if (embedded) return;
     setChatAgent(agent);
@@ -383,12 +382,17 @@ function ConversationPage({
       });
   };
   // NOTE: By id alone: a thread's row keeps its head's agent (main folds
-  // it so), while `agent` is its newest session's.
+  // it so), while `agent` is its newest session's. Do not gate on `agent`:
+  // while `conversation` is loading on a tab switch, `listed` already holds
+  // the title, conductor and agent so the header renders without flickering
+  // "Claude conversation".
   const listed = useAgentSessions((state) =>
-    project && agent
+    project
       ? state.byProject[project]?.find((entry) => entry.id === id)
       : undefined,
   );
+  const displayAgent = agent ?? listed?.agent ?? null;
+  const label = AGENT_LABELS[displayAgent ?? "claude"];
   // Its row (title, conductor, access) and the breadcrumb need the listing,
   // which nothing reads on entering the project any more.
   useSessionListing(project, true);
@@ -674,7 +678,7 @@ function ConversationPage({
    * NOTE: Drawn before that, it flashed "Sessions" and then "Conductors".
    */
   const placeKnown =
-    conversation !== null &&
+    (listed !== undefined || conversation !== null) &&
     listingRead &&
     (!(conductorId || launcherId) || orchestration.leads !== null);
   const conductor = conductorId
@@ -1461,6 +1465,13 @@ function ConversationPage({
           ),
         ) || imageAttachmentsTitle(firstPrompt.attachments.length)
       : "";
+  const titleKnown = Boolean(
+    asWorker?.task.title ||
+      conductor?.name ||
+      listed?.title ||
+      promptTitle ||
+      conversation !== null,
+  );
   const title =
     asWorker?.task.title ||
     conductor?.name ||
@@ -1677,20 +1688,24 @@ function ConversationPage({
                 />
               </span>
             ) : (
-              agent && (
+              displayAgent && (
                 <span className={TITLE_MARK}>
-                  <AgentMark kind={agent} className="size-3.5" />
+                  <AgentMark kind={displayAgent} className="size-3.5" />
                 </span>
               )
             )}
-            <h1
-              className={cn(
-                "min-w-0 truncate text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 font-semibold",
-                working && "text-shimmer",
-              )}
-            >
-              {maskText(title)}
-            </h1>
+            {titleKnown ? (
+              <h1
+                className={cn(
+                  "min-w-0 truncate text-[length:calc(14px*var(--lw-font-scale,1))] leading-5 font-semibold",
+                  working && "text-shimmer",
+                )}
+              >
+                {maskText(title)}
+              </h1>
+            ) : (
+              <Skeleton className="h-4 w-40 shrink-0 rounded" />
+            )}
             <span className="ml-auto" />
             {/* A conductor's own sessions (FE-128): hidden from the rail, so
               its chat is where they are found, in a panel beside it. */}
