@@ -1,6 +1,6 @@
 import {
   Alert02Icon,
-  ArrowDown01Icon,
+  ArrowDown02Icon,
   ArrowLeft01Icon,
   Clock01Icon,
   Flowchart01Icon,
@@ -31,7 +31,6 @@ import {
   type ComposerSettings,
   type ConversationAgent,
   DEFAULT_SETTINGS,
-  type EngineRetry,
   effortFor,
   imageAttachmentsTitle,
   mentionsAsNames,
@@ -93,6 +92,11 @@ import {
   type Unqueued,
 } from "#/components/shared/conversation/composer";
 import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
+import {
+  FloatingFoot,
+  FOOT_BAR_PANE,
+  FOOT_SPACE,
+} from "#/components/shared/conversation/floating-foot";
 import { MessageQueue } from "#/components/shared/conversation/message-queue";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
 import {
@@ -127,6 +131,7 @@ import {
   writeDraftSettings,
 } from "#/lib/conversation-draft";
 import { firstLine } from "#/lib/conversation-format";
+import { glideToEnd } from "#/lib/glide";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
   compactedSinceRules,
@@ -191,10 +196,10 @@ import {
   useEarlierRuns,
 } from "./conversation-view.earlier";
 import { HandoffLine, useHandoffLinks } from "./conversation-view.handoff";
-import { ManagedNotice } from "./conversation-view.managed";
+import { ManagedNotice, WorkerNotice } from "./conversation-view.managed";
 import { useMcpPanel } from "./conversation-view.mcp";
 import { OutdatedNotice, useOutdated } from "./conversation-view.outdated";
-import { RollingText } from "./conversation-view.rolling";
+import { WorkingLine } from "./conversation-view.working-line";
 import {
   ContextCostNotice,
   ModelSwitchDialog,
@@ -206,6 +211,12 @@ import { SelectionActions } from "./selection-actions";
 import { SessionsRollup } from "./sessions-rollup";
 import { TocRail } from "./toc-rail";
 import { useConversation } from "./use-conversation";
+
+// A sub-agent's turns are drawn by the chat's own (`embedded-conversation`).
+export {
+  type TurnHandlers,
+  TurnView,
+} from "#/components/features/conversation/turn-view";
 
 const ROUTE = "/_app/w/$slug/agents/chat/$conversation" as const;
 
@@ -846,6 +857,8 @@ function ConversationPage({
   // ─── Scrolling ────────────────────────────────────────────────────────────
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  /** The room the foot takes after the last turn. */
+  const footSpace = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   /** FE-215: null before the kept place is looked at; true while going back to it. */
   const restoring = useRef<boolean | null>(null);
@@ -925,13 +938,24 @@ function ConversationPage({
     node.scrollTop = node.scrollHeight - keepFromEnd.current;
     keepFromEnd.current = null;
   }, [topTurn, loadingEarlier]);
+  /** Stops the glide to the end under way; null when there is none. */
+  const glide = useRef<(() => void) | null>(null);
+  const stopGlide = useCallback(() => {
+    glide.current?.();
+    glide.current = null;
+  }, []);
   const toBottom = useCallback((smooth: boolean) => {
     const box = scroller.current;
-    if (!box) return;
-    box.scrollTo({
-      top: box.scrollHeight,
-      behavior: smooth ? "smooth" : "auto",
-    });
+    // A glide follows the end by itself: a jump there would cut it short.
+    if (!box || glide.current) return;
+    if (
+      smooth &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      glide.current = glideToEnd(box, () => {
+        glide.current = null;
+      });
+    } else box.scrollTop = box.scrollHeight;
   }, []);
 
   // NOTE: Only the READER moving up lets go of the end. The view also moves
@@ -1040,11 +1064,19 @@ function ConversationPage({
       locate();
     });
     observer.observe(node);
-    // The view itself, too: it shrinks when the composer mounts.
+    // The view itself, and the room for the foot: it grows as the composer
+    // mounts, and with what is typed in it.
     const box = scroller.current;
     if (box) observer.observe(box);
-    const touch = () => {
+    if (footSpace.current) observer.observe(footSpace.current);
+    const touch = (event: Event) => {
       touched.current = performance.now();
+      // The reader takes over from a glide, unless they scroll its way.
+      if (!glide.current) return;
+      if (event instanceof WheelEvent && event.deltaY >= 0) return;
+      stopGlide();
+      atBottom.current = false;
+      setShowDown(true);
     };
     const inputs = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const type of inputs)
@@ -1052,8 +1084,9 @@ function ConversationPage({
     return () => {
       observer.disconnect();
       for (const type of inputs) box?.removeEventListener(type, touch);
+      stopGlide();
     };
-  }, [toBottom, locate]);
+  }, [toBottom, stopGlide, locate]);
 
   /**
    * A folded prompt the TOC jumped to: scrolled to once it is drawn.
@@ -1064,6 +1097,7 @@ function ConversationPage({
   const pendingJump = useRef<string | null>(null);
   const jump = useCallback(
     (turnId: string) => {
+      stopGlide();
       const node = anchors.current.get(turnId);
       if (node) {
         node.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -1078,7 +1112,7 @@ function ConversationPage({
       setUnfolded({ id, count });
       pendingJump.current = turnId;
     },
-    [shown, compactions, revealed, id],
+    [shown, compactions, revealed, id, stopGlide],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` changes once the unfolded turns are drawn, and `unfolded` on every jump.
   useEffect(() => {
@@ -1636,6 +1670,7 @@ function ConversationPage({
         aria-label={`${label} — ${title}`}
         // The positioning box of the Sessions panel: docked, it runs the
         // section's full height, header included (FE-128).
+        data-chat-foot-root=""
         className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col"
       >
         {!embedded && (
@@ -1807,7 +1842,10 @@ function ConversationPage({
             // Docked, the Sessions panel takes its width from the chat
             // rather than covering it (FE-128).
             style={{ marginRight: dockedPx }}
-            className={cn("flex min-h-0 min-w-0 flex-1 flex-col", DOCK_EASE)}
+            className={cn(
+              "relative flex min-h-0 min-w-0 flex-1 flex-col",
+              DOCK_EASE,
+            )}
           >
             <div
               className="relative min-h-0 flex-1"
@@ -1816,7 +1854,7 @@ function ConversationPage({
               <div
                 ref={scroller}
                 onScroll={onScroll}
-                className="h-full overflow-y-auto [overflow-anchor:none]"
+                className="h-full scroll-pb-[var(--chat-foot,0px)] overflow-y-auto [overflow-anchor:none]"
               >
                 <div
                   ref={content}
@@ -2028,6 +2066,11 @@ function ConversationPage({
                     </ConductorNames.Provider>
                   )}
                 </div>
+                <div
+                  ref={footSpace}
+                  aria-hidden="true"
+                  className={FOOT_SPACE}
+                />
               </div>
 
               <TocRail entries={entries} current={current} onJump={jump} />
@@ -2040,10 +2083,10 @@ function ConversationPage({
                     atBottom.current = true;
                     toBottom(true);
                   }}
-                  className="bg-popover text-muted-foreground hover:text-foreground ring-foreground/10 absolute bottom-3 left-1/2 z-10 flex size-7 -translate-x-1/2 items-center justify-center rounded-full shadow-md ring-1 transition-colors"
+                  className="bg-popover text-muted-foreground hover:text-foreground ring-foreground/10 absolute bottom-[calc(var(--chat-foot,0px)+0.75rem)] left-1/2 z-10 flex size-7 -translate-x-1/2 items-center justify-center rounded-full shadow-md ring-1 transition-colors"
                 >
                   <HugeiconsIcon
-                    icon={ArrowDown01Icon}
+                    icon={ArrowDown02Icon}
                     className="size-4"
                     strokeWidth={2}
                   />
@@ -2051,223 +2094,234 @@ function ConversationPage({
               )}
             </div>
 
-            <div>
-              <div className="mx-auto flex w-full max-w-[940px] min-w-0 flex-col gap-1.5 px-8 pb-2">
-                {(actionError || engine.state === "error") && (
-                  <p role="alert" className="text-destructive px-1 text-xs">
-                    {actionError ??
-                      (engine.state === "error" ? engine.message : null)}
-                  </p>
-                )}
-                {trustError && (
-                  <p role="alert" className="text-destructive px-1 text-xs">
-                    {trustError}
-                  </p>
-                )}
-                <TrustDialog
-                  ask={trustAsk}
-                  folder={trust?.folder ?? null}
-                  onClose={() => setTrustAsk(null)}
-                  onConfirm={(request) => {
-                    setTrustAsk(null);
-                    void setTrust(request.agent, request.on);
-                  }}
+            <FloatingFoot
+              // The composer has a row of its own under its box.
+              cover={
+                project && settings && !readOnly && !asking.length
+                  ? "h-15"
+                  : "h-6"
+              }
+              className={cn(
+                "gap-1.5",
+                embedded && readOnly ? FOOT_BAR_PANE.className : "px-8 pb-2",
+              )}
+            >
+              {(actionError || engine.state === "error") && (
+                <p
+                  role="alert"
+                  className="bg-background text-destructive rounded-md px-1 text-xs"
+                >
+                  {actionError ??
+                    (engine.state === "error" ? engine.message : null)}
+                </p>
+              )}
+              {trustError && (
+                <p
+                  role="alert"
+                  className="bg-background text-destructive rounded-md px-1 text-xs"
+                >
+                  {trustError}
+                </p>
+              )}
+              <TrustDialog
+                ask={trustAsk}
+                folder={trust?.folder ?? null}
+                onClose={() => setTrustAsk(null)}
+                onConfirm={(request) => {
+                  setTrustAsk(null);
+                  void setTrust(request.agent, request.on);
+                }}
+              />
+              {project && (
+                <JobCapsules
+                  slug={slug}
+                  project={project}
+                  session={listed}
+                  since={lastPromptAt}
+                  conductor={conductorId}
                 />
-                {project && (
-                  <JobCapsules
-                    slug={slug}
-                    project={project}
-                    session={listed}
-                    since={lastPromptAt}
-                    conductor={conductorId}
-                  />
-                )}
-                {/* A conductor's session chains (FE-180): where each stands,
+              )}
+              {/* A conductor's session chains (FE-180): where each stands,
                     and the check waiting on the user's approval. */}
-                {project && conductor && (
-                  <ConductorChains
-                    slug={slug}
-                    project={project}
-                    conversation={id}
-                    conductorName={conductor.name || "The conductor"}
-                  />
-                )}
-                {/* NOTE: Claude's question stands where the prompt is typed, the
+              {project && conductor && (
+                <ConductorChains
+                  slug={slug}
+                  project={project}
+                  conversation={id}
+                  conductorName={conductor.name || "The conductor"}
+                />
+              )}
+              {/* NOTE: Claude's question stands where the prompt is typed, the
               way the CLI asks it at its own prompt. The composer stays
               mounted under it — hidden, not unmounted — so a draft
               survives. */}
-                {/* A proposal waiting for Approve stands here too, above the
+              {/* A proposal waiting for Approve stands here too, above the
               prompt, so it is never scrolled away (FE-95). */}
-                {awaiting && !readOnly && (
-                  <div className="max-h-[50vh] overflow-y-auto rounded-xl shadow-xs">
-                    <AwaitingProposal
-                      orchestration={orchestration}
-                      proposal={awaiting}
-                    />
-                  </div>
-                )}
-                {/* What waits on the user anywhere in the project, in the
+              {awaiting && !readOnly && (
+                <div className="bg-background max-h-[50vh] overflow-y-auto rounded-2xl shadow-xs">
+                  <AwaitingProposal
+                    orchestration={orchestration}
+                    proposal={awaiting}
+                  />
+                </div>
+              )}
+              {/* What waits on the user anywhere in the project, in the
                     Assistant's chat, where its own permission cards stand. */}
-                {!readOnly && project && conductor?.assistant && (
-                  <AssistantStrip
+              {!readOnly && project && conductor?.assistant && (
+                <AssistantStrip
+                  project={project}
+                  slug={slug}
+                  conversation={id}
+                  docked={dockedIds}
+                  onReveal={dock.reveal}
+                />
+              )}
+              {!readOnly && (
+                <div
+                  ref={dockRef}
+                  className={cn(
+                    "rounded-xl transition-shadow motion-reduce:transition-none",
+                    dock.flash > 0 && "ring-accent-brand/50 ring-2",
+                  )}
+                >
+                  <PermissionStack
+                    requests={asking}
+                    agent={label}
+                    onAnswer={answer}
                     project={project}
-                    slug={slug}
+                    conductor={conductorId}
                     conversation={id}
-                    docked={dockedIds}
-                    onReveal={dock.reveal}
                   />
-                )}
-                {!readOnly && (
-                  <div
-                    ref={dockRef}
-                    className={cn(
-                      "rounded-xl transition-shadow motion-reduce:transition-none",
-                      dock.flash > 0 && "ring-accent-brand/50 ring-2",
-                    )}
-                  >
-                    <PermissionStack
-                      requests={asking}
-                      agent={label}
-                      onAnswer={answer}
-                      project={project}
-                      conductor={conductorId}
-                      conversation={id}
-                    />
-                  </div>
-                )}
-                {asWorker && (
-                  <p className="text-muted-foreground border-border rounded-xl border px-4 py-3 text-[length:calc(13px*var(--lw-font-scale,1))]">
-                    Read-only. This worker takes its instructions from{" "}
-                    <button
-                      type="button"
-                      onClick={openLead}
-                      className="text-foreground underline-offset-2 hover:underline"
-                    >
-                      its lead
-                    </button>
-                    , which answers its questions and reviews its work.
-                  </p>
-                )}
-                {!asWorker && managed && (
-                  <ManagedNotice slug={slug} conductor={launcher} />
-                )}
-                {project && settings && !readOnly && (
-                  <SelectionActions
-                    root={content}
-                    onAsk={(text, question) => {
-                      const quote = quoteOf(text, "mention");
-                      if (quote)
-                        void send(`${quoteBlock([quote])}${question}`, [], []);
-                    }}
-                    onMention={(text) =>
-                      composer.current?.quote(text, "mention")
+                </div>
+              )}
+              {asWorker && (
+                <WorkerNotice
+                  onOpenLead={openLead}
+                  agent={agent}
+                  model={facts?.model ?? null}
+                />
+              )}
+              {!asWorker && managed && (
+                <ManagedNotice
+                  slug={slug}
+                  conductor={launcher}
+                  agent={agent}
+                  model={facts?.model ?? null}
+                />
+              )}
+              {project && settings && !readOnly && (
+                <SelectionActions
+                  root={content}
+                  onAsk={(text, question) => {
+                    const quote = quoteOf(text, "mention");
+                    if (quote)
+                      void send(`${quoteBlock([quote])}${question}`, [], []);
+                  }}
+                  onMention={(text) => composer.current?.quote(text, "mention")}
+                />
+              )}
+              {project && settings && !readOnly && (
+                <div className={asking.length ? "hidden" : "flex flex-col"}>
+                  <MessageQueue
+                    lead={
+                      leadRows.length > 0
+                        ? leadRows.map((row, index) =>
+                            index === 0 ? (
+                              <Fragment key={row.key}>{row.node}</Fragment>
+                            ) : (
+                              <div
+                                key={row.key}
+                                className="border-border/60 border-t"
+                              >
+                                {row.node}
+                              </div>
+                            ),
+                          )
+                        : undefined
                     }
+                    queue={queue}
+                    paused={paused}
+                    onEdit={editQueued}
+                    onRemove={removeQueued}
+                    onResume={resumeQueue}
+                    onClear={clearQueue}
                   />
-                )}
-                {project && settings && !readOnly && (
-                  <div className={asking.length ? "hidden" : "flex flex-col"}>
-                    <MessageQueue
-                      lead={
-                        leadRows.length > 0
-                          ? leadRows.map((row, index) =>
-                              index === 0 ? (
-                                <Fragment key={row.key}>{row.node}</Fragment>
-                              ) : (
-                                <div
-                                  key={row.key}
-                                  className="border-border/60 border-t"
-                                >
-                                  {row.node}
-                                </div>
-                              ),
-                            )
-                          : undefined
-                      }
-                      queue={queue}
-                      paused={paused}
-                      onEdit={editQueued}
-                      onRemove={removeQueued}
-                      onResume={resumeQueue}
-                      onClear={clearQueue}
-                    />
-                    {project && mentions && (
-                      <MentionDots
-                        project={project}
-                        leads={mentionLeads}
-                        onDots={setMentionDots}
-                      />
-                    )}
-                    <Composer
-                      ref={composer}
-                      earAbove={leadRows.length > 0 || queue.length > 0}
-                      slug={slug}
-                      draftKey={id}
-                      corner={
-                        <ContextButton
-                          facts={facts}
-                          costNote={contextNote}
-                          project={project}
-                          conversation={id}
-                          dialogOpen={contextDialogOpen}
-                          onDialogOpenChange={setContextDialogOpen}
-                          footer={
-                            conductorId ? (
-                              <SessionsRollup
-                                project={project}
-                                conductor={conductorId}
-                              />
-                            ) : null
-                          }
-                        />
-                      }
+                  {project && mentions && (
+                    <MentionDots
                       project={project}
-                      agent={switchedTo ?? agent}
-                      conversation={id}
-                      onHandoff={handoff}
-                      settings={settings}
-                      onSettings={pickSettings}
-                      working={running}
-                      suspended={asking.length > 0}
-                      queued={queue.length}
-                      onSend={send}
-                      // OpenCode never leads (FE-105/D5): `/orchestrate` goes as typed.
-                      onOrchestrate={canLead(agent) ? orchestrate : undefined}
-                      onClear={clearing.onClear}
-                      onWrap={conductor ? wrap.start : undefined}
-                      onMcp={mcp.onMcp}
-                      onContext={
-                        facts?.model
-                          ? () => setContextDialogOpen(true)
-                          : undefined
-                      }
-                      mentions={mentions}
-                      onStop={stop}
-                      onEditLastQueued={() => {
-                        // A queued repair has nothing typed to give back (FE-91).
-                        const last = [...queue]
-                          .reverse()
-                          .find(
-                            (item) =>
-                              readEnvelope(item.text)?.kind !== "repair",
-                          );
-                        if (last) editQueued(last.id);
-                      }}
+                      leads={mentionLeads}
+                      onDots={setMentionDots}
                     />
-                    {clearing.dialog}
-                    {mcp.dialog}
-                    {wrap.dialog}
-                    <ModelSwitchDialog
-                      tokens={switchAsk?.tokens ?? null}
-                      onCancel={() => setSwitchAsk(null)}
-                      onSwitch={() => {
-                        if (switchAsk) applySettings(switchAsk.next);
-                        setSwitchAsk(null);
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
+                  )}
+                  <Composer
+                    ref={composer}
+                    earAbove={leadRows.length > 0 || queue.length > 0}
+                    slug={slug}
+                    draftKey={id}
+                    corner={
+                      <ContextButton
+                        facts={facts}
+                        costNote={contextNote}
+                        project={project}
+                        conversation={id}
+                        dialogOpen={contextDialogOpen}
+                        onDialogOpenChange={setContextDialogOpen}
+                        footer={
+                          conductorId ? (
+                            <SessionsRollup
+                              project={project}
+                              conductor={conductorId}
+                            />
+                          ) : null
+                        }
+                      />
+                    }
+                    project={project}
+                    agent={switchedTo ?? agent}
+                    conversation={id}
+                    onHandoff={handoff}
+                    settings={settings}
+                    onSettings={pickSettings}
+                    working={running}
+                    suspended={asking.length > 0}
+                    queued={queue.length}
+                    onSend={send}
+                    // OpenCode never leads (FE-105/D5): `/orchestrate` goes as typed.
+                    onOrchestrate={canLead(agent) ? orchestrate : undefined}
+                    onClear={clearing.onClear}
+                    onWrap={conductor ? wrap.start : undefined}
+                    onMcp={mcp.onMcp}
+                    onContext={
+                      facts?.model
+                        ? () => setContextDialogOpen(true)
+                        : undefined
+                    }
+                    mentions={mentions}
+                    onStop={stop}
+                    onEditLastQueued={() => {
+                      // A queued repair has nothing typed to give back (FE-91).
+                      const last = [...queue]
+                        .reverse()
+                        .find(
+                          (item) => readEnvelope(item.text)?.kind !== "repair",
+                        );
+                      if (last) editQueued(last.id);
+                    }}
+                  />
+                  {clearing.dialog}
+                  {mcp.dialog}
+                  {wrap.dialog}
+                  <ModelSwitchDialog
+                    tokens={switchAsk?.tokens ?? null}
+                    onCancel={() => setSwitchAsk(null)}
+                    onSwitch={() => {
+                      if (switchAsk) applySettings(switchAsk.next);
+                      setSwitchAsk(null);
+                    }}
+                  />
+                </div>
+              )}
+            </FloatingFoot>
           </div>
         </div>
         {!embedded && project && (
@@ -2398,75 +2452,4 @@ function TrustNotice({
       </button>
     </div>
   );
-}
-
-/**
- * The chat's "still working" line: a turn is running with nothing drawn for
- * it yet. Seconds since the prompt tick beside it, so a long wait reads as
- * alive rather than stuck.
- *
- * While the CLI waits to retry a refused request (a 429), it says so and
- * counts down to the retry instead: minutes of "Working…" with nothing
- * coming read as a hang.
- */
-function WorkingLine({
-  label,
-  since,
-  retry,
-  agent,
-}: {
-  label: string;
-  since: string | null;
-  retry?: EngineRetry;
-  /** The CLI's name, for the retry: "Codex". */
-  agent: string;
-}) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const from = since ? Date.parse(since) : Number.NaN;
-  const seconds = Number.isNaN(from)
-    ? null
-    : Math.max(0, Math.floor((now - from) / 1000));
-  if (retry) {
-    const left = retry.at === null ? null : Math.ceil((retry.at - now) / 1000);
-    const when = left === null || left <= 0 ? "now" : `in ${elapsed(left)}`;
-    return (
-      <div
-        role="status"
-        className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[length:calc(13px*var(--lw-font-scale,1))]"
-      >
-        <OrbitSpinner className="size-[13px]" />
-        <span className="text-foreground">{retry.reason}.</span>
-        <span>
-          {agent} tries again {when}
-          {retry.attempt !== null && retry.of !== null
-            ? `, attempt ${retry.attempt} of ${retry.of}`
-            : ""}
-          .
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div
-      role="status"
-      className="text-muted-foreground flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
-    >
-      <OrbitSpinner className="size-[13px]" />
-      <span className="text-shimmer">{label}</span>
-      {seconds !== null && seconds > 0 && (
-        <RollingText text={elapsed(seconds)} />
-      )}
-    </div>
-  );
-}
-
-/** `42s`, `3m 05s`. */
-function elapsed(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
 }

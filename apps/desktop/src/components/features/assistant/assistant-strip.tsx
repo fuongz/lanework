@@ -90,7 +90,10 @@ export function AssistantStrip({
 
   if (groups.length === 0)
     return error ? (
-      <p role="alert" className="text-destructive px-1 text-xs">
+      <p
+        role="alert"
+        className="bg-background text-destructive rounded-md px-1 text-xs"
+      >
         {error}
       </p>
     ) : null;

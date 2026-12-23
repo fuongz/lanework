@@ -164,7 +164,7 @@ export function LimitTab({
     <section
       aria-label={`${label} usage limit`}
       className={cn(
-        "text-foreground flex flex-col rounded-t-2xl border border-b-0",
+        "bg-background text-foreground flex flex-col rounded-t-2xl border border-b-0",
         stacked ? "mx-3" : "mx-5",
         className,
       )}

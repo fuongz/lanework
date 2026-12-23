@@ -88,6 +88,7 @@ import {
   type DesktopTerminalApi,
   isAgentSessionId,
   isCardRef,
+  type SubagentTranscript,
   type TerminalAgent,
   type TerminalHostMessage,
   type TerminalSession,
@@ -803,11 +804,26 @@ test("FE-35: a sub-agent reads as its prompt, its tool calls and its report — 
       conversation: CLAUDE_ID,
       sub,
     });
-  const brief = (steps: { tool: string; summary: string; error: boolean }[]) =>
-    steps.map(({ tool, summary, error }) => ({ tool, summary, error }));
+  const callsOf = (read: SubagentTranscript) =>
+    read.turns
+      .flatMap((turn) => (turn.role === "assistant" ? turn.blocks : []))
+      .flatMap((block) => (block.type === "tools" ? block.calls : []));
+  const brief = (read: SubagentTranscript) =>
+    callsOf(read).map(({ tool, summary, error }) => ({ tool, summary, error }));
+  /** The words of its turns, in order: what it was told, then what it said. */
+  const words = (read: SubagentTranscript) =>
+    read.turns.flatMap((turn) =>
+      turn.role === "user"
+        ? [`> ${turn.text}`]
+        : turn.role === "assistant"
+          ? turn.blocks.flatMap((block) =>
+              block.type === "text" ? [block.text] : [],
+            )
+          : [],
+    );
 
   // Answered with `end_turn`: its last words are the report; a failed call
-  // is flagged, and its result is never carried over (FE-35/D3).
+  // is flagged, with what it answered, as in any chat.
   const done = await claude("done");
   expect(done).toMatchObject({
     title: "Map the rail code",
@@ -820,15 +836,17 @@ test("FE-35: a sub-agent reads as its prompt, its tool calls and its report — 
     report: "The rail is **mapped**.",
     truncated: false,
   });
-  expect(brief(done.steps)).toEqual([
+  expect(brief(done)).toEqual([
     { tool: "Grep", summary: '"subagents" src', error: false },
     { tool: "Read", summary: "src/nav.tsx:410-470", error: true },
   ]);
-  expect(JSON.parse(done.steps[1]?.input ?? "")).toMatchObject({
+  expect(JSON.parse(callsOf(done)[1]?.input ?? "")).toMatchObject({
     offset: 410,
     limit: 61,
   });
-  expect(JSON.stringify(done)).not.toContain("File does not exist");
+  expect(callsOf(done)[1]?.output).toContain("File does not exist");
+  expect(words(done)[0]).toBe("> Map the rail");
+  expect(words(done).at(-1)).toBe("The rail is **mapped**.");
 
   // Handed back: the handback is the report, never a step; what the CLI
   // reminded it of is no prompt.
@@ -840,9 +858,10 @@ test("FE-35: a sub-agent reads as its prompt, its tool calls and its report — 
     prompt: "Find the specs",
     report: "Two specs: `terminal` and `agents`.",
   });
-  expect(brief(handback.steps)).toEqual([
+  expect(brief(handback)).toEqual([
     { tool: "Glob", summary: '"tests/*.spec.ts"', error: false },
   ]);
+  expect(words(handback)).toContain("Two specs: `terminal` and `agents`.");
 
   // Still going: no report yet, and no meta to name it by but its prompt.
   const going = await claude("going");
@@ -852,7 +871,7 @@ test("FE-35: a sub-agent reads as its prompt, its tool calls and its report — 
     working: true,
     report: null,
   });
-  expect(going.steps.map((step) => step.tool)).toEqual(["Bash"]);
+  expect(callsOf(going).map((call) => call.tool)).toEqual(["Bash"]);
 
   // A fork: its prompt is its OWN directive — not the parent's history it
   // was handed, nor the rules wrapped around it — and the parent's call
@@ -865,9 +884,10 @@ test("FE-35: a sub-agent reads as its prompt, its tool calls and its report — 
     startedAt: "2026-09-26T07:30:01.000Z",
     working: false,
     prompt: "Say which model you are",
-    steps: [],
     report: "Opus 5.5.",
   });
+  expect(callsOf(fork)).toEqual([]);
+  expect(words(fork)).toEqual(["> Say which model you are", "Opus 5.5."]);
 
   // A Codex thread: its function and `exec` calls, the one whose script
   // failed flagged; its task as its spawner sent it.
@@ -885,7 +905,7 @@ test("FE-35: a sub-agent reads as its prompt, its tool calls and its report — 
     prompt: "Draw the social card",
     report: null,
   });
-  expect(brief(thread.steps)).toEqual([
+  expect(brief(thread)).toEqual([
     { tool: "exec_command", summary: "ls public", error: false },
     { tool: "exec", summary: "sips -g pixelWidth card.png", error: true },
   ]);
@@ -904,10 +924,9 @@ test("FE-35: a sub-agent reads as its prompt, its tool calls and its report — 
       payload: { type: "task_complete", last_agent_message: "Card drawn." },
     })}\n`,
   );
-  expect(await codex()).toMatchObject({
-    working: false,
-    report: "Card drawn.",
-  });
+  const drawn = await codex();
+  expect(drawn).toMatchObject({ working: false, report: "Card drawn." });
+  expect(words(drawn).at(-1)).toBe("Card drawn.");
 });
 
 test("FE-35: a sub-agent is read by ids alone — a path, `..` or any other shape is refused, and nothing outside the CLI's folder is read", async () => {

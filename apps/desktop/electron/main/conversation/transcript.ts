@@ -44,7 +44,7 @@ import {
   STALE_MS,
   tidy,
 } from "../terminal/agent-sessions";
-import { claudeStepSummary } from "../terminal/subagent-transcript";
+import { claudeStepSummary } from "../terminal/step-summary";
 import { cutOffAt, turnTail } from "../transcripts/activity";
 
 /**

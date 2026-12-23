@@ -32,8 +32,11 @@ export function TocRail({
       onPointerLeave={() => setHover(null)}
       // On the left, clear of the Sessions panel on the right; its preview
       // opens rightwards, over the chat.
-      className="absolute top-1/2 left-4 z-30 flex w-7 -translate-y-1/2 flex-col"
-      style={{ height: `min(${entries.length * TICK}px, 70%)` }}
+      className="absolute top-[calc((100%-var(--chat-foot,0px))/2)] left-4 z-30 flex w-7 -translate-y-1/2 flex-col"
+      // Centred in what the foot leaves of the chat.
+      style={{
+        height: `min(${entries.length * TICK}px, calc((100% - var(--chat-foot, 0px)) * 0.7))`,
+      }}
     >
       {entries.map((entry, index) => {
         const active = entry.id === current;

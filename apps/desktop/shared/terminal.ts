@@ -7,7 +7,7 @@
 // compromised renderer can type into a terminal it was shown, which is what a
 // terminal is for. It cannot start one somewhere else.
 
-import type { Permission } from "./conversation";
+import type { Permission, Turn } from "./conversation";
 import type { HarnessAgent } from "./harness";
 import { staleSentence } from "./projects";
 import type { UsageHistory } from "./usage-forecast";
@@ -625,32 +625,10 @@ export function isClaudeSubagentId(value: unknown): value is string {
 }
 
 /**
- * One tool call a sub-agent made (FE-35/D3).
- *
- * Its name, a line saying what it was called on, and its input as JSON for a
- * closer look. The result is never carried over, only whether it was an
- * error.
- */
-export interface SubagentStep {
-  tool: string;
-  /**
-   * The input it was called on, in brief: a path, a pattern, a command's
-   * first line.
-   */
-  summary: string;
-  /** Its input, as pretty JSON, cut at {@link SUBAGENT_INPUT_MAX}. */
-  input: string;
-  /** Its result said it failed. */
-  error: boolean;
-}
-
-/** The most of one step's input JSON a viewer is sent, in characters. */
-export const SUBAGENT_INPUT_MAX = 8 * 1024;
-
-/**
  * A sub-agent's transcript, read for the viewer.
  *
- * What it was asked, the tools it called, and what it reported back.
+ * Its turns are a chat's own, drawn as any session's are: what it was asked,
+ * what it said and did, and what it reported back.
  */
 export interface SubagentTranscript {
   /** What it was asked to do, as its spawner described it. */
@@ -665,13 +643,17 @@ export interface SubagentTranscript {
   working: boolean;
   /** What it was told; null when the CLI keeps that sealed (a Codex thread). */
   prompt: string | null;
-  steps: SubagentStep[];
+  /**
+   * All of it, in order, as the chat draws a conversation: its prompt first
+   * when there is one, and the last turn open while it works.
+   */
+  turns: Turn[];
   /** What it handed back; null while it works, or when it ended without one. */
   report: string | null;
   /**
    * The transcript was longer than one read takes (FE-35/D10).
    *
-   * Its start and its end were read, and the steps in between are missing.
+   * Its start and its end were read, and what lies in between is missing.
    */
   truncated: boolean;
 }

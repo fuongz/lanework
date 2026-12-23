@@ -1,21 +1,32 @@
-// One sub-agent's transcript, read for the viewer: what it was asked, the
-// tools it called and what it reported back. A Claude sub-agent, a thread
+// One sub-agent's transcript, read for the viewer as a chat's turns: what it
+// was asked, what it said and did, and what it reported back. A Claude sub-agent, a thread
 // a Codex conversation spawned, or a child session of OpenCode's (FE-104).
 //
 // NOTE: Read-only, and nothing here imports Electron: main calls it, and a
 // spec can drive it under plain Node against a fake home folder.
 import { stat } from "node:fs/promises";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import {
+  type AssistantTurn,
+  type Block,
+  spanMs,
+  type ToolCall,
+  type ToolKind,
+  type Turn,
+} from "../../../shared/conversation";
 import {
   isAgentSessionIdOf,
   isClaudeSubagentId,
   isWorkflowRunId,
-  SUBAGENT_INPUT_MAX,
-  type SubagentStep,
   type SubagentTranscript,
   type TerminalAgent,
 } from "../../../shared/terminal";
+import {
+  buildOpenCodeTurns,
+  type OpenCodeMessage,
+} from "../conversation/opencode-transcript";
+import { buildTurns, cut, inputText } from "../conversation/transcript";
 import {
   claudeProjectDir,
   claudeSubagentGoing,
@@ -40,6 +51,7 @@ import {
   opencodeSubagentTitle,
   withOpencodeDb,
 } from "./opencode-sessions";
+import { anyString, firstLine, shown } from "./step-summary";
 
 /** The most of a transcript one read takes (FE-35/D10). */
 const SUBAGENT_READ_MAX = 8 * 1024 * 1024;
@@ -140,118 +152,6 @@ async function readTranscript(file: string): Promise<{
 const str = (value: unknown): string | null =>
   typeof value === "string" && value.trim() ? value : null;
 
-/** The first line of `text` with something on it. */
-function firstLine(text: string): string {
-  return text.split("\n").find((line) => line.trim()) ?? "";
-}
-
-/** Its input as the viewer shows it: pretty JSON, cut short. */
-function inputText(input: unknown): string {
-  let text: string;
-  if (typeof input === "string") text = input;
-  else {
-    try {
-      text = JSON.stringify(input ?? {}, null, 2) ?? "";
-    } catch {
-      text = "";
-    }
-  }
-  return text.length > SUBAGENT_INPUT_MAX
-    ? `${text.slice(0, SUBAGENT_INPUT_MAX - 1)}…`
-    : text;
-}
-
-/** A path as the step shows it: from the project's folder, when it is in it. */
-function shown(path: unknown, folder: string): string {
-  if (typeof path !== "string") return "";
-  if (!isAbsolute(path)) return path;
-  const inside = relative(folder, path);
-  return inside && !inside.startsWith("..") && !isAbsolute(inside)
-    ? inside
-    : path;
-}
-
-/**
- * The first string an input holds, in one line.
- *
- * What a tool not known here was called on.
- */
-function anyString(input: Record<string, unknown>): string {
-  for (const value of Object.values(input))
-    if (typeof value === "string" && value.trim()) return firstLine(value);
-  return "";
-}
-
-/**
- * What a Claude tool call was made on, in one line (FE-35/D3).
- *
- * The path for a file tool, the pattern for a search, the first line of a
- * command.
- */
-export function claudeStepSummary(
-  tool: string,
-  input: Record<string, unknown>,
-  folder: string,
-): string {
-  const path = shown(input.file_path ?? input.notebook_path, folder);
-  switch (tool) {
-    case "Read": {
-      const offset = typeof input.offset === "number" ? input.offset : null;
-      const limit = typeof input.limit === "number" ? input.limit : null;
-      const start = offset ?? 1;
-      const range =
-        limit !== null
-          ? `:${start}-${start + limit - 1}`
-          : offset !== null
-            ? `:${offset}`
-            : "";
-      return `${path}${range}`;
-    }
-    case "Edit":
-    case "MultiEdit":
-    case "Write":
-    case "NotebookEdit":
-      return path;
-    case "Grep":
-    case "Glob": {
-      const where = shown(input.path, folder);
-      const glob = typeof input.glob === "string" ? input.glob : "";
-      return [
-        typeof input.pattern === "string" ? `"${input.pattern}"` : "",
-        glob,
-        where,
-      ]
-        .filter(Boolean)
-        .join(" ");
-    }
-    case "Bash":
-      return typeof input.command === "string" ? firstLine(input.command) : "";
-    case "WebFetch":
-      return typeof input.url === "string" ? input.url : "";
-    case "WebSearch":
-    case "ToolSearch":
-      return typeof input.query === "string" ? input.query : "";
-    case "Agent":
-    case "Task":
-      return typeof input.description === "string" ? input.description : "";
-    case "Skill":
-      return typeof input.skill === "string" ? input.skill : "";
-    case "SendMessage":
-      // Its own short title, else the message's first line.
-      return typeof input.summary === "string" && input.summary.trim()
-        ? input.summary
-        : typeof input.message === "string"
-          ? firstLine(input.message)
-          : "";
-    case "TodoWrite":
-      return Array.isArray(input.todos)
-        ? `${input.todos.length} item${input.todos.length === 1 ? "" : "s"}`
-        : "";
-    default:
-      return anyString(input);
-  }
-}
-
 /** A user turn's text: the string it is, or its text parts. */
 function claudeText(content: unknown): string | null {
   if (typeof content === "string") return content;
@@ -279,6 +179,88 @@ function directive(text: string): string {
 
 /** The tool Claude's sub-agents hand their report back with (newer CLIs). */
 const HANDBACK = "SubagentHandback";
+
+/**
+ * A turn with each {@link HANDBACK} call drawn as the words it handed over:
+ * the report is what it said, not a tool it used.
+ */
+function withHandback(turn: Turn, handed: Map<string, string>): Turn {
+  if (turn.role !== "assistant" || handed.size === 0) return turn;
+  const blocks: Block[] = [];
+  for (const block of turn.blocks) {
+    if (block.type !== "tools") {
+      blocks.push(block);
+      continue;
+    }
+    let calls: ToolCall[] = [];
+    const flush = () => {
+      if (calls.length > 0) blocks.push({ type: "tools", calls });
+      calls = [];
+    };
+    for (const call of block.calls) {
+      const said = handed.get(call.id);
+      if (said === undefined) {
+        calls.push(call);
+        continue;
+      }
+      flush();
+      blocks.push({ type: "text", text: said });
+    }
+    flush();
+  }
+  return { ...turn, blocks };
+}
+
+/**
+ * A sub-agent's turns as the viewer draws them: what it was told, then what
+ * it did, the last of it open while it works.
+ *
+ * NOTE: A result longer than the page is sent keeps its cut end and no
+ * "Show full output": that is read from a conversation's own transcript,
+ * never from a sub-agent's.
+ */
+function drawnTurns(
+  prompt: string | null,
+  at: string | null,
+  answered: Turn[],
+  working: boolean,
+): Turn[] {
+  const turns: Turn[] =
+    prompt === null
+      ? []
+      : [
+          {
+            role: "user",
+            id: "prompt",
+            text: prompt,
+            attachments: [],
+            at: at ?? "",
+          },
+        ];
+  for (const turn of answered)
+    turns.push(
+      turn.role !== "assistant"
+        ? turn
+        : {
+            ...turn,
+            blocks: turn.blocks.map((block) =>
+              block.type === "tools"
+                ? {
+                    ...block,
+                    calls: block.calls.map((call) => ({
+                      ...call,
+                      outputCut: false,
+                    })),
+                  }
+                : block,
+            ),
+          },
+    );
+  const last = turns.at(-1);
+  if (working && last?.role === "assistant")
+    turns[turns.length - 1] = { ...last, open: true, endedAt: null };
+  return turns;
+}
 
 interface ClaudeMeta {
   agentType?: unknown;
@@ -326,8 +308,8 @@ function claudeSubagentTranscript(
   // No prompt found: every line is its own.
   const own = prompt === null ? rows.slice(ref + 1) : rows.slice(at);
 
-  const steps: (SubagentStep & { id: string | null })[] = [];
-  const failed = new Set<string>();
+  // What it handed back, by the call that did.
+  const handed = new Map<string, string>();
   let handback: string | null = null;
   let model: string | null = null;
   // Where the newest thing it was told or shown is: its answer is after.
@@ -341,36 +323,17 @@ function claudeSubagentTranscript(
         model = named;
       if (!Array.isArray(content)) continue;
       for (const part of content as Record<string, unknown>[]) {
-        if (part?.type !== "tool_use" || typeof part.name !== "string")
-          continue;
-        const input =
-          part.input && typeof part.input === "object"
-            ? (part.input as Record<string, unknown>)
-            : {};
-        if (part.name === HANDBACK) {
-          handback = str(input.message) ?? handback;
-          continue;
-        }
-        steps.push({
-          id: typeof part.id === "string" ? part.id : null,
-          tool: part.name,
-          summary: tidy(claudeStepSummary(part.name, input, folder)),
-          input: inputText(input),
-          error: false,
-        });
+        if (part?.type !== "tool_use" || part.name !== HANDBACK) continue;
+        const said = str(
+          (part.input as { message?: unknown } | null | undefined)?.message,
+        );
+        if (!said) continue;
+        handback = said;
+        if (typeof part.id === "string") handed.set(part.id, said);
       }
       continue;
     }
-    if (line.type !== "user" || line.isMeta) continue;
-    lastTold = index;
-    if (!Array.isArray(content)) continue;
-    for (const part of content as Record<string, unknown>[])
-      if (
-        part?.type === "tool_result" &&
-        part.is_error === true &&
-        typeof part.tool_use_id === "string"
-      )
-        failed.add(part.tool_use_id);
+    if (line.type === "user" && !line.isMeta) lastTold = index;
   }
 
   let report: string | null = handback;
@@ -397,6 +360,15 @@ function claudeSubagentTranscript(
   const stamps = own
     .map((line) => line.timestamp)
     .filter((stamp): stamp is string => typeof stamp === "string");
+  const answered = buildTurns(
+    // The chat skips a side chain's lines: here they are the conversation.
+    // Its prompt is drawn from what was read above, a fork's unwrapped.
+    (prompt === null ? own : own.slice(1)).map((line) => ({
+      ...line,
+      isSidechain: false,
+    })),
+    folder,
+  ).map((turn) => withHandback(turn, handed));
   const described = str(meta?.description);
   const metaModel = str(meta?.model);
   return {
@@ -407,10 +379,7 @@ function claudeSubagentTranscript(
     endedAt: stamps.at(-1) ?? null,
     working,
     prompt,
-    steps: steps.map(({ id, ...step }) => ({
-      ...step,
-      error: id !== null && failed.has(id),
-    })),
+    turns: drawnTurns(prompt, stamps[0] ?? null, answered, working),
     report,
     truncated,
   };
@@ -504,25 +473,47 @@ function codexTold(rows: Line[]): string | null {
   for (const line of rows) {
     const payload = line.payload as Record<string, unknown> | null;
     if (line.type !== "response_item" || !payload) continue;
-    if (payload.type === "agent_message") {
-      const text = codexText(payload.content, "input_text");
-      const told = text?.split(/^Payload:\n?/m)[1]?.trim();
-      if (told) return told;
-      continue;
-    }
-    if (payload.type !== "message" || payload.role !== "user") continue;
-    for (const part of (payload.content ?? []) as {
-      type?: unknown;
-      text?: unknown;
-    }[]) {
-      if (part?.type !== "input_text" || typeof part.text !== "string")
-        continue;
-      const text = part.text.trim();
-      if (text && !text.startsWith("<") && !text.startsWith("# AGENTS.md"))
-        return text;
-    }
+    const told = codexToldBy(payload);
+    if (told) return told;
   }
   return null;
+}
+
+/** What one item told a Codex thread; null when it told it nothing readable. */
+function codexToldBy(payload: Record<string, unknown>): string | null {
+  if (payload.type === "agent_message") {
+    const text = codexText(payload.content, "input_text");
+    return text?.split(/^Payload:\n?/m)[1]?.trim() || null;
+  }
+  if (payload.type !== "message" || payload.role !== "user") return null;
+  for (const part of (payload.content ?? []) as {
+    type?: unknown;
+    text?: unknown;
+  }[]) {
+    if (part?.type !== "input_text" || typeof part.text !== "string") continue;
+    const text = part.text.trim();
+    if (text && !text.startsWith("<") && !text.startsWith("# AGENTS.md"))
+      return text;
+  }
+  return null;
+}
+
+/** How a Codex tool's row is drawn and counted, as the chat's are. */
+function codexKind(tool: string): ToolKind {
+  if (/^(?:exec|exec_command|shell|local_shell|shell_command)$/.test(tool))
+    return "command";
+  if (tool === "apply_patch") return "edit";
+  return tool.startsWith("mcp__") ? "mcp" : "other";
+}
+
+/** A Codex tool's output as text: the string it is, or its text parts. */
+function codexOutput(output: unknown): string {
+  if (typeof output === "string") return output;
+  if (!Array.isArray(output)) return "";
+  return (output as { text?: unknown }[])
+    .map((part) => part?.text)
+    .filter((text): text is string => typeof text === "string")
+    .join("\n");
 }
 
 /**
@@ -542,25 +533,50 @@ function codexSubagentTranscript(
   const meta = (rows.find((line) => line.type === "session_meta")?.payload ??
     {}) as Record<string, unknown>;
   const role = codexRole(meta);
-  const steps: (SubagentStep & { id: string | null })[] = [];
-  const failed = new Set<string>();
+  const answered: Turn[] = [];
+  const calls = new Map<string, ToolCall>();
+  let building: AssistantTurn | null = null;
+  let told = false;
   let model: string | null = null;
   let finished: string | null = null;
   let answer: string | null = null;
-  for (const line of rows) {
+  const open = (at: string, index: number): AssistantTurn => {
+    if (!building) {
+      building = {
+        role: "assistant",
+        id: `a-${index}`,
+        blocks: [],
+        model,
+        usage: null,
+        at,
+        endedAt: null,
+        open: false,
+      };
+      answered.push(building);
+    }
+    building.endedAt = at || building.endedAt;
+    return building;
+  };
+  for (const [index, line] of rows.entries()) {
     const payload = line.payload as Record<string, unknown> | null;
     if (!payload) continue;
+    const at = str(line.timestamp) ?? "";
     if (line.type === "turn_context") {
       model = str(payload.model) ?? model;
       continue;
     }
     if (line.type === "event_msg") {
-      if (payload.type === "task_complete")
-        finished = str(payload.last_agent_message) ?? finished;
+      if (payload.type !== "task_complete") continue;
+      finished = str(payload.last_agent_message) ?? finished;
+      // Its last words, when no message of its own said them.
+      if (finished && finished.trim() !== answer?.trim()) {
+        open(at, index).blocks.push({ type: "text", text: finished });
+        answer = finished;
+      }
       continue;
     }
     if (line.type !== "response_item") continue;
-    const call = typeof payload.call_id === "string" ? payload.call_id : null;
+    const id = typeof payload.call_id === "string" ? payload.call_id : null;
     if (
       payload.type === "function_call" ||
       payload.type === "custom_tool_call"
@@ -574,20 +590,55 @@ function codexSubagentTranscript(
           input = payload.arguments;
         }
       }
-      steps.push({
-        id: call,
+      const call: ToolCall = {
+        id: id ?? `t-${index}`,
         tool,
+        kind: codexKind(tool),
         summary: tidy(codexStepSummary(tool, input, folder)),
         input: inputText(input),
+        output: null,
         error: false,
-      });
+        filePath: null,
+        subagent: null,
+        startedAt: at || null,
+        durationMs: null,
+      };
+      if (id) calls.set(id, call);
+      const { blocks } = open(at, index);
+      const last = blocks.at(-1);
+      if (last?.type === "tools") last.calls.push(call);
+      else blocks.push({ type: "tools", calls: [call] });
     } else if (
       payload.type === "function_call_output" ||
       payload.type === "custom_tool_call_output"
     ) {
-      if (call && codexFailed(payload.output)) failed.add(call);
+      const call = id ? calls.get(id) : undefined;
+      if (!call) continue;
+      call.output = cut(codexOutput(payload.output));
+      call.error = codexFailed(payload.output);
+      call.durationMs = spanMs(call.startedAt, at);
+      open(at, index);
     } else if (payload.type === "message" && payload.role === "assistant") {
-      answer = str(codexText(payload.content, "output_text")) ?? answer;
+      const text = str(codexText(payload.content, "output_text"));
+      if (!text) continue;
+      answer = text;
+      open(at, index).blocks.push({ type: "text", text });
+    } else {
+      const more = codexToldBy(payload);
+      if (!more) continue;
+      // The first is its prompt, drawn from `codexTold`; a later one is a
+      // follow-up its spawner sent.
+      if (told) {
+        building = null;
+        answered.push({
+          role: "user",
+          id: `u-${index}`,
+          text: more,
+          attachments: [],
+          at,
+        });
+      }
+      told = true;
     }
   }
   const working = fresh && codexWorking(rows);
@@ -606,10 +657,12 @@ function codexSubagentTranscript(
     endedAt: stamps.at(-1) ?? null,
     working,
     prompt,
-    steps: steps.map(({ id, ...step }) => ({
-      ...step,
-      error: id !== null && failed.has(id),
-    })),
+    turns: drawnTurns(
+      prompt,
+      str(meta.timestamp) ?? stamps[0] ?? null,
+      answered,
+      working,
+    ),
     report: working ? null : (finished ?? answer),
     truncated,
   };
@@ -735,29 +788,12 @@ const OPENCODE_ROWS_MAX = 2000;
 /** Of a longer one: its first ones, for the prompt; the rest from its end. */
 const OPENCODE_HEAD_ROWS = 50;
 
-/** What an OpenCode tool call was made on, in one line (FE-104). */
-function opencodeStepSummary(
-  tool: string,
-  input: Record<string, unknown>,
-  folder: string,
-): string {
-  const path = input.filePath ?? input.path;
-  if (typeof path === "string") return shown(path, folder);
-  if (typeof input.command === "string") return firstLine(input.command);
-  if (typeof input.pattern === "string") return input.pattern;
-  if (typeof input.url === "string") return input.url;
-  if (typeof input.description === "string")
-    return firstLine(input.description);
-  if (typeof input.patchText === "string")
-    return patched(input.patchText, folder);
-  if (tool === "todowrite") return "todos";
-  return anyString(input);
-}
-
 /** A `session_message` row, as the transcript reads it. */
 interface OpencodeRow {
   id?: unknown;
   type: unknown;
+  /** Epoch ms. */
+  created?: unknown;
   data: unknown;
 }
 
@@ -766,7 +802,8 @@ function opencodeRows(
   db: DatabaseSync,
   sub: string,
 ): { rows: OpencodeRow[]; truncated: boolean } {
-  const select = `SELECT id, type, data FROM session_message
+  const select = `SELECT id, type, time_created AS created, data
+                    FROM session_message
                    WHERE session_id = ? AND type IN ('user', 'assistant')`;
   const total = (
     db
@@ -852,54 +889,48 @@ export async function opencodeSubagentTranscript(
       let prompt: string | null = null;
       let report: string | null = null;
       let model = opencodeModelName(row.model);
-      const steps: SubagentStep[] = [];
+      const messages: OpenCodeMessage[] = [];
       for (const message of rows) {
-        if (message.type === "user") {
-          prompt ??= opencodePromptText(message.data);
-          continue;
-        }
+        const user = message.type === "user";
+        if (user) prompt ??= opencodePromptText(message.data);
         let data: Record<string, unknown>;
         try {
           data = JSON.parse(String(message.data)) as Record<string, unknown>;
         } catch {
           continue;
         }
+        messages.push({
+          id: String(message.id ?? messages.length),
+          type: String(message.type),
+          created: typeof message.created === "number" ? message.created : 0,
+          data,
+        });
+        if (user) continue;
         model =
           opencodeModelName(data.model as Record<string, unknown> | null) ??
           model;
         const content = Array.isArray(data.content) ? data.content : [];
-        const texts: string[] = [];
-        for (const part of content as Record<string, unknown>[]) {
-          if (part?.type === "text" && typeof part.text === "string") {
-            if (part.text.trim()) texts.push(part.text.trim());
-            continue;
-          }
-          if (part?.type !== "tool" || typeof part.name !== "string") continue;
-          const state = (part.state ?? {}) as Record<string, unknown>;
-          const input =
-            state.input && typeof state.input === "object"
-              ? (state.input as Record<string, unknown>)
-              : {};
-          steps.push({
-            tool: part.name,
-            summary: opencodeStepSummary(part.name, input, folder),
-            input: inputText(input),
-            error: state.status === "error",
-          });
-        }
+        const texts = (content as Record<string, unknown>[])
+          .filter((part) => part?.type === "text")
+          .map((part) => str(part.text)?.trim())
+          .filter((text): text is string => !!text);
         // The newest answer's words are its report; one of only tool calls
         // leaves the one before it standing.
         if (texts.length > 0) report = texts.join("\n\n");
       }
+      const answered = buildOpenCodeTurns(messages, folder);
+      // Its first message is its prompt, drawn from what was read above.
+      if (prompt !== null && answered[0]?.role === "user") answered.shift();
+      const startedAt = new Date(row.created).toISOString();
       return {
         title: opencodeSubagentTitle(row.title) ?? "Sub-agent",
         type: row.agent,
         model,
-        startedAt: new Date(row.created).toISOString(),
+        startedAt,
         endedAt: new Date(row.updated).toISOString(),
         working: row.working,
         prompt,
-        steps,
+        turns: drawnTurns(prompt, startedAt, answered, row.working),
         report: row.working ? null : report,
         truncated,
       } satisfies SubagentTranscript;

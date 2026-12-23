@@ -1463,7 +1463,7 @@ test("a conversation's sub-agents sit under its row — folded until one works (
   }
 });
 
-test("FE-35: a sub-agent's row opens its transcript read-only — prompt, tool calls, report — starts no agent, follows it live, and links back to its conversation", async () => {
+test("FE-35: a sub-agent's row opens its transcript read-only, drawn as a chat — prompt, tool calls, report — starts no agent, follows it live, and links back to its conversation", async () => {
   const plane = await startStubPlane({ projects });
   plane.setBoard("ws-alpha", board);
   plane.setBoard("ws-beta", board);
@@ -1505,42 +1505,40 @@ test("FE-35: a sub-agent's row opens its transcript read-only — prompt, tool c
     await expect(
       titlebar(page).getByRole("heading", { name: "Map the rail code" }),
     ).toBeVisible();
-    // The header's second row: each fact by its icon, read with what it is.
+    // The foot: how it went, then what ran it, each read with what it is.
     const facts = viewer.getByTestId("subagent-meta");
     await expect(facts.getByRole("term")).toHaveText([
-      "Agent type",
-      "Model",
+      "Status",
       "Ran for",
       "Tool calls",
-      "Status",
+      "Agent type",
+      "Model",
     ]);
     await expect(facts.getByRole("definition")).toHaveText([
-      "Explore",
-      "Haiku 4.5",
+      "Done",
       "1m 8s",
       "2 tools",
-      "done",
+      "Explore",
+      "Haiku 4.5",
     ]);
-    // One row a call; a failed one says so (FE-35/D3).
-    const calls = viewer
-      .getByRole("region", { name: "Tool calls" })
-      .getByRole("listitem");
-    await expect(calls).toHaveText([
-      /^Grep"subagents" src$/,
-      /^Readsrc\/nav\.tsx:410-470error$/,
-    ]);
-    // Opened, a call shows its input — and never its result.
-    await calls.nth(1).getByRole("button").click();
-    await expect(calls.nth(1).locator("pre")).toContainText('"offset": 410');
-    await expect(viewer).not.toContainText("File does not exist");
-    // The prompt is folded until asked; the report is open.
-    const prompt = viewer.getByRole("region", { name: "Prompt" });
-    await expect(prompt).not.toContainText("Map the rail");
-    await viewer.getByRole("button", { name: "Prompt" }).click();
-    await expect(prompt).toContainText("Map the rail");
-    await expect(viewer.getByRole("region", { name: "Report" })).toContainText(
-      "The rail is mapped.",
+    // A chat's own turns: what it was asked as the bubble, its calls folded
+    // into one row, its report as its words.
+    await expect(viewer.locator('[data-turn="prompt"]')).toContainText(
+      "Map the rail",
     );
+    await expect(viewer).toContainText("The rail is mapped.");
+    const calls = viewer.getByRole("listitem");
+    await expect(calls).toHaveCount(0);
+    await viewer.getByRole("button", { name: /read 1 file/i }).click();
+    await expect(calls).toHaveCount(2);
+    await expect(calls.nth(0)).toContainText('"subagents" src');
+    await expect(calls.nth(1)).toContainText("src/nav.tsx");
+    // Opened, a call shows its input and what it answered, as in any chat.
+    await calls.nth(1).getByRole("button").first().click();
+    await expect(calls.nth(1).locator("pre").first()).toContainText(
+      '"offset": 410',
+    );
+    await expect(calls.nth(1)).toContainText("File does not exist");
 
     // The row it opened from is marked; nothing was started (FE-35/V4).
     await expect(mapped).toHaveAttribute("aria-current", "page");
@@ -1562,16 +1560,10 @@ test("FE-35: a sub-agent's row opens its transcript read-only — prompt, tool c
     await expect(
       titlebar(page).getByRole("img", { name: "Working" }),
     ).toBeVisible();
-    // Its own folds, not the last one's: the prompt opened there is shut.
-    await expect(live.getByRole("button", { name: "Prompt" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
     await expect(counting).toHaveAttribute("aria-current", "page");
     await expect(mapped).not.toHaveAttribute("aria-current", "page");
-    const liveCalls = live
-      .getByRole("region", { name: "Tool calls" })
-      .getByRole("listitem");
+    // Its calls are open while one of them runs.
+    const liveCalls = live.getByRole("listitem");
     await expect(liveCalls).toHaveCount(1);
     // ⚠️ Written AGAIN until it is seen: the watcher takes a moment to start.
     await expect(async () => {
@@ -1593,7 +1585,7 @@ test("FE-35: a sub-agent's row opens its transcript read-only — prompt, tool c
           },
         }),
       );
-      await expect(liveCalls.nth(1)).toHaveText(/^Bashbun test --list/, {
+      await expect(liveCalls.nth(1)).toContainText(/Running\s*bun/, {
         timeout: 1_500,
       });
     }).toPass({ timeout: 15_000 });
@@ -1618,9 +1610,7 @@ test("FE-35: a sub-agent's row opens its transcript read-only — prompt, tool c
         },
       }),
     );
-    await expect(live.getByRole("region", { name: "Report" })).toContainText(
-      "There are 42 tests.",
-    );
+    await expect(live).toContainText("There are 42 tests.");
     await expect(
       titlebar(page).getByRole("img", { name: "Working" }),
     ).toHaveCount(0);

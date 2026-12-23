@@ -1,32 +1,24 @@
 import {
-  AiChipIcon,
   Alert02Icon,
   ArrowLeft01Icon,
-  ArrowRight01Icon,
   CheckmarkCircle02Icon,
-  GitForkIcon,
-  Robot02Icon,
   StopCircleIcon,
-  Timer02Icon,
-  Wrench01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
 import type { ConversationAgent } from "#/../shared/conversation";
-import {
-  isTerminalAgent,
-  type SubagentStep,
-  type SubagentTranscript,
-  type TerminalAgent,
-} from "#/../shared/terminal";
+import { isTerminalAgent, type TerminalAgent } from "#/../shared/terminal";
 import { type Fact, Facts } from "#/components/shared/agents/facts";
 import {
   durationText,
   modelLabel,
 } from "#/components/shared/agents/facts.utils";
-import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
+import {
+  FloatingFoot,
+  FOOT_BAR_PANE,
+} from "#/components/shared/conversation/floating-foot";
+import { ReadOnlyBar } from "#/components/shared/conversation/read-only-bar";
 import {
   WINDOW_TITLE,
   WindowTitlebar,
@@ -35,7 +27,6 @@ import { TerminalKindIcon } from "#/components/shared/terminal/terminal-kind-ico
 import { TERMINAL_KIND_LABELS } from "#/components/shared/terminal/terminal-kind-icon.constants";
 import { WorkingMark } from "#/components/shared/terminal/working-mark";
 import { Alert, AlertDescription } from "#/components/ui/alert";
-import { Badge } from "#/components/ui/badge";
 import {
   Empty,
   EmptyDescription,
@@ -45,14 +36,12 @@ import {
 } from "#/components/ui/empty";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { useSessionListing } from "#/hooks/use-session-listing";
-import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
+import { SubagentTurns } from "./subagent-view.turns";
 import { useSubagentTranscript } from "./use-subagent-transcript";
 
 const ROUTE = "/_app/w/$slug/agents/sub/$conversation/$sub" as const;
-/** Tool calls before "Show more", as the rail folds its rows. */
-const STEPS_FOLDED = 5;
 
 /** How long it ran, as a person reads it: `68s`, `4m 12s`, `1h 3m`. */
 function elapsed(from: string | null, to: string | null): string | null {
@@ -60,136 +49,10 @@ function elapsed(from: string | null, to: string | null): string | null {
   return durationText(Date.parse(to) - Date.parse(from));
 }
 
-/** A section that folds behind its label: the prompt, the report. */
-function Fold({
-  label,
-  open,
-  onToggle,
-  children,
-}: {
-  label: string;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-label={label} className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="text-foreground flex items-center gap-1.5 self-start text-[length:calc(13px*var(--lw-font-scale,1))] font-medium"
-      >
-        <HugeiconsIcon
-          icon={ArrowRight01Icon}
-          className={cn(
-            "text-muted-foreground size-3.5 transition-transform motion-reduce:transition-none",
-            open && "rotate-90",
-          )}
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-        {label}
-      </button>
-      {open && <div className="ps-5">{children}</div>}
-    </section>
-  );
-}
-
 /**
- * One tool call: its name and what it was called on, and its input JSON once
- * opened.
- *
- * Its result is never shown, only that it failed (FE-35/D3).
- */
-function Step({ step }: { step: SubagentStep }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <li className="flex flex-col">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        title={step.summary || step.tool}
-        className="hover:bg-foreground/[0.04] flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-xs transition-colors"
-      >
-        <HugeiconsIcon
-          icon={ArrowRight01Icon}
-          className={cn(
-            "text-muted-foreground size-3 shrink-0 transition-transform motion-reduce:transition-none",
-            open && "rotate-90",
-          )}
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-        <span className="shrink-0 font-medium">{step.tool}</span>
-        <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[length:calc(11px*var(--lw-font-scale,1))]">
-          {step.summary}
-        </span>
-        {step.error && (
-          <Badge variant="destructive" className="shrink-0">
-            error
-          </Badge>
-        )}
-      </button>
-      {open && (
-        // Wide input scrolls inside its own box; the page never scrolls
-        // sideways.
-        <pre className="bg-foreground/[0.04] my-1 ms-6 max-h-80 overflow-auto rounded-lg p-3 font-mono text-[length:calc(11px*var(--lw-font-scale,1))] leading-relaxed">
-          <code>{step.input || "{}"}</code>
-        </pre>
-      )}
-    </li>
-  );
-}
-
-function Steps({ transcript }: { transcript: SubagentTranscript }) {
-  const [all, setAll] = useState(false);
-  const { steps } = transcript;
-  const shown = all ? steps : steps.slice(0, STEPS_FOLDED);
-  return (
-    <section aria-label="Tool calls" className="flex flex-col gap-1">
-      <h2 className="text-foreground flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
-        Tool calls
-        <span className="text-muted-foreground text-xs font-normal tabular-nums">
-          {steps.length}
-        </span>
-      </h2>
-      {steps.length === 0 ? (
-        <Empty className="items-start p-0 py-2 text-left">
-          <EmptyHeader className="items-start">
-            <EmptyDescription className="text-xs">
-              {transcript.working
-                ? "No tool calls yet."
-                : "It called no tools."}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <ol className="-mx-1.5 flex flex-col">
-          {shown.map((step, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a transcript's steps only ever grow at the end — the index is the step's identity.
-            <Step key={index} step={step} />
-          ))}
-        </ol>
-      )}
-      {steps.length > STEPS_FOLDED && (
-        <button
-          type="button"
-          aria-expanded={all}
-          onClick={() => setAll((value) => !value)}
-          className="text-muted-foreground hover:text-foreground self-start ps-5 text-xs transition-colors"
-        >
-          {all ? "Show less" : `Show ${steps.length - STEPS_FOLDED} more`}
-        </button>
-      )}
-    </section>
-  );
-}
-
-/**
- * A sub-agent's transcript, read-only, full size in the main view (FE-35/D1):
- * what it was asked, the tools it called, and what it reported back.
+ * A sub-agent's transcript, read-only, drawn as a session's chat is: what it
+ * was asked, its words and its tool calls, and what it reported back. What
+ * it ran as stands where a session's composer would.
  *
  * Nothing here resumes or stops it: a sub-agent has nothing of its own to
  * resume. The way back to the agent is its conversation, which the header's
@@ -280,8 +143,6 @@ function SubagentPage({
   const liveTab = useAgentTerminals((state) => state.liveTab);
   // Its parent conversation, and the sub-agent's title, are the listing's.
   useSessionListing(project, true);
-  const [promptOpen, setPromptOpen] = useState(false);
-  const [reportOpen, setReportOpen] = useState(true);
 
   const listed = parent?.subagents.find((entry) => entry.id === sub);
   const title = transcript?.title ?? listed?.title ?? "Sub-agent";
@@ -304,41 +165,19 @@ function SubagentPage({
     });
   };
 
-  // Its kind, model, time, tools and state, as far as they are known.
-  const facts: Fact[] = [];
+  // How it went, then what ran it, as far as they are known.
+  const outcome: Fact[] = [];
+  const ranAs: Fact[] = [];
   if (transcript) {
-    const { type, model, startedAt, endedAt, steps, truncated, report } =
+    const { type, model, startedAt, endedAt, turns, truncated, report } =
       transcript;
-    if (type)
-      facts.push({
-        key: "type",
-        label: "Agent type",
-        icon: type === "fork" ? GitForkIcon : Robot02Icon,
-        text: type,
-      });
-    if (model)
-      facts.push({
-        key: "model",
-        label: "Model",
-        icon: AiChipIcon,
-        text: modelLabel(model),
-        title: `Model: ${model}`,
-      });
-    const took = elapsed(startedAt, endedAt);
-    if (took)
-      facts.push({
-        key: "took",
-        label: working ? "Running for" : "Ran for",
-        icon: Timer02Icon,
-        text: took,
-      });
-    facts.push({
-      key: "tools",
-      label: "Tool calls",
-      icon: Wrench01Icon,
-      text: `${steps.length}${truncated ? "+" : ""} tool${steps.length === 1 ? "" : "s"}`,
-    });
-    facts.push(
+    const calls = turns
+      .flatMap((turn) => (turn.role === "assistant" ? turn.blocks : []))
+      .reduce(
+        (sum, block) => sum + (block.type === "tools" ? block.calls.length : 0),
+        0,
+      );
+    outcome.push(
       working
         ? {
             key: "status",
@@ -350,24 +189,57 @@ function SubagentPage({
                 className="bg-tone-emerald mx-1 size-1.5 shrink-0 rounded-full"
               />
             ),
-            text: "working",
-            className: "text-foreground",
+            text: "Working",
+            className: "text-foreground font-medium",
           }
         : report
           ? {
               key: "status",
               label: "Status",
               icon: CheckmarkCircle02Icon,
-              text: "done",
-              className: "text-tone-emerald",
+              text: "Done",
+              className: "text-tone-emerald font-medium",
             }
           : {
               key: "status",
               label: "Status",
               icon: StopCircleIcon,
-              text: "ended",
+              text: "Ended",
+              className: "text-foreground font-medium",
             },
     );
+    const took = elapsed(startedAt, endedAt);
+    if (took)
+      outcome.push({
+        key: "took",
+        label: working ? "Running for" : "Ran for",
+        text: took,
+        className: "shrink-0 tabular-nums",
+      });
+    // None is nothing to say: the chat above shows it.
+    if (calls > 0)
+      outcome.push({
+        key: "tools",
+        label: "Tool calls",
+        text: `${calls}${truncated ? "+" : ""} tool${calls === 1 ? "" : "s"}`,
+        className: "shrink-0 tabular-nums",
+      });
+    if (type)
+      ranAs.push({
+        key: "type",
+        label: "Agent type",
+        text: type,
+      });
+    if (model)
+      ranAs.push({
+        key: "model",
+        label: "Model",
+        // As the composer names its model: by its harness's mark.
+        mark: <TerminalKindIcon kind={agent} className="size-3.5 shrink-0" />,
+        text: modelLabel(model),
+        title: `Model: ${model}`,
+        className: "text-foreground shrink-0",
+      });
   }
 
   return (
@@ -425,11 +297,9 @@ function SubagentPage({
             </h1>
           </WindowTitlebar>
         )}
-        {transcript && <Facts facts={facts} data-testid="subagent-meta" />}
-
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {!transcript ? (
-            error && (
+        {!transcript ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {error && (
               <Empty className="py-16">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
@@ -439,64 +309,59 @@ function SubagentPage({
                   <EmptyDescription>{error}</EmptyDescription>
                 </EmptyHeader>
               </Empty>
-            )
-          ) : (
-            // Full width, as the issue page's body is.
-            <div className="flex w-full min-w-0 flex-col gap-6 px-6 py-5">
-              {transcript.truncated && (
-                <Alert>
-                  <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
-                  <AlertDescription>
-                    Transcript cut: it is longer than one read takes, so the
-                    tool calls in the middle of it are missing.
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              <Fold
-                label="Prompt"
-                open={promptOpen}
-                onToggle={() => setPromptOpen((value) => !value)}
+            )}
+          </div>
+        ) : (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <SubagentTurns
+              turns={transcript.turns}
+              working={working}
+              agent={agent}
+              slug={slug}
+              conversation={conversation}
+              embedded={embedded}
+              before={
+                <>
+                  {transcript.truncated && (
+                    <Alert>
+                      <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+                      <AlertDescription>
+                        Transcript cut: it is longer than one read takes, so the
+                        middle of it is missing.
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                  {!transcript.prompt && (
+                    <p className="text-muted-foreground self-end text-xs">
+                      {agent === "codex"
+                        ? "Codex keeps the task it gave this thread encrypted."
+                        : "Its prompt is not in its transcript."}
+                    </p>
+                  )}
+                </>
+              }
+              after={
+                !working &&
+                !transcript.report && (
+                  <p className="text-muted-foreground text-xs">
+                    It ended without a report.
+                  </p>
+                )
+              }
+            />
+            <FloatingFoot
+              cover={FOOT_BAR_PANE.cover}
+              className={embedded ? FOOT_BAR_PANE.className : "px-8 pb-3"}
+            >
+              <ReadOnlyBar
+                data-testid="subagent-meta"
+                end={<Facts facts={ranAs} inline />}
               >
-                {transcript.prompt ? (
-                  <MarkdownBody source={transcript.prompt} />
-                ) : (
-                  <Empty className="items-start p-0 text-left">
-                    <EmptyHeader className="items-start">
-                      <EmptyDescription className="text-xs">
-                        {agent === "codex"
-                          ? "Codex keeps the task it gave this thread encrypted."
-                          : "Its prompt is not in its transcript."}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                )}
-              </Fold>
-
-              <Steps transcript={transcript} />
-
-              <Fold
-                label="Report"
-                open={reportOpen}
-                onToggle={() => setReportOpen((value) => !value)}
-              >
-                {transcript.report ? (
-                  <MarkdownBody source={transcript.report} />
-                ) : (
-                  <Empty className="items-start p-0 text-left">
-                    <EmptyHeader className="items-start">
-                      <EmptyDescription className="text-xs">
-                        {working
-                          ? "Still working. Its report shows here once it hands it back."
-                          : "It ended without a report."}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                )}
-              </Fold>
-            </div>
-          )}
-        </div>
+                <Facts facts={outcome} inline className="shrink-0" />
+              </ReadOnlyBar>
+            </FloatingFoot>
+          </div>
+        )}
       </section>
     </FileOpenerProvider>
   );

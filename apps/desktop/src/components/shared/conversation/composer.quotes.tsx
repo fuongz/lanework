@@ -25,7 +25,7 @@ export function QuotesTab({
     <section
       aria-label="Quoted in the next message"
       className={cn(
-        "bg-muted/60 border-border text-muted-foreground mx-3 flex flex-col rounded-t-lg border border-b-0 py-0.5 ps-2.5 pe-1 text-xs",
+        "bg-[color-mix(in_oklab,var(--muted)_60%,var(--background))] border-border text-muted-foreground mx-3 flex flex-col rounded-t-lg border border-b-0 py-0.5 ps-2.5 pe-1 text-xs",
         className,
       )}
     >

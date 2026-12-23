@@ -61,10 +61,11 @@ export function MessageQueue({
     <section
       aria-label={queue.length > 0 ? "Queued messages" : "Notices"}
       className={cn(
+        // Opaque: the chat scrolls behind it.
         "relative mx-3 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs",
         tone === "destructive"
-          ? "bg-destructive/10 border-destructive/30 text-destructive"
-          : "bg-muted/60 border-border text-muted-foreground",
+          ? "bg-[color-mix(in_oklab,var(--destructive)_10%,var(--background))] border-destructive/30 text-destructive"
+          : "bg-[color-mix(in_oklab,var(--muted)_60%,var(--background))] border-border text-muted-foreground",
         className,
       )}
     >
