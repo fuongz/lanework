@@ -359,7 +359,9 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
             aria-label="Pinned"
           />
         )}
-        {isLocalProject(project) && <LocalBadge className="h-4.5 px-1.5" />}
+        {isLocalProject(project) && (
+          <LocalBadge className="ml-auto h-4.5 px-1.5" />
+        )}
       </ContextMenuTrigger>
       {/* The two everyday edits from Settings → Projects,
           without leaving the switcher, and the way to the rest. Rename is addressed by
@@ -648,11 +650,6 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                             agents={entry.projects.flatMap(runningIn)}
                           />
                         )}
-                        {!expanded && (
-                          <span className="text-foreground/75 bg-foreground/[0.08] dark:bg-foreground/[0.12] ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full px-1.5 text-[length:calc(10.5px*var(--lw-font-scale,1))] leading-none font-medium tabular-nums">
-                            {entry.projects.length}
-                          </span>
-                        )}
                       </button>
                       {expanded && (
                         // The guide line runs down from the chevron's middle
@@ -677,26 +674,33 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
             </RailHover>
           )}
           <TooltipProvider delay={300}>
-            <RailHover className="mt-1 flex gap-px">
-              {/* A row that opens a dialog, and the menu closes behind it. A
+            <RailHover className="mt-1 flex items-center justify-end gap-px">
+              {/* A button that opens a dialog, and the menu closes behind it. A
                 project is named and pointed at its folders in one go, which
                 neither fits nor belongs inside a menu people open to switch. */}
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  setCreating(true);
-                }}
-                className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none`}
-              >
-                <HugeiconsIcon
-                  icon={Add01Icon}
-                  className="text-muted-foreground mx-px size-4 shrink-0"
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-                New project
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="New project"
+                      onClick={() => {
+                        setOpen(false);
+                        setCreating(true);
+                      }}
+                      className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] text-muted-foreground hover:text-foreground grid size-6.5 shrink-0 place-items-center rounded-md transition-colors duration-150 focus:outline-none`}
+                    />
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={Add01Icon}
+                    className="size-3.5"
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="top">New project</TooltipContent>
+              </Tooltip>
               {/* Every project's settings in one place: Settings → Projects. */}
               <Tooltip>
                 <TooltipTrigger

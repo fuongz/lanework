@@ -28,8 +28,10 @@ import { PRIORITY_LABEL } from "#/components/shared/board/properties.constants";
 import { IssuesListSkeleton } from "#/components/shared/board/skeletons";
 import { ListGroupHeader } from "#/components/shared/navigation/list-group-header";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
+import { Button } from "#/components/ui/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -39,6 +41,7 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import {
   checklistProgress,
   columnOf,
+  defaultStatusKeys,
   groupIssues,
   statusKeys,
 } from "#/lib/board-view";
@@ -442,6 +445,35 @@ export function IssuesList() {
   }, [current]);
 
   const nothing = view && lanes.length === 0;
+  const intakeColumns = useMemo(
+    () => (view ? view.columns.filter((col) => col.role === "intake") : []),
+    [view],
+  );
+  const backlogCount = useMemo(() => {
+    if (!view || !intakeColumns.length) return 0;
+    return intakeColumns.reduce(
+      (sum, col) =>
+        sum +
+        (view.stats?.byColumn?.[col.key] ??
+          view.cards.filter((card) => card.columnKey === col.key).length),
+      0,
+    );
+  }, [view, intakeColumns]);
+  const onlyInBacklog =
+    Boolean(nothing) &&
+    !emptyBoard &&
+    search.status === undefined &&
+    !needle &&
+    !attention &&
+    backlogCount > 0;
+  const showBacklog = () => {
+    if (!view) return;
+    const keys = [
+      ...defaultStatusKeys(view.columns),
+      ...intakeColumns.map((col) => col.key),
+    ];
+    onSearch({ ...search, status: keys.join(",") });
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -475,16 +507,29 @@ export function IssuesList() {
                   out: one wants a card, the other wants the filter
                   loosened. */}
                 <EmptyTitle>
-                  {emptyBoard ? "No cards yet" : "No matches"}
+                  {emptyBoard
+                    ? "No cards yet"
+                    : onlyInBacklog
+                      ? `${backlogCount} in Backlog`
+                      : "No matches"}
                 </EmptyTitle>
                 <EmptyDescription>
                   {emptyBoard
                     ? "Create one with New issue (⌘N)."
-                    : needle
-                      ? `No card matches “${needle}”.`
-                      : "Try fewer filters."}
+                    : onlyInBacklog
+                      ? "Backlog is hidden by default."
+                      : needle
+                        ? `No card matches “${needle}”.`
+                        : "Try fewer filters."}
                 </EmptyDescription>
               </EmptyHeader>
+              {onlyInBacklog && (
+                <EmptyContent>
+                  <Button variant="outline" size="sm" onClick={showBacklog}>
+                    Show Backlog
+                  </Button>
+                </EmptyContent>
+              )}
             </Empty>
           )}
           <div className="flex flex-col gap-3 px-2 pb-2">

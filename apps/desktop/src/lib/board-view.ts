@@ -68,15 +68,21 @@ export function byStatusOrder<T extends { role: string | null }>(
 }
 
 /**
- * The lanes the list shows when the URL names none: everything not finished.
+ * The lanes the list shows when the URL names none: everything not finished
+ * and not in intake (Backlog).
  *
- * Backlog, To-Do, In Progress and Review on a default board.
+ * To-Do, In Progress and Review on a default board.
  */
 export function defaultStatusKeys(
   columns: readonly { key: string; role: string | null }[],
 ): string[] {
   return columns
-    .filter((column) => column.role !== "done" && column.role !== "archive")
+    .filter(
+      (column) =>
+        column.role !== "intake" &&
+        column.role !== "done" &&
+        column.role !== "archive",
+    )
     .map((column) => column.key);
 }
 

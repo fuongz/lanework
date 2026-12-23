@@ -45,6 +45,12 @@ export function LocalBadge({ className }: { className?: string }) {
       )}
       title="Saved on this machine only"
     >
+      <HugeiconsIcon
+        icon={LaptopIcon}
+        strokeWidth={1.8}
+        data-icon="inline-start"
+        aria-hidden="true"
+      />
       Local
     </Badge>
   );
