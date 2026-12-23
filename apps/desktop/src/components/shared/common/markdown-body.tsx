@@ -213,6 +213,13 @@ const PATH_SHAPE = /^[\w@~.+\-/[\]$]+$/;
 /** A place in a file: `file.ts:42`, `file.ts:42-50`, `file.ts:42:7`. */
 const LINE_SUFFIX = /:\d+(?:[-:]\d+)*$/;
 
+/** The line `text` points at (`file.ts:42`, `file.ts:42-50`), if any. */
+function lineOf(text: string): number | undefined {
+  const suffix = LINE_SUFFIX.exec(text.trim())?.[0];
+  const line = suffix ? Number(suffix.slice(1).split(/[-:]/)[0]) : 0;
+  return line > 0 ? line : undefined;
+}
+
 /**
  * The file `text` names when the inline code is one, else null.
  *
@@ -342,9 +349,11 @@ export function FileBadge({
   path: string;
   chat: boolean;
 }) {
-  const open = useContext(FileOpenerContext);
+  const opener = useContext(FileOpenerContext);
   const view = useContext(ImageViewerContext);
   const actions = useContext(FileActionsContext);
+  const line = lineOf(value);
+  const open = opener && ((path: string) => opener(path, line));
   const body = (
     <>
       {/* On the first line's middle, (1.25 − 1) / 2: on one line that is

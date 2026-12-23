@@ -8,6 +8,7 @@ import {
   isAbsolute,
   join,
   relative,
+  resolve,
   sep,
 } from "node:path";
 import {
@@ -1304,6 +1305,171 @@ export async function locateInRepo(
     (candidate) => !candidate.endsWith("/") && `/${candidate}`.endsWith(tail),
   );
   return found.length === 1 ? found[0] : null;
+}
+
+/** A repository {@link findInRepos} searches. */
+export interface SearchRoot<K> {
+  key: K;
+  /** The repository's top level. */
+  top: string;
+  /** The folder a relative path is read from first: the linked one. */
+  folder: string;
+  /** Whether git's list may be read (the git gate allows it). */
+  listable: boolean;
+}
+
+/** One file {@link findInRepos} found. */
+export interface FoundFile<K> {
+  key: K;
+  /** Its path in that repository, POSIX; a folder ends in "/". */
+  path: string;
+  /** Its real path on this machine. */
+  full: string;
+}
+
+/** The most matches {@link findInRepos} answers: a list to pick from. */
+const MAX_MATCHES = 50;
+
+/** How many trailing folders `a` and `b` share, their file names left out. */
+function sharedTail(a: string[], b: string[]): number {
+  let count = 0;
+  for (
+    let i = a.length - 2, j = b.length - 2;
+    i >= 0 && j >= 0 && a[i] === b[j];
+    i--, j--
+  )
+    count++;
+  return count;
+}
+
+/**
+ * Every file a chat's path may mean, best first (FE-257): what
+ * {@link locateInRepo} finds, widened.
+ *
+ * Stops at the first step that finds something:
+ *
+ * 1. The exact path, with `~` expanded and `..` resolved, against each
+ *    root's folder in order, then each root's top level.
+ * 2. A suffix match in git's list of every listable root.
+ * 3. The file name alone, ordered by how many trailing folders each shares
+ *    with the path asked for (`byName`).
+ *
+ * In steps 2 and 3, matches in root `own` (the conversation's worktree)
+ * stand alone when there are any: its own copy, not the linked folder's.
+ *
+ * NOTE: Every answer is resolved with `realpath` and kept only when it lies
+ * inside its root's top level: a `..`, an absolute path or a link that
+ * leaves every repository finds nothing, and a path that names a real file
+ * out there is not looked up by its name.
+ */
+export async function findInRepos<K>(
+  roots: SearchRoot<K>[],
+  path: string,
+  home: string,
+  own?: K,
+): Promise<{ matches: FoundFile<K>[]; byName: boolean }> {
+  const none = { matches: [], byName: false };
+  let asked = path.trim().replace(/^\.\//, "");
+  if (!asked || asked.includes("\0") || !roots.length) return none;
+  if (asked === "~" || asked.startsWith("~/"))
+    asked = join(home, asked.slice(1));
+  const tops = await Promise.all(
+    roots.map((root) => realpath(root.top).catch(() => null)),
+  );
+  const fileAt = async (
+    index: number,
+    full: string,
+  ): Promise<FoundFile<K> | null> => {
+    const root = tops[index];
+    const entry = roots[index];
+    if (!root || !entry) return null;
+    const real = await realpath(full).catch(() => null);
+    if (!real) return null;
+    const rel = relative(root, real);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+    const info = await stat(real).catch(() => null);
+    const posix = rel.split(sep).join("/");
+    if (info?.isFile()) return { key: entry.key, path: posix, full: real };
+    return info?.isDirectory()
+      ? { key: entry.key, path: `${posix}/`, full: real }
+      : null;
+  };
+  // 1. The path as written.
+  const absolute = isAbsolute(asked);
+  let outside = false;
+  for (const pass of ["folder", "top"] as const)
+    for (const [index, root] of roots.entries()) {
+      if (absolute && pass === "top") break;
+      const base =
+        pass === "folder"
+          ? await realpath(root.folder).catch(() => tops[index])
+          : tops[index];
+      if (!base) continue;
+      const full = absolute ? asked : resolve(base, asked);
+      const found = await fileAt(index, full);
+      if (found) return { matches: [found], byName: false };
+      outside ||= await stat(full).then(
+        () => true,
+        () => false,
+      );
+    }
+  // It names a real file no root holds (`~/.claude/CLAUDE.md`): refused, never
+  // swapped for a file of the same name in here.
+  if (outside) return none;
+  // 2 and 3 read git's lists, once per repository.
+  const parts = asked
+    .split(/[\\/]/)
+    .filter((part) => part && part !== "." && part !== ".." && part !== "~");
+  const name = parts.at(-1);
+  if (!name) return none;
+  const seen = new Set<string>();
+  const listed: { index: number; paths: string[] }[] = [];
+  for (const [index, root] of roots.entries()) {
+    const top = tops[index];
+    if (!root.listable || !top || seen.has(top)) continue;
+    seen.add(top);
+    const listing = await listFiles(root.top).catch(() => null);
+    if (listing) listed.push({ index, paths: listing.paths });
+  }
+  const collect = async (
+    keep: (candidate: string) => boolean,
+    order: (a: string, b: string) => number,
+  ): Promise<FoundFile<K>[]> => {
+    const hits: { index: number; path: string }[] = [];
+    for (const { index, paths } of listed)
+      for (const candidate of paths)
+        if (!candidate.endsWith("/") && keep(candidate))
+          hits.push({ index, path: candidate });
+    hits.sort((a, b) => order(a.path, b.path));
+    const found: FoundFile<K>[] = [];
+    for (const hit of hits) {
+      if (found.length >= MAX_MATCHES) break;
+      const top = tops[hit.index];
+      if (!top) continue;
+      // Through `fileAt`: a listed link that points out is dropped.
+      const file = await fileAt(hit.index, join(top, hit.path));
+      if (file) found.push(file);
+    }
+    const mine = found.filter((file) => own !== undefined && file.key === own);
+    return mine.length ? mine : found;
+  };
+  const byLength = (a: string, b: string) =>
+    a.length - b.length || a.localeCompare(b);
+  if (!absolute && parts.length > 1) {
+    const tail = `/${parts.join("/")}`;
+    const suffixed = await collect(
+      (candidate) => `/${candidate}`.endsWith(tail),
+      byLength,
+    );
+    if (suffixed.length) return { matches: suffixed, byName: false };
+  }
+  const wanted = asked.split(/[\\/]/).filter(Boolean);
+  const score = (candidate: string) => sharedTail(candidate.split("/"), wanted);
+  const named = await collect(
+    (candidate) => candidate.slice(candidate.lastIndexOf("/") + 1) === name,
+    (a, b) => score(b) - score(a) || byLength(a, b),
+  );
+  return { matches: named, byName: named.length > 0 };
 }
 
 /** The full path of one working-tree file, for Finder. Null when it is gone. */

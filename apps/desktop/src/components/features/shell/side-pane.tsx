@@ -23,6 +23,7 @@ import { useParams } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentSession, TerminalSession } from "#/../shared/terminal";
+import { SessionFileView } from "#/components/features/repo/session-file-view";
 import { SubagentView } from "#/components/shared/agents/embedded-subagent";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import {
@@ -64,6 +65,7 @@ function tabIcon(kind: SidePaneTab["kind"]) {
       return ComputerTerminal01Icon;
     case "files":
     case "file":
+    case "session-file":
       return Folder02Icon;
   }
 }
@@ -82,7 +84,8 @@ function resolveTabTitle(
     return found || tab.title || "Terminal";
   }
   if (tab.kind === "files") return tab.title || "Files";
-  if (tab.kind === "file") return tab.title || "File";
+  if (tab.kind === "file" || tab.kind === "session-file")
+    return tab.title || "File";
   if (sessions) {
     if (tab.kind === "conversation") {
       const found = sessions.find((entry) => entry.id === tab.id)?.title;
@@ -207,7 +210,7 @@ function SidePaneTabs({
         >
           {tabs.map((tab, index) => {
             const title = resolveTabTitle(tab, sessions, terminals);
-            const isFile = tab.kind === "file";
+            const isFile = tab.kind === "file" || tab.kind === "session-file";
             return (
               <SidePaneTabChip
                 key={tab.key}
@@ -365,6 +368,15 @@ function SidePaneContent({
           <FilesLayout key={activeTab.key} slug={activeTab.slug} />
         )}
         {activeTab.kind === "file" && <SidePaneFile tab={activeTab} />}
+        {activeTab.kind === "session-file" && (
+          <SessionFileView
+            key={`${activeTab.path}:${activeTab.seq}`}
+            slug={activeTab.slug}
+            conversation={activeTab.conversation}
+            path={activeTab.path}
+            line={activeTab.line}
+          />
+        )}
         {activeTab.kind === "terminal" && project && (
           <TerminalPanel
             key={activeTab.key}

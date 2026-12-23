@@ -68,6 +68,19 @@ export type SidePaneItem =
       /** The linked folder it is in, past the primary. */
       folder?: LinkedFolder;
       title?: string;
+    }
+  | {
+      /**
+       * A file of a conversation's own worktree, read only (FE-257/D4a).
+       * `seq` moves on each open, so the same file again scrolls again.
+       */
+      kind: "session-file";
+      slug: string;
+      conversation: string;
+      path: string;
+      line?: number;
+      seq: number;
+      title?: string;
     };
 
 export type SidePaneTab = SidePaneItem & { key: string };
@@ -115,6 +128,14 @@ export function fileTabKey(
   folder?: LinkedFolder,
 ): string {
   return `file:${slug}#${folder?.index ?? 0}:${path}`;
+}
+
+export function sessionFileTabKey(
+  slug: string,
+  conversation: string,
+  path: string,
+): string {
+  return `session-file:${slug}:${conversation}:${path}`;
 }
 
 function fileName(path: string): string {
@@ -180,6 +201,13 @@ interface SidePaneState {
   openFile: (slug: string, path: string, folder?: LinkedFolder) => void;
   /** A file tab's file is now at `path`: its tab stays where it is. */
   moveFile: (key: string, path: string) => void;
+  /** Shows a file of conversation `conversation`'s worktree, read only. */
+  openSessionFile: (
+    slug: string,
+    conversation: string,
+    path: string,
+    line?: number,
+  ) => void;
   /** Shows a conductor's reports; its next row takes the same tab over. */
   openReports: (slug: string, conductor: string, turns: PeerTurn[]) => void;
   selectTab: (key: string) => void;
@@ -364,6 +392,24 @@ export const useSidePane = create<SidePaneState>((set) => ({
         ),
         activeId: state.activeId === key ? nextKey : state.activeId,
       };
+    }),
+  openSessionFile: (slug, conversation, path, line) =>
+    set((state) => {
+      const key = sessionFileTabKey(slug, conversation, path);
+      const tab: SidePaneTab = {
+        kind: "session-file",
+        slug,
+        conversation,
+        path,
+        line,
+        seq: Date.now(),
+        title: fileName(path),
+        key,
+      };
+      const tabs = state.tabs.some((item) => item.key === key)
+        ? state.tabs.map((item) => (item.key === key ? tab : item))
+        : [...state.tabs, tab];
+      return { open: true, tabs, activeId: key };
     }),
   openReports: (slug, conductor, turns) =>
     set((state) => {

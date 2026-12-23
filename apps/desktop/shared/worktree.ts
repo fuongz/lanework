@@ -266,6 +266,31 @@ export interface FileListing {
   truncated: boolean;
 }
 
+/**
+ * One file a chat's path may mean (FE-257).
+ *
+ * `folder` is the linked folder's index, or `"session"` for the
+ * conversation's own worktree (a routine run's, an orchestration worker's),
+ * which Files does not show: it opens read only.
+ */
+export interface FileMatch {
+  folder: number | "session";
+  /** The path in that folder's repository; a folder ends in "/". */
+  path: string;
+  /** The full path on this machine, for "Copy Path". */
+  full: string;
+}
+
+/**
+ * What {@link DesktopWorktreeApi.find} answers: no match, one to open, or
+ * several to choose from, closest first. `byName` is set when only the
+ * file name matched (the path's folders were wrong).
+ */
+export interface FileFind {
+  matches: FileMatch[];
+  byName: boolean;
+}
+
 /** One file as the Files screen shows it. */
 export type FileView =
   | { kind: "text"; text: string; size: number; version: FileVersion }
@@ -302,6 +327,9 @@ export const worktreeChannels = {
   write: "worktree:write",
   reveal: "worktree:reveal",
   locate: "worktree:locate",
+  find: "worktree:find",
+  sessionView: "worktree:session-view",
+  sessionReveal: "worktree:session-reveal",
   openDefault: "worktree:open-default",
   mkdir: "worktree:mkdir",
   create: "worktree:create",
@@ -453,6 +481,31 @@ export interface DesktopWorktreeApi {
    *   folder, named by its full path, comes back ending in "/".
    */
   locate: (slug: string, path: string) => Promise<string | null>;
+  /**
+   * Every file a chat's path may mean, best first (FE-257): {@link locate}
+   * widened to the conversation's own worktree and every linked folder,
+   * with `~` and `..` understood, then a suffix, then the file name alone.
+   *
+   * Main works out the conversation's worktree from its id; no folder path
+   * crosses over.
+   */
+  find: (
+    slug: string,
+    path: string,
+    conversation?: string,
+  ) => Promise<FileFind>;
+  /** A file of the conversation's own worktree, read only (FE-257/D4a). */
+  sessionView: (
+    slug: string,
+    conversation: string,
+    path: string,
+  ) => Promise<FileView>;
+  /** Shows a file of the conversation's own worktree in Finder. */
+  sessionReveal: (
+    slug: string,
+    conversation: string,
+    path: string,
+  ) => Promise<void>;
   /**
    * Open a file or folder of the working tree in its default app.
    *

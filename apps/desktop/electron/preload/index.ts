@@ -228,6 +228,12 @@ const worktree: DesktopWorktreeApi = {
   reveal: (slug, path, folder) =>
     read(worktreeChannels.reveal, slug, path, folder),
   locate: (slug, path) => read(worktreeChannels.locate, slug, path),
+  find: (slug, path, conversation) =>
+    read(worktreeChannels.find, slug, path, conversation),
+  sessionView: (slug, conversation, path) =>
+    read(worktreeChannels.sessionView, slug, conversation, path),
+  sessionReveal: (slug, conversation, path) =>
+    read(worktreeChannels.sessionReveal, slug, conversation, path),
   openDefault: (slug, path, folder) =>
     read(worktreeChannels.openDefault, slug, path, folder),
   mkdir: (slug, path, folder) =>

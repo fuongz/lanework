@@ -6,6 +6,7 @@
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { shell } from "electron";
 import {
   type BranchList,
@@ -13,6 +14,7 @@ import {
   type CommitChange,
   type CommitHistory,
   type CommitMode,
+  type FileFind,
   type FileListing,
   type FileSide,
   type FileVersion,
@@ -30,9 +32,11 @@ import {
   worktreeChannels,
 } from "../../../shared/worktree";
 import { broadcast, handle as handleIpc } from "../ipc";
+import { workerFolderOf } from "../orchestration";
 import { knownProject } from "../projects";
 import { readFolders } from "../projects/store";
 import { onQuit } from "../quit";
+import { routineFolderOf } from "../routines";
 import type { TrustFinding } from "./repo-trust";
 import { askAgain, restrictTrust, trustState } from "./trust-gate";
 import {
@@ -42,6 +46,7 @@ import {
   commit,
   fileImage,
   fileText,
+  findInRepos,
   identity,
   imagePreviewFile,
   initRepo,
@@ -54,6 +59,7 @@ import {
   patch,
   ReadsRefusedError,
   restore,
+  type SearchRoot,
   show,
   stage,
   status,
@@ -120,6 +126,79 @@ async function repoTrust(slug: string, folder = 0): Promise<RepoTrust> {
 async function folderAt(slug: string, index: number): Promise<string | null> {
   const { record, project } = await knownProject(slug);
   return (await readFolders(record))[project.slug]?.[index] ?? null;
+}
+
+/**
+ * The folder conversation `conversation` of project `slug` works in when it
+ * is not a linked folder: a routine run's or an orchestration worker's
+ * worktree (FE-257/D4a). Null for any other conversation.
+ *
+ * NOTE: Worked out here from the id; the renderer never names the folder.
+ */
+async function sessionFolder(
+  slug: string,
+  conversation: string,
+): Promise<string | null> {
+  const { project } = await knownProject(slug);
+  return (
+    routineFolderOf(conversation) ??
+    // The conversation key, as `projectKeyOf` makes it.
+    workerFolderOf(project.id ?? project.slug, conversation)
+  );
+}
+
+/**
+ * A conversation id from the renderer, checked.
+ *
+ * @throws When it is not a short id of letters, digits and dashes.
+ */
+function conversationIdOf(value: unknown): string {
+  if (typeof value !== "string" || !/^[\w-]{1,128}$/.test(value))
+    throw new Error("That is not a conversation.");
+  return value;
+}
+
+/**
+ * Where {@link findInRepos} looks for a chat's path, in order: the
+ * conversation's own worktree, then every linked folder. A repository the
+ * git gate holds back is still tried by its exact path, never listed.
+ */
+async function searchRoots(
+  slug: string,
+  conversation: string | null,
+): Promise<SearchRoot<number | "session">[]> {
+  const { record, project } = await knownProject(slug);
+  const folders = (await readFolders(record))[project.slug] ?? [];
+  const own = conversation ? await sessionFolder(slug, conversation) : null;
+  const wanted: { key: number | "session"; folder: string }[] = [
+    ...(own ? [{ key: "session" as const, folder: own }] : []),
+    ...folders.slice(0, 256).map((folder, key) => ({ key, folder })),
+  ];
+  const roots = await Promise.all(
+    wanted.map(async ({ key, folder }) => {
+      const found = await locate(folder);
+      if (found.kind !== "ready") return null;
+      const listable = await assertReadable(found.top).then(
+        () => true,
+        () => false,
+      );
+      return { key, top: found.top, folder, listable };
+    }),
+  );
+  return roots.filter((root) => root !== null);
+}
+
+/**
+ * The repository top of conversation `conversation`'s own worktree.
+ *
+ * @throws When it has none.
+ */
+async function sessionTop(slug: string, conversation: string) {
+  const folder = await sessionFolder(slug, conversation);
+  const found = await locate(folder);
+  if (found.kind !== "ready")
+    throw new Error("This conversation has no worktree of its own to read.");
+  return found.top;
 }
 
 /**
@@ -396,6 +475,57 @@ export function registerWorktree(devUrl?: string): void {
       // A bare name is looked up in `ls-files`: an automatic read.
       await assertReadable(found.top);
       return locateInRepo(found.top, primary, path);
+    },
+  );
+
+  // A file a chat badge names, widened (FE-257): wrong folders, `~`, `..`,
+  // other linked folders, the conversation's worktree. `locate` stays exact
+  // for the screens that ask whether a file is still there.
+  handle(worktreeChannels.find, devUrl, async (args): Promise<FileFind> => {
+    const slug = slugOf(args[0]);
+    const path = pathOf(args[1]);
+    const conversation =
+      args[2] === undefined || args[2] === null
+        ? null
+        : conversationIdOf(args[2]);
+    const roots = await searchRoots(slug, conversation);
+    const { matches, byName } = await findInRepos(
+      roots,
+      path,
+      homedir(),
+      "session",
+    );
+    return {
+      matches: matches.map(({ key, path, full }) => ({
+        folder: key,
+        path,
+        full,
+      })),
+      byName,
+    };
+  });
+
+  // The conversation's own worktree, read only (FE-257/D4a).
+  handle(
+    worktreeChannels.sessionView,
+    devUrl,
+    async (args): Promise<FileView> =>
+      viewFile(
+        await sessionTop(slugOf(args[0]), conversationIdOf(args[1])),
+        pathOf(args[2]),
+      ),
+  );
+
+  handle(
+    worktreeChannels.sessionReveal,
+    devUrl,
+    async (args): Promise<void> => {
+      const full = await locateFile(
+        await sessionTop(slugOf(args[0]), conversationIdOf(args[1])),
+        pathOf(args[2]),
+      );
+      if (!full) throw new Error("That file is not there any more.");
+      shell.showItemInFolder(full);
     },
   );
 
