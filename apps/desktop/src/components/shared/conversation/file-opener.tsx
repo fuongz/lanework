@@ -1,6 +1,6 @@
 import { LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
 import { opensByDefault } from "#/../shared/worktree";
@@ -17,13 +17,15 @@ import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useFiles } from "#/stores/files";
+import { useSidePane } from "#/stores/side-pane";
 
 /** A file the lightbox can still show when the repository cannot. */
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
 
 /**
- * Opens a file badge in the chat in Repository › Files, images included: a
- * kept tab, with the tree opened down to it.
+ * Opens a file badge in the chat in the side panel, images included: the
+ * file alone, without the tree, and the chat stays on screen. With
+ * Repository › Files already in the main view, it opens there.
  *
  * - Main finds the file (`worktree.locate`): Claude writes paths relative to
  *   the project's folder, to the repository, absolute, or as a bare name. A
@@ -52,7 +54,8 @@ export function FileOpenerProvider({
   conversation: string;
   children: ReactNode;
 }) {
-  const navigate = useNavigate();
+  const router = useRouter();
+  const openFile = useSidePane((state) => state.openFile);
   const reveal = useFiles((state) => state.reveal);
   const [asked, setAsked] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImagePreview | null>(null);
@@ -96,10 +99,14 @@ export function FileOpenerProvider({
               .reveal(slug, found.slice(0, -1))
               .catch((error: unknown) => console.warn(error));
           reveal(slug, found);
-          void navigate({ to: "/w/$slug/files", params: { slug } });
+          const inMain = router.matchRoute({
+            to: "/w/$slug/files",
+            params: { slug },
+          });
+          if (!inMain) openFile(slug);
         });
     },
-    [slug, reveal, navigate, lightbox],
+    [slug, reveal, router, openFile, lightbox],
   );
 
   /** Straight to the lightbox, for an image chip's Cmd/Ctrl-click or menu. */

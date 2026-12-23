@@ -198,7 +198,7 @@ export interface Placed {
  * thumbnail (when this app sent it) or its type's icon, its name, its size.
  *
  * A click shows an image large: the one sent from here, else the file at
- * its path. A file with a path opens in Repository › Files.
+ * its path. A file with a path opens in the side panel's Files.
  */
 export function PlacedChip({ file }: { file: Placed }) {
   const sent = sentAttachment(file.name, file.size);

@@ -355,7 +355,7 @@ export function FileBadge({
       <span className="min-w-0 [overflow-wrap:anywhere]">{value}</span>
     </>
   );
-  // In the chat, the badge opens the file in Repository › Files; an image's
+  // In the chat, the badge opens the file in the side panel; an image's
   // opens the lightbox instead on Cmd/Ctrl-click, or from its context menu.
   // Any other file's Cmd/Ctrl-click opens it in its default app (Finder when
   // that would run it). Right-click offers the same, then Finder and its paths.

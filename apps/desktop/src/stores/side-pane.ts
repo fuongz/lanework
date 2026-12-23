@@ -45,6 +45,12 @@ export type SidePaneItem =
       kind: "files";
       slug: string;
       title?: string;
+    }
+  | {
+      /** The Files store's open file alone, without the tree. */
+      kind: "file";
+      slug: string;
+      title?: string;
     };
 
 export type SidePaneTab = SidePaneItem & { key: string };
@@ -79,6 +85,10 @@ export function terminalTabKey(slug: string, sessionId: string): string {
 
 export function filesTabKey(slug: string): string {
   return `files:${slug}`;
+}
+
+export function fileTabKey(slug: string): string {
+  return `file:${slug}`;
 }
 
 function upsertTab(
@@ -136,6 +146,8 @@ interface SidePaneState {
   openChanges: (slug: string, replaceKey?: string) => void;
   openTerminal: (slug: string, sessionId: string, replaceKey?: string) => void;
   openFiles: (slug: string, replaceKey?: string) => void;
+  /** Shows the file `useFiles.reveal` just opened, without the tree. */
+  openFile: (slug: string) => void;
   selectTab: (key: string) => void;
   closeTab: (key: string) => void;
   closeAll: () => void;
@@ -284,6 +296,15 @@ export const useSidePane = create<SidePaneState>((set) => ({
           { kind: "files", slug, title: "Files", key },
           replaceKey,
         ),
+        activeId: key,
+      };
+    }),
+  openFile: (slug) =>
+    set((state) => {
+      const key = fileTabKey(slug);
+      return {
+        open: true,
+        tabs: upsertTab(state.tabs, { kind: "file", slug, title: "File", key }),
         activeId: key,
       };
     }),

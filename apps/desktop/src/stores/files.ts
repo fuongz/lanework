@@ -322,9 +322,11 @@ interface FilesStore {
    * Open a repository path from another screen, such as a chat badge.
    *
    * It opens in a kept tab, switching to its project first. The caller then
-   * navigates to Files.
+   * shows Files, in the side panel or the main view.
    */
   reveal: (slug: string, path: string) => void;
+  /** Moves on each {@link reveal}, so a Files already open follows it. */
+  revealSeq: number;
   pin: (path: string) => void;
   /** Close a tab now, dropping any unsaved edits. See {@link requestClose}. */
   close: (path: string) => void;
@@ -934,6 +936,7 @@ export const useFiles = create<FilesStore>((set, get) => {
       if (!get().views[path]) void readView(slug, path);
     },
 
+    revealSeq: 0,
     reveal: (slug, path) => {
       // A chat names a path in the primary's repository (`locate` reads it),
       // so the file opens there. The saved folder is cleared, or Files would
@@ -941,6 +944,7 @@ export const useFiles = create<FilesStore>((set, get) => {
       saveFolder(slug, null);
       switchTo(slug, 0);
       get().openFile(path, true);
+      set((state) => ({ revealSeq: state.revealSeq + 1 }));
     },
 
     pin: (path) => {

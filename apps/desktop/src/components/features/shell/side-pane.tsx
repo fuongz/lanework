@@ -10,10 +10,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useParams } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import type { AgentSession, TerminalSession } from "#/../shared/terminal";
 import { SubagentView } from "#/components/shared/agents/embedded-subagent";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { ConversationView } from "#/components/shared/conversation/embedded-conversation";
+import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { FilesLayout, GitLayout } from "#/components/shared/repo/embedded-repo";
 import { TerminalPanel } from "#/components/shared/terminal/embedded-terminal";
 import { Kbd, KbdGroup } from "#/components/ui/kbd";
@@ -25,6 +27,7 @@ import {
 import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
+import { useFiles } from "#/stores/files";
 import { type SidePaneTab, useSidePane } from "#/stores/side-pane";
 import { useTerminal } from "#/stores/terminal";
 import { SideChatView } from "./side-chat";
@@ -49,6 +52,7 @@ function tabIcon(kind: SidePaneTab["kind"]) {
     case "terminal":
       return ComputerTerminal01Icon;
     case "files":
+    case "file":
       return Folder02Icon;
   }
 }
@@ -57,6 +61,7 @@ function resolveTabTitle(
   tab: SidePaneTab,
   sessions: AgentSession[] | undefined,
   terminals?: TerminalSession[],
+  file?: string | null,
 ): string {
   if (tab.kind === "side-chat") return tab.title || "Side chat";
   if (tab.kind === "launcher") return tab.title || "New tab";
@@ -66,6 +71,8 @@ function resolveTabTitle(
     return found || tab.title || "Terminal";
   }
   if (tab.kind === "files") return tab.title || "Files";
+  if (tab.kind === "file")
+    return file?.slice(file.lastIndexOf("/") + 1) || tab.title || "File";
   if (sessions) {
     if (tab.kind === "conversation") {
       const found = sessions.find((entry) => entry.id === tab.id)?.title;
@@ -98,6 +105,26 @@ function isTabWorking(
   return false;
 }
 
+/** The path open in Files, which a `file` tab shows and is named after. */
+function useOpenFile(slug: string): string | null {
+  return useFiles((state) => (state.slug === slug ? state.active : null));
+}
+
+/**
+ * The open file alone. Closing it (⌘W, or deleting it) closes the tab, which
+ * has no tree to pick another from.
+ */
+function SidePaneFile({ slug, tabKey }: { slug: string; tabKey: string }) {
+  const file = useOpenFile(slug);
+  const closeTab = useSidePane((state) => state.closeTab);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (file) shown.current = true;
+    else if (shown.current) closeTab(tabKey);
+  }, [file, closeTab, tabKey]);
+  return <FilesLayout slug={slug} tree={false} />;
+}
+
 /**
  * Side-pane tabs rendered inside the right pane's top bar.
  */
@@ -113,6 +140,8 @@ function SidePaneTabs({ activeTab }: { activeTab: SidePaneTab }) {
   const terminals = useTerminal((state) =>
     project ? state.sessions[project] : undefined,
   );
+
+  const file = useOpenFile(activeTab.slug);
 
   const handleCloseTab = (tab: SidePaneTab) => {
     if (tab.kind === "terminal" && project) {
@@ -131,7 +160,7 @@ function SidePaneTabs({ activeTab }: { activeTab: SidePaneTab }) {
       >
         {tabs.map((tab) => {
           const selected = tab.key === activeTab.key;
-          const title = resolveTabTitle(tab, sessions, terminals);
+          const title = resolveTabTitle(tab, sessions, terminals, file);
           const working = isTabWorking(tab, sessions);
           return (
             <div
@@ -164,6 +193,8 @@ function SidePaneTabs({ activeTab }: { activeTab: SidePaneTab }) {
                   <span className="grid size-4 shrink-0 place-items-center transition-opacity duration-150 group-hover/tab:opacity-0 group-has-[button:focus-visible]/tab:opacity-0">
                     {working ? (
                       <OrbitSpinner className="text-foreground size-3.5" />
+                    ) : tab.kind === "file" && file ? (
+                      <FileTypeIcon path={file} className="size-3.5" />
                     ) : (
                       <HugeiconsIcon
                         icon={tabIcon(tab.kind)}
@@ -245,7 +276,8 @@ function SidePaneContent({ activeTab }: { activeTab: SidePaneTab }) {
     project ? state.sessions[project] : undefined,
   );
 
-  const activeTitle = resolveTabTitle(activeTab, sessions, terminals);
+  const file = useOpenFile(activeTab.slug);
+  const activeTitle = resolveTabTitle(activeTab, sessions, terminals, file);
 
   return (
     <aside
@@ -319,6 +351,13 @@ function SidePaneContent({ activeTab }: { activeTab: SidePaneTab }) {
         )}
         {activeTab.kind === "files" && (
           <FilesLayout key={activeTab.key} slug={activeTab.slug} />
+        )}
+        {activeTab.kind === "file" && (
+          <SidePaneFile
+            key={activeTab.key}
+            slug={activeTab.slug}
+            tabKey={activeTab.key}
+          />
         )}
         {activeTab.kind === "terminal" && project && (
           <TerminalPanel

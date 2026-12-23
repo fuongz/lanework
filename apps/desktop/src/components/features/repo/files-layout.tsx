@@ -1,6 +1,9 @@
 import { useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { SplitSkeleton } from "#/components/shared/loading/skeletons";
+import {
+  DocumentSkeleton,
+  SplitSkeleton,
+} from "#/components/shared/loading/skeletons";
 import {
   HeldReadAction,
   RepoEmpty,
@@ -35,7 +38,14 @@ import { FolderSwitcher } from "./folder-switcher";
 /** The last ⌘-click search (FE-215) opened, so a remount does not reopen it. */
 let findsOpened = 0;
 
-export function FilesLayout({ slug: slugProp }: { slug?: string } = {}) {
+export function FilesLayout({
+  slug: slugProp,
+  tree = true,
+}: {
+  slug?: string;
+  /** Off, the open file stands alone; ⌘⇧F still brings its search in. */
+  tree?: boolean;
+} = {}) {
   const params = useParams({ strict: false }) as { slug?: string };
   const slug = slugProp ?? params.slug ?? "";
   const openWorktree = useWorktree((state) => state.open);
@@ -93,6 +103,12 @@ export function FilesLayout({ slug: slugProp }: { slug?: string } = {}) {
     setChosen(savedFolder(slug));
     void readFolders();
   }, [slug, readFolders]);
+
+  // A chat's file opens in the primary folder, and clears the saved one: a
+  // Files already on screen leaves the folder it was showing.
+  const revealSeq = useFiles((state) => state.revealSeq);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each reveal asks again.
+  useEffect(() => setChosen(savedFolder(slug)), [slug, revealSeq]);
 
   // A remembered folder that is no longer linked falls back to the primary,
   // and is forgotten (FE-71/D4).
@@ -187,6 +203,14 @@ export function FilesLayout({ slug: slugProp }: { slug?: string } = {}) {
   const lone = switcher && <div className="w-72 shrink-0">{switcher}</div>;
   const readError = folder > 0 ? error : worktreeError;
 
+  const loadingView = (label: string) =>
+    tree ? (
+      <SplitSkeleton label={label} />
+    ) : (
+      <DocumentSkeleton label={label} code />
+    );
+  const side = tree || searching;
+
   if (!state)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -206,7 +230,7 @@ export function FilesLayout({ slug: slugProp }: { slug?: string } = {}) {
               />
             </RepoMessage>
           ) : (
-            <SplitSkeleton label="Reading the repository" />
+            loadingView("Reading the repository")
           )}
         </div>
       </div>
@@ -244,7 +268,7 @@ export function FilesLayout({ slug: slugProp }: { slug?: string } = {}) {
               description={error}
             />
           ) : (
-            <SplitSkeleton label="Reading the files" />
+            loadingView("Reading the files")
           )}
         </div>
       </div>
@@ -254,48 +278,52 @@ export function FilesLayout({ slug: slugProp }: { slug?: string } = {}) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col">
         <ResizablePanelGroup
-          id="lanework:files"
-          defaultLayout={defaultLayout}
-          onLayoutChanged={onLayoutChanged}
+          id={tree ? "lanework:files" : "lanework:file"}
+          defaultLayout={tree ? defaultLayout : undefined}
+          onLayoutChanged={tree ? onLayoutChanged : undefined}
         >
-          <ResizablePanel
-            id="tree"
-            defaultSize="280px"
-            minSize="15%"
-            maxSize="45%"
-            groupResizeBehavior="preserve-pixel-size"
-          >
-            <aside
-              aria-label="Files"
-              className="bg-background flex h-full min-h-0 flex-col"
-            >
-              {switcher}
-              {/* NOTE: Keyed by project and folder. The model's expansion and
+          {side && (
+            <>
+              <ResizablePanel
+                id="tree"
+                defaultSize="280px"
+                minSize="15%"
+                maxSize="45%"
+                groupResizeBehavior="preserve-pixel-size"
+              >
+                <aside
+                  aria-label="Files"
+                  className="bg-background flex h-full min-h-0 flex-col"
+                >
+                  {switcher}
+                  {/* NOTE: Keyed by project and folder. The model's expansion and
                 selection are about one repository's paths, never another's;
                 a search is about one folder's files. */}
-              {searching ? (
-                <FilesSearch
-                  key={`${slug}#${folder}`}
-                  slug={slug}
-                  folder={folder}
-                  focusRequest={searchFocus}
-                  seed={findRequest}
-                  onClose={() => setSearching(false)}
-                />
-              ) : (
-                <FilesTree
-                  key={`${slug}#${folder}`}
-                  memoryKey={`${slug}#${folder}`}
-                  base={base}
-                  loaded={loaded}
-                  changes={state.files}
-                  onRefresh={refreshAll}
-                  refreshing={loading}
-                />
-              )}
-            </aside>
-          </ResizablePanel>
-          <ResizableHandle aria-label="Resize file tree" />
+                  {searching ? (
+                    <FilesSearch
+                      key={`${slug}#${folder}`}
+                      slug={slug}
+                      folder={folder}
+                      focusRequest={searchFocus}
+                      seed={findRequest}
+                      onClose={() => setSearching(false)}
+                    />
+                  ) : (
+                    <FilesTree
+                      key={`${slug}#${folder}`}
+                      memoryKey={`${slug}#${folder}`}
+                      base={base}
+                      loaded={loaded}
+                      changes={state.files}
+                      onRefresh={refreshAll}
+                      refreshing={loading}
+                    />
+                  )}
+                </aside>
+              </ResizablePanel>
+              <ResizableHandle aria-label="Resize file tree" />
+            </>
+          )}
           <ResizablePanel id="file" minSize="40%">
             <div className="flex h-full min-h-0 flex-col">
               <FileView slug={slug} changes={state.files} />

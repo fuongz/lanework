@@ -2,7 +2,7 @@ import { createContext } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
 
 /**
- * What a file badge does when clicked: opens the file in Repository › Files.
+ * What a file badge does when clicked: opens the file in the side panel's Files.
  *
  * Only the chat provides one, since it alone knows the project a path is
  * relative to, so every other reader's badges stay plain.
