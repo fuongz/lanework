@@ -68,9 +68,9 @@ jobs:
 
   audit:
     name: audit
-    # macOS, so the installed tree (node-pty's platform packages) is the one
-    # that ships.
-    runs-on: macos-15
+    # Linux, so it never waits for a macOS runner; the install below still
+    # takes the darwin/arm64 optional packages, the tree that ships.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -83,7 +83,7 @@ jobs:
         with:
           node-version: 24
       # Only the tree is needed, not Electron's binary or any other script.
-      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun install --frozen-lockfile --ignore-scripts --os darwin --cpu arm64
       - name: bun audit (report, never fails)
         run: bun audit || true
       - name: Fail on critical or high in shipped packages
