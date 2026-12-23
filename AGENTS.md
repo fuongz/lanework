@@ -39,7 +39,7 @@ What only this repo adds:
 
 | Repo | Board |
 | --- | --- |
-| `github.com/fuongz/lanework` (this repo: desktop, plugin) | **fuongz/lanework-public** |
+| `github.com/lanework-dev/lanework` (this repo: desktop, plugin) | **fuongz/lanework-public** |
 | `github.com/fuongz/lanework-cloud` (API, MCP, landing, db) | **fuongz/lanework** |
 | `github.com/lanework-dev/contracts` (`@lanework/contracts`) | **lanework.dev/contracts** |
 

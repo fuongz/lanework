@@ -2249,7 +2249,7 @@ test("a project name becomes a slug the service will accept", () => {
   // anybody would type. `đ` needs naming separately: NFD does not decompose it.
   expect(slugify("Dự án của tôi")).toBe("du-an-cua-toi");
   expect(slugify("Đà Nẵng App")).toBe("da-nang-app");
-  expect(slugify("fuongz/lanework")).toBe("fuongz-lanework");
+  expect(slugify("lanework-dev/lanework")).toBe("lanework-dev-lanework");
   expect(slugify("  Hello   World  ")).toBe("hello-world");
   expect(slugify("--weird--")).toBe("weird");
   // A cap that lands on a separator must not leave a trailing hyphen: the

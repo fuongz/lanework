@@ -81,12 +81,12 @@ jobs:
           git commit -q -F - <<EOF
           build(lanework): rebuild the hook, v$next
 
-          Built from fuongz/lanework@$short.
+          Built from lanework-dev/lanework@$short.
           EOF
           git push -f origin "$branch"
 
-          title="build(lanework): rebuild the hook from fuongz/lanework@$short"
-          body="Rebuilt by fuongz/lanework's plugin-sync workflow from https://github.com/fuongz/lanework/commit/$SOURCE_SHA. Bumps the plugin to v$next. The check workflow rebuilds from build.json and must pass before merging."
+          title="build(lanework): rebuild the hook from lanework-dev/lanework@$short"
+          body="Rebuilt by lanework-dev/lanework's plugin-sync workflow from https://github.com/lanework-dev/lanework/commit/$SOURCE_SHA. Bumps the plugin to v$next. The check workflow rebuilds from build.json and must pass before merging."
           if gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
             gh pr edit "$branch" --title "$title" --body "$body"
           else

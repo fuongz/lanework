@@ -191,7 +191,7 @@ not a signed public release. Releases are built by
    `scripts/electron-builder.mjs`).
 3. Nothing reaches anyone until the maintainer reviews the draft and presses
    **Publish**. Installed apps read `latest-mac.yml` from the latest published
-   release of `fuongz/lanework` through electron-updater; drafts and
+   release of `lanework-dev/lanework` through electron-updater; drafts and
    prereleases are never offered.
 4. A release build checks on launch and every 4 hours while Settings → About →
    **Update automatically** is on (the default), and whenever **Check now** is

@@ -78,7 +78,7 @@ import { AntigravitySignInDialog } from "./harness-section.antigravity-signin";
  * the browser (`setWindowOpenHandler` in main).
  */
 export const MULTIPLE_ACCOUNTS_DOC_URL =
-  "https://github.com/fuongz/lanework/blob/main/docs/user/multiple-accounts.md";
+  "https://github.com/lanework-dev/lanework/blob/main/docs/user/multiple-accounts.md";
 
 type Dialogs =
   | { kind: "add" }

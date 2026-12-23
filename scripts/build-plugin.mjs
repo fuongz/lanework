@@ -31,7 +31,7 @@ import { dirname, join, resolve } from "node:path";
 const SOURCE = "apps/desktop/electron/hook/lanework-checkpoint.ts";
 const BUNDLE = "plugins/lanework/bin/lanework-checkpoint.cjs";
 const STAMP = "plugins/lanework/build.json";
-const REPO = "github.com/fuongz/lanework";
+const REPO = "github.com/lanework-dev/lanework";
 /** What the bundle is built from: the app (hook + shared code) and its deps. */
 const INPUTS = ["apps/desktop", "package.json", "bun.lock"];
 

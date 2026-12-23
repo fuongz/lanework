@@ -1,7 +1,7 @@
 // INF-11: updates from GitHub Releases, and What's New after one.
 //
 // - D1: electron-updater reads `latest-mac.yml` from the latest PUBLISHED
-//   release of fuongz/lanework (the release workflow uploads it with the zip
+//   release of lanework-dev/lanework (the release workflow uploads it with the zip
 //   Squirrel.Mac installs from). A draft is never in the feed: the provider
 //   reads the public releases.atom and /releases/latest, neither of which
 //   lists drafts or prereleases.

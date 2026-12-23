@@ -31,6 +31,11 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # A manual run, for a tag whose push run failed or was never started: pick
+  # the `v*` tag itself under "Use workflow from". The first step refuses any
+  # other ref, and the `release` environment's tag policy (`v*`) refuses a
+  # branch before a job reaches the secrets.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -42,13 +47,22 @@ concurrency:
 jobs:
   release:
     name: release
-    runs-on: macos-latest
+    runs-on: macos-15
     environment: release
     # Signing timestamps every file, and notarization runs twice (app, DMG).
     timeout-minutes: 90
     permissions:
       contents: write
     steps:
+      - name: Run from a v* tag only
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ] || [[ "$TAG" != v* ]]; then
+            echo "::error::Release runs from a v* tag, not $REF_TYPE $TAG"
+            exit 1
+          fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false

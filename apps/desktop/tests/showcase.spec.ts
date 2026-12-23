@@ -51,7 +51,7 @@ const WIDTH = 1440;
 const HEIGHT = 900;
 
 const PROJECT_NAME = "Lanework";
-const REPO = "fuongz/lanework";
+const REPO = "lanework-dev/lanework";
 const ME = "phuong";
 const CHAT_ID = "5ca1ab1e-2222-4333-8444-555555555555";
 const CHAT_TITLE = "End idle chat engines";

@@ -97,7 +97,7 @@ describe("projects", () => {
     });
     assert.match(a.id, /^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     assert.equal(a.slug, "my-board");
-    assert.equal(a.repo, "github.com/fuongz/lanework");
+    assert.equal(a.repo, "github.com/lanework-dev/lanework");
     assert.deepEqual(
       a.config.columns.map((column) => column.key),
       ["backlog", "todo", "processing", "review", "done", "dropped"],
@@ -108,9 +108,9 @@ describe("projects", () => {
     assert.equal(b.slug, "my-board-2");
 
     for (const remote of [
-      "https://github.com/fuongz/lanework",
-      "https://github.com/fuongz/lanework.git",
-      "ssh://git@github.com/fuongz/lanework.git",
+      "https://github.com/lanework-dev/lanework",
+      "https://github.com/lanework-dev/lanework.git",
+      "ssh://git@github.com/lanework-dev/lanework.git",
     ])
       assert.deepEqual(
         store.findProjectsByRepo(remote).map((project) => project.id),
@@ -118,11 +118,11 @@ describe("projects", () => {
       );
 
     // A repo links to one board: linking it elsewhere moves it.
-    store.linkRepo(b.id, "https://github.com/fuongz/lanework");
+    store.linkRepo(b.id, "https://github.com/lanework-dev/lanework");
     assert.equal(store.getProject(a.id)?.repo, null);
     assert.deepEqual(
       store
-        .boardSummaries("git@github.com:fuongz/lanework.git")
+        .boardSummaries("git@github.com:lanework-dev/lanework.git")
         .map((row) => row.workspaceId),
       [b.id],
     );

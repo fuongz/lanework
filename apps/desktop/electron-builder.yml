@@ -87,7 +87,7 @@ dmg:
 # A draft is never offered: the updater reads only published releases.
 publish:
   provider: github
-  owner: fuongz
+  owner: lanework-dev
   repo: lanework
 mac:
   icon: build/icon.icns

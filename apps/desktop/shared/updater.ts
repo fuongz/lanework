@@ -1,7 +1,7 @@
 // INF-11: updates and What's New.
 //
 // A release build (`X.Y.Z`, packaged, macOS) checks the published GitHub
-// Releases of fuongz/lanework through electron-updater: on launch and every
+// Releases of lanework-dev/lanework through electron-updater: on launch and every
 // 4 hours while "Check automatically" is on, and whenever the person presses
 // Check for updates. A newer release is only offered: nothing downloads until
 // the person says so (the island outside Settings, Settings → About, or the
@@ -12,7 +12,10 @@
 // notes once; the app menu opens them again.
 
 /** The repository whose published releases are the update feed. */
-export const RELEASE_REPO = { owner: "fuongz", repo: "lanework" } as const;
+export const RELEASE_REPO = {
+  owner: "lanework-dev",
+  repo: "lanework",
+} as const;
 
 /** Where a person reads every release, when the notes cannot be shown. */
 export const RELEASES_URL = `https://github.com/${RELEASE_REPO.owner}/${RELEASE_REPO.repo}/releases`;

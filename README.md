@@ -9,7 +9,7 @@
 <p align="center">Run Claude Code and Codex side by side. Hand a task from one to the other mid-way without losing context, on the subscriptions you already have.</p>
 
 <p align="center">
-  <a href="https://github.com/fuongz/lanework/releases/latest"><strong>Download</strong></a>
+  <a href="https://github.com/lanework-dev/lanework/releases/latest"><strong>Download</strong></a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="https://lanework.dev">Website</a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
@@ -36,7 +36,7 @@ Lanework runs on macOS on Apple Silicon only, for now.
 
 ### Desktop app
 
-[Download the latest release](https://github.com/fuongz/lanework/releases/latest) for macOS on Apple Silicon (`Lanework-<version>-arm64.dmg`), open it and drag Lanework to Applications. The app updates itself.
+[Download the latest release](https://github.com/lanework-dev/lanework/releases/latest) for macOS on Apple Silicon (`Lanework-<version>-arm64.dmg`), open it and drag Lanework to Applications. The app updates itself.
 
 ### Sign in to an agent
 
