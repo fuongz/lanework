@@ -114,19 +114,19 @@ export function ProjectReorderList({
   const [dragging, setDragging] = useState<{
     from: number;
     to: number;
-    height: number;
+    size: number;
   } | null>(null);
   const onDragStart = (event: DragStartEvent) => {
     const from = slugs.indexOf(String(event.active.id));
-    setDragging({ from, to: from, height: 0 });
+    setDragging({ from, to: from, size: 0 });
   };
   const onDragOver = (event: DragOverEvent) => {
     const over = event.over ? slugs.indexOf(String(event.over.id)) : -1;
     // NOTE: Measured here, not in `onDragStart`; see `projects-section.tsx`.
     // Plus the list's 2px gap, so the rows step aside by a whole slot.
-    const height = (event.active.rect.current.initial?.height ?? 0) + 2;
+    const size = (event.active.rect.current.initial?.height ?? 0) + 2;
     setDragging(
-      (now) => now && { ...now, height, to: over < 0 ? now.from : over },
+      (now) => now && { ...now, size, to: over < 0 ? now.from : over },
     );
   };
   const onDragEnd = (event: DragEndEvent) => {

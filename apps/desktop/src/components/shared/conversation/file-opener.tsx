@@ -103,7 +103,7 @@ export function FileOpenerProvider({
             to: "/w/$slug/files",
             params: { slug },
           });
-          if (!inMain) openFile(slug);
+          if (!inMain) openFile(slug, found);
         });
     },
     [slug, reveal, router, openFile, lightbox],

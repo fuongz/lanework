@@ -2174,7 +2174,7 @@ export const Composer = forwardRef<
             access and the context ring on the right. A turn at work is told by
             the header's mark, the tab's and Stop; no spinner here. */}
         {!suspended && (
-          <div className="text-muted-foreground flex min-h-7 min-w-0 items-center gap-1.5 px-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
+          <div className="text-muted-foreground @container/foot flex min-h-7 min-w-0 items-center gap-1.5 px-1.5 text-[length:calc(13px*var(--lw-font-scale,1))]">
             <BranchSwitcher slug={slug} variant="composer" />
             <span className="ml-auto" />
             {!dictating && (

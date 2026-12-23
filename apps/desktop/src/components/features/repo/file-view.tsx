@@ -14,7 +14,13 @@ import {
   type LinkRenderer,
   MarkdownBody,
 } from "#/components/shared/common/markdown-body";
-import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
+import {
+  FloatingFoot,
+  FOOT_BAR,
+  FOOT_BAR_PANE,
+  FOOT_BAR_PANE_PX,
+  FOOT_SPACE,
+} from "#/components/shared/conversation/floating-foot";
 import { DocumentSkeleton } from "#/components/shared/loading/skeletons";
 import { RepoMessage } from "#/components/shared/repo/repo-empty";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
@@ -33,6 +39,7 @@ import type {
   WorktreeFile,
   WorktreeFileStatus,
 } from "../../../../shared/worktree";
+import { FileCrumbs } from "./file-crumbs";
 
 const STATUS_LETTER: Record<WorktreeFileStatus, string> = {
   added: "A",
@@ -66,44 +73,34 @@ function FileHeader({
   status,
   markdown,
   size,
+  floating,
 }: {
   path: string;
   status: WorktreeFileStatus | undefined;
   markdown: boolean;
   /** The file's size on disk, in bytes; null until it is read. */
   size: number | null;
+  /** Over the foot of the file, not a row above it. */
+  floating: boolean;
 }) {
   const rendered = useFiles((state) => state.rendered[path] === true);
   const toggleRendered = useFiles((state) => state.toggleRendered);
   const dirty = useFiles((state) => state.buffers[path]?.dirty === true);
   const revert = useFiles((state) => state.revert);
-  const segments = path.split("/");
 
   return (
-    <div className="border-editor-rule flex h-9 shrink-0 items-center gap-2 border-b px-3">
+    <div
+      className={
+        floating
+          ? cn(FOOT_BAR, "gap-2")
+          : "border-editor-rule flex h-9 shrink-0 items-center gap-2 border-b px-3"
+      }
+    >
       <nav
         aria-label="File path"
         className="text-muted-foreground flex min-w-0 flex-1 items-center gap-1 text-xs"
       >
-        {segments.map((segment, index) => {
-          const last = index === segments.length - 1;
-          return (
-            <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: a path's segments are positional
-              key={index}
-              className={cn(
-                "flex min-w-0 items-center gap-1",
-                last ? "text-foreground shrink" : "shrink-[2]",
-              )}
-            >
-              {index > 0 && <span aria-hidden="true">›</span>}
-              {last && (
-                <FileTypeIcon path={path} className="size-3.5 shrink-0" />
-              )}
-              <span className="truncate">{segment}</span>
-            </span>
-          );
-        })}
+        <FileCrumbs path={path} pin={floating} />
         {status && (
           <Tooltip>
             <TooltipTrigger
@@ -248,7 +245,7 @@ function ImageBody({
 }) {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-6">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-6 pb-[calc(var(--chat-foot,0px)+1.5rem)]">
       <img
         src={url}
         alt={basename(path)}
@@ -378,9 +375,12 @@ function useFileLinks(from: string): LinkRenderer {
 export function FileView({
   slug,
   changes,
+  floating = false,
 }: {
   slug: string;
   changes: WorktreeFile[];
+  /** Alone in the side panel: its path and size float over its foot. */
+  floating?: boolean;
 }) {
   const active = useFiles((state) => state.active);
   const view = useFiles((state) => (active ? state.views[active] : undefined));
@@ -449,6 +449,7 @@ export function FileView({
             empty="This file is empty."
           />
         </div>
+        {floating && <div aria-hidden="true" className={FOOT_SPACE} />}
       </div>
     );
   else if (bufferText === undefined)
@@ -457,21 +458,32 @@ export function FileView({
     const editKey = `${slugNow ?? slug}#${folder}:${active}`;
     body = (
       <Suspense fallback={<DocumentSkeleton label="Opening the editor" code />}>
-        <FileEditor key={editKey} editKey={editKey} path={active} />
+        <FileEditor
+          key={editKey}
+          editKey={editKey}
+          path={active}
+          footSpace={floating ? FOOT_BAR_PANE_PX : 0}
+        />
       </Suspense>
     );
   }
 
+  const header = (
+    <FileHeader
+      path={active}
+      status={status}
+      markdown={markdown && view?.kind === "text"}
+      size={view && view.kind !== "missing" ? view.size : null}
+      floating={floating}
+    />
+  );
+
   return (
-    <div className="bg-editor flex min-h-0 min-w-0 flex-1 flex-col">
-      <FileHeader
-        path={active}
-        status={status}
-        markdown={markdown && view?.kind === "text"}
-        size={view && view.kind !== "missing" ? view.size : null}
-      />
+    <div className="bg-editor relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {!floating && header}
       {view?.kind === "text" && <ConflictBanner path={active} />}
       {body}
+      {floating && <FloatingFoot {...FOOT_BAR_PANE}>{header}</FloatingFoot>}
     </div>
   );
 }

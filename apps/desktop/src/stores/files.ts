@@ -324,7 +324,16 @@ interface FilesStore {
    * It opens in a kept tab, switching to its project first. The caller then
    * shows Files, in the side panel or the main view.
    */
-  reveal: (slug: string, path: string) => void;
+  reveal: (
+    slug: string,
+    path: string,
+    at?: {
+      /** The linked folder's index, with its path (Files saves it by path). */
+      folder?: { index: number; path: string };
+      /** A line to scroll to, 1-based (FE-257/D5). */
+      line?: number;
+    },
+  ) => void;
   /** Moves on each {@link reveal}, so a Files already open follows it. */
   revealSeq: number;
   pin: (path: string) => void;
@@ -937,13 +946,14 @@ export const useFiles = create<FilesStore>((set, get) => {
     },
 
     revealSeq: 0,
-    reveal: (slug, path) => {
-      // A chat names a path in the primary's repository (`locate` reads it),
-      // so the file opens there. The saved folder is cleared, or Files would
-      // switch back to it on arrival.
-      saveFolder(slug, null);
-      switchTo(slug, 0);
-      get().openFile(path, true);
+    reveal: (slug, path, at = {}) => {
+      // The folder the chat's file was found in (FE-257); the primary when
+      // none is named. The saved folder follows, or Files would switch back
+      // to the one it showed on arrival.
+      const folder = at.folder && at.folder.index > 0 ? at.folder : null;
+      saveFolder(slug, folder?.path ?? null);
+      switchTo(slug, folder?.index ?? 0);
+      get().openFile(path, true, at.line);
       set((state) => ({ revealSeq: state.revealSeq + 1 }));
     },
 

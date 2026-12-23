@@ -98,6 +98,7 @@ import {
   FOOT_SPACE,
 } from "#/components/shared/conversation/floating-foot";
 import { MessageQueue } from "#/components/shared/conversation/message-queue";
+import { ToggleCount } from "#/components/shared/conversation/toggle-count";
 import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
 import {
   type TrustAsk,
@@ -225,9 +226,12 @@ const ROUTE = "/_app/w/$slug/agents/chat/$conversation" as const;
  * pixel, so it sits on the middle of the lower-case text it leads rather
  * than of the line box.
  */
-/** The header's and the chat's ease as the docked Sessions panel opens. */
+/**
+ * The header's and the chat's ease as the docked Sessions panel opens: the
+ * side panel's own (app.css), as the two trade places.
+ */
 const DOCK_EASE =
-  "transition-[margin] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none [[data-panel-resizing]_&]:transition-none";
+  "transition-[margin] duration-[280ms] ease-[cubic-bezier(0.3,0.2,0.2,1)] motion-reduce:transition-none [[data-panel-resizing]_&]:transition-none";
 
 const TITLE_MARK = "flex h-5 shrink-0 items-center";
 /** Stable empties: a memoized turn compares these by reference. */
@@ -443,6 +447,7 @@ function ConversationPage({
   } = useConversationSends(JSON.stringify([slug, id]));
   const [forking, setForking] = useState(false);
   const sidePaneOpen = useSidePane((state) => state.open);
+  const sidePaneTabs = useSidePane((state) => state.tabs.length);
   const toggleSidePane = useSidePane((state) => state.togglePane);
   const composer = useRef<ComposerHandle>(null);
 
@@ -1616,9 +1621,12 @@ function ConversationPage({
     waiting.length === 0 &&
     permissions.length === 0;
   // Docked, the Sessions panel takes its width from the header and the chat
-  // rather than covering them (FE-128).
+  // rather than covering them (FE-128). Beside an open side panel it floats
+  // over the chat instead, and takes none.
   const dockedPx =
-    !embedded && project && sessionsPanel.open ? sessionsPanel.width : 0;
+    !embedded && project && sessionsPanel.open && !sidePaneOpen
+      ? sessionsPanel.width
+      : 0;
 
   // Notices stacked in the composer's ear above any queued messages.
   const leadRows: { key: string; node: ReactNode }[] = [];
@@ -1669,7 +1677,8 @@ function ConversationPage({
       <section
         aria-label={`${label} — ${title}`}
         // The positioning box of the Sessions panel: docked, it runs the
-        // section's full height, header included (FE-128).
+        // section's full height, header included (FE-128). Floating, it
+        // stops above the foot.
         data-chat-foot-root=""
         className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col"
       >
@@ -1814,14 +1823,16 @@ function ConversationPage({
                 render={
                   <button
                     type="button"
-                    aria-label="Toggle side panel"
+                    aria-label={
+                      sidePaneTabs > 0
+                        ? `Toggle side panel, ${sidePaneTabs} ${sidePaneTabs === 1 ? "tab" : "tabs"} open`
+                        : "Toggle side panel"
+                    }
                     aria-pressed={sidePaneOpen}
                     data-testid="conversation-side-pane-toggle"
                     onClick={toggleSidePane}
-                    className={cn(
-                      "text-muted-foreground hover:bg-rail-hover hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150",
-                      sidePaneOpen && "bg-rail-hover text-foreground",
-                    )}
+                    // The same ground as the Sessions toggle beside it.
+                    className="text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground aria-pressed:bg-foreground/[0.06] aria-pressed:text-foreground relative grid size-7 shrink-0 place-items-center rounded-md transition-colors"
                   />
                 }
               >
@@ -1831,6 +1842,7 @@ function ConversationPage({
                   strokeWidth={1.6}
                   aria-hidden="true"
                 />
+                <ToggleCount count={sidePaneTabs} testId="side-pane-count" />
               </TooltipTrigger>
               <TooltipContent side="bottom">Toggle side panel</TooltipContent>
             </Tooltip>
@@ -2336,6 +2348,7 @@ function ConversationPage({
               chat={sessionsChat}
               sessionId={id}
               state={sessionsPanel}
+              floating={sidePaneOpen}
               self={conductorSelf}
               needsYou={
                 conductor?.assistant && (

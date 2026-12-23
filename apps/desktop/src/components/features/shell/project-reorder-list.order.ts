@@ -1,5 +1,5 @@
-// The project order's arithmetic, beside its one consumer: the project
-// switcher's reorder list (`project-reorder-list.tsx`).
+// The arithmetic of a drag along a list: the project switcher's reorder list
+// (`project-reorder-list.tsx`) and the side panel's tabs (`side-pane.tsx`).
 
 /** `slugs` with `slug` moved to where `over` is. */
 export function moveSlug(
@@ -17,21 +17,21 @@ export function moveSlug(
 }
 
 /**
- * How far row `index` steps aside while the dragged row hovers.
+ * How far item `index` steps aside while the dragged one hovers.
  *
- * One lifted row's height, toward the gap it leaves.
+ * The lifted one's size, toward the gap it leaves.
  *
- * @param drag The dragged row's index, the index it hovers over, and its
- *   height in pixels; null when nothing is dragged.
+ * @param drag The dragged item's index, the index it hovers over, and its
+ *   size along the list in pixels; null when nothing is dragged.
  */
 export function shiftFor(
   index: number,
-  drag: { from: number; to: number; height: number } | null,
+  drag: { from: number; to: number; size: number } | null,
 ): number {
   if (!drag || index === drag.from) return 0;
   if (drag.from < drag.to && index > drag.from && index <= drag.to)
-    return -drag.height;
+    return -drag.size;
   if (drag.to < drag.from && index >= drag.to && index < drag.from)
-    return drag.height;
+    return drag.size;
   return 0;
 }

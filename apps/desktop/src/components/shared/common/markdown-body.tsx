@@ -753,15 +753,20 @@ function BlockView({ block }: { block: Block }) {
     );
   if (block.kind === "table" && chat)
     return <ChatTable header={block.header} rows={block.rows} links={links} />;
-  if (block.kind === "table")
+  if (block.kind === "table") {
+    const widths = columnWidths(block.header, block.rows, links);
     return (
       <div className="overflow-x-auto">
         <table className="w-full text-left text-[length:calc(12px*var(--lw-font-scale,1))]">
           <thead>
             <tr className="border-border border-b">
               {block.header.map((cell, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
-                <th key={index} className="py-1.5 pr-3 font-medium">
+                <th
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
+                  key={index}
+                  className="py-1.5 pr-3 font-medium"
+                  style={{ minWidth: widths[index] }}
+                >
                   <Spans spans={inlines(cell, { links })} />
                 </th>
               ))}
@@ -786,6 +791,7 @@ function BlockView({ block }: { block: Block }) {
         </table>
       </div>
     );
+  }
   return (
     <p>
       <Spans spans={block.spans} />
@@ -1002,6 +1008,36 @@ export function MermaidBlock({
   );
 }
 
+/** The most characters a table's column keeps on one line when squeezed. */
+const COLUMN_CHARS = 14;
+
+/**
+ * Each column's least width: its longest cell, up to {@link COLUMN_CHARS}.
+ *
+ * NOTE: a bubble breaks words anywhere, which lets a table squeeze a column to
+ * one letter in a narrow panel. With a floor, the table scrolls sideways in
+ * its own box instead, and a long path still breaks rather than widening it.
+ */
+function columnWidths(
+  header: string[],
+  rows: string[][],
+  links: boolean,
+): string[] {
+  const chars = (cell = "") =>
+    inlines(cell, { links }).reduce(
+      (sum, span) => sum + ("text" in span ? span.text.length : 0),
+      0,
+    );
+  return header.map((title, index) => {
+    const longest = Math.max(
+      chars(title),
+      ...rows.map((row) => chars(row[index])),
+    );
+    // 1.5rem: the cell's own padding.
+    return `calc(${Math.min(longest, COLUMN_CHARS)}ch + 1.5rem)`;
+  });
+}
+
 /**
  * A table in the chat: bordered, rounded, with a tinted header row.
  *
@@ -1016,6 +1052,7 @@ function ChatTable({
   rows: string[][];
   links: boolean;
 }) {
+  const widths = columnWidths(header, rows, links);
   return (
     // Wide tables scroll inside their own box; the page never scrolls sideways.
     <div className="border-border overflow-x-auto rounded-lg border">
@@ -1023,8 +1060,12 @@ function ChatTable({
         <thead className="bg-foreground/[0.03]">
           <tr className="border-border border-b">
             {header.map((cell, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
-              <th key={index} className="px-3 py-2 leading-[1.7] font-semibold">
+              <th
+                // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
+                key={index}
+                className="px-3 py-2 leading-[1.7] font-semibold"
+                style={{ minWidth: widths[index] }}
+              >
                 <Spans spans={inlines(cell, { links })} />
               </th>
             ))}

@@ -268,10 +268,13 @@ function indentConfigs(slug: string, folder: number): Promise<IndentConfigs> {
 export function FileEditor({
   editKey,
   path,
+  footSpace = 0,
 }: {
   /** The retained draft's key: project, folder and path. */
   editKey: string;
   path: string;
+  /** Px kept clear at the end, for what floats over its foot. */
+  footSpace?: number;
 }) {
   const dark = useDark();
   const view = useRef<CodeViewHandle<undefined, undefined>>(null);
@@ -443,9 +446,9 @@ export function FileEditor({
       // rather than tokenised for seconds.
       tokenizeMaxLineLength: 2_000,
       tokenizeMaxLength: 400_000,
-      layout: { paddingTop: 4, paddingBottom: 8, gap: 0 },
+      layout: { paddingTop: 4, paddingBottom: 8 + footSpace, gap: 0 },
     }),
-    [dark, step],
+    [dark, step, footSpace],
   );
 
   // NOTE: `cacheKey` moves with `revision`. Pierre compares the file it is
@@ -588,7 +591,7 @@ export function FileEditor({
 
   return (
     <EditProvider createEditor={createEditor}>
-      <div ref={pane} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={pane} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <CodeView
           ref={view}
           items={items}
@@ -600,9 +603,9 @@ export function FileEditor({
           // unmount is retained under `editKey`, not installed anywhere.
           onItemEditComplete={onItemEditComplete}
           // The scroller CodeView virtualizes against — see `patch-view.tsx`.
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+          className="min-h-0 min-w-0 flex-1 scroll-pb-[var(--chat-foot,0px)] overflow-y-auto"
         />
-        <SidewaysBar pane={pane} />
+        <SidewaysBar pane={pane} footSpace={footSpace} />
       </div>
     </EditProvider>
   );
@@ -665,8 +668,11 @@ function codeIn(pane: HTMLElement): HTMLElement | null {
  */
 function SidewaysBar({
   pane,
+  footSpace,
 }: {
   pane: React.RefObject<HTMLDivElement | null>;
+  /** How far above the foot it stands: over what floats there. */
+  footSpace: number;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -776,8 +782,10 @@ function SidewaysBar({
       aria-hidden="true"
       className={cn(
         "shrink-0 overflow-x-auto overflow-y-hidden",
+        footSpace > 0 && "absolute inset-x-0 z-10",
         !visible && "hidden",
       )}
+      style={footSpace > 0 ? { bottom: footSpace } : undefined}
     >
       <div className="h-px" style={{ width }} />
     </div>

@@ -6,7 +6,6 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import type {
   ChainInfo,
@@ -40,6 +39,7 @@ import {
   watchConductorChains,
 } from "#/stores/conductor-chains";
 import { notify } from "#/stores/notify";
+import { useSidePane } from "#/stores/side-pane";
 
 /** How many finished chains stay on screen, and for how long. */
 const RECENT_SHOWN = 3;
@@ -323,8 +323,8 @@ function ChainMark({ status }: { status: ChainStatus }) {
 }
 
 /**
- * Each step's title and state, in order. A step that ran opens its session,
- * read-only as every session a conductor started.
+ * Each step's title and state, in order. A step that ran opens its session in
+ * the side panel, read-only as every session a conductor started.
  */
 function StepTracker({
   steps,
@@ -333,7 +333,7 @@ function StepTracker({
   steps: ChainStepView[];
   slug: string;
 }) {
-  const navigate = useNavigate();
+  const openConversation = useSidePane((state) => state.openConversation);
   return (
     <ol className="flex min-w-0 flex-wrap gap-x-1 gap-y-0.5 ps-[26px]">
       {steps.map((step) => {
@@ -359,10 +359,7 @@ function StepTracker({
                 type="button"
                 title={step.summary || "Open this step's session"}
                 onClick={() =>
-                  void navigate({
-                    to: "/w/$slug/agents/chat/$conversation",
-                    params: { slug, conversation: session },
-                  })
+                  openConversation({ slug, id: session, title: step.title })
                 }
                 className="hover:bg-foreground/[0.04] flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors"
               >

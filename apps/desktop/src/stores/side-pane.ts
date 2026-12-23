@@ -1,6 +1,12 @@
 import { create } from "zustand";
-import type { ConversationAgent } from "#/../shared/conversation";
+import type { ConversationAgent, PeerTurn } from "#/../shared/conversation";
 import { readStored, writeStored } from "#/lib/stored";
+
+/** A linked folder past the primary: its index, and where it is. */
+export interface LinkedFolder {
+  index: number;
+  path: string;
+}
 
 export type SidePaneItem =
   | {
@@ -22,6 +28,14 @@ export type SidePaneItem =
       kind: "side-chat";
       slug: string;
       id: string;
+      title?: string;
+    }
+  | {
+      /** One conductor's reports, as they stood when their row was clicked. */
+      kind: "reports";
+      slug: string;
+      conductor: string;
+      turns: PeerTurn[];
       title?: string;
     }
   | {
@@ -47,13 +61,17 @@ export type SidePaneItem =
       title?: string;
     }
   | {
-      /** The Files store's open file alone, without the tree. */
+      /** One file alone, without the tree; each file has its own tab. */
       kind: "file";
       slug: string;
+      path: string;
+      /** The linked folder it is in, past the primary. */
+      folder?: LinkedFolder;
       title?: string;
     };
 
 export type SidePaneTab = SidePaneItem & { key: string };
+export type SidePaneFileTab = Extract<SidePaneTab, { kind: "file" }>;
 
 export function subagentTabKey(
   slug: string,
@@ -87,8 +105,20 @@ export function filesTabKey(slug: string): string {
   return `files:${slug}`;
 }
 
-export function fileTabKey(slug: string): string {
-  return `file:${slug}`;
+export function reportsTabKey(slug: string, conductor: string): string {
+  return `reports:${slug}:${conductor}`;
+}
+
+export function fileTabKey(
+  slug: string,
+  path: string,
+  folder?: LinkedFolder,
+): string {
+  return `file:${slug}#${folder?.index ?? 0}:${path}`;
+}
+
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
 }
 
 function upsertTab(
@@ -146,9 +176,15 @@ interface SidePaneState {
   openChanges: (slug: string, replaceKey?: string) => void;
   openTerminal: (slug: string, sessionId: string, replaceKey?: string) => void;
   openFiles: (slug: string, replaceKey?: string) => void;
-  /** Shows the file `useFiles.reveal` just opened, without the tree. */
-  openFile: (slug: string) => void;
+  /** Shows a file alone, without the tree, in a tab of its own. */
+  openFile: (slug: string, path: string, folder?: LinkedFolder) => void;
+  /** A file tab's file is now at `path`: its tab stays where it is. */
+  moveFile: (key: string, path: string) => void;
+  /** Shows a conductor's reports; its next row takes the same tab over. */
+  openReports: (slug: string, conductor: string, turns: PeerTurn[]) => void;
   selectTab: (key: string) => void;
+  /** Puts a tab at `to` in the strip; past either end, nothing moves. */
+  moveTab: (key: string, to: number) => void;
   closeTab: (key: string) => void;
   closeAll: () => void;
 }
@@ -299,14 +335,51 @@ export const useSidePane = create<SidePaneState>((set) => ({
         activeId: key,
       };
     }),
-  openFile: (slug) =>
+  openFile: (slug, path, folder) =>
     set((state) => {
-      const key = fileTabKey(slug);
+      const key = fileTabKey(slug, path, folder);
       return {
         open: true,
-        tabs: upsertTab(state.tabs, { kind: "file", slug, title: "File", key }),
+        tabs: upsertTab(state.tabs, {
+          kind: "file",
+          slug,
+          path,
+          folder,
+          title: fileName(path),
+          key,
+        }),
         activeId: key,
       };
+    }),
+  moveFile: (key, path) =>
+    set((state) => {
+      const tab = state.tabs.find((item) => item.key === key);
+      if (tab?.kind !== "file") return state;
+      const nextKey = fileTabKey(tab.slug, path, tab.folder);
+      return {
+        tabs: upsertTab(
+          state.tabs,
+          { ...tab, path, title: fileName(path), key: nextKey },
+          key,
+        ),
+        activeId: state.activeId === key ? nextKey : state.activeId,
+      };
+    }),
+  openReports: (slug, conductor, turns) =>
+    set((state) => {
+      const key = reportsTabKey(slug, conductor);
+      const tab: SidePaneTab = {
+        kind: "reports",
+        slug,
+        conductor,
+        turns,
+        title: conductor,
+        key,
+      };
+      const tabs = state.tabs.some((item) => item.key === key)
+        ? state.tabs.map((item) => (item.key === key ? tab : item))
+        : [...state.tabs, tab];
+      return { open: true, tabs, activeId: key };
     }),
   selectTab: (key) =>
     set((state) =>
@@ -314,6 +387,15 @@ export const useSidePane = create<SidePaneState>((set) => ({
         ? { open: true, activeId: key }
         : state,
     ),
+  moveTab: (key, to) =>
+    set((state) => {
+      const from = state.tabs.findIndex((tab) => tab.key === key);
+      const tab = state.tabs[from];
+      if (!tab || from === to || to < 0 || to >= state.tabs.length)
+        return state;
+      const tabs = state.tabs.toSpliced(from, 1).toSpliced(to, 0, tab);
+      return { tabs };
+    }),
   closeTab: (key) =>
     set((state) => {
       const index = state.tabs.findIndex((tab) => tab.key === key);

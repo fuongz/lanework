@@ -731,6 +731,26 @@ html[data-window-inactive] .text-shimmer {
       transition: none;
     }
   }
+  /* The side panel glides the same way (`SidePaneSplit`): the page gives way
+     as it comes, and what it shows keeps its full width behind its edge. A
+     softer start than the rail's: twice as wide, it would jump there. */
+  [data-side-gliding] > [data-panel] {
+    overflow: hidden;
+    transition: flex-grow 280ms cubic-bezier(0.3, 0.2, 0.2, 1);
+  }
+  /* No scrollbar on the way. */
+  [data-side-gliding] > [data-panel] > * {
+    /* biome-ignore lint/complexity/noImportantStyles: the library sets the box's `overflow` inline. */
+    overflow: hidden !important;
+  }
+  [data-side-gliding] .side-pane-slot {
+    min-width: var(--side-w);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-side-gliding] > [data-panel] {
+      transition: none;
+    }
+  }
   /* The window's title bar (`WindowTitlebarHost`): one row across the whole
      window whatever the rail is doing. The window controls, back, forward
      and the sidebar button sit on its left; the open page's header

@@ -1,7 +1,5 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate } from "@tanstack/react-router";
-
 import { userMayActOn } from "#/../shared/terminal";
 import type { LaunchedSession } from "#/components/features/conversation/turn-view.launched-session.utils";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
@@ -10,10 +8,12 @@ import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { awaitingKey, useAwaiting } from "#/stores/awaiting";
+import { useSidePane } from "#/stores/side-pane";
 
 /**
  * A session the conductor started, under the commands that started it: its
- * agent, the state the rail would show, its name. A click opens it.
+ * agent, the state the rail would show, its name. A click opens it in the
+ * side panel.
  */
 export function LaunchedSessionCard({
   session,
@@ -22,7 +22,7 @@ export function LaunchedSessionCard({
   session: LaunchedSession;
   slug: string;
 }) {
-  const navigate = useNavigate();
+  const openConversation = useSidePane((state) => state.openConversation);
   const project = useProjectKey(slug);
   const listed = useAgentSessions((state) =>
     project
@@ -48,12 +48,7 @@ export function LaunchedSessionCard({
   return (
     <button
       type="button"
-      onClick={() =>
-        void navigate({
-          to: "/w/$slug/agents/chat/$conversation",
-          params: { slug, conversation: session.sessionId },
-        })
-      }
+      onClick={() => openConversation({ slug, id: session.sessionId, title })}
       title={`Open “${title}”`}
       aria-label={`Open “${title}”${awaiting ? (forYou ? ", waiting for you" : ", waiting") : working ? ", working" : ""}`}
       className="group/launched border-border hover:bg-foreground/[0.03] flex max-w-full min-w-0 items-center gap-2.5 self-start rounded-xl border px-3 py-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors"

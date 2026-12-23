@@ -43,6 +43,7 @@ import {
 import { addTokens } from "#/lib/session-cost";
 import { cn } from "#/lib/utils";
 import { subagentKey, useAgentSessions } from "#/stores/agent-sessions";
+import { useSidePane } from "#/stores/side-pane";
 import { useConductorSessions } from "./conductor-sessions.list";
 
 interface CapsuleRow {
@@ -434,9 +435,10 @@ export function JobCapsules({
               ),
               running: activity !== "idle" || background > 0,
               onOpen: () =>
-                void navigate({
-                  to: "/w/$slug/agents/chat/$conversation",
-                  params: { slug, conversation: started.id },
+                useSidePane.getState().openConversation({
+                  slug,
+                  id: started.id,
+                  title: started.title,
                 }),
             };
           })}
@@ -459,10 +461,12 @@ export function JobCapsules({
               // Only a terminal agent's transcript lists sub-agents.
               const of = session.agent;
               if (!isTerminalAgent(of)) return;
-              void navigate({
-                to: "/w/$slug/agents/sub/$conversation/$sub",
-                params: { slug, conversation: session.id, sub: sub.id },
-                search: { agent: of },
+              useSidePane.getState().openSubagent({
+                slug,
+                conversation: session.id,
+                sub: sub.id,
+                agent: of,
+                title: sub.title,
               });
             },
           }))}
@@ -491,10 +495,13 @@ export function JobCapsules({
                 value: agent.working ? "working" : (phase.name ?? "done"),
                 running: agent.working,
                 onOpen: () =>
-                  void navigate({
-                    to: "/w/$slug/agents/sub/$conversation/$sub",
-                    params: { slug, conversation: session.id, sub: agent.id },
-                    search: { agent: "claude", run: workflow.runId },
+                  useSidePane.getState().openSubagent({
+                    slug,
+                    conversation: session.id,
+                    sub: agent.id,
+                    agent: "claude",
+                    run: workflow.runId,
+                    title: agent.label,
                   }),
               })),
             )}

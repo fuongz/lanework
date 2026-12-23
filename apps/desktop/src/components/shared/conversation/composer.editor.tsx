@@ -389,7 +389,7 @@ export const ChipEditor = forwardRef<
         }}
         className={cn(
           "relative break-words whitespace-pre-wrap outline-none",
-          "data-[empty]:before:text-muted-foreground data-[empty]:before:pointer-events-none data-[empty]:before:absolute data-[empty]:before:content-[attr(data-placeholder)]",
+          "data-[empty]:before:text-muted-foreground data-[empty]:before:pointer-events-none data-[empty]:before:absolute data-[empty]:before:max-w-[calc(100%-0.75rem)] data-[empty]:before:truncate data-[empty]:before:content-[attr(data-placeholder)]",
           className,
         )}
       />

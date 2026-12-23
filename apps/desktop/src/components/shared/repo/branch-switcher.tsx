@@ -99,10 +99,14 @@ export function BranchSwitcher({
                 strokeWidth={1.8}
                 aria-hidden="true"
               />
-              <span className="min-w-0 truncate">{label}</span>
+              {/* No room for a name beside the model and access: the icon
+                  alone, rather than a name cut to one letter. */}
+              <span className="hidden min-w-0 truncate @[28rem]/foot:inline">
+                {label}
+              </span>
               <HugeiconsIcon
                 icon={ArrowDown01Icon}
-                className="size-3.5 shrink-0 opacity-60"
+                className="hidden size-3.5 shrink-0 opacity-60 @[28rem]/foot:block"
                 strokeWidth={1.8}
                 aria-hidden="true"
               />

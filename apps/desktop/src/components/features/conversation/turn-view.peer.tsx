@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import type { TeamLead } from "#/../shared/orchestration";
 import {
   MarkdownBlocks,
@@ -16,6 +15,7 @@ import { clock } from "#/lib/conversation-format";
 import { parseMarkdown } from "#/lib/markdown";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
+import { useSidePane } from "#/stores/side-pane";
 import { type PeerTurn, splitSummary } from "../../../../shared/conversation";
 import { chatLink } from "./turn-view.link-chip";
 
@@ -109,15 +109,18 @@ export function PeerAvatar({
  * A message another Claude session on this machine sent into this
  * conversation (FE-169), drawn as a group chat's: the sender's avatar and
  * name, and a bubble in its colour on the left, across from the user's own
- * on the right. Never a bubble the user wrote. It links to the sender when
- * it is a Lanework conversation (D2), and says when the sender skips
- * permission prompts, since what it asks runs here on this session's own.
+ * on the right. Never a bubble the user wrote. It opens the sender in the
+ * side panel when it is a Lanework conversation (D2), and says when the
+ * sender skips permission prompts, since what it asks runs here on this
+ * session's own.
  */
 export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
   // The sender, when it is a conductor's own conversation: its name and
   // mark, as the rail draws them, rather than the name it gave itself.
-  const lead = useConductorOf(slug, turn.sender?.conversation ?? null);
-  const title = useSessionTitle(slug, turn.sender?.conversation ?? null);
+  const sender = turn.sender?.conversation ?? null;
+  const openConversation = useSidePane((state) => state.openConversation);
+  const lead = useConductorOf(slug, sender);
+  const title = useSessionTitle(slug, sender);
   const name =
     lead?.name ??
     turn.sender?.title ??
@@ -158,14 +161,16 @@ export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
               {time}
             </span>
           )}
-          {turn.sender && (
-            <Link
-              to="/w/$slug/agents/chat/$conversation"
-              params={{ slug, conversation: turn.sender.conversation }}
+          {sender && (
+            <button
+              type="button"
+              onClick={() =>
+                openConversation({ slug, id: sender, title: name })
+              }
               className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] shrink-0 rounded-md px-1.5 py-0.5 transition-colors"
             >
               Open
-            </Link>
+            </button>
           )}
         </div>
         {(() => {

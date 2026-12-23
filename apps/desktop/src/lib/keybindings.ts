@@ -181,6 +181,33 @@ export const KEYBINDINGS: Keybinding[] = [
   },
 
   {
+    command: "Side Panel: New Tab",
+    keys: ["⌘T"],
+    when: "In a project",
+    where: "side-pane.keys.ts",
+  },
+  {
+    command: "Side Panel: Close Tab",
+    keys: ["⌘W"],
+    when: "Side panel open",
+    where: "side-pane.keys.ts",
+  },
+  {
+    command: "Side Panel: Move Tab Left",
+    standard: true,
+    keys: ["⌥⌘←"],
+    when: "Side panel tab focused",
+    where: "side-pane.tab.tsx",
+  },
+  {
+    command: "Side Panel: Move Tab Right",
+    standard: true,
+    keys: ["⌥⌘→"],
+    when: "Side panel tab focused",
+    where: "side-pane.tab.tsx",
+  },
+
+  {
     command: "Terminal: Open Terminal in Side Panel",
     keys: ["⌘`", "⌃`"],
     when: "In a project",

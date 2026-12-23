@@ -21,6 +21,7 @@ import type { ConversationAgent } from "#/../shared/conversation";
 import type { AgentSession } from "#/../shared/terminal";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { PanelPageHead } from "#/components/shared/common/panel-pages";
+import { ToggleCount } from "#/components/shared/conversation/toggle-count";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
   Tooltip,
@@ -167,14 +168,7 @@ export function ConductorSessionsToggle({
         strokeWidth={1.6}
         aria-hidden="true"
       />
-      {working > 0 && (
-        <span
-          aria-hidden="true"
-          className="bg-tone-blue ring-background absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-[3px] text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-semibold text-white tabular-nums ring-2"
-        >
-          {working}
-        </span>
-      )}
+      <ToggleCount count={working} />
     </button>
   );
 }
@@ -185,6 +179,9 @@ export function ConductorSessionsToggle({
  * it; its left edge drags to resize. Its header is its tabs (FE-210); an
  * open page of the card puts its Back and name there in their place.
  *
+ * With the side panel open it floats instead: a card in the chat's top right
+ * corner, as tall as its content, that takes no width from the chat.
+ *
  * Shut, it is unmounted once its slide out is over.
  */
 export function ConductorSessionsPanel({
@@ -194,6 +191,7 @@ export function ConductorSessionsPanel({
   chat,
   sessionId,
   state,
+  floating,
   self,
   runs,
   needsYou,
@@ -207,6 +205,8 @@ export function ConductorSessionsPanel({
   /** The chat's own session id, which the header's last button copies. */
   sessionId: string;
   state: SessionsPanelState;
+  /** A card over the chat's corner: the side panel has the right edge. */
+  floating: boolean;
   /** The conductor's own conversation, counted in the overview. */
   self: ConductorSelf | null;
   /** The runs it led, in Team between its chats and its sessions. */
@@ -261,11 +261,16 @@ export function ConductorSessionsPanel({
     <div
       id={panelId(chat)}
       inert={!open}
-      style={{ width }}
+      data-floating={floating || undefined}
+      style={floating ? undefined : { width }}
       className={cn(
         // No clipping here: the resize grip stands half outside its edge.
         // The content clips itself, inside.
-        "bg-popover border-border absolute top-0 right-0 bottom-0 z-30 flex flex-col border-l",
+        "bg-popover border-border absolute z-30 flex flex-col",
+        floating
+          ? // Under the chat's 44px header, clear of its foot.
+            "top-12 right-3 max-h-[calc(100%-var(--chat-foot,0px)-3.75rem)] w-80 max-w-[calc(100%-1.5rem)] origin-top-right animate-in rounded-xl border shadow-lg duration-150 fade-in-0 zoom-in-[0.98] motion-reduce:animate-none"
+          : "top-0 right-0 bottom-0 border-l",
         // In from the right edge in 140ms; shut, it goes at once.
         open
           ? "translate-x-0 opacity-100 transition-[transform,opacity] duration-[140ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
@@ -278,6 +283,7 @@ export function ConductorSessionsPanel({
           while dragged. */}
       <div
         aria-hidden="true"
+        hidden={floating}
         onPointerDown={onResizeStart}
         onDoubleClick={() => setWidth(DOCK_DEFAULT)}
         className="group/edge absolute inset-y-0 left-0 z-10 w-[9px] -translate-x-1/2 cursor-col-resize"
@@ -291,7 +297,12 @@ export function ConductorSessionsPanel({
         </span>
       </div>
       {(open || present) && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col overflow-hidden",
+            floating && "rounded-[inherit]",
+          )}
+        >
           {/* Lines up with the chat's 48px header. */}
           <div className="flex h-12 shrink-0 items-center px-3">
             {/* An open page's Back and name take the tabs' place. */}

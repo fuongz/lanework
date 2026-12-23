@@ -158,7 +158,8 @@ export function FilesLayout({
   // ⌘W closes the open one (FE-66/D3, D8); ⌘⇧F searches
   // the files' text (FE-149); ⌘S saves the open file and ⌘⌥S every one. The
   // menu leaves ⌘W and ⌘S unbound (`menu.ts`) so they reach the page, and
-  // Pierre's editor keymap has neither.
+  // Pierre's editor keymap has neither. On `document`: the side panel's ⌘W
+  // waits on `window` for a page that has none (`side-pane.keys.ts`).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey)) return;
@@ -184,8 +185,8 @@ export function FilesLayout({
         requestClose([active]);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [active, requestClose, save, saveAll]);
 
   const refreshAll = () => {
@@ -326,7 +327,7 @@ export function FilesLayout({
           )}
           <ResizablePanel id="file" minSize="40%">
             <div className="flex h-full min-h-0 flex-col">
-              <FileView slug={slug} changes={state.files} />
+              <FileView slug={slug} changes={state.files} floating={!tree} />
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>

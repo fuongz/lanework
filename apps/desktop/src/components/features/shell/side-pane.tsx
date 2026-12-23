@@ -1,4 +1,14 @@
 import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  type DragOverEvent,
+  type Modifier,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
   Add01Icon,
   BubbleChatIcon,
   Cancel01Icon,
@@ -10,11 +20,15 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useParams } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { motion } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentSession, TerminalSession } from "#/../shared/terminal";
 import { SubagentView } from "#/components/shared/agents/embedded-subagent";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
-import { ConversationView } from "#/components/shared/conversation/embedded-conversation";
+import {
+  ConversationView,
+  ReportsView,
+} from "#/components/shared/conversation/embedded-conversation";
 import { FileTypeIcon } from "#/components/shared/diff/diff-icons";
 import { FilesLayout, GitLayout } from "#/components/shared/repo/embedded-repo";
 import { TerminalPanel } from "#/components/shared/terminal/embedded-terminal";
@@ -25,18 +39,14 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { useProjectKey } from "#/hooks/use-project-key";
-import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
-import { useFiles } from "#/stores/files";
 import { type SidePaneTab, useSidePane } from "#/stores/side-pane";
 import { useTerminal } from "#/stores/terminal";
+import { shiftFor } from "./project-reorder-list.order";
 import { SideChatView } from "./side-chat";
-
-/**
- * Active tab chip look: white on light ground, lifted surface on dark ground.
- */
-const ACTIVE_CHIP =
-  "bg-background border-panel-edge shadow-[0_1px_2px_rgb(0_0_0/0.04)] dark:bg-muted dark:border-foreground/10 dark:text-foreground";
+import { SidePaneFile, useFileTabs } from "./side-pane.files";
+import { closeSidePaneTab } from "./side-pane.keys";
+import { SidePaneTabChip } from "./side-pane.tab";
 
 function tabIcon(kind: SidePaneTab["kind"]) {
   switch (kind) {
@@ -44,6 +54,7 @@ function tabIcon(kind: SidePaneTab["kind"]) {
       return Robot02Icon;
     case "conversation":
     case "side-chat":
+    case "reports":
       return BubbleChatIcon;
     case "launcher":
       return SidebarRight01Icon;
@@ -61,18 +72,17 @@ function resolveTabTitle(
   tab: SidePaneTab,
   sessions: AgentSession[] | undefined,
   terminals?: TerminalSession[],
-  file?: string | null,
 ): string {
   if (tab.kind === "side-chat") return tab.title || "Side chat";
   if (tab.kind === "launcher") return tab.title || "New tab";
+  if (tab.kind === "reports") return tab.conductor;
   if (tab.kind === "changes") return tab.title || "Changes";
   if (tab.kind === "terminal") {
     const found = terminals?.find((entry) => entry.id === tab.sessionId)?.shell;
     return found || tab.title || "Terminal";
   }
   if (tab.kind === "files") return tab.title || "Files";
-  if (tab.kind === "file")
-    return file?.slice(file.lastIndexOf("/") + 1) || tab.title || "File";
+  if (tab.kind === "file") return tab.title || "File";
   if (sessions) {
     if (tab.kind === "conversation") {
       const found = sessions.find((entry) => entry.id === tab.id)?.title;
@@ -105,33 +115,21 @@ function isTabWorking(
   return false;
 }
 
-/** The path open in Files, which a `file` tab shows and is named after. */
-function useOpenFile(slug: string): string | null {
-  return useFiles((state) => (state.slug === slug ? state.active : null));
-}
-
-/**
- * The open file alone. Closing it (⌘W, or deleting it) closes the tab, which
- * has no tree to pick another from.
- */
-function SidePaneFile({ slug, tabKey }: { slug: string; tabKey: string }) {
-  const file = useOpenFile(slug);
-  const closeTab = useSidePane((state) => state.closeTab);
-  const shown = useRef(false);
-  useEffect(() => {
-    if (file) shown.current = true;
-    else if (shown.current) closeTab(tabKey);
-  }, [file, closeTab, tabKey]);
-  return <FilesLayout slug={slug} tree={false} />;
-}
+/** The strip's `gap-1.5`. */
+const TAB_GAP_PX = 6;
 
 /**
  * Side-pane tabs rendered inside the right pane's top bar.
  */
-function SidePaneTabs({ activeTab }: { activeTab: SidePaneTab }) {
-  const tabs = useSidePane((state) => state.tabs);
+function SidePaneTabs({
+  tabs,
+  activeTab,
+}: {
+  tabs: SidePaneTab[];
+  activeTab: SidePaneTab;
+}) {
   const selectTab = useSidePane((state) => state.selectTab);
-  const closeTab = useSidePane((state) => state.closeTab);
+  const moveTab = useSidePane((state) => state.moveTab);
   const openLauncher = useSidePane((state) => state.openLauncher);
   const project = useProjectKey(activeTab.slug);
   const sessions = useAgentSessions((state) =>
@@ -141,106 +139,105 @@ function SidePaneTabs({ activeTab }: { activeTab: SidePaneTab }) {
     project ? state.sessions[project] : undefined,
   );
 
-  const file = useOpenFile(activeTab.slug);
+  // A tab opened from the chat may land past the strip's edge.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current
+      ?.querySelector(`[data-tab="${CSS.escape(activeTab.key)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeTab.key]);
 
-  const handleCloseTab = (tab: SidePaneTab) => {
-    if (tab.kind === "terminal" && project) {
-      void useTerminal.getState().close(project, tab.sessionId);
-    }
-    closeTab(tab.key);
+  // A small threshold, so a plain click still picks the tab.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+  );
+  const [dragging, setDragging] = useState<{
+    from: number;
+    to: number;
+    size: number;
+  } | null>(null);
+  const indexOf = (key: string | number | undefined) =>
+    tabs.findIndex((tab) => tab.key === key);
+  const onDragOver = (event: DragOverEvent) => {
+    const from = indexOf(event.active.id);
+    const over = indexOf(event.over?.id);
+    setDragging({
+      from,
+      to: over < 0 ? from : over,
+      // Plus the strip's gap: the others step aside by a whole slot.
+      size: (event.active.rect.current.initial?.width ?? 0) + TAB_GAP_PX,
+    });
   };
+  const onDragEnd = (event: DragEndEvent) => {
+    const to = indexOf(event.over?.id);
+    if (to >= 0) moveTab(String(event.active.id), to);
+    setDragging(null);
+  };
+  // Along the strip and inside it, as a terminal's tab.
+  const alongStrip: Modifier = useCallback(
+    ({ transform, draggingNodeRect }) => {
+      const bounds = strip.current?.getBoundingClientRect();
+      if (!bounds || !draggingNodeRect) return { ...transform, y: 0 };
+      const x = Math.min(
+        bounds.right - draggingNodeRect.right,
+        Math.max(bounds.left - draggingNodeRect.left, transform.x),
+      );
+      return { ...transform, x, y: 0 };
+    },
+    [],
+  );
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-center">
-      <div
-        role="tablist"
-        aria-label="Side panel tabs"
-        data-testid="side-pane-tabs"
-        className="flex h-full min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[alongStrip]}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => setDragging(null)}
       >
-        {tabs.map((tab) => {
-          const selected = tab.key === activeTab.key;
-          const title = resolveTabTitle(tab, sessions, terminals, file);
-          const working = isTabWorking(tab, sessions);
-          return (
-            <div
-              key={tab.key}
-              data-tab={tab.key}
-              className={cn(
-                "group/tab relative flex h-8 max-w-52 min-w-24 shrink-0 items-center rounded-lg border transition-colors duration-150",
-                selected
-                  ? ACTIVE_CHIP
-                  : "text-muted-foreground hover:text-foreground border-transparent bg-foreground/[0.04] hover:bg-rail-hover",
-              )}
-              onAuxClick={(event) => {
-                if (event.button !== 1) return;
-                event.preventDefault();
-                handleCloseTab(tab);
-              }}
-            >
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => selectTab(tab.key)}
-                      className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
+        <motion.div
+          ref={strip}
+          layoutScroll
+          role="tablist"
+          aria-label="Side panel tabs"
+          data-testid="side-pane-tabs"
+          className="flex h-full min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {tabs.map((tab, index) => {
+            const title = resolveTabTitle(tab, sessions, terminals);
+            const isFile = tab.kind === "file";
+            return (
+              <SidePaneTabChip
+                key={tab.key}
+                id={tab.key}
+                title={title}
+                hint={isFile ? tab.path : title}
+                icon={
+                  isTabWorking(tab, sessions) ? (
+                    <OrbitSpinner className="text-foreground size-3.5" />
+                  ) : isFile ? (
+                    <FileTypeIcon path={tab.path} className="size-3.5" />
+                  ) : (
+                    <HugeiconsIcon
+                      icon={tabIcon(tab.kind)}
+                      className="size-3.5"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
                     />
-                  }
-                >
-                  <span className="grid size-4 shrink-0 place-items-center transition-opacity duration-150 group-hover/tab:opacity-0 group-has-[button:focus-visible]/tab:opacity-0">
-                    {working ? (
-                      <OrbitSpinner className="text-foreground size-3.5" />
-                    ) : tab.kind === "file" && file ? (
-                      <FileTypeIcon path={file} className="size-3.5" />
-                    ) : (
-                      <HugeiconsIcon
-                        icon={tabIcon(tab.kind)}
-                        className="size-3.5"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </span>
-                  <span
-                    className={cn("truncate pr-0.5", selected && "font-medium")}
-                  >
-                    {title}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-md break-words">
-                  {title}
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={`Close ${title}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleCloseTab(tab);
-                      }}
-                      className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] absolute top-1/2 left-2 grid size-5 -translate-y-1/2 place-items-center rounded-md opacity-0 transition-opacity duration-150 group-hover/tab:opacity-100 focus-visible:opacity-100"
-                    />
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={Cancel01Icon}
-                    className="size-3"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                </TooltipTrigger>
-                <TooltipContent>Close tab</TooltipContent>
-              </Tooltip>
-            </div>
-          );
-        })}
-      </div>
+                  )
+                }
+                selected={tab.key === activeTab.key}
+                shift={shiftFor(index, dragging)}
+                onSelect={() => selectTab(tab.key)}
+                onClose={() => closeSidePaneTab(tab)}
+                onMove={(delta) => moveTab(tab.key, index + delta)}
+              />
+            );
+          })}
+        </motion.div>
+      </DndContext>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -260,13 +257,22 @@ function SidePaneTabs({ activeTab }: { activeTab: SidePaneTab }) {
             aria-hidden="true"
           />
         </TooltipTrigger>
-        <TooltipContent>New tab</TooltipContent>
+        <TooltipContent>
+          New tab
+          <Kbd>⌘T</Kbd>
+        </TooltipContent>
       </Tooltip>
     </div>
   );
 }
 
-function SidePaneContent({ activeTab }: { activeTab: SidePaneTab }) {
+function SidePaneContent({
+  tabs,
+  activeTab,
+}: {
+  tabs: SidePaneTab[];
+  activeTab: SidePaneTab;
+}) {
   const closeAll = useSidePane((state) => state.closeAll);
   const project = useProjectKey(activeTab.slug);
   const sessions = useAgentSessions((state) =>
@@ -276,8 +282,7 @@ function SidePaneContent({ activeTab }: { activeTab: SidePaneTab }) {
     project ? state.sessions[project] : undefined,
   );
 
-  const file = useOpenFile(activeTab.slug);
-  const activeTitle = resolveTabTitle(activeTab, sessions, terminals, file);
+  const activeTitle = resolveTabTitle(activeTab, sessions, terminals);
 
   return (
     <aside
@@ -286,7 +291,7 @@ function SidePaneContent({ activeTab }: { activeTab: SidePaneTab }) {
       className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       <header className="window-drag-region flex h-11 min-w-0 shrink-0 items-center gap-2 px-2.5">
-        <SidePaneTabs activeTab={activeTab} />
+        <SidePaneTabs tabs={tabs} activeTab={activeTab} />
         <Tooltip>
           <TooltipTrigger
             render={
@@ -332,6 +337,13 @@ function SidePaneContent({ activeTab }: { activeTab: SidePaneTab }) {
             }}
           />
         )}
+        {activeTab.kind === "reports" && (
+          <ReportsView
+            key={activeTab.turns[0]?.id}
+            slug={activeTab.slug}
+            turns={activeTab.turns}
+          />
+        )}
         {activeTab.kind === "side-chat" && (
           <SideChatView
             key={activeTab.key}
@@ -352,13 +364,7 @@ function SidePaneContent({ activeTab }: { activeTab: SidePaneTab }) {
         {activeTab.kind === "files" && (
           <FilesLayout key={activeTab.key} slug={activeTab.slug} />
         )}
-        {activeTab.kind === "file" && (
-          <SidePaneFile
-            key={activeTab.key}
-            slug={activeTab.slug}
-            tabKey={activeTab.key}
-          />
-        )}
+        {activeTab.kind === "file" && <SidePaneFile tab={activeTab} />}
         {activeTab.kind === "terminal" && project && (
           <TerminalPanel
             key={activeTab.key}
@@ -548,15 +554,22 @@ function SidePaneLauncher({ slug }: { slug: string }) {
   );
 }
 
+/** The panel's tabs; while it shuts, the ones it had, so it leaves whole. */
 export function SidePane() {
   const open = useSidePane((state) => state.open);
   const tabs = useSidePane((state) => state.tabs);
   const activeId = useSidePane((state) => state.activeId);
   const { slug } = useParams({ strict: false }) as { slug?: string };
-  if (!open) return null;
-  const activeTab = tabs.find((tab) => tab.key === activeId) ?? tabs[0] ?? null;
+  const [shown, setShown] = useState({ tabs, activeId });
+  if (open && (shown.tabs !== tabs || shown.activeId !== activeId))
+    setShown({ tabs, activeId });
+  useFileTabs();
+  const activeTab =
+    shown.tabs.find((tab) => tab.key === shown.activeId) ??
+    shown.tabs[0] ??
+    null;
   if (!activeTab) {
     return slug ? <SidePaneLauncher slug={slug} /> : null;
   }
-  return <SidePaneContent activeTab={activeTab} />;
+  return <SidePaneContent tabs={shown.tabs} activeTab={activeTab} />;
 }

@@ -1,12 +1,14 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { MessengerContext } from "#/components/features/conversation/turn-view.context";
+import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
 import { toneOf } from "#/components/shared/conversation/turn-view.peer.utils";
-import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { useProjectKey } from "#/hooks/use-project-key";
 import { clock } from "#/lib/conversation-format";
 import { cn } from "#/lib/utils";
+import { useSidePane } from "#/stores/side-pane";
 import type {
   PeerReport,
   PeerTurn,
@@ -68,11 +70,10 @@ function byConductor(turns: ReportTurn[]): Conductor[] {
 /**
  * One conductor's reports as a single folded line: its mark, name and the
  * latest summary, the time and a chevron, all on the line's middle. A click
- * opens a dialog shaped like a small chat: the sender in its header, its
- * messages (the same bubbles the chat draws for a peer) in a scrolling body.
+ * shows them in the side panel ({@link ReportsView}), the chat still on screen.
  */
 function ConductorLine({ group, slug }: { group: Conductor; slug: string }) {
-  const [open, setOpen] = useState(false);
+  const openReports = useSidePane((state) => state.openReports);
   const first = group.turns[0];
   const lead = useConductorOf(slug, first?.sender?.conversation ?? null);
   if (!first) return null;
@@ -81,71 +82,75 @@ function ConductorLine({ group, slug }: { group: Conductor; slug: string }) {
   const many = group.turns.length > 1;
   const time = clock(last.at);
   return (
-    <>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        className="group/peer-line focus-visible:ring-accent-brand flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 outline-none focus-visible:rounded-sm focus-visible:ring-2"
-      >
-        <PeerAvatar
-          lead={lead}
-          name={group.name}
-          toneKey={group.name}
-          size="sm"
-        />
-        <span className="min-w-0 flex-1 truncate">
-          <span className={cn("mr-2 font-medium", tone.name)}>
-            {many ? `${group.name}, ${group.turns.length} reports` : group.name}
-          </span>
-          <span className="text-muted-foreground decoration-foreground/30 underline-offset-2 group-hover/peer-line:text-foreground group-hover/peer-line:underline group-focus-visible/peer-line:text-foreground group-focus-visible/peer-line:underline">
-            {last.report.summary}
-          </span>
+    <button
+      type="button"
+      onClick={() => openReports(slug, group.name, group.turns)}
+      className="group/peer-line focus-visible:ring-accent-brand flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 outline-none focus-visible:rounded-sm focus-visible:ring-2"
+    >
+      <PeerAvatar
+        lead={lead}
+        name={group.name}
+        toneKey={group.name}
+        size="sm"
+      />
+      <span className="min-w-0 flex-1 truncate">
+        <span className={cn("mr-2 font-medium", tone.name)}>
+          {many ? `${group.name}, ${group.turns.length} reports` : group.name}
         </span>
-        {!many && last.report.card && (
-          <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
-            {last.report.card}
-          </span>
-        )}
-        {time && (
-          <span className="text-muted-foreground/80 group-hover/peer-line:text-foreground group-focus-visible/peer-line:text-foreground shrink-0 text-xs tabular-nums">
-            {time}
-          </span>
-        )}
-        <HugeiconsIcon
-          icon={ArrowRight01Icon}
-          className="text-muted-foreground/80 group-hover/peer-line:text-foreground group-focus-visible/peer-line:text-foreground size-4 shrink-0"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      </button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[min(640px,85vh)] flex-col gap-0 p-0 sm:max-w-xl">
-          {/* No header row: each message already names its sender. The title
-              stays for screen readers; the dialog's own X floats top right. */}
-          <DialogTitle className="sr-only">{group.name}</DialogTitle>
-          {/* NOTE: The dialog has a max height, not a height, so a viewport
-              at 100% of it would not resolve and never scroll: the viewport
-              takes the leftover space as a flex item instead. */}
-          <ScrollArea
-            className="flex min-h-0 flex-1 flex-col"
-            viewportClassName="h-auto min-h-0 flex-1"
-          >
-            <div className="flex min-w-0 flex-col gap-4 py-4 ps-4 pe-10">
-              {group.turns.map((turn) => (
-                <PeerTurnView key={turn.id} turn={turn} slug={slug} />
-              ))}
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
-    </>
+        <span className="text-muted-foreground decoration-foreground/30 underline-offset-2 group-hover/peer-line:text-foreground group-hover/peer-line:underline group-focus-visible/peer-line:text-foreground group-focus-visible/peer-line:underline">
+          {last.report.summary}
+        </span>
+      </span>
+      {!many && last.report.card && (
+        <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
+          {last.report.card}
+        </span>
+      )}
+      {time && (
+        <span className="text-muted-foreground/80 group-hover/peer-line:text-foreground group-focus-visible/peer-line:text-foreground shrink-0 text-xs tabular-nums">
+          {time}
+        </span>
+      )}
+      <HugeiconsIcon
+        icon={ArrowRight01Icon}
+        className="text-muted-foreground/80 group-hover/peer-line:text-foreground group-focus-visible/peer-line:text-foreground size-4 shrink-0"
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
+/** A conductor's reports in the side panel, as the bubbles a peer's are. */
+export function ReportsView({
+  slug,
+  turns,
+}: {
+  slug: string;
+  turns: PeerTurn[];
+}) {
+  const project = useProjectKey(slug);
+  return (
+    // Its file badges open as the chat's do, from the sender's own folder.
+    <FileOpenerProvider
+      slug={slug}
+      project={project}
+      conversation={turns[0]?.sender?.conversation ?? ""}
+    >
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="flex min-w-0 flex-col gap-4 p-4">
+          {turns.map((turn) => (
+            <PeerTurnView key={turn.id} turn={turn} slug={slug} />
+          ))}
+        </div>
+      </ScrollArea>
+    </FileOpenerProvider>
   );
 }
 
 /**
  * Conductor reports that arrived back to back (FE-244/D6), folded: one line
- * per conductor, each opening to its full messages in a dialog. The block
+ * per conductor, each opening its full messages in the side panel. The block
  * keeps the place of its first report, so a later report joins it without
  * moving it. In the Assistant's messenger the line is as wide as a bubble
  * and starts where one does, after the mark's column.

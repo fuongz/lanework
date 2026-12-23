@@ -172,7 +172,7 @@ export function AgentConfigPage({ kind }: { kind: "config" | "skill" }) {
   );
 
   // ⌘W closes the active tab while this page is up. The app menu leaves it
-  // unbound for this.
+  // unbound for this. On `document`, ahead of the side panel's own ⌘W.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (
@@ -186,8 +186,8 @@ export function AgentConfigPage({ kind }: { kind: "config" | "skill" }) {
       event.preventDefault();
       close(openId);
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [openId, tabs, close]);
 
   const openFiles = tabs

@@ -64,6 +64,8 @@ import { McpAuthIsland } from "./mcp-auth-island";
 import { NotifyIsland } from "./notify-island";
 import { ReopenTabsPrompt } from "./reopen-tabs-prompt";
 import { openSidePaneTerminal, SidePane } from "./side-pane";
+import { useSidePaneKeys } from "./side-pane.keys";
+import { SidePaneSplit } from "./side-pane.split";
 import { UsageForecastIsland } from "./usage-forecast-island";
 
 const RAIL_DEFAULT_PX = 260;
@@ -250,8 +252,6 @@ export function AppShell() {
   const sidePaneOpen = useSidePane((state) => state.open);
   const sidePaneTabs = useSidePane((state) => state.tabs);
   const sidePaneActiveId = useSidePane((state) => state.activeId);
-  const sidePaneWidth = useSidePane((state) => state.width);
-  const setSidePaneWidth = useSidePane((state) => state.setWidth);
   const closeAllSidePane = useSidePane((state) => state.closeAll);
   const activeSideTab =
     sidePaneTabs.find((tab) => tab.key === sidePaneActiveId) ??
@@ -266,6 +266,7 @@ export function AppShell() {
       closeAllSidePane();
     }
   }, [sidePaneTabs, slug, closeAllSidePane]);
+  useSidePaneKeys(slug);
   const [reportsOpen, setReportsOpen] = useState(false);
   const activeProject = useBoard((state) =>
     slug ? (state.projects.find((entry) => entry.slug === slug) ?? null) : null,
@@ -522,39 +523,11 @@ export function AppShell() {
                   }}
                 >
                   <ResizablePanel id="content" minSize="20%">
-                    <ResizablePanelGroup
-                      id="lanework:content-split"
-                      orientation="horizontal"
-                      onLayoutChanged={(layout, { isUserInteraction }) => {
-                        if (!isUserInteraction) return;
-                        const size = layout["side-pane"];
-                        if (typeof size === "number" && size > 0) {
-                          setSidePaneWidth(size);
-                        }
-                      }}
-                    >
-                      <ResizablePanel id="outlet" minSize="30%">
-                        <main className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                          <Outlet />
-                        </main>
-                      </ResizablePanel>
-                      {sidePaneOpen && (
-                        <>
-                          <ResizableHandle
-                            aria-label="Resize side panel"
-                            data-testid="side-pane-handle"
-                          />
-                          <ResizablePanel
-                            id="side-pane"
-                            defaultSize={`${sidePaneWidth}%`}
-                            minSize="280px"
-                            maxSize="70%"
-                          >
-                            <SidePane />
-                          </ResizablePanel>
-                        </>
-                      )}
-                    </ResizablePanelGroup>
+                    <SidePaneSplit pane={<SidePane />}>
+                      <main className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                        <Outlet />
+                      </main>
+                    </SidePaneSplit>
                   </ResizablePanel>
                   <ResizableHandle
                     aria-label="Resize terminal"
