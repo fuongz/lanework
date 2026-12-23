@@ -22,8 +22,7 @@ import {
   type PromptAsk,
   useOpenAttention,
 } from "./assistant-panels.attention";
-import { useReviewCards } from "./assistant-strip.cards";
-import { GROUP_LOOK, groupOf, requestOf } from "./assistant-strip.utils";
+import { GROUP_LOOK, requestOf } from "./assistant-strip.utils";
 
 /**
  * "Waiting on you" (FE-244/D1), pinned above the Assistant chat's prompt,
@@ -59,15 +58,15 @@ export function AssistantStrip({
   const error = useAssistantStore(
     (state) => state.errors[`attention:${project}`],
   );
-  const reviewCards = useReviewCards(project, slug);
   const [openGroup, setOpenGroup] = useState<AttentionGroup | null>(null);
   const strip = useRef<HTMLElement>(null);
   const groups = useMemo(() => {
     const byGroup = new Map<AttentionGroup, PromptAsk[]>();
     for (const item of all ?? []) {
-      // FE-232/D1: Inbox notifications stay in Needs you, Inbox and the
-      // island, never above the prompt.
-      if (item.payload.kind === "notification") continue;
+      // Only what waits for an answer: a pull request or an Inbox entry has
+      // no group, and stays out (FE-232/D1).
+      const { group } = item;
+      if (!group) continue;
       // What the dock draws as a card is not counted again.
       const request = requestOf(item);
       if (
@@ -76,17 +75,13 @@ export function AssistantStrip({
         item.source.conversation === conversation
       )
         continue;
-      const group = groupOf(item);
       byGroup.set(group, [...(byGroup.get(group) ?? []), item as PromptAsk]);
     }
-    // Board cards waiting in the review lane count under ship.
-    if (reviewCards.length)
-      byGroup.set("ship", [...(byGroup.get("ship") ?? []), ...reviewCards]);
     return ATTENTION_GROUPS.flatMap((group) => {
       const items = byGroup.get(group);
       return items?.length ? [{ group, items }] : [];
     });
-  }, [all, docked, conversation, reviewCards]);
+  }, [all, docked, conversation]);
 
   if (groups.length === 0)
     return error ? (

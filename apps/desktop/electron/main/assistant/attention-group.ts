@@ -5,41 +5,28 @@
 // | ----------------------------------------------------- | ---------- |
 // | session_waiting (a question card, or a session)       | question   |
 // | proposal (a plan to approve)                          | question   |
-// | permission whose action is commit, push or release    | ship       |
-// | card_review in the review lane                        | ship       |
-// | permission, any other tool                            | permission |
+// | permission (any tool; commit, push and release too)   | permission |
 // | chain_wait (paid step, check, more rounds, paid start)| permission |
-// | card_review in any other lane                         | review     |
-// | pull_request                                          | review     |
-// | notification (an Inbox entry)                         | review     |
+// | pull_request                                          | none       |
+// | notification (an Inbox entry)                         | none       |
 //
-// A chain wait is an Allow like a tool's, so it sits with permissions. An
-// Inbox entry is news to look at, not a call to make: it sits with reviews.
+// A chain wait is an Allow like a tool's, so it sits with permissions. A pull
+// request or an Inbox entry is news to look at, not a call to make: the strip
+// leaves it out.
 import type { AttentionGroup, AttentionItem } from "../../../shared/assistant";
 
-/** The policy rows whose prompts are the user's ship decisions. */
-const SHIP_ACTIONS = new Set(["commit", "push", "release"]);
-/** The lane whose cards wait for the user's move to done. */
-const REVIEW_LANE = "review";
-
-/** The strip row `item` counts in. */
-export function groupOf(item: AttentionItem): AttentionGroup {
-  const payload = item.payload;
-  switch (payload.kind) {
+/** The strip row `item` counts in; undefined for none. */
+function groupOf(item: AttentionItem): AttentionGroup | undefined {
+  switch (item.payload.kind) {
     case "session_waiting":
     case "proposal":
       return "question";
     case "permission":
-      return payload.action && SHIP_ACTIONS.has(payload.action)
-        ? "ship"
-        : "permission";
     case "chain_wait":
       return "permission";
-    case "card_review":
-      return payload.lane === REVIEW_LANE ? "ship" : "review";
     case "pull_request":
     case "notification":
-      return "review";
+      return undefined;
   }
 }
 

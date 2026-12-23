@@ -458,7 +458,6 @@ export const ATTENTION_KINDS = [
   "permission",
   "proposal",
   "chain_wait",
-  "card_review",
   "pull_request",
   "session_waiting",
   "notification",
@@ -467,16 +466,11 @@ export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 
 /**
  * The rows of the Assistant chat's "Waiting on you" strip (FE-244), in the
- * order they show: questions to answer, permissions to allow, cards to
- * review, and what ships (a commit, push or release prompt, or a card in the
- * review lane waiting for its move to done).
+ * order they show: questions to answer, then permissions to allow (a commit,
+ * push or release prompt too). Pull requests, Inbox entries and cards in the
+ * review lane are not in the strip.
  */
-export const ATTENTION_GROUPS = [
-  "question",
-  "permission",
-  "review",
-  "ship",
-] as const;
+export const ATTENTION_GROUPS = ["question", "permission"] as const;
 export type AttentionGroup = (typeof ATTENTION_GROUPS)[number];
 
 /** What the page needs to approve or deny each kind of item. */
@@ -508,13 +502,6 @@ export type AttentionPayload =
       /** What it waits on. */
       reason: "paid_step" | "check" | "rounds" | "repeated";
       step: string | null;
-    }
-  | {
-      kind: "card_review";
-      boardId: string;
-      /** The card's task id, e.g. `FE-206`. */
-      card: string;
-      lane: string;
     }
   | {
       kind: "pull_request";
@@ -558,8 +545,8 @@ export interface AttentionItem {
   createdAt: number;
   payload: AttentionPayload;
   /**
-   * The strip row it counts in (FE-244). Main sets it on every item; absent
-   * only from an older main, which the strip reads by `kind`.
+   * The strip row it counts in (FE-244); absent for what the strip leaves
+   * out.
    */
   group?: AttentionGroup;
   /**

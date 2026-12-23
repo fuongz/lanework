@@ -499,8 +499,6 @@ export async function resolveAttention(
     case "notification":
       markNotificationsRead([payload.notificationId]);
       break;
-    case "card_review":
-      throw new Error("Open the board to review that card.");
   }
   return item;
 }
