@@ -26,11 +26,13 @@ import {
   AGENT_LABELS,
   type AssistantTurn,
   agentOfModel,
+  allModels,
   type CompactionTurn,
   type ComposerSettings,
   type ConversationAgent,
   DEFAULT_SETTINGS,
   type EngineRetry,
+  effortFor,
   imageAttachmentsTitle,
   mentionsAsNames,
   type OutgoingAttachment,
@@ -119,6 +121,11 @@ import { readProjectRoots } from "#/hooks/use-project-folders";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { useSessionListing } from "#/hooks/use-session-listing";
 import { appearanceOf, bubbleStyle } from "#/lib/assistant-appearance";
+import {
+  clearDraftSettings,
+  readDraftSettings,
+  writeDraftSettings,
+} from "#/lib/conversation-draft";
 import { firstLine } from "#/lib/conversation-format";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
@@ -153,8 +160,10 @@ import {
   turnsSince,
   useConversationSends,
 } from "#/stores/conversation-sends";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { useLastConversation } from "#/stores/last-conversation";
 import { useNewChats } from "#/stores/new-chats";
+import { isModelOffered, usePreferences } from "#/stores/preferences";
 import { useSidePane } from "#/stores/side-pane";
 import {
   AwaitingProposal,
@@ -448,6 +457,9 @@ function ConversationPage({
     }
     return conversation?.summary?.model ?? null;
   }, [conversation?.turns, conversation?.summary]);
+  const enabledHarnesses = useEnabledHarnesses();
+  const hiddenModels = usePreferences((state) => state.hiddenModels);
+  const shownModels = usePreferences((state) => state.shownModels);
   useEffect(() => {
     if (!loaded || settings || !agent) return;
     // NOTE: A model this CLI cannot run falls to its default, which for
@@ -459,8 +471,34 @@ function ConversationPage({
         ? next
         : { ...next, model: ranOn };
     };
+    const withDraft = (base: ComposerSettings): ComposerSettings => {
+      const draftPatch = readDraftSettings(id);
+      if (!draftPatch) return base;
+      let nextModel = base.model;
+      if (draftPatch.model) {
+        const draftAgent = agentOfModel(draftPatch.model);
+        const hidden = new Set(hiddenModels);
+        const optedIn = new Set(shownModels);
+        const entry = allModels().find((m) => m.id === draftPatch.model);
+        const offered = entry
+          ? isModelOffered(entry, hidden, optedIn)
+          : draftPatch.model === own?.model;
+        if (enabledHarnesses[draftAgent] !== false && offered) {
+          nextModel = draftPatch.model;
+        }
+      }
+      return {
+        ...base,
+        ...(draftPatch.fast !== undefined ? { fast: draftPatch.fast } : {}),
+        ...(draftPatch.permission !== undefined
+          ? { permission: draftPatch.permission }
+          : {}),
+        model: nextModel,
+        effort: effortFor(nextModel, draftPatch.effort ?? base.effort),
+      };
+    };
     if (own) {
-      setSettings(onAgent(own));
+      setSettings(withDraft(onAgent(own)));
       return;
     }
     let gone = false;
@@ -468,12 +506,23 @@ function ConversationPage({
     void (surface ? surface.lastSettings() : Promise.resolve(DEFAULT_SETTINGS))
       .catch(() => DEFAULT_SETTINGS)
       .then((last) => {
-        if (!gone) setSettings((current) => current ?? onAgent(last));
+        if (!gone)
+          setSettings((current) => current ?? withDraft(onAgent(last)));
       });
     return () => {
       gone = true;
     };
-  }, [loaded, own, settings, agent, ranOn]);
+  }, [
+    loaded,
+    own,
+    settings,
+    agent,
+    ranOn,
+    id,
+    enabledHarnesses,
+    hiddenModels,
+    shownModels,
+  ]);
 
   const turns = conversation?.turns ?? [];
   // NOTE: Antigravity's own numbers are in its turns (BE-25): agy's
@@ -1206,6 +1255,7 @@ function ConversationPage({
         );
         return false;
       }
+      clearDraftSettings(id);
       return true;
     } catch (caught) {
       setSent((previous) => previous.filter((entry) => entry.key !== key));
@@ -1257,8 +1307,10 @@ function ConversationPage({
   /** A model picked in a long conductor conversation, until confirmed. */
   type SwitchAsk = { next: Partial<ComposerSettings>; tokens: number };
   const [switchAsk, setSwitchAsk] = useState<SwitchAsk | null>(null);
-  const applySettings = (next: Partial<ComposerSettings>) =>
+  const applySettings = (next: Partial<ComposerSettings>) => {
+    writeDraftSettings(id, next);
     setSettings((previous) => (previous ? { ...previous, ...next } : previous));
+  };
   const pickSettings = (next: Partial<ComposerSettings>) => {
     if (
       conductor &&
@@ -1342,6 +1394,7 @@ function ConversationPage({
         attachments,
       });
       setSwitchedTo(to);
+      clearDraftSettings(id);
       // NOTE: The new session's first Codex or OpenCode events may have come
       // under its own id, before the thread knew it: read the thread and its
       // engine again rather than wait for the next event.

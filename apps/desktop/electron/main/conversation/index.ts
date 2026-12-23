@@ -85,6 +85,8 @@ import {
   type LinkPreview,
   limitOver,
   type McpServersResult,
+  type ModelPick,
+  type NewChatPick,
   type OutgoingAttachment,
   type PeerTurn,
   type PermissionAnswer,
@@ -6373,6 +6375,57 @@ export function registerConversation(
       return store.last();
     },
   );
+
+  handle(conversationChannels.newChatDefaults, devUrl, async (args) => {
+    await ready;
+    if (args.length !== 0) throw new Error("No arguments are taken");
+    return store.newChatDefaults();
+  });
+
+  handle(conversationChannels.newChatConfig, devUrl, async (args) => {
+    await ready;
+    if (args.length !== 1 || typeof args[0] !== "string" || !args[0])
+      throw new Error("A project is required");
+    return store.newChatConfig(args[0]);
+  });
+
+  handle(conversationChannels.setProjectDefault, devUrl, async (args) => {
+    await ready;
+    if (args.length !== 2 || typeof args[0] !== "string" || !args[0])
+      throw new Error("A project and pick (or null) are required");
+    const pick = args[1] as NewChatPick | null;
+    return store.setProjectDefault(args[0], pick);
+  });
+
+  handle(conversationChannels.setHarnessDefault, devUrl, async (args) => {
+    await ready;
+    if (args.length !== 2 || typeof args[0] !== "string")
+      throw new Error("An agent and pick (or null) are required");
+    const pick = args[1] as ModelPick | null;
+    return store.setHarnessDefault(args[0] as ConversationAgent, pick);
+  });
+
+  handle(conversationChannels.recordNewChatStart, devUrl, async (args) => {
+    await ready;
+    if (args.length !== 2 || typeof args[0] !== "string" || !args[0])
+      throw new Error("A project and settings are required");
+    const settings = checkSettings(args[1]);
+    if (settings) await store.recordNewChatStart(args[0], settings);
+  });
+
+  handle(conversationChannels.clearModelDefaults, devUrl, async (args) => {
+    await ready;
+    if (args.length !== 1 || typeof args[0] !== "string" || !args[0])
+      throw new Error("A model id is required");
+    return store.clearModelDefaults(args[0]);
+  });
+
+  handle(conversationChannels.clearHarnessDefaults, devUrl, async (args) => {
+    await ready;
+    if (args.length !== 1 || typeof args[0] !== "string" || !args[0])
+      throw new Error("An agent is required");
+    return store.clearHarnessDefaults(args[0] as ConversationAgent);
+  });
 
   handle(
     conversationChannels.settings,

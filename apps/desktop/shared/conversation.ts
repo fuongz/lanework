@@ -332,13 +332,51 @@ export function allModels(): readonly AgentModel[] {
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 
-/**
- * Each CLI's default: Codex's and OpenCode's are the first of their lists.
- *
- * NOTE: OpenCode has no fallback id (FE-104): until its list is read it is
- * `""`, which {@link checkSettings} refuses, so no turn runs on a guess.
- */
-function defaultModel(agent: ConversationAgent): string {
+/** Model and effort default for a harness (FE-256). */
+export interface ModelPick {
+  model: string;
+  effort: Effort;
+}
+
+/** Agent, model, and effort pick for a project (FE-256). */
+export interface NewChatPick {
+  agent: ConversationAgent;
+  model: string;
+  effort: Effort;
+}
+
+/** Stored new-chat defaults and remembered picks (FE-256). */
+export interface NewChatDefaults {
+  harnesses: Partial<Record<ConversationAgent, ModelPick>>;
+  projects: Record<string, NewChatPick>;
+  remembered: Record<string, NewChatPick>;
+}
+
+/** Everything needed to resolve a new chat's starting settings for one project (FE-256). */
+export interface NewChatConfig {
+  remembered: NewChatPick | null;
+  projectDefault: NewChatPick | null;
+  harnesses: Partial<Record<ConversationAgent, ModelPick>>;
+  last: ComposerSettings;
+}
+
+let harnessDefaults: Partial<Record<ConversationAgent, ModelPick>> = {};
+
+/** Sync user-configured harness defaults into the shared model helpers (FE-256). */
+export function setHarnessDefaults(
+  next: Partial<Record<ConversationAgent, ModelPick>>,
+): void {
+  harnessDefaults = next;
+}
+
+/** Read the user-configured harness default for `agent`, if any (FE-256). */
+export function getHarnessDefault(
+  agent: ConversationAgent,
+): ModelPick | undefined {
+  return harnessDefaults[agent];
+}
+
+function cliDefaultModel(agent: ConversationAgent): string {
   switch (agent) {
     case "claude":
       return (
@@ -362,6 +400,27 @@ function defaultModel(agent: ConversationAgent): string {
         ""
       );
   }
+}
+
+/**
+ * Each CLI's default: the user's configured harness default when set and
+ * available, else the CLI's own default.
+ *
+ * NOTE: OpenCode has no fallback id (FE-104): until its list is read it is
+ * `""`, which {@link checkSettings} refuses, so no turn runs on a guess.
+ */
+export function defaultModel(agent: ConversationAgent): string {
+  const configured = harnessDefaults[agent]?.model;
+  if (configured) {
+    const agentModels = allModels().filter((entry) => entry.agent === agent);
+    if (
+      agentModels.length === 0 ||
+      agentModels.some((entry) => entry.id === configured)
+    ) {
+      return configured;
+    }
+  }
+  return cliDefaultModel(agent);
 }
 
 function isModel(value: unknown): value is string {
@@ -399,9 +458,14 @@ export function settingsFor(
   agent: ConversationAgent,
   settings: ComposerSettings,
 ): ComposerSettings {
-  return agentOfModel(settings.model) === agent
-    ? settings
-    : { ...settings, model: defaultModel(agent) };
+  if (agentOfModel(settings.model) === agent) return settings;
+  const model = defaultModel(agent);
+  const configured = harnessDefaults[agent];
+  const effort =
+    configured && configured.model === model
+      ? configured.effort
+      : settings.effort;
+  return { ...settings, model, effort };
 }
 
 /** `--effort`, in the CLI's own order. */
@@ -2394,6 +2458,14 @@ export const conversationChannels = {
   awaiting: "conversation:awaiting",
   /** The last settings used anywhere, for one never sent from chat. */
   lastSettings: "conversation:last-settings",
+  /** New-chat defaults and remembered picks (FE-256). */
+  newChatDefaults: "conversation:new-chat-defaults",
+  newChatConfig: "conversation:new-chat-config",
+  setProjectDefault: "conversation:set-project-default",
+  setHarnessDefault: "conversation:set-harness-default",
+  recordNewChatStart: "conversation:record-new-chat-start",
+  clearModelDefaults: "conversation:clear-model-defaults",
+  clearHarnessDefaults: "conversation:clear-harness-defaults",
   /** The settings one conversation last ran with, or null if none known. */
   settings: "conversation:settings",
   /** One conversation's tokens, its whole thread's (FE-226). */
@@ -2602,6 +2674,22 @@ export interface DesktopConversationApi {
    */
   awaiting: () => Promise<Awaiting[]>;
   lastSettings: () => Promise<ComposerSettings>;
+  newChatDefaults: () => Promise<NewChatDefaults>;
+  newChatConfig: (project: string) => Promise<NewChatConfig>;
+  setProjectDefault: (
+    project: string,
+    pick: NewChatPick | null,
+  ) => Promise<NewChatDefaults>;
+  setHarnessDefault: (
+    agent: ConversationAgent,
+    pick: ModelPick | null,
+  ) => Promise<NewChatDefaults>;
+  recordNewChatStart: (
+    project: string,
+    settings: ComposerSettings,
+  ) => Promise<void>;
+  clearModelDefaults: (modelId: string) => Promise<NewChatDefaults>;
+  clearHarnessDefaults: (agent: ConversationAgent) => Promise<NewChatDefaults>;
   /**
    * The model, effort, fast mode and permission `conversation` last ran
    * with: its engine's while it runs here, else as stored. Null when it never

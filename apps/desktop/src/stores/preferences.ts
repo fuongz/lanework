@@ -23,6 +23,7 @@ import {
   readUsageForecastSettings,
   type UsageForecastSettings,
 } from "../../shared/usage-forecast";
+import { useNewChatDefaultsStore } from "./new-chat-defaults";
 
 /** One installed font, as a picker saves it: the family and one style. */
 export interface FontChoice {
@@ -361,16 +362,22 @@ export const usePreferences = create<Preferences>()(
       setDictationCorrections: (dictationCorrections) =>
         set({ dictationCorrections }),
       hiddenModels: [],
-      setModelsHidden: (ids, hidden) =>
+      setModelsHidden: (ids, hidden) => {
         set((state) => {
           const next = new Set(state.hiddenModels);
           for (const id of ids)
             if (hidden) next.add(id);
             else next.delete(id);
           return { hiddenModels: readHidden([...next]) };
-        }),
+        });
+        if (hidden) {
+          for (const id of ids) {
+            void useNewChatDefaultsStore.getState().clearModelDefaults(id);
+          }
+        }
+      },
       shownModels: [],
-      setModelsShown: (entries, shown) =>
+      setModelsShown: (entries, shown) => {
         set((state) => {
           const hidden = new Set(state.hiddenModels);
           const opted = new Set(state.shownModels);
@@ -387,7 +394,13 @@ export const usePreferences = create<Preferences>()(
             hiddenModels: readHidden([...hidden]),
             shownModels: readHidden([...opted]),
           };
-        }),
+        });
+        if (!shown) {
+          for (const { id } of entries) {
+            void useNewChatDefaultsStore.getState().clearModelDefaults(id);
+          }
+        }
+      },
       favoriteModels: [],
       setModelFavorite: (id, favorite) =>
         set((state) => {

@@ -1,15 +1,18 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { conductorSettings } from "#/../shared/conductor-prompt";
 import {
   agentOfModel,
   allModels,
   type ComposerSettings,
   DEFAULT_SETTINGS,
+  effortFor,
+  type NewChatConfig,
   type OutgoingAttachment,
 } from "#/../shared/conversation";
 import { canLead, type TeamLead } from "#/../shared/orchestration";
 import type { BoardCard } from "#/../shared/projects";
+import { useHarnessAccounts } from "#/components/shared/agents/harness-account";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import { setChatAgent } from "#/components/shared/conversation/chat-agent";
 import {
@@ -17,6 +20,7 @@ import {
   type ComposerHandle,
   useTeamLeads,
 } from "#/components/shared/conversation/composer";
+import { useModels } from "#/components/shared/conversation/composer.models";
 import {
   WINDOW_TITLE,
   WindowTitlebar,
@@ -25,7 +29,16 @@ import { readProjectRoots, useProjectRoots } from "#/hooks/use-project-folders";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { useSessionListing } from "#/hooks/use-session-listing";
 import { conductorConversation, orderConductors } from "#/lib/conductors";
+import {
+  clearDraftSettings,
+  readDraftSettings,
+  writeDraftSettings,
+} from "#/lib/conversation-draft";
 import { ipcMessage } from "#/lib/ipc-error";
+import {
+  checkModelAvailability,
+  newChatSettings,
+} from "#/lib/new-chat-settings";
 import {
   planningPrompt,
   proposalId,
@@ -35,7 +48,11 @@ import { useAgentSessions } from "#/stores/agent-sessions";
 import { useBoard } from "#/stores/board";
 import { ASSISTANT_HANDOFF, useHandoffInto } from "#/stores/composer-handoff";
 import { withLiveContext } from "#/stores/conductor-context";
+import { useHarness, useHarnessWatch } from "#/stores/harness";
+import { useEnabledHarnesses } from "#/stores/harness-enabled";
+import { useNewChatDefaults } from "#/stores/new-chat-defaults";
 import { useNewChats } from "#/stores/new-chats";
+import { usePreferences } from "#/stores/preferences";
 import { BoardPicks, ConductorPicks } from "./new-conversation-view.picks";
 import { cardPrompt } from "./new-conversation-view-picks.utils";
 import { conductorFirstTurn, startConversation } from "./start-conversation";
@@ -129,9 +146,39 @@ export function NewConversationPage({
     const folder = primary ?? found.path;
     return folder?.split(/[\\/]/).filter(Boolean).at(-1) ?? found.name;
   });
+  const effectiveDraftKey =
+    draftKey ?? (own ? `conductor:${slug}:${own.id}` : `new:${slug}`);
   const [settings, setSettings] = useState<ComposerSettings | null>(null);
-  const [userPickedModel, setUserPickedModel] = useState(false);
+  const [userPickedSettings, setUserPickedSettings] = useState(() =>
+    Boolean(readDraftSettings(effectiveDraftKey)),
+  );
+  const [resolvedNotice, setResolvedNotice] = useState<string | null>(null);
+  const [newChatConfig, setNewChatConfig] = useState<NewChatConfig | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
+
+  // Keep harness defaults synced into shared/conversation.ts and read live
+  // availability for newChatSettings(project) (FE-256).
+  useNewChatDefaults();
+  useHarnessWatch();
+  const harnessList = useHarness((state) => state.list);
+  const harnessLoaded = useHarness((state) => state.loaded);
+  const accounts = useHarnessAccounts();
+  const enabledHarnesses = useEnabledHarnesses();
+  const models = useModels();
+  const hiddenModels = usePreferences((state) => state.hiddenModels);
+  const shownModels = usePreferences((state) => state.shownModels);
+
+  const installedHarnesses = useMemo(() => {
+    if (!harnessLoaded) return undefined;
+    const map: Record<string, boolean> = {};
+    for (const entry of harnessList) {
+      map[entry.agent] = Boolean(entry.path || entry.version);
+    }
+    return map;
+  }, [harnessLoaded, harnessList]);
+
   // The usage strip follows the model picked: its CLI's quota.
   const model = settings?.model ?? null;
   useEffect(() => {
@@ -143,31 +190,137 @@ export function NewConversationPage({
   useEffect(() => {
     let gone = false;
     const surface = window.desktop?.conversation;
-    void (surface ? surface.lastSettings() : Promise.resolve(DEFAULT_SETTINGS))
-      .catch(() => DEFAULT_SETTINGS)
-      .then((last) => {
-        if (gone) return;
-        setSettings((current) => {
-          if (current) return current;
-          const base = conductorSettings(last, conductor);
-          return preferredModel && !conductor
-            ? { ...base, model: preferredModel }
-            : base;
+    if (conductor) {
+      void (
+        surface ? surface.lastSettings() : Promise.resolve(DEFAULT_SETTINGS)
+      )
+        .catch(() => DEFAULT_SETTINGS)
+        .then((last) => {
+          if (gone) return;
+          setSettings((current) => {
+            if (current) return current;
+            const base = conductorSettings(last, conductor);
+            const initial =
+              preferredModel && !conductor
+                ? { ...base, model: preferredModel }
+                : base;
+            const draftPatch = readDraftSettings(effectiveDraftKey);
+            if (!draftPatch) return initial;
+            const draftModelOk =
+              draftPatch.model &&
+              enabledHarnesses[agentOfModel(draftPatch.model)] !== false &&
+              models.some((entry) => entry.id === draftPatch.model);
+            const nextModel = draftModelOk
+              ? (draftPatch.model ?? initial.model)
+              : initial.model;
+            return {
+              ...initial,
+              ...(draftPatch.fast !== undefined
+                ? { fast: draftPatch.fast }
+                : {}),
+              ...(draftPatch.permission !== undefined
+                ? { permission: draftPatch.permission }
+                : {}),
+              model: nextModel,
+              effort: effortFor(nextModel, draftPatch.effort ?? initial.effort),
+            };
+          });
+          setResolvedNotice(null);
         });
-      });
+    } else if (project) {
+      void (
+        surface?.newChatConfig
+          ? surface.newChatConfig(project)
+          : Promise.resolve({
+              remembered: null,
+              projectDefault: null,
+              harnesses: {},
+              last: DEFAULT_SETTINGS,
+            })
+      )
+        .catch(() => ({
+          remembered: null,
+          projectDefault: null,
+          harnesses: {},
+          last: DEFAULT_SETTINGS,
+        }))
+        .then((config) => {
+          if (!gone) setNewChatConfig(config);
+        });
+    }
     return () => {
       gone = true;
     };
-  }, [conductor, preferredModel]);
+  }, [
+    conductor,
+    preferredModel,
+    project,
+    effectiveDraftKey,
+    enabledHarnesses,
+    models,
+  ]);
 
   useEffect(() => {
-    if (!preferredModel || userPickedModel || conductor) return;
-    setSettings((current) =>
-      current && current.model !== preferredModel
-        ? { ...current, model: preferredModel }
-        : current,
-    );
-  }, [preferredModel, userPickedModel, conductor]);
+    if (conductor || !project || !newChatConfig) return;
+    if (userPickedSettings && settings) return;
+    const availability = {
+      models,
+      hiddenModels,
+      shownModels,
+      enabledHarnesses,
+      installedHarnesses,
+      accounts,
+    };
+    const resolved = newChatSettings(project, newChatConfig, availability);
+    const base = preferredModel
+      ? { ...resolved.settings, model: preferredModel }
+      : resolved.settings;
+    const draftPatch = readDraftSettings(effectiveDraftKey);
+    if (!draftPatch) {
+      setSettings(base);
+      setResolvedNotice(resolved.notice);
+      return;
+    }
+    let nextModel = base.model;
+    let draftNotice: string | null = resolved.notice;
+    if (draftPatch.model) {
+      const reason = checkModelAvailability(
+        agentOfModel(draftPatch.model),
+        draftPatch.model,
+        availability,
+      );
+      if (reason === null) {
+        nextModel = draftPatch.model;
+        draftNotice = null;
+      } else {
+        draftNotice = `Draft pick skipped: ${reason}`;
+      }
+    }
+    setSettings({
+      ...base,
+      ...(draftPatch.fast !== undefined ? { fast: draftPatch.fast } : {}),
+      ...(draftPatch.permission !== undefined
+        ? { permission: draftPatch.permission }
+        : {}),
+      model: nextModel,
+      effort: effortFor(nextModel, draftPatch.effort ?? base.effort),
+    });
+    setResolvedNotice(draftNotice);
+  }, [
+    conductor,
+    project,
+    newChatConfig,
+    userPickedSettings,
+    settings,
+    effectiveDraftKey,
+    models,
+    hiddenModels,
+    shownModels,
+    enabledHarnesses,
+    installedHarnesses,
+    accounts,
+    preferredModel,
+  ]);
 
   const send = async (
     text: string,
@@ -199,6 +352,10 @@ export function NewConversationPage({
         conductor,
         instance: conductorAccount,
       });
+      clearDraftSettings(effectiveDraftKey);
+      if (!conductor && surface.recordNewChatStart) {
+        void surface.recordNewChatStart(project, chosen);
+      }
       if (onStarted) {
         const firstLine = text.trim().split(/\r?\n/)[0]?.slice(0, 60);
         onStarted(conversation, firstLine || undefined);
@@ -353,9 +510,9 @@ export function NewConversationPage({
                 : `What should we work on in ${name}?`}
             </h2>
           </div>
-          {notice && !userPickedModel && !conductor && (
+          {(notice ?? resolvedNotice) && !conductor && (
             <p className="text-muted-foreground px-1 text-[length:calc(12px*var(--lw-font-scale,1))]">
-              {notice}
+              {notice ?? resolvedNotice}
             </p>
           )}
           {error && (
@@ -371,17 +528,13 @@ export function NewConversationPage({
               <Composer
                 ref={composer}
                 slug={slug}
-                draftKey={
-                  draftKey ??
-                  (own ? `conductor:${slug}:${own.id}` : `new:${slug}`)
-                }
+                draftKey={effectiveDraftKey}
                 autoFocus
                 project={project}
                 settings={settings}
                 onSettings={(next) => {
-                  if (next.model && next.model !== settings.model) {
-                    setUserPickedModel(true);
-                  }
+                  setUserPickedSettings(true);
+                  writeDraftSettings(effectiveDraftKey, next);
                   setSettings((previous) =>
                     previous ? { ...previous, ...next } : previous,
                   );

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { findDesktopSurface } from "#/server/desktop";
 import { HARNESS_AGENTS, type HarnessAgent } from "../../shared/harness";
 import type { DesktopHarnessEnabledApi } from "../../shared/harness-enabled";
+import { useNewChatDefaultsStore } from "./new-chat-defaults";
 
 /**
  * Each harness's Enabled switch (FE-202), as main last reported it.
@@ -53,6 +54,9 @@ export const useHarnessEnabledStore = create<HarnessEnabledState>((set) => ({
     try {
       const next = await api.set(agent, enabled);
       if (generation === mine) set({ enabled: next, loaded: true });
+      if (!enabled) {
+        void useNewChatDefaultsStore.getState().clearHarnessDefaults(agent);
+      }
     } catch (error) {
       set({
         error:

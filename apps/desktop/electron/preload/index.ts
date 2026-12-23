@@ -519,6 +519,24 @@ const conversation: DesktopConversationApi = {
     ipcRenderer.invoke(conversationChannels.permissions, project, id),
   awaiting: () => ipcRenderer.invoke(conversationChannels.awaiting),
   lastSettings: () => ipcRenderer.invoke(conversationChannels.lastSettings),
+  newChatDefaults: () =>
+    ipcRenderer.invoke(conversationChannels.newChatDefaults),
+  newChatConfig: (project) =>
+    ipcRenderer.invoke(conversationChannels.newChatConfig, project),
+  setProjectDefault: (project, pick) =>
+    ipcRenderer.invoke(conversationChannels.setProjectDefault, project, pick),
+  setHarnessDefault: (agent, pick) =>
+    ipcRenderer.invoke(conversationChannels.setHarnessDefault, agent, pick),
+  recordNewChatStart: (project, settings) =>
+    ipcRenderer.invoke(
+      conversationChannels.recordNewChatStart,
+      project,
+      settings,
+    ),
+  clearModelDefaults: (modelId) =>
+    ipcRenderer.invoke(conversationChannels.clearModelDefaults, modelId),
+  clearHarnessDefaults: (agent) =>
+    ipcRenderer.invoke(conversationChannels.clearHarnessDefaults, agent),
   settings: (project, id) =>
     ipcRenderer.invoke(conversationChannels.settings, project, id),
   tokens: (project, id) =>

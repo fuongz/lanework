@@ -65,7 +65,9 @@ export function ReadinessList({
   className?: string;
 }) {
   const navigate = useNavigate();
-  const checks = [...report.checks].sort((a, b) => rank(a) - rank(b));
+  const checks = [...report.checks]
+    .filter((check) => !check.ok)
+    .sort((a, b) => rank(a) - rank(b));
 
   function go(action: "project-settings" | "agent-settings") {
     // The project's own page, not the list: the check is about this one.

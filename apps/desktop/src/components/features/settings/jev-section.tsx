@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { CatalogModelPicker } from "#/components/shared/conversation/composer.model-selector";
 import {
   ListSkeleton,
   TextSkeleton,
@@ -29,12 +30,7 @@ import {
   SelectValue,
 } from "#/components/ui/select";
 import { ipcMessage } from "#/lib/ipc-error";
-import {
-  allModels,
-  EFFORT_LABELS,
-  EFFORTS,
-  type Effort,
-} from "../../../../shared/conversation";
+import { allModels, effortFor } from "../../../../shared/conversation";
 import {
   JEV_PROVIDERS,
   type JevConfig,
@@ -829,63 +825,27 @@ export function JevSection() {
                 : "Hard or wide-reaching tasks.",
           keywords: "tier model light standard heavy effort",
           control: (
-            <div className="flex items-center gap-2">
-              <Select
-                value={current.model}
-                onValueChange={(value) => {
-                  const model = tierModels.find((m) => m.id === value);
-                  if (model)
-                    setTier(tier, { model: model.id, agent: model.agent });
-                }}
-              >
-                <SelectTrigger
-                  aria-label={`${TIER_LABELS[tier]} tier model`}
-                  className="min-w-36"
-                >
-                  <SelectValue>
-                    {(value: string) =>
-                      tierModels.find((m) => m.id === value)?.label ?? value
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {options.map((model) => (
-                    <SelectItem key={model.id} value={model.id}>
-                      {model.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={current.effort ?? "default"}
-                onValueChange={(value) =>
+            <CatalogModelPicker
+              model={current.model}
+              effort={current.effort}
+              allowDefaultEffort
+              models={options}
+              respectHidden={false}
+              ignoreDisabledHarnesses
+              ariaLabel={`${TIER_LABELS[tier]} tier model`}
+              className="min-w-44"
+              onPick={(model) => {
+                if (model)
                   setTier(tier, {
-                    effort: value === "default" ? null : (value as Effort),
-                  })
-                }
-              >
-                <SelectTrigger
-                  aria-label={`${TIER_LABELS[tier]} tier effort`}
-                  className="min-w-24"
-                >
-                  <SelectValue>
-                    {(value: string) =>
-                      value === "default"
-                        ? "Default"
-                        : EFFORT_LABELS[value as Effort]
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="default">Default</SelectItem>
-                  {EFFORTS.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {EFFORT_LABELS[value]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                    model: model.id,
+                    agent: model.agent,
+                    ...(current.effort
+                      ? { effort: effortFor(model.id, current.effort) }
+                      : {}),
+                  });
+              }}
+              onPickEffort={(effort) => setTier(tier, { effort })}
+            />
           ),
         };
       }),

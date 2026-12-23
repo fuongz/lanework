@@ -87,7 +87,11 @@ import { HarnessAccountsBody, HarnessHeader } from "./harness-section.card";
 import { HarnessList } from "./harness-section.list";
 import { useIsPreview } from "./harness-section.preview";
 import { usePullAllSection } from "./harness-section.pull";
-import { HarnessModels } from "./models-section";
+import {
+  type DeprecatedFilter,
+  HarnessModels,
+  ModelsSectionActions,
+} from "./models-section";
 
 /** What each toolset is called in its select (FE-119/D1). */
 const TOOLSET_LABELS: Record<LaneworkMcpToolset, string> = {
@@ -238,6 +242,8 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
   const [status, setStatus] = useState<HandoffStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modelsFilter, setModelsFilter] = useState<DeprecatedFilter>("active");
+  const [addingModel, setAddingModel] = useState(false);
   const now = useClock();
   const [copied, copy] = useCopy();
   const pullSection = usePullAllSection(
@@ -1272,7 +1278,21 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             title: "Models",
             keywords:
               "models model picker favourite favorite star order reorder hide show slug id agy",
-            content: <HarnessModels agent="antigravity" />,
+            actions: (
+              <ModelsSectionActions
+                filter={modelsFilter}
+                onFilterChange={setModelsFilter}
+                onAdd={() => setAddingModel(true)}
+              />
+            ),
+            content: (
+              <HarnessModels
+                agent="antigravity"
+                deprecatedFilter={modelsFilter}
+                adding={addingModel}
+                onAddingChange={setAddingModel}
+              />
+            ),
           },
           problemSection,
         ]
@@ -1345,7 +1365,21 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             title: "Models",
             keywords:
               "models model picker favourite favorite star order reorder hide show slug id",
-            content: <HarnessModels agent={cli} />,
+            actions: (
+              <ModelsSectionActions
+                filter={modelsFilter}
+                onFilterChange={setModelsFilter}
+                onAdd={() => setAddingModel(true)}
+              />
+            ),
+            content: (
+              <HarnessModels
+                agent={cli}
+                deprecatedFilter={modelsFilter}
+                adding={addingModel}
+                onAddingChange={setAddingModel}
+              />
+            ),
           },
           problemSection,
         ];

@@ -3,7 +3,7 @@ import {
   Delete02Icon,
   Folder01Icon,
   GitBranchIcon,
-  PencilEdit02Icon,
+  Refresh04Icon,
   RefreshIcon,
   SecurityBlockIcon,
   SecurityCheckIcon,
@@ -13,10 +13,12 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useId, useState } from "react";
 import type { FolderTrust } from "#/../shared/agent-setup";
+import { effortFor } from "#/../shared/conversation";
 import type { Project } from "#/../shared/projects";
 import type { ReadinessCheck, ReadinessFix } from "#/../shared/readiness";
 import type { RepoTrust } from "#/../shared/worktree";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
+import { DefaultModelPicker } from "#/components/shared/conversation/composer.menus";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { ProjectTile } from "#/components/shared/projects/project-tile";
 import {
@@ -55,8 +57,13 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { Input } from "#/components/ui/input";
+import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
+import {
+  useNewChatDefaults,
+  useNewChatDefaultsStore,
+} from "#/stores/new-chat-defaults";
 import { useReadiness, useReadinessWatch } from "#/stores/readiness";
 import { ProjectAvatarDialog } from "./project-avatar-dialog";
 import { ReadinessFixDialog } from "./readiness-fix-dialog";
@@ -124,31 +131,32 @@ function ReadinessSection({
   // first check, and its result should not wait for the next focus.
   useReadinessWatch(slug, folders.join("\n"));
 
+  const unfinished = report ? report.checks.filter((check) => !check.ok) : [];
+  const show = Boolean(error) || unfinished.length > 0;
+
   return (
-    <div className="mt-9 flex flex-col gap-3">
-      <h3 className="text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">
-        Ready for agents
-      </h3>
-      <SettingsCard className="px-4 py-1">
-        {report ? (
-          <ReadinessList
-            report={report}
-            onFix={setFix}
-            onLink={setLink}
-            className="divide-border divide-y"
-          />
-        ) : error ? (
-          <p className="text-muted-foreground py-3 text-[length:calc(13px*var(--lw-font-scale,1))]">
-            {error}
-          </p>
-        ) : (
-          <ListSkeleton
-            label="Checking this project’s folder"
-            rows={4}
-            className="px-0"
-          />
-        )}
-      </SettingsCard>
+    <>
+      {show && (
+        <div className="mt-9 flex flex-col gap-3">
+          <h3 className="text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">
+            Ready for agents
+          </h3>
+          <SettingsCard className="px-4 py-1">
+            {report ? (
+              <ReadinessList
+                report={report}
+                onFix={setFix}
+                onLink={setLink}
+                className="divide-border divide-y"
+              />
+            ) : (
+              <p className="text-muted-foreground py-3 text-[length:calc(13px*var(--lw-font-scale,1))]">
+                {error}
+              </p>
+            )}
+          </SettingsCard>
+        </div>
+      )}
       <ReadinessLinkDialog
         key={slug}
         slug={slug}
@@ -160,7 +168,52 @@ function ReadinessSection({
         fix={fix}
         onOpenChange={(open) => !open && setFix(null)}
       />
-    </div>
+    </>
+  );
+}
+
+function ProjectDefaultRow({ slug }: { slug: string }) {
+  const projectKey = useProjectKey(slug);
+  const defaults = useNewChatDefaults();
+  const setProjectDefault = useNewChatDefaultsStore(
+    (state) => state.setProjectDefault,
+  );
+  const current = projectKey ? (defaults.projects[projectKey] ?? null) : null;
+
+  return (
+    <Row
+      label="Default model for new chats"
+      description="Used for new chats in this project on this machine."
+    >
+      <DefaultModelPicker
+        model={current?.model ?? null}
+        effort={current?.effort ?? null}
+        clearLabel="Use the harness default"
+        ariaLabel="Project default model"
+        disabled={!projectKey}
+        className="min-w-48"
+        onPick={(entry) => {
+          if (!projectKey) return;
+          if (!entry) {
+            void setProjectDefault(projectKey, null);
+            return;
+          }
+          void setProjectDefault(projectKey, {
+            agent: entry.agent,
+            model: entry.id,
+            effort: effortFor(entry.id, current?.effort ?? "medium"),
+          });
+        }}
+        onPickEffort={(effort) => {
+          if (!projectKey || !current) return;
+          void setProjectDefault(projectKey, {
+            agent: current.agent,
+            model: current.model,
+            effort,
+          });
+        }}
+      />
+    </Row>
   );
 }
 
@@ -474,10 +527,10 @@ export function SelectedProjectSection({
                 title={id ? "Change avatar" : noId}
                 disabled={!id}
                 onClick={() => setEditingAvatar(true)}
-                className="bg-background border-border text-muted-foreground hover:text-foreground absolute -right-1.5 -bottom-1.5 grid size-5 place-items-center rounded-full border shadow-sm transition-colors disabled:opacity-50"
+                className="bg-background border-border text-muted-foreground hover:text-foreground absolute -right-1.5 -bottom-1.5 grid size-5 place-items-center rounded-full border transition-colors disabled:opacity-50"
               >
                 <HugeiconsIcon
-                  icon={PencilEdit02Icon}
+                  icon={Refresh04Icon}
                   className="size-3"
                   strokeWidth={2}
                   aria-hidden="true"
@@ -546,6 +599,7 @@ export function SelectedProjectSection({
             Import from local
           </Button>
         </Row>
+        <ProjectDefaultRow slug={project.slug} />
         {extraRows}
       </SettingsCard>
 
