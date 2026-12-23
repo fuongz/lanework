@@ -4,6 +4,37 @@ import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import { RollingText } from "./conversation-view.rolling";
 
 /**
+ * What a turn at work says of itself: "Working" and how long since the
+ * prompt. The same words and clock on the chat's own line and on a turn's
+ * running tools, so one takes over from the other without a jump.
+ */
+export function WorkingText({
+  label,
+  since,
+}: {
+  label: string;
+  since: string | null;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const from = since ? Date.parse(since) : Number.NaN;
+  const seconds = Number.isNaN(from)
+    ? null
+    : Math.max(0, Math.floor((now - from) / 1000));
+  return (
+    <>
+      <span className="text-shimmer min-w-0 truncate">{label}</span>
+      {seconds !== null && seconds > 0 && (
+        <RollingText text={elapsed(seconds)} />
+      )}
+    </>
+  );
+}
+
+/**
  * The chat's "still working" line: a turn is running with nothing drawn for
  * it yet. Seconds since the prompt tick beside it, so a long wait reads as
  * alive rather than stuck.
@@ -25,14 +56,13 @@ export function WorkingLine({
   agent: string;
 }) {
   const [now, setNow] = useState(() => Date.now());
+  const counting = retry !== undefined;
   useEffect(() => {
+    if (!counting) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
-  const from = since ? Date.parse(since) : Number.NaN;
-  const seconds = Number.isNaN(from)
-    ? null
-    : Math.max(0, Math.floor((now - from) / 1000));
+  }, [counting]);
   if (retry) {
     const left = retry.at === null ? null : Math.ceil((retry.at - now) / 1000);
     const when = left === null || left <= 0 ? "now" : `in ${elapsed(left)}`;
@@ -59,10 +89,7 @@ export function WorkingLine({
       className="text-muted-foreground flex items-center gap-2 text-[length:calc(13px*var(--lw-font-scale,1))]"
     >
       <OrbitSpinner className="size-[13px]" />
-      <span className="text-shimmer">{label}</span>
-      {seconds !== null && seconds > 0 && (
-        <RollingText text={elapsed(seconds)} />
-      )}
+      <WorkingText label={label} since={since} />
     </div>
   );
 }

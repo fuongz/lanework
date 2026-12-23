@@ -1,4 +1,9 @@
-import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import {
+  ArrowDown02Icon,
+  ArrowUp02Icon,
+  Copy01Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   createContext,
@@ -6,6 +11,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import type { ImagePreview } from "#/../shared/conversation";
@@ -37,6 +43,7 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { useBroadcast } from "#/hooks/use-broadcast";
+import { useCopy } from "#/hooks/use-copy";
 import {
   type Block,
   type ImageSpan,
@@ -46,6 +53,13 @@ import {
   type ListBlock,
   parseMarkdown,
 } from "#/lib/markdown";
+import {
+  cellText,
+  nextSort,
+  sortRows,
+  type TableSort,
+  tableMarkdown,
+} from "#/lib/markdown-table";
 import { cn } from "#/lib/utils";
 
 /** Draws a link, for the readers that follow links. */
@@ -566,18 +580,21 @@ export function LinkedText({
 
 export type ChatSegment =
   | { kind: "blocks"; blocks: Block[] }
-  | { kind: "code"; text: string; lang: string | null };
+  | { kind: "card"; block: Block };
 
 /**
- * Splits parsed markdown blocks into non-code runs (which stay inside a chat
- * bubble) and standalone non-mermaid code blocks (which render as their own
- * card outside the outer bubble).
+ * Splits parsed markdown blocks into the runs that stay inside a chat bubble
+ * and the blocks that are a card of their own beside it: a table, and code
+ * that is not a mermaid diagram.
  */
 export function splitChatBlocks(blocks: Block[]): ChatSegment[] {
   const segments: ChatSegment[] = [];
   for (const block of blocks) {
-    if (block.kind === "code" && block.lang !== "mermaid") {
-      segments.push({ kind: "code", text: block.text, lang: block.lang });
+    if (
+      block.kind === "table" ||
+      (block.kind === "code" && block.lang !== "mermaid")
+    ) {
+      segments.push({ kind: "card", block });
       continue;
     }
     const last = segments[segments.length - 1];
@@ -921,6 +938,36 @@ function draw(source: string, dark: boolean): Promise<Drawn> {
 }
 
 /**
+ * The copy button in a block's top right corner, there while the block (the
+ * `group/code` around it) is hovered or holds the focus.
+ */
+function BlockCopy({ value, label }: { value: string; label: string }) {
+  const [copied, copy] = useCopy();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={copied ? "Copied" : label}
+            onClick={() => copy(label, value)}
+            className="bg-background/90 hover:bg-background text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-md opacity-0 shadow-sm transition-opacity group-hover/code:opacity-100 group-focus-within/code:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={copied ? Tick02Icon : Copy01Icon}
+          className="size-4"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      </TooltipTrigger>
+      <TooltipContent>{copied ? "Copied" : label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
  * A fenced ```mermaid block as a diagram.
  *
  * It shows `fallback` (the plain code block) while the package loads, and for
@@ -940,7 +987,6 @@ export function MermaidBlock({
   >("loading");
   // The dialog's own copy of the diagram; the inline view keeps its node.
   const [expanded, setExpanded] = useState<SVGSVGElement | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -956,12 +1002,6 @@ export function MermaidBlock({
       live = false;
     };
   }, [source, dark]);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1200);
-    return () => clearTimeout(timer);
-  }, [copied]);
 
   if (typeof state === "object" && "error" in state)
     return (
@@ -983,26 +1023,7 @@ export function MermaidBlock({
         />
       )}
       {typeof state === "object" && (
-        <button
-          type="button"
-          aria-label={copied ? "Copied diagram source" : "Copy diagram source"}
-          onClick={() => {
-            void navigator.clipboard
-              .writeText(source)
-              .then(() => setCopied(true))
-              .catch(() => {
-                // A refused clipboard write should not claim it was copied.
-              });
-          }}
-          className="bg-background/90 hover:bg-background text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-md opacity-0 shadow-sm transition-opacity group-hover/code:opacity-100 group-focus-within/code:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
-        >
-          <HugeiconsIcon
-            icon={copied ? Tick02Icon : Copy01Icon}
-            className="size-4"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        </button>
+        <BlockCopy value={source} label="Copy diagram source" />
       )}
       {expanded && (
         <MermaidDialog
@@ -1048,9 +1069,44 @@ function columnWidths(
 }
 
 /**
- * A table in the chat: bordered, rounded, with a tinted header row.
- *
- * It is drawn as a card because a reply's tables are its summaries.
+ * A column's sort button, covering its whole header cell: the arrow shows
+ * the order it is in, or faintly on hover the one a click gives.
+ */
+function SortButton({
+  title,
+  direction,
+  onClick,
+}: {
+  title: string;
+  direction: TableSort["direction"] | null;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`Sort by ${title}`}
+      onClick={onClick}
+      className="group/sort focus-visible:ring-accent-brand inline-flex shrink-0 cursor-pointer align-middle outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-accent-brand focus-visible:after:ring-inset"
+    >
+      <HugeiconsIcon
+        icon={direction === "descending" ? ArrowDown02Icon : ArrowUp02Icon}
+        className={cn(
+          "text-muted-foreground size-3.5 transition-opacity",
+          !direction &&
+            "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60",
+        )}
+        strokeWidth={2}
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
+/**
+ * A table in the chat: a card on the same surface as a code block's, with a
+ * tinted header row, because a reply's tables are its summaries. A header
+ * sorts by its column, and hovered the table offers itself as Markdown, its
+ * rows in the order shown.
  */
 function ChatTable({
   header,
@@ -1062,43 +1118,73 @@ function ChatTable({
   links: boolean;
 }) {
   const widths = columnWidths(header, rows, links);
+  const [sort, setSort] = useState<TableSort | null>(null);
+  const shown = useMemo(() => sortRows(rows, sort), [rows, sort]);
+  const sortable = rows.length > 1;
   return (
-    // Wide tables scroll inside their own box; the page never scrolls sideways.
-    <div className="border-border overflow-x-auto rounded-lg border">
-      <table className="w-full text-left text-[length:calc(13px*var(--lw-font-scale,1))]">
-        <thead className="bg-foreground/[0.03]">
-          <tr className="border-border border-b">
-            {header.map((cell, index) => (
-              <th
-                // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
-                key={index}
-                className="px-3 py-2 leading-[1.7] font-semibold"
-                style={{ minWidth: widths[index] }}
-              >
-                <Spans spans={inlines(cell, { links })} />
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr
-              // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
-              key={rowIndex}
-              className="border-border/70 border-b last:border-b-0"
-            >
-              {row.map((cell, index) => (
-                // `leading-[1.7]` keeps a wrapping cell's code pills from
-                // touching line to line at the table's 13px.
-                // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
-                <td key={index} className="px-3 py-2 align-top leading-[1.7]">
-                  <Spans spans={inlines(cell, { links })} />
-                </td>
+    <div className="group/code relative min-w-0">
+      {/* Wide tables scroll inside their own box; the page never scrolls
+          sideways. */}
+      <div
+        data-bubble=""
+        className="border-border bg-card text-card-foreground overflow-x-auto rounded-xl border shadow-xs"
+      >
+        <table className="w-full text-left text-[length:calc(13px*var(--lw-font-scale,1))]">
+          <thead className="bg-foreground/[0.03]">
+            <tr className="border-border border-b">
+              {header.map((cell, index) => (
+                <th
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
+                  key={index}
+                  aria-sort={
+                    sort?.column === index ? sort.direction : undefined
+                  }
+                  // The last one clears the copy button.
+                  className="relative px-3 py-2 leading-[1.7] font-semibold last:pr-11"
+                  style={{ minWidth: widths[index] }}
+                >
+                  <span className="flex items-center gap-1">
+                    {/* A link in a header stays above the sort button. */}
+                    <span className="min-w-0 [&_a]:relative [&_a]:z-10 [&_button]:relative [&_button]:z-10">
+                      <Spans spans={inlines(cell, { links })} />
+                    </span>
+                    {sortable && (
+                      <SortButton
+                        title={cellText(cell) || `column ${index + 1}`}
+                        direction={
+                          sort?.column === index ? sort.direction : null
+                        }
+                        onClick={() => setSort(nextSort(sort, index))}
+                      />
+                    )}
+                  </span>
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((row) => (
+              <tr
+                key={row.index}
+                className="border-border/70 border-b last:border-b-0"
+              >
+                {row.cells.map((cell, index) => (
+                  // `leading-[1.7]` keeps a wrapping cell's code pills from
+                  // touching line to line at the table's 13px.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a parsed document is positional and never reorders — the index is the row's identity.
+                  <td key={index} className="px-3 py-2 align-top leading-[1.7]">
+                    <Spans spans={inlines(cell, { links })} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <BlockCopy
+        value={tableMarkdown(header, shown)}
+        label="Copy table as Markdown"
+      />
     </div>
   );
 }

@@ -22,10 +22,13 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useParams } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { TeamLead } from "#/../shared/orchestration";
 import type { AgentSession, TerminalSession } from "#/../shared/terminal";
 import { SessionFileView } from "#/components/features/repo/session-file-view";
 import { SubagentView } from "#/components/shared/agents/embedded-subagent";
 import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
+import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
+import { useTeamLeads } from "#/components/shared/conversation/composer";
 import {
   ConversationView,
   ReportsView,
@@ -70,6 +73,15 @@ function tabIcon(kind: SidePaneTab["kind"]) {
   }
 }
 
+/** The conductor (or the Assistant) whose own conversation a tab shows. */
+function conductorIdOf(
+  tab: SidePaneTab,
+  sessions: AgentSession[] | undefined,
+): string | null {
+  if (tab.kind !== "conversation") return null;
+  return sessions?.find((entry) => entry.id === tab.id)?.conductor ?? null;
+}
+
 function resolveTabTitle(
   tab: SidePaneTab,
   sessions: AgentSession[] | undefined,
@@ -100,6 +112,16 @@ function resolveTabTitle(
   return tab.title || (tab.kind === "subagent" ? "Sub-agent" : "Conversation");
 }
 
+/**
+ * What a tab goes by. A conductor's chat has its name and mark, as in the
+ * rail, not the first thing said in it. `title` is null while that is still
+ * being read, so the tab never shows one name and then another.
+ */
+interface TabName {
+  title: string | null;
+  lead: TeamLead | null;
+}
+
 function isTabWorking(
   tab: SidePaneTab,
   sessions: AgentSession[] | undefined,
@@ -127,9 +149,11 @@ const TAB_GAP_PX = 6;
 function SidePaneTabs({
   tabs,
   activeTab,
+  nameOf,
 }: {
   tabs: SidePaneTab[];
   activeTab: SidePaneTab;
+  nameOf: (tab: SidePaneTab) => TabName;
 }) {
   const selectTab = useSidePane((state) => state.selectTab);
   const moveTab = useSidePane((state) => state.moveTab);
@@ -137,9 +161,6 @@ function SidePaneTabs({
   const project = useProjectKey(activeTab.slug);
   const sessions = useAgentSessions((state) =>
     project ? state.byProject[project] : undefined,
-  );
-  const terminals = useTerminal((state) =>
-    project ? state.sessions[project] : undefined,
   );
 
   // A tab opened from the chat may land past the strip's edge.
@@ -209,7 +230,7 @@ function SidePaneTabs({
           className="flex h-full min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {tabs.map((tab, index) => {
-            const title = resolveTabTitle(tab, sessions, terminals);
+            const { title, lead } = nameOf(tab);
             const isFile = tab.kind === "file" || tab.kind === "session-file";
             return (
               <SidePaneTabChip
@@ -222,6 +243,12 @@ function SidePaneTabs({
                     <OrbitSpinner className="text-foreground size-3.5" />
                   ) : isFile ? (
                     <FileTypeIcon path={tab.path} className="size-3.5" />
+                  ) : lead ? (
+                    <ConductorMark
+                      lead={lead}
+                      className={lead.avatar ? "size-4" : "size-3.5"}
+                      strokeWidth={1.8}
+                    />
                   ) : (
                     <HugeiconsIcon
                       icon={tabIcon(tab.kind)}
@@ -285,7 +312,23 @@ function SidePaneContent({
     project ? state.sessions[project] : undefined,
   );
 
-  const activeTitle = resolveTabTitle(activeTab, sessions, terminals);
+  const leads = useTeamLeads(
+    project,
+    tabs.some((tab) => conductorIdOf(tab, sessions) !== null),
+  );
+  const nameOf = (tab: SidePaneTab): TabName => {
+    // The rail's list says whose chat it is: until then, no name is sure.
+    if (tab.kind === "conversation" && !sessions)
+      return { title: null, lead: null };
+    const id = conductorIdOf(tab, sessions);
+    if (id && !leads) return { title: null, lead: null };
+    const lead = leads?.leads.find((entry) => entry.id === id) ?? null;
+    return {
+      title: lead?.name ?? resolveTabTitle(tab, sessions, terminals),
+      lead,
+    };
+  };
+  const activeTitle = nameOf(activeTab).title ?? "Loading name";
 
   return (
     <aside
@@ -294,7 +337,7 @@ function SidePaneContent({
       className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       <header className="window-drag-region flex h-11 min-w-0 shrink-0 items-center gap-2 px-2.5">
-        <SidePaneTabs tabs={tabs} activeTab={activeTab} />
+        <SidePaneTabs tabs={tabs} activeTab={activeTab} nameOf={nameOf} />
         <Tooltip>
           <TooltipTrigger
             render={

@@ -81,10 +81,11 @@ export function SubagentTurns({
   }, [working]);
 
   const last = turns.at(-1);
-  const block = last?.role === "assistant" ? last.blocks.at(-1) : undefined;
-  // A call still running says so itself.
-  const calling =
-    block?.type === "tools" && block.calls.some((call) => call.output === null);
+  // A turn with something drawn says it is working itself.
+  const live =
+    working && last?.role === "assistant" && last.open && last.blocks.length > 0
+      ? last
+      : null;
   const told = turns.findLast((turn) => turn.role === "user");
   return (
     <div
@@ -110,18 +111,16 @@ export function SubagentTurns({
             key={turn.id}
             turn={turn}
             delta=""
+            live={turn === live}
+            since={turn === live ? told?.at || null : null}
             slug={slug}
             conversation={conversation}
             handlers={HANDLERS[agent]}
             forking={false}
           />
         ))}
-        {working && !calling && (
-          <WorkingLine
-            label="Working…"
-            since={told?.at || null}
-            agent={agent}
-          />
+        {working && !live && (
+          <WorkingLine label="Working" since={told?.at || null} agent={agent} />
         )}
         {after}
       </div>

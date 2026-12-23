@@ -735,6 +735,9 @@ export function turnFold(folder: string): TurnFold {
         );
       }
       const blocks = turn.turn.blocks;
+      // NOTE: A Stop hook can send it back to work: the next line unsays it.
+      if (message.stop_reason === "end_turn") turn.turn.said = true;
+      else delete turn.turn.said;
       for (const part of content) {
         if (part?.type === "text" && typeof part.text === "string") {
           if (!part.text.trim()) continue;

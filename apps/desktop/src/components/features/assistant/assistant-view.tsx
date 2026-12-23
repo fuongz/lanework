@@ -10,7 +10,7 @@ import {
 import { useLayoutEffect, useState } from "react";
 import { isAssistantLead } from "#/../shared/assistant";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
-import { ConversationSkeleton } from "#/components/shared/loading/skeletons";
+import { ConversationPageSkeleton } from "#/components/shared/loading/skeletons";
 import { Button } from "#/components/ui/button";
 import {
   Empty,
@@ -71,7 +71,7 @@ export function AssistantView() {
       <MoveOn key="issues" to="/w/$slug/issues" params={{ slug }} replace />
     );
   if (!project || !roots || !list)
-    return <ConversationSkeleton label="Opening the Assistant" />;
+    return <ConversationPageSkeleton label="Opening the Assistant" />;
   const assistant = list.leads.find(isAssistantLead);
   if (assistant)
     return (

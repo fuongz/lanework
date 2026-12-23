@@ -31,7 +31,7 @@ export type SidePaneItem =
       title?: string;
     }
   | {
-      /** One conductor's reports, as they stood when their row was clicked. */
+      /** Messages of a sender with no conversation to open, as clicked. */
       kind: "reports";
       slug: string;
       conductor: string;
@@ -208,7 +208,7 @@ interface SidePaneState {
     path: string,
     line?: number,
   ) => void;
-  /** Shows a conductor's reports; its next row takes the same tab over. */
+  /** Shows a sender's messages; its next row takes the same tab over. */
   openReports: (slug: string, conductor: string, turns: PeerTurn[]) => void;
   selectTab: (key: string) => void;
   /** Puts a tab at `to` in the strip; past either end, nothing moves. */

@@ -21,20 +21,17 @@ import type {
   Turn,
   UserTurn,
 } from "#/../shared/conversation";
+import { splitHandoffText, splitSummary } from "#/../shared/conversation";
 import {
-  type PeerTurn,
-  readCrossSession,
-  splitHandoffText,
-  splitSummary,
-} from "#/../shared/conversation";
-import { MessengerContext } from "#/components/features/conversation/turn-view.context";
+  MessengerContext,
+  QuoteOpener,
+} from "#/components/features/conversation/turn-view.context";
 import {
   LinkedText,
   MarkdownBlocks,
   MarkdownBody,
   splitChatBlocks,
 } from "#/components/shared/common/markdown-body";
-import { CodeBlock } from "#/components/shared/common/markdown-body.code-block";
 import {
   IssuePill,
   issueMentions,
@@ -77,7 +74,7 @@ import { PeerTurnView } from "./turn-view.peer";
 import { ToolPullCard } from "./turn-view.pull-cards";
 import { pullsInCalls } from "./turn-view.pull-cards.utils";
 import { SourcesButton, SourcesList } from "./turn-view.sources";
-import { ToolGroup } from "./turn-view.tool-group";
+import { ToolGroup, WorkingRow } from "./turn-view.tool-group";
 
 /**
  * Lets off-screen turns skip layout and paint.
@@ -377,6 +374,7 @@ export function UserBubble({
 }) {
   const [open, setOpen] = useState(false);
   const messenger = useContext(MessengerContext) !== null;
+  const openQuote = useContext(QuoteOpener);
   const { maskText } = useBroadcast();
   const folded = !!summary && !open;
   const { quotes, rest } = splitQuotes(text);
@@ -422,16 +420,30 @@ export function UserBubble({
         )}
       >
         {quotes.length > 0 && (
-          <div className="bg-muted/50 text-muted-foreground mx-3 flex min-w-40 flex-col rounded-t-xl px-3 py-1 text-xs [contain:inline-size] dark:bg-foreground/[0.04]">
+          <div
+            data-quotes=""
+            className="bg-muted/50 text-muted-foreground mx-3 flex min-w-40 flex-col rounded-t-xl px-3 py-1 text-xs [contain:inline-size] dark:bg-foreground/[0.04]"
+          >
             {quotes.map((lines, index) => (
-              // One line each; the whole quote on hover.
+              // One line each; the whole quote on hover, and a click goes to
+              // the message it is from.
               <Tooltip
                 // biome-ignore lint/suspicious/noArrayIndexKey: quotes are positional and never reorder.
                 key={index}
               >
                 <TooltipTrigger
                   render={
-                    <p className="flex h-6 min-w-0 items-center gap-1.5" />
+                    openQuote ? (
+                      <button
+                        type="button"
+                        onClick={(event) =>
+                          openQuote(lines, event.currentTarget)
+                        }
+                        className="hover:text-foreground focus-visible:ring-ring/40 flex h-6 min-w-0 items-center gap-1.5 rounded-md text-left transition-colors outline-none focus-visible:ring-2 motion-reduce:transition-none"
+                      />
+                    ) : (
+                      <p className="flex h-6 min-w-0 items-center gap-1.5" />
+                    )
                   }
                 >
                   <HugeiconsIcon
@@ -452,6 +464,7 @@ export function UserBubble({
         <div className="flex min-w-0 flex-col items-end gap-1.5">
           {(hasBubbleChrome || !segments) && (
             <div
+              data-bubble=""
               className={cn(
                 "flex w-fit max-w-full min-w-0 flex-col gap-2",
                 bubbleClass,
@@ -505,18 +518,24 @@ export function UserBubble({
             </div>
           )}
           {trailingSegments.map((segment, index) =>
-            segment.kind === "code" ? (
+            segment.kind === "card" ? (
               <div
                 // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
-                key={`code-${index}`}
-                className="w-fit max-w-full min-w-0"
+                key={`card-${index}`}
+                data-bubble=""
+                className="w-fit max-w-full min-w-0 rounded-xl"
               >
-                <CodeBlock text={segment.text} lang={segment.lang} />
+                <MarkdownBlocks
+                  blocks={[segment.block]}
+                  link={chatLink}
+                  variant="chat"
+                />
               </div>
             ) : (
               <div
                 // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
                 key={`blocks-${index}`}
+                data-bubble=""
                 className={cn(
                   "flex w-fit max-w-full min-w-0 flex-col gap-2",
                   bubbleClass,
@@ -581,6 +600,8 @@ export interface TurnHandlers {
 function AssistantView({
   turn,
   delta,
+  live,
+  since,
   slug,
   conversation,
   handlers,
@@ -588,6 +609,8 @@ function AssistantView({
 }: {
   turn: AssistantTurn;
   delta: string;
+  live: boolean;
+  since: string | null;
   slug: string;
   conversation: string;
   handlers: TurnHandlers;
@@ -613,6 +636,15 @@ function AssistantView({
   }
   const text = turnText({ ...turn, blocks });
   const lastIndex = blocks.length - 1;
+  // Its tools say "Working" while they are the last thing of it, between two
+  // calls as well; after its words, a row of its own does, unless those
+  // words end the turn (the row came and went under every answer).
+  const pending =
+    live &&
+    !turn.said &&
+    !delta &&
+    lastIndex >= 0 &&
+    blocks[lastIndex]?.type !== "tools";
   // The pages it stands on, once it is written: its searches and fetches,
   // and the links in its text.
   const sources = useMemo(
@@ -650,7 +682,7 @@ function AssistantView({
     // small, under the bubbles; the mark beside each cluster's last.
     type Entry =
       | { kind: "bubble"; key: string; blocks: Block[] }
-      | { kind: "code"; key: string; text: string; lang: string | null }
+      | { kind: "card"; key: string; block: Block }
       | { kind: "aside"; key: string; node: ReactNode };
     const entries: Entry[] = [];
     blocks.forEach((block, index) => {
@@ -661,12 +693,11 @@ function AssistantView({
             breaks: handlers.kind === "antigravity",
           });
           splitChatBlocks(parsed).forEach((segment, segAt) => {
-            if (segment.kind === "code") {
+            if (segment.kind === "card") {
               entries.push({
-                kind: "code",
-                key: `code-${index}-${at}-${segAt}`,
-                text: segment.text,
-                lang: segment.lang,
+                kind: "card",
+                key: `card-${index}-${at}-${segAt}`,
+                block: segment.block,
               });
             } else {
               entries.push({
@@ -686,11 +717,8 @@ function AssistantView({
             <div className="flex min-w-0 flex-col gap-2">
               <ToolGroup
                 calls={block.calls}
-                running={
-                  turn.open &&
-                  index === lastIndex &&
-                  block.calls.some((call) => call.output === null)
-                }
+                running={live && index === lastIndex}
+                since={since}
                 lead={false}
                 kind={handlers.kind ?? "claude"}
                 slug={slug}
@@ -722,15 +750,22 @@ function AssistantView({
             return <Aside key={entry.key}>{entry.node}</Aside>;
           const next = entries[at + 1];
           const showMark = next === undefined || next.kind === "aside";
-          if (entry.kind === "code") {
+          if (entry.kind === "card") {
             return (
               <LeftRow
                 key={entry.key}
                 mark={messenger.mark}
                 showMark={showMark}
               >
-                <div className="w-fit max-w-[78%] min-w-0">
-                  <CodeBlock text={entry.text} lang={entry.lang} />
+                <div
+                  data-bubble=""
+                  className="w-fit max-w-[78%] min-w-0 rounded-xl"
+                >
+                  <MarkdownBlocks
+                    blocks={[entry.block]}
+                    link={turn.open ? liveChatLink : chatLink}
+                    variant="chat"
+                  />
                 </div>
               </LeftRow>
             );
@@ -751,6 +786,11 @@ function AssistantView({
             </LeftRow>
           );
         })}
+        {pending && (
+          <Aside>
+            <WorkingRow since={since} />
+          </Aside>
+        )}
         {actions && <Aside>{actions}</Aside>}
         {!turn.open && sourcesOpen && sources.length > 0 && (
           <Aside>
@@ -788,11 +828,8 @@ function AssistantView({
             <ToolGroup
               key={key}
               calls={block.calls}
-              running={
-                turn.open &&
-                index === lastIndex &&
-                block.calls.some((call) => call.output === null)
-              }
+              running={live && index === lastIndex}
+              since={since}
               lead={index === 0}
               kind={handlers.kind ?? "claude"}
               slug={slug}
@@ -824,7 +861,7 @@ function AssistantView({
         // (conversation-view), as a question is; an answered one is gone.
         return null;
       })}
-
+      {pending && <WorkingRow since={since} />}
       {actions}
       {!turn.open && sourcesOpen && sources.length > 0 && (
         <SourcesList id={sourcesId} sources={sources} />
@@ -846,6 +883,8 @@ export const TurnView = memo(
   function TurnView({
     turn,
     delta,
+    live = false,
+    since = null,
     slug,
     conversation,
     handlers,
@@ -855,6 +894,10 @@ export const TurnView = memo(
   }: {
     turn: Turn;
     delta: string;
+    /** The agent is at work on this turn right now: it says "Working". */
+    live?: boolean;
+    /** When the work was asked for, for the clock beside "Working". */
+    since?: string | null;
     slug: string;
     conversation: string;
     handlers: TurnHandlers;
@@ -884,19 +927,10 @@ export const TurnView = memo(
         </div>
       );
     // FE-169: a message another Claude session sent here.
-    // PD-06: a Codex or OpenCode transcript keeps a message from another
-    // conversation as a plain user turn; it reads as one all the same.
     if (turn.role === "peer")
       return (
         <div data-turn={turn.id} className={cn(OFFSCREEN, dim)}>
           <PeerTurnView turn={turn} slug={slug} />
-        </div>
-      );
-    const peer = peerOfUserTurn(turn);
-    if (peer)
-      return (
-        <div data-turn={turn.id} className={cn(OFFSCREEN, dim)}>
-          <PeerTurnView turn={peer} slug={slug} />
         </div>
       );
     if (turn.role === "user")
@@ -917,6 +951,8 @@ export const TurnView = memo(
         <AssistantView
           turn={turn}
           delta={delta}
+          live={live}
+          since={since}
           slug={slug}
           conversation={conversation}
           handlers={handlers}
@@ -932,6 +968,8 @@ export const TurnView = memo(
       a.handlers !== b.handlers ||
       a.anchor !== b.anchor ||
       a.delta !== b.delta ||
+      a.live !== b.live ||
+      a.since !== b.since ||
       a.forking !== b.forking ||
       a.compacted !== b.compacted
     )
@@ -985,28 +1023,4 @@ function UserTurnView({ turn }: { turn: UserTurn }) {
       summary={titled?.summary}
     />
   );
-}
-
-/**
- * A user turn that is a message from another conversation (PD-06), read as
- * the peer turn Claude's transcript gives one; null for anything else.
- */
-function peerOfUserTurn(turn: Turn): PeerTurn | null {
-  if (turn.role !== "user" || !turn.text.includes("<cross-session-message"))
-    return null;
-  const read = readCrossSession(turn.text);
-  if (!read) return null;
-  return {
-    role: "peer",
-    id: turn.id,
-    from: read.from,
-    name: read.name,
-    mode: read.mode,
-    pid: null,
-    sender: read.from.startsWith("lanework:")
-      ? { conversation: read.from.slice(9), title: null }
-      : null,
-    text: read.text,
-    at: turn.at,
-  };
 }

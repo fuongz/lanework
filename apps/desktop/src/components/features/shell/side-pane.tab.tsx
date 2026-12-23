@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { motion } from "motion/react";
 import { type ReactNode, useCallback } from "react";
 import { Kbd } from "#/components/ui/kbd";
+import { Skeleton } from "#/components/ui/skeleton";
 import {
   Tooltip,
   TooltipContent,
@@ -37,9 +38,10 @@ export function SidePaneTabChip({
   onMove,
 }: {
   id: string;
-  title: string;
+  /** Null while the name is being read: a skeleton holds its place. */
+  title: string | null;
   /** What the tooltip says: two files may share a name, not a path. */
-  hint: string;
+  hint: string | null;
   icon: ReactNode;
   selected: boolean;
   shift: number;
@@ -82,7 +84,7 @@ export function SidePaneTabChip({
         onClose();
       }}
     >
-      <Tooltip disabled={drag.isDragging}>
+      <Tooltip disabled={drag.isDragging || !hint}>
         <TooltipTrigger
           render={
             <button
@@ -91,6 +93,7 @@ export function SidePaneTabChip({
               type="button"
               role="tab"
               aria-selected={selected}
+              aria-label={title === null ? "Loading name" : undefined}
               aria-keyshortcuts="Alt+Meta+ArrowLeft Alt+Meta+ArrowRight"
               onClick={onSelect}
               onKeyDown={(event) => {
@@ -105,11 +108,19 @@ export function SidePaneTabChip({
           }
         >
           <span className="grid size-4 shrink-0 place-items-center transition-opacity duration-150 group-hover/tab:opacity-0 group-has-[button:focus-visible]/tab:opacity-0">
-            {icon}
+            {title === null ? (
+              <Skeleton className="bg-foreground/10 size-3.5 motion-reduce:animate-none" />
+            ) : (
+              icon
+            )}
           </span>
-          <span className={cn("truncate pr-0.5", selected && "font-medium")}>
-            {title}
-          </span>
+          {title === null ? (
+            <Skeleton className="bg-foreground/10 h-3 w-16 motion-reduce:animate-none" />
+          ) : (
+            <span className={cn("truncate pr-0.5", selected && "font-medium")}>
+              {title}
+            </span>
+          )}
         </TooltipTrigger>
         <TooltipContent className="max-w-md break-words">{hint}</TooltipContent>
       </Tooltip>
@@ -118,7 +129,7 @@ export function SidePaneTabChip({
           render={
             <button
               type="button"
-              aria-label={`Close ${title}`}
+              aria-label={title ? `Close ${title}` : "Close tab"}
               onClick={(event) => {
                 event.stopPropagation();
                 onClose();

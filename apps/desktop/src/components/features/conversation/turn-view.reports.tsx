@@ -9,99 +9,125 @@ import { useProjectKey } from "#/hooks/use-project-key";
 import { clock } from "#/lib/conversation-format";
 import { cn } from "#/lib/utils";
 import { useSidePane } from "#/stores/side-pane";
-import type {
-  PeerReport,
-  PeerTurn,
-  Turn,
+import {
+  type PeerTurn,
+  peerSummary,
+  readCrossSession,
+  type Turn,
 } from "../../../../shared/conversation";
-import { PeerAvatar, PeerTurnView, useConductorOf } from "./turn-view.peer";
-
-/** A peer turn main marked as a conductor's report (FE-244). */
-export type ReportTurn = PeerTurn & { report: PeerReport };
-
-/** Whether `turn` folds: main set its `report`; the text is never read. */
-export function isReport(turn: Turn): turn is ReportTurn {
-  return turn.role === "peer" && turn.report !== undefined;
-}
-
-/** What the chat draws in a turn's place: itself, or a fold of reports. */
-export type TurnRow =
-  | { kind: "turn"; turn: Turn; index: number }
-  | { kind: "reports"; turns: ReportTurn[]; index: number };
+import { PeerAvatar, PeerTurnView, usePeerSender } from "./turn-view.peer";
 
 /**
- * The turns as rows: each run of consecutive reports becomes one row.
+ * A user turn that is a message from another conversation (PD-06), read as
+ * the peer turn Claude's transcript gives one; null for anything else.
+ */
+function peerOfUserTurn(turn: Turn): PeerTurn | null {
+  if (turn.role !== "user" || !turn.text.includes("<cross-session-message"))
+    return null;
+  const read = readCrossSession(turn.text);
+  if (!read) return null;
+  return {
+    role: "peer",
+    id: turn.id,
+    from: read.from,
+    name: read.name,
+    mode: read.mode,
+    pid: null,
+    sender: read.from.startsWith("lanework:")
+      ? { conversation: read.from.slice(9), title: null }
+      : null,
+    text: read.text,
+    at: turn.at,
+  };
+}
+
+/** What the chat draws in a turn's place: itself, or a fold of messages. */
+export type TurnRow =
+  | { kind: "turn"; turn: Turn; index: number }
+  | { kind: "peers"; turns: PeerTurn[]; index: number };
+
+/**
+ * The turns as rows: each run of consecutive messages from other
+ * conversations (a conductor's report, a brief) becomes one row.
  *
  * Any other turn ends the run: a user turn, an Assistant reply (a question
  * it asked among them), so a fold never sits between a question and its
  * answer. `index` is the place of the row's first turn in `turns`.
  */
-export function foldReports(turns: readonly Turn[]): TurnRow[] {
+export function foldPeers(turns: readonly Turn[]): TurnRow[] {
   const rows: TurnRow[] = [];
   turns.forEach((turn, index) => {
     const previous = rows[rows.length - 1];
-    if (!isReport(turn)) {
-      rows.push({ kind: "turn", turn, index });
-      return;
-    }
-    if (previous?.kind === "reports") previous.turns.push(turn);
-    else rows.push({ kind: "reports", turns: [turn], index });
+    const peer = turn.role === "peer" ? turn : peerOfUserTurn(turn);
+    if (!peer) rows.push({ kind: "turn", turn, index });
+    else if (previous?.kind === "peers") previous.turns.push(peer);
+    else rows.push({ kind: "peers", turns: [peer], index });
   });
   return rows;
 }
 
-/** A conductor's reports in a row, oldest first. */
-interface Conductor {
-  name: string;
-  turns: ReportTurn[];
+/** One sender's messages in a row, oldest first. */
+interface Sender {
+  key: string;
+  turns: PeerTurn[];
+  /** The newest of `turns`: the line reads as it. */
+  last: PeerTurn;
 }
 
-function byConductor(turns: ReportTurn[]): Conductor[] {
-  const groups: Conductor[] = [];
+function bySender(turns: PeerTurn[]): Sender[] {
+  const groups: Sender[] = [];
   for (const turn of turns) {
-    const name = turn.report.conductor;
-    const group = groups.find((entry) => entry.name === name);
-    if (group) group.turns.push(turn);
-    else groups.push({ name, turns: [turn] });
+    const key =
+      turn.report?.conductor ??
+      turn.sender?.conversation ??
+      turn.name ??
+      turn.from;
+    const group = groups.find((entry) => entry.key === key);
+    if (group) {
+      group.turns.push(turn);
+      group.last = turn;
+    } else groups.push({ key, turns: [turn], last: turn });
   }
   return groups;
 }
 
 /**
- * One conductor's reports as a single folded line: its mark, name and the
+ * One sender's messages as a single folded line: its mark, name and the
  * latest summary, the time and a chevron, all on the line's middle. A click
- * shows them in the side panel ({@link ReportsView}), the chat still on screen.
+ * opens the sender's whole conversation in the side panel, the chat still on
+ * screen; a sender Lanework cannot place (a Claude session it does not run,
+ * or ran before a restart) has only its messages to show ({@link ReportsView}).
  */
-function ConductorLine({ group, slug }: { group: Conductor; slug: string }) {
+function SenderLine({ group, slug }: { group: Sender; slug: string }) {
+  const { turns, last } = group;
   const openReports = useSidePane((state) => state.openReports);
-  const first = group.turns[0];
-  const lead = useConductorOf(slug, first?.sender?.conversation ?? null);
-  if (!first) return null;
-  const last = group.turns[group.turns.length - 1] ?? first;
-  const tone = toneOf(lead?.id ?? group.name);
-  const many = group.turns.length > 1;
+  const openConversation = useSidePane((state) => state.openConversation);
+  const sender = last.sender?.conversation ?? null;
+  const { lead, name, toneKey } = usePeerSender(last, slug);
+  const tone = toneOf(lead?.id ?? toneKey);
+  const many = turns.length > 1;
+  const noun = last.report ? "reports" : "messages";
   const time = clock(last.at);
   return (
     <button
       type="button"
-      onClick={() => openReports(slug, group.name, group.turns)}
+      onClick={() =>
+        sender
+          ? openConversation({ slug, id: sender, title: name })
+          : openReports(slug, name, turns)
+      }
       className="group/peer-line focus-visible:ring-accent-brand flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 outline-none focus-visible:rounded-sm focus-visible:ring-2"
     >
-      <PeerAvatar
-        lead={lead}
-        name={group.name}
-        toneKey={group.name}
-        size="sm"
-      />
+      <PeerAvatar lead={lead} name={name} toneKey={toneKey} size="sm" />
       <span className="min-w-0 flex-1 truncate">
         <span className={cn("mr-2 font-medium", tone.name)}>
-          {many ? `${group.name}, ${group.turns.length} reports` : group.name}
+          {many ? `${name}, ${turns.length} ${noun}` : name}
         </span>
         <span className="text-muted-foreground decoration-foreground/30 underline-offset-2 group-hover/peer-line:text-foreground group-hover/peer-line:underline group-focus-visible/peer-line:text-foreground group-focus-visible/peer-line:underline">
-          {last.report.summary}
+          {last.report?.summary ?? peerSummary(last.text)}
         </span>
       </span>
-      {!many && last.report.card && (
+      {!many && last.report?.card && (
         <span className="bg-foreground/[0.06] text-muted-foreground shrink-0 rounded-md px-1.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
           {last.report.card}
         </span>
@@ -121,7 +147,7 @@ function ConductorLine({ group, slug }: { group: Conductor; slug: string }) {
   );
 }
 
-/** A conductor's reports in the side panel, as the bubbles a peer's are. */
+/** The messages of a sender with no conversation to open, in full. */
 export function ReportsView({
   slug,
   turns,
@@ -149,23 +175,26 @@ export function ReportsView({
 }
 
 /**
- * Conductor reports that arrived back to back (FE-244/D6), folded: one line
- * per conductor, each opening its full messages in the side panel. The block
- * keeps the place of its first report, so a later report joins it without
- * moving it. In the Assistant's messenger the line is as wide as a bubble
- * and starts where one does, after the mark's column.
+ * Messages from other conversations that arrived back to back (FE-244/D6),
+ * folded: one line per sender, each opening the sender in the side panel. The
+ * block keeps the place of its first message, so a later one joins it without
+ * moving it. In the Assistant's messenger the line is as wide as a bubble and
+ * starts where one does, after the mark's column.
  */
-export function ReportBlock({
+export function PeerBlock({
   turns,
   slug,
+  compacted,
 }: {
-  turns: ReportTurn[];
+  turns: PeerTurn[];
   slug: string;
+  /** Before the latest compaction: dimmed, as the turns around it. */
+  compacted: boolean;
 }) {
   const messenger = useContext(MessengerContext) !== null;
   const first = turns[0];
   if (!first) return null;
-  const groups = byConductor(turns);
+  const groups = bySender(turns);
   const lines = (
     <ul
       className={cn(
@@ -174,8 +203,8 @@ export function ReportBlock({
       )}
     >
       {groups.map((group) => (
-        <li key={group.name} className="min-w-0">
-          <ConductorLine group={group} slug={slug} />
+        <li key={group.key} className="min-w-0">
+          <SenderLine group={group} slug={slug} />
         </li>
       ))}
     </ul>
@@ -185,10 +214,14 @@ export function ReportBlock({
       data-turn={first.id}
       aria-label={
         turns.length === 1
-          ? "Report from a conductor"
-          : `${turns.length} reports from conductors`
+          ? "Message from another conversation"
+          : `${turns.length} messages from other conversations`
       }
-      className={messenger ? "flex min-w-0 items-start gap-2" : undefined}
+      className={cn(
+        messenger && "flex min-w-0 items-start gap-2",
+        compacted &&
+          "opacity-60 transition-opacity focus-within:opacity-100 hover:opacity-100 motion-reduce:transition-none",
+      )}
     >
       {messenger && <span aria-hidden="true" className="size-7 shrink-0" />}
       {lines}

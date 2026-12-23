@@ -769,6 +769,12 @@ export interface AssistantTurn {
   endedAt: string | null;
   /** Still being written: the last turn of a working conversation. */
   open: boolean;
+  /**
+   * Its last words end it, as the CLI says (`end_turn`), though it may still
+   * be `open`: only the CLI's own closing, its Stop hooks, is left. Absent
+   * otherwise, and for an agent that does not say.
+   */
+  said?: true;
   /** The session of a thread it came from ({@link TurnSession}). */
   session?: TurnSession;
 }
@@ -870,8 +876,8 @@ export interface PeerTurn {
   at: string;
   /**
    * Set by main when the message is a conductor's report to the Assistant
-   * chat (FE-244): the chat folds it to one line from these, and never reads
-   * the text for them. Absent for any other peer message.
+   * chat (FE-244): its folded line reads these. Absent for any other peer
+   * message, whose line comes from its sender and text.
    */
   report?: PeerReport;
   /** The session of a thread it came from ({@link TurnSession}). */
@@ -2927,4 +2933,28 @@ export function splitSummary(
     summary,
     text: text.slice(end + SUMMARY_CLOSE.length).replace(/^\s+/, ""),
   };
+}
+
+/** The most characters a peer message's line takes from its first line. */
+const PEER_SUMMARY_MAX = 80;
+
+/**
+ * The line a peer message folds to: the sender's `summary` (Lanework's own
+ * channel puts it ahead of the text), else the first line of the message
+ * cut to {@link PEER_SUMMARY_MAX} characters.
+ *
+ * NOTE: Claude's own `SendMessage` never sends its `summary` to the
+ * receiver, so a message that came that way has only its first line.
+ */
+export function peerSummary(text: string): string {
+  const split = splitSummary(text);
+  if (split) return split.summary;
+  const line =
+    text
+      .split("\n")
+      .map((row) => row.replace(/\s+/g, " ").trim())
+      .find(Boolean) ?? "";
+  return line.length > PEER_SUMMARY_MAX
+    ? `${line.slice(0, PEER_SUMMARY_MAX - 1)}…`
+    : line;
 }

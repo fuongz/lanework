@@ -3,7 +3,6 @@ import {
   MarkdownBlocks,
   splitChatBlocks,
 } from "#/components/shared/common/markdown-body";
-import { CodeBlock } from "#/components/shared/common/markdown-body.code-block";
 import { ConductorMark } from "#/components/shared/conductors/conductor-mark";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import {
@@ -55,6 +54,29 @@ export function useConductorOf(
   return conductorId === null
     ? null
     : (leads?.leads.find((entry) => entry.id === conductorId) ?? null);
+}
+
+/** Who sent a peer message: its name, its conductor, the key of its colour. */
+export function usePeerSender(
+  turn: PeerTurn,
+  slug: string,
+): { lead: TeamLead | null; name: string; toneKey: string } {
+  const sender = turn.sender?.conversation ?? null;
+  // A conductor's own conversation has the name and mark the rail draws,
+  // rather than the name it gave itself.
+  const lead = useConductorOf(slug, sender);
+  const title = useSessionTitle(slug, sender);
+  return {
+    lead,
+    name:
+      lead?.name ??
+      turn.report?.conductor ??
+      turn.sender?.title ??
+      title ??
+      turn.name ??
+      (turn.pid ? `process ${turn.pid}` : "Claude session"),
+    toneKey: turn.report?.conductor ?? turn.name ?? turn.from,
+  };
 }
 
 /** A sender's avatar: its conductor's mark, else two letters in its colour. */
@@ -115,19 +137,10 @@ export function PeerAvatar({
  * session's own.
  */
 export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
-  // The sender, when it is a conductor's own conversation: its name and
-  // mark, as the rail draws them, rather than the name it gave itself.
   const sender = turn.sender?.conversation ?? null;
   const openConversation = useSidePane((state) => state.openConversation);
-  const lead = useConductorOf(slug, sender);
-  const title = useSessionTitle(slug, sender);
-  const name =
-    lead?.name ??
-    turn.sender?.title ??
-    title ??
-    turn.name ??
-    (turn.pid ? `process ${turn.pid}` : "Claude session");
-  const tone = toneOf(lead?.id ?? turn.name ?? turn.from);
+  const { lead, name, toneKey } = usePeerSender(turn, slug);
+  const tone = toneOf(lead?.id ?? toneKey);
   const bypass = turn.mode === "bypass" || turn.mode === "bypassPermissions";
   const time = clock(turn.at);
   // BE-06: a titled message reads as its title, the text under it.
@@ -138,7 +151,7 @@ export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
       className="flex items-start gap-2.5"
     >
       <span className="mt-0.5 shrink-0">
-        <PeerAvatar lead={lead} name={name} toneKey={turn.name ?? turn.from} />
+        <PeerAvatar lead={lead} name={name} toneKey={toneKey} />
       </span>
       <div className="flex max-w-[85%] min-w-0 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-2 text-[length:calc(12px*var(--lw-font-scale,1))]">
@@ -205,13 +218,17 @@ export function PeerTurnView({ turn, slug }: { turn: PeerTurn; slug: string }) {
                 </div>
               )}
               {trailingSegments.map((segment, index) =>
-                segment.kind === "code" ? (
+                segment.kind === "card" ? (
                   <div
                     // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
-                    key={`code-${index}`}
+                    key={`card-${index}`}
                     className="w-full min-w-0"
                   >
-                    <CodeBlock text={segment.text} lang={segment.lang} />
+                    <MarkdownBlocks
+                      blocks={[segment.block]}
+                      link={chatLink}
+                      variant="chat"
+                    />
                   </div>
                 ) : (
                   <div

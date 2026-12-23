@@ -182,6 +182,25 @@ export function ConversationSkeleton({ label }: { label: string }) {
   );
 }
 
+/**
+ * A chat's page before it is known which chat it is: the turns in the column
+ * the conversation draws them in (`conversation-view.tsx`), under its header,
+ * so nothing moves sideways when it opens.
+ */
+export function ConversationPageSkeleton({ label }: { label: string }) {
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex h-11 shrink-0 items-center gap-2.5 px-5">
+        <Skeleton className="size-3.5 shrink-0" />
+        <Skeleton className="h-4 w-40 shrink-0 rounded" />
+      </div>
+      <div className="mx-auto w-full max-w-[920px] min-w-0 px-10 pt-6 pb-10">
+        <ConversationSkeleton label={label} />
+      </div>
+    </div>
+  );
+}
+
 /** One word or value inside a row, still being read. */
 export function TextSkeleton({
   label,

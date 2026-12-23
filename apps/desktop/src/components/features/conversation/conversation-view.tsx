@@ -59,6 +59,7 @@ import {
   ConductorNames,
   ConductorOpener,
   MessengerContext,
+  QuoteOpener,
 } from "#/components/features/conversation/turn-view.context";
 import {
   MessengerDay,
@@ -66,8 +67,8 @@ import {
   TypingBubble,
 } from "#/components/features/conversation/turn-view.messenger";
 import {
-  foldReports,
-  ReportBlock,
+  foldPeers,
+  PeerBlock,
 } from "#/components/features/conversation/turn-view.reports";
 import { promptLines } from "#/components/features/conversation/turn-view.utils";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
@@ -132,7 +133,7 @@ import {
   writeDraftSettings,
 } from "#/lib/conversation-draft";
 import { firstLine } from "#/lib/conversation-format";
-import { glideToEnd } from "#/lib/glide";
+import { glideTo, glideToEnd } from "#/lib/glide";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
   compactedSinceRules,
@@ -145,6 +146,7 @@ import {
   readEnvelope,
 } from "#/lib/orchestration-prompt";
 import { quoteBlock, quoteOf } from "#/lib/quote";
+import { flash, quotedElement, quotedTurn } from "#/lib/quote-target";
 import { cn } from "#/lib/utils";
 import { useAgentSessions } from "#/stores/agent-sessions";
 import { ASSISTANT_HANDOFF, useHandoffInto } from "#/stores/composer-handoff";
@@ -714,8 +716,8 @@ function ConversationPage({
     () => (firstShown > 0 ? shown.slice(firstShown) : shown),
     [shown, firstShown],
   );
-  // FE-244/D6: reports that arrived back to back, one block.
-  const rows = useMemo(() => foldReports(visible), [visible]);
+  // FE-244/D6: messages from other conversations, back to back, one block.
+  const rows = useMemo(() => foldPeers(visible), [visible]);
   const awaiting = useAwaitingProposal(orchestration);
   // A settled run, after the reply that proposed it (FE-134).
   const runsInPlace = useRunsInPlace(orchestration);
@@ -943,25 +945,31 @@ function ConversationPage({
     node.scrollTop = node.scrollHeight - keepFromEnd.current;
     keepFromEnd.current = null;
   }, [topTurn, loadingEarlier]);
-  /** Stops the glide to the end under way; null when there is none. */
-  const glide = useRef<(() => void) | null>(null);
+  /** The glide under way, to the end or to a quoted message; null for none. */
+  const glide = useRef<{ stop: () => void; toEnd: boolean } | null>(null);
   const stopGlide = useCallback(() => {
-    glide.current?.();
+    glide.current?.stop();
     glide.current = null;
   }, []);
-  const toBottom = useCallback((smooth: boolean) => {
-    const box = scroller.current;
-    // A glide follows the end by itself: a jump there would cut it short.
-    if (!box || glide.current) return;
-    if (
-      smooth &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      glide.current = glideToEnd(box, () => {
-        glide.current = null;
-      });
-    } else box.scrollTop = box.scrollHeight;
-  }, []);
+  const toBottom = useCallback(
+    (smooth: boolean) => {
+      const box = scroller.current;
+      // A glide follows the end by itself: a jump there would cut it short.
+      // One to a quoted message gives way only to a glide asked for.
+      if (!box || (glide.current && (glide.current.toEnd || !smooth))) return;
+      stopGlide();
+      if (
+        smooth &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        const stop = glideToEnd(box, () => {
+          glide.current = null;
+        });
+        glide.current = { stop, toEnd: true };
+      } else box.scrollTop = box.scrollHeight;
+    },
+    [stopGlide],
+  );
 
   // NOTE: Only the READER moving up lets go of the end. The view also moves
   // under them: the composer mounting shrinks it, and turns drawn with
@@ -1078,7 +1086,12 @@ function ConversationPage({
       touched.current = performance.now();
       // The reader takes over from a glide, unless they scroll its way.
       if (!glide.current) return;
-      if (event instanceof WheelEvent && event.deltaY >= 0) return;
+      if (
+        glide.current.toEnd &&
+        event instanceof WheelEvent &&
+        event.deltaY >= 0
+      )
+        return;
       stopGlide();
       atBottom.current = false;
       setShowDown(true);
@@ -1128,6 +1141,95 @@ function ConversationPage({
     pendingJump.current = null;
     node.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [visible, unfolded]);
+
+  /** A quote whose message is not drawn yet: gone to once it is. */
+  const pendingQuote = useRef<{
+    lines: string[];
+    before: string | null;
+    /** Its page of earlier turns was read already: not another one. */
+    read: boolean;
+  } | null>(null);
+  /** Brings the message a quote is from to the middle of the view. */
+  const goToQuote = (
+    lines: string[],
+    before: string | null,
+    read: boolean,
+  ): void => {
+    const box = scroller.current;
+    if (!box) return;
+    const turnId = quotedTurn(shown, before, lines);
+    const root =
+      turnId === null
+        ? null
+        : box.querySelector<HTMLElement>(`[data-turn="${CSS.escape(turnId)}"]`);
+    if (root) {
+      const node = quotedElement(root, lines);
+      stopGlide();
+      atBottom.current = false;
+      // The scroll is the reader's: the end lets go of the view.
+      touched.current = performance.now();
+      const target = () => {
+        const view = box.getBoundingClientRect();
+        const place = node.getBoundingClientRect();
+        const foot = Number.parseFloat(
+          getComputedStyle(box).scrollPaddingBottom,
+        );
+        const room = view.height - (Number.isNaN(foot) ? 0 : foot);
+        // One taller than the view starts at its top.
+        const gap = Math.max(24, (room - place.height) / 2);
+        const top = box.scrollTop + place.top - view.top - gap;
+        return Math.max(0, Math.min(top, box.scrollHeight - box.clientHeight));
+      };
+      const done = () => {
+        glide.current = null;
+        flash(node);
+      };
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        box.scrollTop = target();
+        done();
+      } else glide.current = { stop: glideTo(box, target, done), toEnd: false };
+      return;
+    }
+    if (turnId !== null) {
+      // Folded away: unfold as many compactions as reach back to it.
+      const index = shown.findIndex((turn) => turn.id === turnId);
+      let count = revealed;
+      while ((compactions[compactions.length - 1 - count] ?? 0) > index)
+        count++;
+      if (count === revealed) return;
+      keepFromEnd.current = box.scrollHeight - box.scrollTop;
+      pendingQuote.current = { lines, before, read };
+      setUnfolded({ id, count });
+      return;
+    }
+    if (earlier > 0 && !read && !loadingEarlier) {
+      // Further up than what is loaded: one page more, then it is looked for
+      // again.
+      keepFromEnd.current = box.scrollHeight - box.scrollTop;
+      pendingQuote.current = { lines, before, read: true };
+      setUnfolded({ id, count: Number.POSITIVE_INFINITY });
+      loadEarlierPage();
+      return;
+    }
+    setActionError("Could not find the message this quotes.");
+  };
+  const goToQuoteRef = useRef(goToQuote);
+  // NOTE: Kept current after each commit, so `openQuote` never changes: every
+  // user bubble reads it, and would be drawn again with it.
+  useLayoutEffect(() => {
+    goToQuoteRef.current = goToQuote;
+  });
+  const openQuote = useCallback((lines: string[], from: Element) => {
+    const turn = from.closest<HTMLElement>("[data-turn]");
+    goToQuoteRef.current(lines, turn?.dataset.turn ?? null, false);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` changes once the turns asked for are drawn.
+  useEffect(() => {
+    const pending = pendingQuote.current;
+    if (!pending || loadingEarlier) return;
+    pendingQuote.current = null;
+    goToQuoteRef.current(pending.lines, pending.before, pending.read);
+  }, [visible, loadingEarlier]);
 
   // ─── Actions ──────────────────────────────────────────────────────────────
   const answer = useCallback(
@@ -1554,13 +1656,9 @@ function ConversationPage({
           ),
         ) || imageAttachmentsTitle(firstPrompt.attachments.length)
       : "";
-  const titleKnown = Boolean(
-    asWorker?.task.title ||
-      conductor?.name ||
-      listed?.title ||
-      promptTitle ||
-      conversation !== null,
-  );
+  // NOTE: A conductor's chat goes by the conductor's name, not the session's:
+  // drawn before the leads are read, it flashed one and then the other.
+  const titleKnown = Boolean(asWorker?.task.title) || placeKnown;
   const title =
     asWorker?.task.title ||
     conductor?.name ||
@@ -1608,16 +1706,16 @@ function ConversationPage({
           open: true,
         }
       : null;
-  // A turn on its way with nothing drawn for it yet (no text streaming, no
-  // tool running): the chat says it is working rather than standing blank.
-  const lastBlock = lastOpen?.blocks[lastOpen.blocks.length - 1];
-  const toolRunning =
-    lastBlock?.type === "tools" &&
-    lastBlock.calls.some((call) => call.output === null);
+  // At work on what is drawn: the turn says so itself, on one row that stays
+  // put from call to call. Not while it waits, on the user or on a retry.
+  const retrying = engine.state === "running" && Boolean(engine.retry);
+  const live = working && !retrying && permissions.length === 0;
+  // A turn on its way with nothing drawn for it yet: the chat says it is
+  // working rather than standing blank.
   const thinking =
     working &&
     !delta &&
-    !toolRunning &&
+    (retrying || !lastOpen?.blocks.length) &&
     waiting.length === 0 &&
     permissions.length === 0;
   // Docked, the Sessions panel takes its width from the header and the chat
@@ -1675,7 +1773,7 @@ function ConversationPage({
   return (
     <TooltipProvider delay={200}>
       <section
-        aria-label={`${label} — ${title}`}
+        aria-label={titleKnown ? `${label} — ${title}` : label}
         // The positioning box of the Sessions panel: docked, it runs the
         // section's full height, header included (FE-128). Floating, it
         // stops above the foot.
@@ -1727,9 +1825,6 @@ function ConversationPage({
             )}
             {/* A breadcrumb (FE-144): the tabs above say which session, this
               says where it sits. A worker has Back to its lead instead. */}
-            {!asWorker && !placeKnown && (
-              <Skeleton className="h-4 w-24 shrink-0 rounded" />
-            )}
             {!asWorker && placeKnown && (
               <>
                 {/* Where it sits in the rail: a conductor's own chat under
@@ -1775,7 +1870,9 @@ function ConversationPage({
                 )}
               </>
             )}
-            {working ? (
+            {!titleKnown ? (
+              <Skeleton className="size-3.5 shrink-0" />
+            ) : working ? (
               <span role="img" aria-label="Working" className={TITLE_MARK}>
                 <OrbitSpinner className="text-foreground size-3.5" />
               </span>
@@ -1928,152 +2025,167 @@ function ConversationPage({
                   ) : (
                     <ConductorNames.Provider value={conductorNames}>
                       <ConductorOpener.Provider value={openConductor}>
-                        <MessengerContext.Provider value={messenger}>
-                          <FileOpenerProvider
-                            slug={slug}
-                            project={project}
-                            conversation={id}
-                          >
-                            {links.from && !links.from.thread && project && (
-                              <HandoffLine
-                                slug={slug}
-                                project={project}
-                                handoff={links.from}
-                                side="from"
-                              />
-                            )}
-                            {canLoadEarlier && (
-                              <div className="flex w-full min-w-0 items-center gap-3">
-                                <span
-                                  aria-hidden="true"
-                                  className="bg-border h-px flex-1"
+                        <QuoteOpener.Provider value={openQuote}>
+                          <MessengerContext.Provider value={messenger}>
+                            <FileOpenerProvider
+                              slug={slug}
+                              project={project}
+                              conversation={id}
+                            >
+                              {links.from && !links.from.thread && project && (
+                                <HandoffLine
+                                  slug={slug}
+                                  project={project}
+                                  handoff={links.from}
+                                  side="from"
                                 />
-                                <button
-                                  type="button"
-                                  onClick={loadEarlier}
-                                  disabled={loadingEarlier}
-                                  aria-busy={loadingEarlier}
-                                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/40 flex h-6 shrink-0 items-center rounded-md px-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
-                                >
-                                  {loadingEarlier
-                                    ? "Loading earlier turns…"
-                                    : "Load earlier turns"}
-                                </button>
-                                <span
-                                  aria-hidden="true"
-                                  className="bg-border h-px flex-1"
+                              )}
+                              {canLoadEarlier && (
+                                <div className="flex w-full min-w-0 items-center gap-3">
+                                  <span
+                                    aria-hidden="true"
+                                    className="bg-border h-px flex-1"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={loadEarlier}
+                                    disabled={loadingEarlier}
+                                    aria-busy={loadingEarlier}
+                                    className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/40 flex h-6 shrink-0 items-center rounded-md px-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
+                                  >
+                                    {loadingEarlier
+                                      ? "Loading earlier turns…"
+                                      : "Load earlier turns"}
+                                  </button>
+                                  <span
+                                    aria-hidden="true"
+                                    className="bg-border h-px flex-1"
+                                  />
+                                </div>
+                              )}
+                              {rows.map((row) => {
+                                const first =
+                                  row.kind === "turn" ? row.turn : row.turns[0];
+                                if (!first) return null;
+                                const placed =
+                                  row.kind === "turn" ? [row.turn] : row.turns;
+                                return (
+                                  <Fragment key={first.id}>
+                                    {messenger
+                                      ? newDay(
+                                          visible[row.index - 1]?.at ?? null,
+                                          first.at,
+                                        ) && <MessengerDay at={first.at} />
+                                      : dayBreaks.has(first.id) &&
+                                        visible[row.index]?.role === "user" && (
+                                          <DayDivider at={first.at} />
+                                        )}
+                                    {row.kind === "peers" ? (
+                                      <PeerBlock
+                                        turns={row.turns}
+                                        slug={slug}
+                                        compacted={
+                                          firstShown + row.index <
+                                          compactedBefore
+                                        }
+                                      />
+                                    ) : (
+                                      <TurnView
+                                        turn={row.turn}
+                                        delta={
+                                          row.turn === lastOpen ? delta : ""
+                                        }
+                                        live={live && row.turn === lastOpen}
+                                        since={
+                                          row.turn === lastOpen
+                                            ? lastPromptAt
+                                            : null
+                                        }
+                                        slug={slug}
+                                        conversation={id}
+                                        handlers={handlers}
+                                        forking={forking}
+                                        anchor={anchor}
+                                        compacted={
+                                          firstShown + row.index <
+                                          compactedBefore
+                                        }
+                                      />
+                                    )}
+                                    {placed.map((turn) => (
+                                      <RunsAfterTurn
+                                        key={turn.id}
+                                        slug={slug}
+                                        orchestration={orchestration}
+                                        placed={runsInPlace.get(turn.id)}
+                                      />
+                                    ))}
+                                  </Fragment>
+                                );
+                              })}
+                              {stream && (
+                                <TurnView
+                                  turn={stream}
+                                  delta={delta}
+                                  slug={slug}
+                                  conversation={id}
+                                  handlers={handlers}
+                                  forking={forking}
                                 />
-                              </div>
-                            )}
-                            {rows.map((row) => {
-                              const first =
-                                row.kind === "turn" ? row.turn : row.turns[0];
-                              if (!first) return null;
-                              const placed =
-                                row.kind === "turn" ? [row.turn] : row.turns;
-                              return (
-                                <Fragment key={first.id}>
-                                  {messenger
-                                    ? newDay(
-                                        visible[row.index - 1]?.at ?? null,
-                                        first.at,
-                                      ) && <MessengerDay at={first.at} />
-                                    : dayBreaks.has(first.id) &&
-                                      first.role === "user" && (
-                                        <DayDivider at={first.at} />
-                                      )}
-                                  {row.kind === "reports" ? (
-                                    <ReportBlock
-                                      turns={row.turns}
+                              )}
+                              {waiting.map((entry) => (
+                                <UserBubble
+                                  key={entry.key}
+                                  text={orchestrationText(entry.text)}
+                                  attachments={entry.attachments}
+                                  time={null}
+                                  pending="Sending…"
+                                />
+                              ))}
+                              {project &&
+                                links.to
+                                  .filter((entry) => !entry.thread)
+                                  .map((entry) => (
+                                    <HandoffLine
+                                      key={`${entry.to.conversation}:${entry.at}`}
                                       slug={slug}
-                                    />
-                                  ) : (
-                                    <TurnView
-                                      turn={row.turn}
-                                      delta={row.turn === lastOpen ? delta : ""}
-                                      slug={slug}
-                                      conversation={id}
-                                      handlers={handlers}
-                                      forking={forking}
-                                      anchor={anchor}
-                                      compacted={
-                                        firstShown + row.index < compactedBefore
-                                      }
-                                    />
-                                  )}
-                                  {placed.map((turn) => (
-                                    <RunsAfterTurn
-                                      key={turn.id}
-                                      slug={slug}
-                                      orchestration={orchestration}
-                                      placed={runsInPlace.get(turn.id)}
+                                      project={project}
+                                      handoff={entry}
+                                      side="to"
                                     />
                                   ))}
-                                </Fragment>
-                              );
-                            })}
-                            {stream && (
-                              <TurnView
-                                turn={stream}
-                                delta={delta}
-                                slug={slug}
-                                conversation={id}
-                                handlers={handlers}
-                                forking={forking}
-                              />
-                            )}
-                            {waiting.map((entry) => (
-                              <UserBubble
-                                key={entry.key}
-                                text={orchestrationText(entry.text)}
-                                attachments={entry.attachments}
-                                time={null}
-                                pending="Sending…"
-                              />
-                            ))}
-                            {project &&
-                              links.to
-                                .filter((entry) => !entry.thread)
-                                .map((entry) => (
-                                  <HandoffLine
-                                    key={`${entry.to.conversation}:${entry.at}`}
-                                    slug={slug}
-                                    project={project}
-                                    handoff={entry}
-                                    side="to"
-                                  />
-                                ))}
-                            {thinking &&
-                            messenger &&
-                            !(engine.state === "running" && engine.retry) ? (
-                              <TypingBubble
-                                mark={messenger.mark}
-                                label={`${conductor?.name ?? label} is typing`}
-                              />
-                            ) : (
-                              thinking && (
-                                <WorkingLine
-                                  label={
-                                    engine.state === "starting"
-                                      ? `Starting ${label}…`
-                                      : "Working…"
-                                  }
-                                  since={lastPromptAt}
-                                  retry={
-                                    engine.state === "running"
-                                      ? engine.retry
-                                      : undefined
-                                  }
-                                  agent={label}
+                              {thinking &&
+                              messenger &&
+                              !(engine.state === "running" && engine.retry) ? (
+                                <TypingBubble
+                                  mark={messenger.mark}
+                                  label={`${conductor?.name ?? label} is typing`}
                                 />
-                              )
-                            )}
-                            <OrchestrationPanel
-                              slug={slug}
-                              orchestration={earlierRuns.panel}
-                            />
-                          </FileOpenerProvider>
-                        </MessengerContext.Provider>
+                              ) : (
+                                thinking && (
+                                  <WorkingLine
+                                    label={
+                                      engine.state === "starting"
+                                        ? `Starting ${label}…`
+                                        : "Working"
+                                    }
+                                    since={lastPromptAt}
+                                    retry={
+                                      engine.state === "running"
+                                        ? engine.retry
+                                        : undefined
+                                    }
+                                    agent={label}
+                                  />
+                                )
+                              )}
+                              <OrchestrationPanel
+                                slug={slug}
+                                orchestration={earlierRuns.panel}
+                              />
+                            </FileOpenerProvider>
+                          </MessengerContext.Provider>
+                        </QuoteOpener.Provider>
                       </ConductorOpener.Provider>
                     </ConductorNames.Provider>
                   )}

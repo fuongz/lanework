@@ -32,6 +32,7 @@ import { maskToolNames } from "#/../shared/tool-names";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { ImageThumb } from "#/components/shared/common/markdown-body";
 import { ImageViewerContext } from "#/components/shared/common/markdown-body.context";
+import { OrbitSpinner } from "#/components/shared/common/orbit-spinner";
 import {
   LaneworkBody,
   LaneworkLine,
@@ -69,6 +70,7 @@ import { ipcMessage } from "#/lib/ipc-error";
 import { type JsonTokenKind, jsonTokens, prettyJson } from "#/lib/json-tokens";
 import { cn } from "#/lib/utils";
 import { useSidePane } from "#/stores/side-pane";
+import { WorkingText } from "./conversation-view.working-line";
 
 const KIND_ICONS: Record<ToolKind, IconSvgElement> = {
   edit: PencilEdit02Icon,
@@ -129,14 +131,10 @@ function Elapsed({ ms, className }: { ms: number; className?: string }) {
 }
 
 /**
- * A group's wall time: the earliest start to the latest end (now, while a
- * call still runs), else the sum of the durations known; null when unknown.
+ * A group's wall time, once done: the earliest start to the latest end, else
+ * the sum of the durations known; null when unknown.
  */
-function groupElapsed(
-  calls: ToolCall[],
-  now: number,
-  live: boolean,
-): number | null {
+function groupElapsed(calls: ToolCall[]): number | null {
   let first = Number.POSITIVE_INFINITY;
   let last = Number.NEGATIVE_INFINITY;
   let sum = 0;
@@ -144,11 +142,8 @@ function groupElapsed(
   for (const call of calls) {
     const start = call.startedAt ? Date.parse(call.startedAt) : Number.NaN;
     if (!Number.isNaN(start)) first = Math.min(first, start);
-    if (call.output === null) {
-      // Unanswered: running only while the group is live; else it never ends
-      // (an aborted turn) and is left out.
-      if (live && !Number.isNaN(start)) last = Math.max(last, now);
-    } else if (call.durationMs !== null) {
+    // Unanswered, it never ends (an aborted turn): left out.
+    if (call.output !== null && call.durationMs !== null) {
       sum += call.durationMs;
       known = true;
       if (!Number.isNaN(start)) last = Math.max(last, start + call.durationMs);
@@ -667,24 +662,49 @@ function CallRow({
   );
 }
 
+/** A turn's row of work, at it or done: one height, so neither moves the chat. */
+const WORK_ROW =
+  "group/tools text-muted-foreground hover:text-foreground flex h-7 min-w-0 items-center gap-2 self-start rounded-md text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors";
+
+/**
+ * A turn at work after its last words, with no call yet: the row its first
+ * call then takes over ({@link ToolGroup}), in the same place.
+ */
+export function WorkingRow({ since }: { since: string | null }) {
+  return (
+    <div role="status" className={cn(WORK_ROW, "hover:text-muted-foreground")}>
+      <span className="grid size-3.5 shrink-0 place-items-center">
+        <OrbitSpinner className="size-[13px]" />
+      </span>
+      <WorkingText label="Working" since={since} />
+    </div>
+  );
+}
+
 /**
  * Consecutive tool calls folded into one row.
  *
- * The row reads `Edited links.mjs, ran 3 commands, read 3 files`. Closed by
- * default; open while it is the group still running, until the person
- * decides otherwise.
+ * The row reads `Edited links.mjs, ran 3 commands, read 3 files`, or just
+ * "Working" while the turn is still at it. Closed until the reader opens it.
+ *
+ * NOTE: It once opened by itself with each call and folded as the call ended,
+ * which moved the whole chat up and down once per command. At work it is one
+ * line of a fixed height, whatever its calls do.
  */
 export const ToolGroup = memo(function ToolGroup({
   calls,
   running,
+  since,
   lead,
   kind,
   slug,
   conversation,
 }: {
   calls: ToolCall[];
-  /** The open turn's last group, a call still without its result. */
+  /** The last thing of a turn at work, between two calls too. */
   running: boolean;
+  /** When the turn at work was asked for: its clock counts from here. */
+  since: string | null;
   /** The first thing of its turn: the CLI's mark leads it. */
   lead: boolean;
   /** Which CLI's mark: the conversation's own, never always Claude's. */
@@ -692,30 +712,12 @@ export const ToolGroup = memo(function ToolGroup({
   slug: string;
   conversation: string;
 }) {
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? running;
-  // It opens by itself as its calls start and folds as they end, while the
-  // turn streams: those moves, and any while it runs, are not eased. Only a
-  // click of the reader's, once it is quiet, eases the height.
-  // NOTE: the click remembers what `running` was; once that flips, the fold
-  // that follows is the group's own, read so in the same render.
-  const [clickedWhile, setClickedWhile] = useState<boolean | null>(null);
-  const clicked = clickedWhile === running;
-  const atOnce = running || !clicked;
-  const failed = calls.some((call) => call.error);
-  const live = running && calls.some((call) => call.output === null);
-  const now = useNow(live);
-  const total = groupElapsed(calls, now, live);
+  const [open, setOpen] = useState(false);
+  // One failed step is not news while the turn goes on past it.
+  const failed = !running && calls.some((call) => call.error);
+  const total = running ? null : groupElapsed(calls);
   const agentGroup =
     calls.length > 0 && calls.every((call) => call.kind === "agent");
-  const title =
-    agentGroup && running
-      ? calls.length === 1
-        ? "Running a sub-agent"
-        : calls.some((call) => call.output !== null)
-          ? `Started ${calls.length} sub-agents`
-          : `Running ${calls.length} sub-agents`
-      : groupTitle(calls);
   // The images the group made stay in sight while it is folded; open, each
   // one sits in its own call's output instead.
   const images = calls.flatMap((call) => {
@@ -725,19 +727,11 @@ export const ToolGroup = memo(function ToolGroup({
   return (
     <Collapsible.Root
       open={open}
-      onOpenChange={(next) => {
-        setClickedWhile(running);
-        setChosen(next);
-      }}
+      onOpenChange={setOpen}
       className="flex min-w-0 flex-col"
     >
-      <Collapsible.Trigger
-        className={cn(
-          "group/tools text-muted-foreground hover:text-foreground flex h-7 min-w-0 items-center gap-2 self-start rounded-md text-left text-[length:calc(13px*var(--lw-font-scale,1))] transition-colors",
-          running && "text-shimmer",
-        )}
-      >
-        {agentGroup ? (
+      <Collapsible.Trigger className={WORK_ROW}>
+        {agentGroup && !running ? (
           lead && <AgentMark kind={kind} className="size-3.5 shrink-0" />
         ) : (
           <span className="relative flex size-3.5 shrink-0 items-center justify-center">
@@ -762,7 +756,9 @@ export const ToolGroup = memo(function ToolGroup({
                   : "group-hover/tools:opacity-0 group-focus-visible/tools:opacity-0",
               )}
             >
-              {lead ? (
+              {running ? (
+                <OrbitSpinner className="size-[13px]" />
+              ) : lead ? (
                 <AgentMark kind={kind} className="size-3.5" />
               ) : (
                 <HugeiconsIcon
@@ -774,7 +770,11 @@ export const ToolGroup = memo(function ToolGroup({
             </span>
           </span>
         )}
-        <span className="min-w-0 truncate">{title}</span>
+        {running ? (
+          <WorkingText label="Working" since={since} />
+        ) : (
+          <span className="min-w-0 truncate">{groupTitle(calls)}</span>
+        )}
         {total !== null && <Elapsed ms={total} />}
         {failed && (
           <Badge
@@ -784,7 +784,7 @@ export const ToolGroup = memo(function ToolGroup({
             Failed
           </Badge>
         )}
-        {agentGroup && (
+        {agentGroup && !running && (
           <HugeiconsIcon
             icon={ArrowDown01Icon}
             className={cn(
@@ -809,7 +809,7 @@ export const ToolGroup = memo(function ToolGroup({
           ))}
         </div>
       )}
-      <Collapsible.Panel className={atOnce ? PANEL_AT_ONCE : PANEL}>
+      <Collapsible.Panel className={running ? PANEL_AT_ONCE : PANEL}>
         <ul className="ms-[7px] flex min-w-0 flex-col ps-3">
           {calls.map((call) => (
             <CallRow

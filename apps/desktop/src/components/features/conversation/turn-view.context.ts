@@ -18,6 +18,15 @@ export const ConductorOpener = createContext<((id: string) => void) | null>(
 );
 
 /**
+ * Scrolls to the message a sent quote was taken from: its lines, and the
+ * quote's own element, whose turn it is looked for before. Null where no page
+ * provides it: the quote is only read.
+ */
+export const QuoteOpener = createContext<
+  ((lines: string[], from: Element) => void) | null
+>(null);
+
+/**
  * The Assistant's chat drawn as a messenger (FE-213): bubbles either side,
  * the Assistant's mark beside its own. Null everywhere else: the work view.
  */
