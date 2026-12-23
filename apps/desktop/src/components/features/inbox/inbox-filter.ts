@@ -13,7 +13,6 @@ import type { NotificationEntry } from "../../../../shared/notification-history"
 
 /** What an entry is about, from its `kind` and where it came from. */
 export type InboxType =
-  | "agents"
   | "pulls"
   | "runs"
   | "routines"
@@ -27,10 +26,6 @@ export type InboxType =
  */
 export function inboxType(entry: NotificationEntry): InboxType {
   switch (entry.kind) {
-    case "sessions":
-    case "input":
-    case "awaiting":
-      return "agents";
     case "pulls":
       return "pulls";
     case "runs":
@@ -38,10 +33,8 @@ export function inboxType(entry: NotificationEntry): InboxType {
     case "routines":
       return "routines";
     case "update":
-    case "harness":
       return "updates";
     case "claudeAuth":
-    case "mcpAuth":
       return "sign-in";
     default:
       return "other";
@@ -60,7 +53,6 @@ export const INBOX_FILTERS: (MenuField & { key: InboxFilterKey })[] = [
     icon: Notification03Icon,
     multiple: true,
     options: [
-      { value: "agents", label: "Agents" },
       { value: "pulls", label: "Pull requests" },
       { value: "runs", label: "Orchestration runs" },
       { value: "routines", label: "Routines" },

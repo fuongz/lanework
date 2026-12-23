@@ -1,4 +1,5 @@
 import {
+  keptInInbox,
   NOTIFICATION_KINDS,
   type NotificationKind,
   type NotificationSettings,
@@ -112,7 +113,7 @@ export function useProjectNotificationSections(
           byline: <MutedMark slug={slug} />,
           description:
             muted ??
-            "Silence this project's banners for a while. The Inbox still keeps them.",
+            "Silence this project's banners for a while. The Inbox still keeps pull requests, runs and routines.",
           keywords: "mute muted unmute resume snooze quiet silence hour hours",
           control: <MuteControl project={project} />,
         },
@@ -126,7 +127,9 @@ export function useProjectNotificationSections(
         // A banner's Mute 1 hour (BE-50) silences one kind for a while.
         const kindMuted = push ? kindMutedLabel(prefs, kind, now) : null;
         const description = kindMuted
-          ? `${kindMuted}. The Inbox still keeps them.`
+          ? keptInInbox(kind)
+            ? `${kindMuted}. The Inbox still keeps them.`
+            : `${kindMuted}.`
           : push
             ? KIND_DESCRIPTIONS[kind]
             : global === "inbox"

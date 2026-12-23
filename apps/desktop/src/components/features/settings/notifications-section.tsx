@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  NOTIFICATION_DELIVERIES,
+  deliveriesOf,
   type NotificationDelivery,
   type NotificationKind,
   type NotificationPermission,
@@ -63,7 +63,7 @@ function PermissionNotice({
     return (
       <p className="text-muted-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-relaxed">
         This system cannot show notifications, so Push is not available. The
-        Inbox still keeps every notification.
+        Inbox still keeps pull requests, runs and routines.
       </p>
     );
   return (
@@ -99,10 +99,12 @@ function PermissionNotice({
 }
 
 function DeliverySelect({
+  kind,
   label,
   value,
   onChange,
 }: {
+  kind: NotificationKind;
   label: string;
   value: NotificationDelivery | null;
   onChange: (value: NotificationDelivery) => void;
@@ -121,7 +123,7 @@ function DeliverySelect({
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        {NOTIFICATION_DELIVERIES.map((delivery) => (
+        {deliveriesOf(kind).map((delivery) => (
           <SelectItem key={delivery} value={delivery}>
             {DELIVERY_LABELS[delivery]}
           </SelectItem>
@@ -196,7 +198,7 @@ export function NotificationsSection() {
           <SettingsPage
             scope={scope}
             title="Notifications"
-            description={`Which banners ${project.name} may show, and when it stays quiet. What is silenced here still reaches its Inbox.`}
+            description={`Which banners ${project.name} may show, and when it stays quiet. Pull requests, runs and routines silenced here still reach its Inbox.`}
             sections={sections}
           />
         )}
@@ -272,7 +274,7 @@ function AllProjectsNotifications({ scope }: { scope: React.ReactNode }) {
     <SettingsPage
       scope={scope}
       title="Notifications"
-      description="What Lanework tells you about while you are elsewhere. Push shows a banner and keeps it in the Inbox; Inbox only keeps it without a banner."
+      description="What Lanework tells you about while you are elsewhere. Push shows a banner and keeps it in the Inbox; Inbox only keeps it without a banner. Agents finishing or waiting on you never go to the Inbox."
       sections={[
         // Only once the OS refused a banner, or shows none (FE-201/D5).
         ...(permission && refused(permission)
@@ -302,6 +304,7 @@ function AllProjectsNotifications({ scope }: { scope: React.ReactNode }) {
                 "agent agents session sessions claude codex run finished done complete",
               control: (
                 <DeliverySelect
+                  kind="sessions"
                   label="Agent sessions notifications"
                   value={settings?.sessions ?? null}
                   onChange={(value) => void change("sessions", value)}
@@ -317,6 +320,7 @@ function AllProjectsNotifications({ scope }: { scope: React.ReactNode }) {
                 "input waiting question ask permission approve allow agent claude codex blocked",
               control: (
                 <DeliverySelect
+                  kind="input"
                   label="Needs your input notifications"
                   value={settings?.input ?? null}
                   onChange={(value) => void change("input", value)}
@@ -330,6 +334,7 @@ function AllProjectsNotifications({ scope }: { scope: React.ReactNode }) {
               keywords: "pull request pull requests pr prs github new opened",
               control: (
                 <DeliverySelect
+                  kind="pulls"
                   label="Pull request notifications"
                   value={settings?.pulls ?? null}
                   onChange={(value) => void change("pulls", value)}
@@ -346,6 +351,7 @@ function AllProjectsNotifications({ scope }: { scope: React.ReactNode }) {
                 "run runs orchestration orchestrate finished stopped done failed needs you lead workers",
               control: (
                 <DeliverySelect
+                  kind="runs"
                   label="Orchestration run notifications"
                   value={settings?.runs ?? null}
                   onChange={(value) => void change("runs", value)}
@@ -361,6 +367,7 @@ function AllProjectsNotifications({ scope }: { scope: React.ReactNode }) {
                 "routine routines automation automations schedule scheduled cron run runs loop recurring",
               control: (
                 <DeliverySelect
+                  kind="routines"
                   label="Routine notifications"
                   value={settings?.routines ?? null}
                   onChange={(value) => void change("routines", value)}

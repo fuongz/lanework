@@ -9,6 +9,7 @@ import {
   checkNotificationSettings,
   isNotificationDelivery,
   isNotificationKind,
+  keptInInbox,
   NOTIFICATION_KINDS,
   NOTIFICATION_MUTE_HOURS,
   type NotificationKind,
@@ -121,11 +122,6 @@ interface NotifyOptions {
    */
   occurredAt?: number;
   /**
-   * Whether the Inbox keeps it; true when absent. A run that finished is
-   * the OS banner's alone: the chat already shows it.
-   */
-  inbox?: boolean;
-  /**
    * Answer the permission prompt this is about, once (BE-50/D3): the
    * banner's Allow and Deny actions call it. Absent on anything else, a
    * question card included.
@@ -134,7 +130,7 @@ interface NotifyOptions {
 }
 
 /**
- * Record a notification in the Inbox, and show it as a banner when
+ * Record a notification in the Inbox when it keeps the kind, and show it as a banner when
  * {@link allowsBanner} lets it and no focused window already shows what it
  * is about. A kind that is `off` does neither.
  */
@@ -145,7 +141,7 @@ export async function notify(options: NotifyOptions): Promise<void> {
   // FE-201/D2): the Inbox keeps what a muted project or an `inbox` kind
   // silenced, what a focused window skipped, and what an OS without
   // notifications could not show.
-  if (options.inbox !== false) remember(options, route);
+  if (keptInInbox(options.kind)) remember(options, route);
   if (
     !allowsBanner(
       options.kind,
@@ -344,7 +340,10 @@ export function registerNotifications(
         throw new Error("That is not a notification.");
       if (!isNotificationDelivery(delivery))
         throw new Error("That is not a way to deliver a notification.");
-      const next = { ...readSettings(), [kind]: delivery };
+      const next = checkNotificationSettings({
+        ...readSettings(),
+        [kind]: delivery,
+      });
       try {
         setSetting("notifications", next);
       } catch (error) {

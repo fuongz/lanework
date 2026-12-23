@@ -1,7 +1,8 @@
 // Notifications: an agent run finishing, an agent waiting on the person
 // (FE-97), a new pull request on a linked repository, and the rest. Each kind
 // is delivered from Settings → Notifications as a push (an OS banner, kept in
-// the Inbox too), to the Inbox only, or not at all. A project can turn kinds
+// the Inbox too), to the Inbox only, or not at all; the kinds in
+// `BANNER_ONLY_KINDS` never reach the Inbox. A project can turn kinds
 // off for itself and be muted for a while (FE-201): that silences the banner
 // only, and the Inbox still keeps the entry.
 
@@ -16,6 +17,17 @@ export const NOTIFICATION_KINDS = [
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /**
+ * Kinds the Inbox never keeps: the chat list and the island already show an
+ * agent that finished or waits. They are a banner or nothing.
+ */
+const BANNER_ONLY_KINDS: readonly NotificationKind[] = ["sessions", "input"];
+
+/** Whether the Inbox keeps notifications of `kind`. */
+export function keptInInbox(kind: NotificationKind): boolean {
+  return !BANNER_ONLY_KINDS.includes(kind);
+}
+
+/**
  * How a kind is delivered (FE-70/D1, FE-201/D3).
  *
  * - `push`: an OS banner, and an entry in the Inbox (FE-200).
@@ -25,18 +37,27 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export const NOTIFICATION_DELIVERIES = ["push", "inbox", "off"] as const;
 export type NotificationDelivery = (typeof NOTIFICATION_DELIVERIES)[number];
 
+/** The deliveries `kind` offers: no `inbox` for a banner-only kind. */
+export function deliveriesOf(
+  kind: NotificationKind,
+): readonly NotificationDelivery[] {
+  return keptInInbox(kind)
+    ? NOTIFICATION_DELIVERIES
+    : NOTIFICATION_DELIVERIES.filter((delivery) => delivery !== "inbox");
+}
+
 export type NotificationSettings = Record<
   NotificationKind,
   NotificationDelivery
 >;
 
 /**
- * A new install's choices (FE-201/D3): everything goes to the Inbox, and a
- * banner is something the person switches on, which asks the OS first.
+ * A new install's choices (FE-201/D3): what the Inbox keeps goes there, and
+ * a banner is something the person switches on, which asks the OS first.
  */
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
-  sessions: "inbox",
-  input: "inbox",
+  sessions: "off",
+  input: "off",
   pulls: "inbox",
   /** An orchestration run finished or stopped (FE-136/D6). */
   runs: "inbox",
@@ -66,9 +87,10 @@ export function isNotificationDelivery(
 /**
  * Whatever was on disk, with anything unknown back at its default.
  *
- * Nothing saved (null, or not an object) is a new install: every kind goes
- * to the Inbox. A saved object is an existing person's choice, and a kind it
- * lacks or spells wrong keeps the `push` it had before FE-201 (D3).
+ * Nothing saved (null, or not an object) is a new install: see
+ * {@link DEFAULT_NOTIFICATION_SETTINGS}. A saved object is an existing
+ * person's choice, and a kind it lacks or spells wrong keeps the `push` it
+ * had before FE-201 (D3). A saved `inbox` of a banner-only kind is `off`.
  */
 export function checkNotificationSettings(
   value: unknown,
@@ -79,7 +101,8 @@ export function checkNotificationSettings(
   const out = { ...DEFAULT_NOTIFICATION_SETTINGS };
   for (const kind of NOTIFICATION_KINDS) {
     const delivery = saved[kind];
-    out[kind] = isNotificationDelivery(delivery) ? delivery : SAVED_DEFAULT;
+    if (!isNotificationDelivery(delivery)) out[kind] = SAVED_DEFAULT;
+    else out[kind] = deliveriesOf(kind).includes(delivery) ? delivery : "off";
   }
   return out;
 }

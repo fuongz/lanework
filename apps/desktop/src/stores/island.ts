@@ -121,7 +121,8 @@ export interface IslandContent {
   /**
    * What the Inbox keeps of it. Recorded when it first registers and each
    * time its `swapKey` changes; false (or absent) records nothing, for a
-   * content that is not news (dictation) or records itself (notify).
+   * content that is not news (dictation, an agent waiting, a harness update,
+   * an agent's Lanework sign-in, a quota forecast) or records itself (notify).
    */
   history?: IslandHistory | false;
 }
@@ -336,8 +337,8 @@ export function useStatusIsland<T extends IslandSubject<string>>(options: {
   tone: (shown: T["shown"]) => IslandTone;
   /** What the island says about this row; "" for nothing. */
   announced: (top: T) => string;
-  /** What the Inbox keeps of it; false lets the moment pass. */
-  history: (top: T) => IslandHistory | false;
+  /** What the Inbox keeps of it; false, or no function, keeps nothing. */
+  history?: (top: T) => IslandHistory | false;
   /** The folded capsule; `more` counts the rows it stands for. */
   pill: (top: T, more: number, context: IslandRenderContext) => ReactNode;
   /** The open panel. */
@@ -366,7 +367,7 @@ export function useStatusIsland<T extends IslandSubject<string>>(options: {
           label: options.label,
           // Another agent, or another state, is a new thing to say.
           swapKey: `${top.agent}:${top.shown}`,
-          history: options.history(top),
+          history: options.history?.(top),
           attributes: {
             "data-testid": options.testId,
             "data-state": top.shown,

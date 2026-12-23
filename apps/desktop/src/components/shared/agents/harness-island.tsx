@@ -16,12 +16,7 @@ import { OpencodeDark } from "#/components/ui/svgs/opencodeDark";
 import { cn } from "#/lib/utils";
 import { useHarness, useHarnessWatch } from "#/stores/harness";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
-import {
-  type IslandHistory,
-  type IslandTone,
-  markIslandRead,
-  useStatusIsland,
-} from "#/stores/island";
+import { type IslandTone, useStatusIsland } from "#/stores/island";
 import {
   type HarnessAgent,
   type HarnessInfo,
@@ -181,25 +176,6 @@ function announce(row: Row | undefined): string {
 
 const HARNESS_ISLAND_ID = "harness" as const;
 
-/**
- * What the Inbox keeps (FE-200): an update offered, needed, failed or done.
- * Updating is a step on the way, not news.
- */
-function harnessHistory(row: Row): IslandHistory | false {
-  if (row.shown === "updating") return false;
-  return {
-    title: announce(row).replace(/\.$/, ""),
-    description:
-      row.shown === "failed"
-        ? "Try again from Settings › Harness, or update it in a terminal."
-        : row.shown === "done"
-          ? undefined
-          : "Update it from the island, or from Settings › Harness.",
-    route: "/settings/harness",
-    projectSlug: null,
-  };
-}
-
 const TONE: Record<Row["shown"], IslandTone> = {
   updating: "loading",
   done: "success",
@@ -233,7 +209,6 @@ export function HarnessIsland() {
     count: rows.length,
     tone: (shown) => TONE[shown],
     announced: (row) => announce(row),
-    history: harnessHistory,
     pill: (row, more, context) => (
       <Pill row={row} more={more} onOpen={() => context.setOpen(true, true)} />
     ),
@@ -366,7 +341,6 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
           title="Not now — ask again when a newer version is out"
           className="-mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
           onClick={() => {
-            markIslandRead(HARNESS_ISLAND_ID);
             for (const row of rows)
               if (
                 row.latest &&

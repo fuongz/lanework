@@ -42,8 +42,8 @@ function hostOf(href: string): string {
 function copyLink(text: string) {
   void navigator.clipboard
     .writeText(text)
-    .then(() => notify("success", "Link copied"))
-    .catch(() => notify("error", "Could not copy the link"));
+    .then(() => notify("success", "Link copied", { inbox: false }))
+    .catch(() => notify("error", "Could not copy the link", { inbox: false }));
 }
 
 /**

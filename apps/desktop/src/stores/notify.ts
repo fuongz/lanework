@@ -50,10 +50,13 @@ export interface NotifyOptions {
    * moved to another project.
    */
   project?: string | null;
+  /** False keeps it out of the Inbox: a passing "Link copied". */
+  inbox?: boolean;
 }
 
 /** A change to the live toast; a key present, even as undefined, replaces. */
-export interface NotifyPatch extends Omit<NotifyOptions, "id" | "project"> {
+export interface NotifyPatch
+  extends Omit<NotifyOptions, "id" | "project" | "inbox"> {
   type?: NotifyType;
   title?: string;
 }
@@ -80,6 +83,8 @@ export interface Toast {
   count: number;
   /** The project its Inbox entry belongs to, fixed when it was shown. */
   projectSlug: string | null;
+  /** Whether the Inbox keeps it, fixed when it was shown. */
+  inbox: boolean;
 }
 
 /** The one live toast, for its renders. */
@@ -191,7 +196,8 @@ function hold(next: boolean): void {
 
 // ── The history ────────────────────────────────────────────────────────────
 //
-// Every toast goes to the Inbox's history (FE-200), keyed by its id: a repeat
+// A toast goes to the Inbox's history (FE-200), unless its caller says not to
+// (`inbox: false`), keyed by its id: a repeat
 // or a change of words bumps the one entry. A toast the user closed (✕,
 // Escape, a button) is read; one its timer took away is not.
 
@@ -213,7 +219,7 @@ function toastKey(id: string): string {
  * every `notify.promise` twice.
  */
 function remember(toast: Toast): void {
-  if (toast.type === "loading") return;
+  if (toast.type === "loading" || !toast.inbox) return;
   recordNotification({
     source: "toast",
     kind: toast.type,
@@ -315,6 +321,7 @@ function show(
     // the user moved on still files under the project it began in.
     projectSlug:
       options.project !== undefined ? options.project : currentProjectSlug(),
+    inbox: options.inbox !== false,
   };
   const repeat =
     current !== null &&

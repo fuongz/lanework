@@ -10,12 +10,7 @@ import { HarnessIcon } from "#/components/shared/agents/harness-island";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
-import {
-  type IslandHistory,
-  type IslandTone,
-  markIslandRead,
-  useStatusIsland,
-} from "#/stores/island";
+import { type IslandTone, useStatusIsland } from "#/stores/island";
 import {
   cloudAgents,
   MCP_LOGIN_COMMAND,
@@ -153,7 +148,6 @@ export function McpAuthIsland() {
     count: rows.length,
     tone: (shown) => TONE[shown],
     announced: (row) => announce(row),
-    history: mcpAuthHistory,
     pill: (row, more, context) => (
       <Pill row={row} more={more} onOpen={() => context.setOpen(true, true)} />
     ),
@@ -162,22 +156,6 @@ export function McpAuthIsland() {
     ),
   });
   return null;
-}
-
-/**
- * What the Inbox keeps (FE-200): an agent that lost its sign-in or its
- * server. Signing in, and signed in, answer something the user just did.
- */
-function mcpAuthHistory(row: Row): IslandHistory | false {
-  if (row.shown === "login" || row.shown === "done") return false;
-  return {
-    title: announce(row).replace(/\.$/, ""),
-    description:
-      row.shown === "failed"
-        ? "Board tools in the agent stop working until it reaches the server again."
-        : "Board tools in the agent stop working until it signs in.",
-    projectSlug: null,
-  };
 }
 
 function Glyph({ shown, className }: { shown: Shown; className?: string }) {
@@ -269,7 +247,6 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
           title="Not now — ask again if this changes"
           className="-mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
           onClick={() => {
-            markIslandRead(MCP_AUTH_ISLAND_ID);
             for (const row of rows) dismiss(row.agent);
             onClose();
           }}

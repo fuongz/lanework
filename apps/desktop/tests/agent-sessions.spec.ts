@@ -2100,7 +2100,7 @@ test("FE-49: completed main-agent turns notify once with sound and restore the w
       };
     });
     const page = await app.firstWindow();
-    // A new install sends sessions to the Inbox only (FE-201/D3): banners
+    // A new install has sessions off (FE-201/D3): banners
     // are something the person switches on, as here.
     await page.evaluate(() =>
       (
