@@ -77,6 +77,11 @@ async function createProjectAndCard(page: Page) {
   );
 }
 
+/** The issues list leaves Backlog out until asked (FE-255). */
+async function showBacklog(page: Page) {
+  await page.getByRole("button", { name: "Show Backlog" }).click();
+}
+
 async function closeQuietly(app: ElectronApplication | null) {
   await app?.close().catch(() => undefined);
 }
@@ -114,6 +119,7 @@ test("Skip for now opens a local board that survives a restart", async () => {
     await expect(
       page.getByRole("heading", { name: "Sign in to continue" }),
     ).toBeHidden();
+    await showBacklog(page);
     await expect(page.getByText(CARD).first()).toBeVisible();
     await expect(access(join(home, "data.sqlite"))).resolves.toBeUndefined();
   } finally {
@@ -159,11 +165,16 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
       page.getByRole("button", { name: "Unsubscribe" }),
     ).toBeHidden();
 
-    // The rail offers the way in (D5): a badge beside Settings, opening it.
-    await page.getByRole("button", { name: "Local mode" }).click();
-    const rail = page.getByRole("region", { name: "Local mode" });
-    await expect(rail).toBeVisible();
-    await expect(rail.getByRole("button", { name: "Sign in" })).toBeVisible();
+    // The window says the board is local, and the rail offers the way in
+    // (D5): the sync banner's button, which signs in first.
+    await expect(
+      page.getByRole("img", { name: "Local project" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Sync this project to the cloud" })
+        .getByRole("button", { name: "Sign in to sync" }),
+    ).toBeVisible();
 
     // App-wide (D10): no machine, no account, a Sign in button instead.
     await page.goto("app://lanework/settings/account");
@@ -244,9 +255,9 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
     await expect(
       page.getByRole("button", { name: /^Switch project/ }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Local mode" })).toHaveCount(
-      0,
-    );
+    await expect(
+      page.getByRole("button", { name: "Sign in to sync" }),
+    ).toHaveCount(0);
   } finally {
     await closeQuietly(app);
     await plane.close();
@@ -375,6 +386,7 @@ test("a card created through the offline MCP appears on the open local board", a
     await skipSignIn(page);
     await createProjectAndCard(page);
     await page.getByRole("link", { name: /^Issues/ }).click();
+    await showBacklog(page);
     await expect(page.getByText(CARD).first()).toBeVisible();
 
     const [boards] = (await mcpCalls(home, [
@@ -393,8 +405,8 @@ test("a card created through the offline MCP appears on the open local board", a
           tags: ["mcp"],
         },
       },
-    ])) as [{ item: { taskId: string } }];
-    expect(created.item.taskId).toBe("FE-02");
+    ])) as [{ card: { taskId: string } }];
+    expect(created.card.taskId).toBe("FE-02");
 
     await expect(page.getByText("Opened by an agent").first()).toBeVisible();
   } finally {

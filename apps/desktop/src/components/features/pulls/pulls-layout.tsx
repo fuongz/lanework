@@ -71,6 +71,7 @@ export function PullsLayout() {
     >
       <ResizablePanel
         id="list"
+        data-list-column=""
         panelRef={listRef}
         defaultSize="340px"
         minSize="280px"

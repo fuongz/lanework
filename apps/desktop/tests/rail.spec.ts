@@ -126,9 +126,13 @@ const rect = (page: Page, selector: string) =>
       };
     });
 
-/** The window's title bar (FE-58) and its slot. */
-const BAR = ".window-titlebar";
-const SLOT = ".window-titlebar-slot";
+/**
+ * The strip at the top of the rail that the window controls sit on, and the
+ * first thing at the top left of the Issues page: its search field. The main
+ * window has no title bar of its own.
+ */
+const BAR = ".app-sidebar-drag";
+const HEAD = 'input[aria-label="Search issues"]';
 
 test("the sidebar hides and comes back — by its button beside the window controls, ⌘B or a drag — and a relaunch keeps it hidden", async () => {
   const { plane, profile, boot } = await seed();
@@ -148,21 +152,22 @@ test("the sidebar hides and comes back — by its button beside the window contr
       () => document.documentElement.dataset.vibrancy === "true",
     );
     const barBottom = async () => (await rect(page, BAR)).bottom;
-    // The rail and the page's card start UNDER the window's title bar, open
-    // or folded (FE-58), so nothing in them steps around the window controls.
+    // The rail's controls start UNDER the strip the window controls sit on,
+    // open or folded (FE-58). The page's card starts at the top, beside it.
     const underBar = async () => {
       const bottom = await barBottom();
-      const rail = await page.getByTestId("sidebar").boundingBox();
-      const main = await page.getByTestId("main").boundingBox();
-      expect(rail?.y ?? 0).toBeGreaterThanOrEqual(bottom - 0.5);
-      expect(main?.y ?? 0).toBeGreaterThanOrEqual(bottom - 0.5);
+      const first = await page
+        .getByTestId("sidebar")
+        .getByRole("button", { name: /^Switch project/ })
+        .boundingBox();
+      expect(first?.y ?? 0).toBeGreaterThanOrEqual(bottom - 0.5);
     };
-    // Open: the bar is there, its slot starting where the rail ends — with
-    // no rule drawn between the two.
+    // Open: the strip is there, the page's header starting where the rail
+    // ends — with no rule drawn between the two.
     expect((await rect(page, BAR)).height).toBeGreaterThan(30);
     await underBar();
     await expect(page.locator(".window-titlebar-divider")).toHaveCount(0);
-    expect((await rect(page, SLOT)).left).toBeGreaterThan(full + 8);
+    expect((await rect(page, HEAD)).left).toBeGreaterThan(full + 8);
 
     // Dragged shut: folded to its icons, not gone (FE-57/D1a).
     await dragRail(page, -(full - 20));
@@ -175,7 +180,7 @@ test("the sidebar hides and comes back — by its button beside the window contr
     if (vibrancy)
       expect((await show.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(MINI);
     else expect((await show.boundingBox())?.x ?? 99).toBeLessThan(MINI);
-    // …and the title bar stays, as tall as it was open.
+    // …and the strip stays, as tall as it was open.
     expect((await rect(page, BAR)).height).toBeGreaterThan(30);
     await underBar();
     if (vibrancy) {
@@ -185,12 +190,12 @@ test("the sidebar hides and comes back — by its button beside the window contr
       const back = page.getByRole("button", { name: "Go back" });
       const nav = page.getByRole("navigation", { name: "Window" });
       expect((await back.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(90);
-      // …and the page's slot starts after them, not at the rail's 56px
+      // …and the page's header starts after them, not at the rail's 56px
       // edge, under the window controls.
       const slotClear = async () => {
         const box = await nav.boundingBox();
         return (
-          (await rect(page, SLOT)).left - (box?.x ?? 0) - (box?.width ?? 0)
+          (await rect(page, HEAD)).left - (box?.x ?? 0) - (box?.width ?? 0)
         );
       };
       await expect.poll(slotClear).toBeGreaterThanOrEqual(8);
@@ -258,8 +263,8 @@ test("the sidebar hides and comes back — by its button beside the window contr
         page.getByRole("button", { name: "Hide sidebar" }),
       ).toBeVisible();
 
-      // ⚠️ And no frame of folding it draws the page's title under back and
-      // forward: each frame the slot starts clear of them to the right.
+      // ⚠️ And no frame of folding it draws the page's header under back and
+      // forward: each frame it starts clear of them to the right.
       // Read where the page is about to paint: in a ResizeObserver on the
       // rail, called in every frame the rail changes size and — made after
       // the shell's own — after the shell has set `--rail-width` for that
@@ -270,11 +275,13 @@ test("the sidebar hides and comes back — by its button beside the window contr
         w.__titleGaps = [];
         const rail = document.querySelector('[data-testid="sidebar"]');
         const toggle = document.querySelector(".sidebar-nav");
-        const slot = document.querySelector(".window-titlebar-slot");
-        if (!rail || !toggle || !slot) throw new Error("no rail or slot");
+        const head = document.querySelector(
+          'input[aria-label="Search issues"]',
+        );
+        if (!rail || !toggle || !head) throw new Error("no rail or header");
         new ResizeObserver(() => {
           const nav = toggle.getBoundingClientRect();
-          w.__titleGaps.push(slot.getBoundingClientRect().left - nav.right);
+          w.__titleGaps.push(head.getBoundingClientRect().left - nav.right);
         }).observe(rail);
         // Its first call — the rail as it stands — before it is hidden.
         return new Promise((done) =>
@@ -306,8 +313,8 @@ test("the sidebar hides and comes back — by its button beside the window contr
     await dragRail(page, 60);
     await expect.poll(() => width(page)).toBeGreaterThan(full + 40);
     const dragged = await width(page);
-    // The title bar's slot follows the rail's edge.
-    expect((await rect(page, SLOT)).left).toBeGreaterThan(dragged + 8);
+    // The page's header follows the rail's edge.
+    expect((await rect(page, HEAD)).left).toBeGreaterThan(dragged + 8);
     await menu(app, "sidebar-toggle");
     await expect.poll(() => width(page)).toBeLessThan(MINI + 1);
     await menu(app, "sidebar-toggle");
@@ -340,26 +347,31 @@ test("at its narrowest the rail keeps every label on one line, and a ghost butto
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    // 248px since the project switcher moved into the title bar on macOS: the
-    // rail leaves room for a project's name beside the window controls. It is
-    // 12px from the default width, so the drag goes past it, well short of
+    // 248px is the rail's minimum. It is 12px from the default width, so the drag goes past it, well short of
     // where the rail folds to its icons, and the rail stops at its narrowest.
     await dragRail(page, NARROWEST - 40 - (await width(page)));
     await expect.poll(() => width(page)).toBeLessThan(NARROWEST + 5);
     expect(await width(page)).toBeGreaterThan(NARROWEST - 5);
 
-    // One line each: a row keeps its 30px however little room its label has.
-    const search = page
-      .getByTestId("sidebar")
-      .getByRole("button", { name: /^Search/ });
-    expect((await search.boundingBox())?.height ?? 99).toBeLessThan(32);
-    const label = search.getByText("Search", { exact: true });
+    // One line each, however little room there is. The header row holds the
+    // project switcher, the bell and Search, an icon button: the name keeps
+    // to one line and Search stays whole inside the rail.
+    const rail = page.getByTestId("sidebar");
+    const project = rail.getByRole("button", { name: /^Switch project/ });
+    expect((await project.boundingBox())?.height ?? 99).toBeLessThan(36);
+    const label = project.getByText("Alpha", { exact: true });
     expect((await label.boundingBox())?.height ?? 99).toBeLessThan(20);
-    // The word stays whole: ⌘K steps aside first (a size container) when the
-    // row is too narrow for both.
     expect(
       await label.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);
+    const search = await rail
+      .getByRole("button", { name: "Search", exact: true })
+      .boundingBox();
+    expect(search?.width ?? 0).toBeGreaterThanOrEqual(24);
+    expect((search?.x ?? 0) + (search?.width ?? 999)).toBeLessThanOrEqual(
+      await width(page),
+    );
+    // A row keeps its 30px.
     for (const name of ["Issues", "Settings"]) {
       const row = page.getByRole("link", { name: new RegExp(`^${name}`) });
       expect((await row.boundingBox())?.height ?? 99, name).toBeLessThan(32);
@@ -533,15 +545,20 @@ test("back and forward move through the window's history like a browser's, from 
     const back = page.getByRole("button", { name: "Go back" });
     const forward = page.getByRole("button", { name: "Go forward" });
 
-    // Back and forward as one group against the rail's right edge, at the
-    // page card's, 4px past it; the sidebar button stays beside the window
-    // controls, before them.
+    // Back and forward as one group against the rail's right edge, 6px
+    // inside it; the sidebar button stays beside the window controls, before
+    // them.
     const nav = await page
       .getByRole("navigation", { name: "Window" })
       .boundingBox();
     const rail = await page.getByTestId("sidebar").boundingBox();
     expect(
-      Math.abs((rail?.x ?? 0) + (rail?.width ?? 0) + 4 - (nav?.x ?? 0)),
+      Math.abs(
+        (rail?.x ?? 0) +
+          (rail?.width ?? 0) -
+          6 -
+          ((nav?.x ?? 0) + (nav?.width ?? 0)),
+      ),
     ).toBeLessThanOrEqual(1);
     const xs = await Promise.all(
       [page.getByRole("button", { name: "Hide sidebar" }), back, forward].map(
@@ -593,29 +610,28 @@ test("folded, the rail keeps every destination as an icon — named, lit when op
     const vibrancy = await page.evaluate(
       () => document.documentElement.dataset.vibrancy === "true",
     );
-    // On macOS the sidebar button and the project's tile sit in the title
-    // bar, beside the window controls, folded as open; elsewhere they are the
-    // mini rail's first slots.
-    const inBar = ["Show sidebar", "Switch project — currently Alpha"];
-    if (vibrancy)
-      for (const name of inBar) {
-        const button = page.getByRole("button", { name, exact: true });
-        await expect
-          .poll(
-            async () => {
-              const box = await button.boundingBox();
-              return (box?.y ?? 99) + (box?.height ?? 0);
-            },
-            { message: name },
-          )
-          .toBeLessThan(44);
-        const box = await button.boundingBox();
-        expect(box?.x ?? 0, name).toBeGreaterThanOrEqual(MINI);
-      }
+    // On macOS the sidebar button sits on the window controls' line, beside
+    // them, folded as open, and the project's tile starts below that line;
+    // elsewhere both are the mini rail's first slots.
+    if (vibrancy) {
+      const show = page.getByRole("button", { name: "Show sidebar" });
+      await expect
+        .poll(async () => {
+          const box = await show.boundingBox();
+          return (box?.y ?? 99) + (box?.height ?? 0);
+        })
+        .toBeLessThan(44);
+      expect((await show.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(MINI);
+      const tile = await rail
+        .getByRole("button", { name: "Switch project — currently Alpha" })
+        .boundingBox();
+      expect(tile?.y ?? 0).toBeGreaterThanOrEqual(44);
+    }
 
     // D2: every slot, top to bottom, by the name its open row has.
     const names = [
-      ...(vibrancy ? [] : inBar),
+      ...(vibrancy ? [] : ["Show sidebar"]),
+      "Switch project — currently Alpha",
       "New issue",
       "Search",
       "Issues",

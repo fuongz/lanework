@@ -360,8 +360,37 @@ test("plugin: the hook stands down only when the desktop app's hook is installed
     expect(desktopHookInstalled()).toBe(false);
     await writeSettings(OTHER, join(dir, "settings.json"));
     expect(desktopHookInstalled()).toBe(false);
-    await writeSettings(withHook(OTHER, COMMAND), join(dir, "settings.json"));
+
+    // Installed means it can run (BE-59/D5): a real shim, written as the app
+    // writes it, naming an app binary and a bundled hook that both exist.
+    const shim = join(dir, "lanework-checkpoint");
+    const hookPath = join(dir, "lanework-checkpoint.cjs");
+    await writeFile(hookPath, "");
+    const writeShim = (execPath: string) =>
+      writeFile(
+        shim,
+        buildShim({
+          execPath,
+          hookPath,
+          apiUrl: "https://api.test",
+          configPath: join(dir, "hook.json"),
+        }),
+        { mode: 0o755 },
+      );
+    await writeShim(process.execPath);
+    await writeSettings(
+      withHook(
+        OTHER,
+        buildHookCommand({ shimPath: shim, agent: "claude-code" }),
+      ),
+      join(dir, "settings.json"),
+    );
     expect(desktopHookInstalled()).toBe(true);
+
+    // The app was moved or deleted: the entry and the shim stay, and nothing
+    // runs, so the plugin's hook must not stand down.
+    await writeShim(join(dir, "gone", "Lanework"));
+    expect(desktopHookInstalled()).toBe(false);
   } finally {
     if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = saved;

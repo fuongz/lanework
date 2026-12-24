@@ -27,7 +27,7 @@ import {
 } from "../shared/conversation";
 import type { Project } from "../shared/projects";
 import type { DesktopTerminalApi } from "../shared/terminal";
-import { claudeRowName } from "./agent-fixtures";
+import { claudeRowName, showSessions } from "./agent-fixtures";
 import {
   launchEnv,
   removeProfile,
@@ -515,6 +515,19 @@ async function pullClaude(page: Page) {
 }
 
 /**
+ * Open the rail's Sessions group, folded since f3b756e2, once it has rows:
+ * empty, it reads as open whatever it will do when its first one arrives.
+ */
+async function openSessions(page: Page) {
+  await expect(
+    page
+      .getByRole("navigation", { name: "Sessions" })
+      .getByRole("button", { name: /^(Show|Hide) sessions/ }),
+  ).toBeEnabled();
+  await showSessions(page);
+}
+
+/**
  * Answer every link preview in main with a fixed title and a drawn icon —
  * no network in a test. Installed before any chat draws a link: the
  * renderer keeps what it was told for the session.
@@ -571,6 +584,7 @@ test("V5: a Claude conversation opens as a chat, sends a prompt and switches to 
     await stubLinkPreviews(app);
     await switchTo(page, "Alpha");
     await pullClaude(page);
+    await openSessions(page);
 
     // ─── The chat, read from the transcript ─────────────────────────────────
     await page
@@ -632,16 +646,15 @@ test("V5: a Claude conversation opens as a chat, sends a prompt and switches to 
 
     const modelPill = chat.getByRole("button", { name: /^Model: / });
     await modelPill.click();
-    // Effort is a slider in the menu itself; the submenu is the model list.
-    const effort = page.getByRole("slider", { name: "Effort" });
-    await expect(effort).toBeVisible();
+    // Models and effort are columns of one popover since b8b5d950 (FE-256):
+    // no slider and no submenu.
+    const picker = page.getByRole("dialog");
+    const effort = picker.getByRole("button", { name: "Medium", exact: true });
+    await expect(effort).toHaveAttribute("aria-current", "true");
+    await expect(picker.getByLabel("Search models")).toBeVisible();
     await page.screenshot({ path: join(SHOTS, "model-menu.png") });
-    await page.getByRole("menuitem", { name: /^Model/ }).hover();
-    await expect(page.getByLabel("Search models")).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "model-submenu.png") });
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await expect(effort).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
 
     const permissionPill = chat.getByRole("button", { name: /^Permissions: / });
     await permissionPill.click();
@@ -795,6 +808,7 @@ async function openLong(
   const page = await app.firstWindow();
   await switchTo(page, "Alpha");
   await pullClaude(page);
+  await openSessions(page);
   const row = page.getByRole("button", {
     name: claudeRowName(LONG_TITLE),
     exact: true,

@@ -394,21 +394,36 @@ test("the setup holds no secret: no env, headers, args, URL query or token reach
     const { setup } = await readAgentSetup(folder, where);
     const json = JSON.stringify(setup);
     expect(json).not.toContain(SECRET);
-    // Not even its neighbours: a redaction that kept the key name and lost
-    // only part of the value would still say too much.
-    expect(json).not.toContain("DB_PASSWORD");
-    expect(json).not.toContain("SECRET_KEY");
-    expect(json).not.toContain("X-Api-Key");
+    // Env variable and header NAMES are shown (1b87c222, FE-249 V5): in
+    // `envKeys` and `headerKeys`, and nowhere else.
+    const unnamed = JSON.stringify(setup, (key, value: unknown) =>
+      key === "envKeys" || key === "headerKeys" ? undefined : value,
+    );
+    expect(unnamed).not.toContain("DB_PASSWORD");
+    expect(unnamed).not.toContain("SECRET_KEY");
+    expect(unnamed).not.toContain("X-Api-Key");
+    expect(find(setup.mcp, "claude", "plugin", "helper-db").envKeys).toEqual([
+      "DB_PASSWORD",
+    ]);
+    expect(find(setup.mcp, "claude", "local", "local-tool").envKeys).toEqual([
+      "SECRET_KEY",
+    ]);
+    expect(find(setup.mcp, "codex", "user", "remote").headerKeys).toEqual([
+      "X-Api-Key",
+    ]);
     expect(json).not.toContain("token=");
     expect(setup.unreadable).toEqual([]);
 
     // `[mcp_servers.node_repl]` with an `env` table under it is its name,
-    // its transport and its program's file name — nothing else.
+    // its transport, its program's file name and its env's key names —
+    // nothing else.
     const repl = find(setup.mcp, "codex", "user", "node_repl");
     expect(Object.keys(repl).sort()).toEqual(
       [
         "agent",
         "disabled",
+        "envKeys",
+        "headerKeys",
         "id",
         "name",
         "plugin",
@@ -418,7 +433,12 @@ test("the setup holds no secret: no env, headers, args, URL query or token reach
         "transport",
       ].sort(),
     );
-    expect(repl).toMatchObject({ transport: "stdio", target: "node_repl" });
+    expect(repl).toMatchObject({
+      transport: "stdio",
+      target: "node_repl",
+      envKeys: ["API_KEY"],
+      headerKeys: [],
+    });
     // What is shown of a hook's command and a rule went through redact().
     const curl = setup.hooks.find((hook) => hook.detail?.startsWith("curl"));
     expect(curl?.detail).toContain("Bearer [REDACTED]");

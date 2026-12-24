@@ -219,6 +219,7 @@ export function GitLayout({
     >
       <ResizablePanel
         id="list"
+        data-list-column=""
         defaultSize="280px"
         minSize="15%"
         maxSize="45%"

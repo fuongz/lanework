@@ -331,7 +331,12 @@ test.describe("harness island", () => {
       expect(((await stat(script)).mode & 0o777).toString(8)).toBe("700");
       expect(await readFile(script, "utf8")).toContain("update");
 
+      // NOTE: The island crossfades on a change of state, so the panel it is
+      // leaving ("updating", with its own ×) can still be mounted on a busy
+      // machine. Take the × of the failed one.
       await page
+        .getByRole("region", { name: "Harness updates" })
+        .filter({ hasText: "Harness update failed" })
         .getByRole("button", { name: "Dismiss these versions" })
         .click();
       await expect(island).toHaveCount(0);

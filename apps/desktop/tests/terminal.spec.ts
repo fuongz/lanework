@@ -39,6 +39,7 @@ import {
   seedAgentHome,
   seedBackgroundTasks,
   seedSubagents,
+  showSessions,
 } from "./agent-fixtures";
 import {
   launchEnv,
@@ -218,6 +219,17 @@ const sessions = (page: Page) =>
   page.getByRole("navigation", { name: "Sessions" });
 
 /**
+ * Open the Sessions group, which starts folded (f3b756e2), once it has a row:
+ * an empty one is open and cannot fold, and folds when its first row lands.
+ */
+async function openSessions(page: Page) {
+  await expect(
+    sessions(page).getByRole("button", { name: /^(Show|Hide) sessions/ }),
+  ).toBeEnabled();
+  await showSessions(page);
+}
+
+/**
  * Pull the fake agent home's conversations into the rail (FE-112), through
  * the Sessions group's … menu, as a person does.
  *
@@ -238,6 +250,12 @@ async function pullSessions(page: Page, item = "Pull all") {
   await expect(trigger).toBeVisible({ timeout: 15_000 });
 }
 
+/** A Pull that finds conversations, and the group opened on their rows. */
+async function pullAndOpenSessions(page: Page) {
+  await pullSessions(page);
+  await openSessions(page);
+}
+
 /** Click a View-menu item the way the ⌘` accelerator does. */
 async function menu(app: ElectronApplication, id: string) {
   await app.evaluate(({ Menu }, itemId) => {
@@ -249,8 +267,38 @@ const panel = (page: Page) => page.getByRole("region", { name: "Terminal" });
 const screen = (page: Page) => panel(page).locator(".xterm-rows");
 const tabs = (page: Page) =>
   panel(page).getByRole("list", { name: "Terminals" }).getByRole("listitem");
-/** The bar a hidden panel folds into: "Terminal", and the count if any. */
-const bar = (page: Page) => page.getByRole("button", { name: /^Terminal\b/ });
+// By role: the test id is also on the column it slides in, which stays.
+const sidePane = (page: Page) =>
+  page.getByRole("complementary", { name: /^Side panel/ });
+
+/** The ids of the shells the host runs for a project. */
+const shells = (page: Page, project = "ws-alpha") =>
+  page.evaluate(
+    async (project) =>
+      (
+        await (
+          window as unknown as { desktop: { terminal: DesktopTerminalApi } }
+        ).desktop.terminal.list(project)
+      )
+        .filter((session) => session.kind === "shell")
+        .map((session) => session.id),
+    project,
+  );
+
+/**
+ * Bring the bottom panel up, with a tab for each terminal, when the project
+ * has one already. ⌘` shows a shell as a tab of the side panel (69b6ea4d,
+ * which also removed the bar a hidden panel folded into); closing the side
+ * panel leaves the bottom one. With no shell yet, use View › New Terminal
+ * (`terminal-new`): ⌘`'s first one lives in the side panel only.
+ */
+async function reopenTerminalPanel(app: ElectronApplication, page: Page) {
+  await menu(app, "terminal-toggle");
+  await expect(sidePane(page).locator(".xterm")).toBeVisible();
+  await sidePane(page).getByRole("button", { name: "Close panel" }).click();
+  await expect(sidePane(page)).toHaveCount(0);
+  await expect(tabs(page).first()).toBeVisible();
+}
 
 /** Type a command at the prompt and press Enter. */
 async function run(page: Page, command: string) {
@@ -268,7 +316,7 @@ async function shellPid(page: Page, tag: string): Promise<string> {
   return text.match(new RegExp(`${tag}-(\\d+)`))?.[1] ?? "";
 }
 
-test("⌘` opens a terminal in the project's folder, and hiding it folds it into the bar", async () => {
+test("⌘` opens a terminal in the project's folder, and closing or hiding it keeps the shell", async () => {
   const plane = await startStubPlane({ projects });
   plane.setBoard("ws-alpha", board);
   plane.setBoard("ws-beta", board);
@@ -321,31 +369,38 @@ test("⌘` opens a terminal in the project's folder, and hiding it folds it into
 
     await switchTo(page, "Alpha");
     await expect(panel(page)).toHaveCount(0);
-    // Before the first one: the bar, with no count.
-    await expect(bar(page)).toHaveAccessibleName("Terminal");
+    expect(await shells(page)).toEqual([]);
+    // With no terminal yet, ⌘` starts one, as a tab of the side panel
+    // (69b6ea4d).
     await menu(app, "terminal-toggle");
-    // Toggling open with no terminal starts one.
+    await expect(sidePane(page).getByRole("tab")).toHaveText("sh");
+    await run(page, "pwd; echo ok-$((6*7))");
+    await expect(screen(page)).toContainText("ok-42");
+    await expect(screen(page)).toContainText(repo);
+    const pid = await shellPid(page, "before");
+
+    // The side panel closed: off the screen, the shell still running.
+    await sidePane(page).getByRole("button", { name: "Close panel" }).click();
+    await expect(panel(page)).toHaveCount(0);
+    expect(await shells(page)).toHaveLength(1);
+
+    // ⌘` again shows that shell, not a new one; under it is the bottom panel.
+    await reopenTerminalPanel(app, page);
     await expect(tabs(page)).toHaveCount(1);
     // The shell, then where it runs — a folder mark, no "·" (read out as
     // "in" to a screen reader).
     await expect(
       tabs(page).first().getByRole("button").first(),
     ).toHaveAccessibleName(`sh in ${basename(repo)}`);
-    await run(page, "pwd; echo ok-$((6*7))");
-    await expect(screen(page)).toContainText("ok-42");
-    await expect(screen(page)).toContainText(repo);
-    const pid = await shellPid(page, "before");
-
-    // Hidden: folded into the bar, which counts it.
-    await menu(app, "terminal-toggle");
-    await expect(panel(page)).toHaveCount(0);
-    await expect(bar(page)).toHaveAccessibleName("Terminal 1");
-    // Shown again from the bar: the same shell, its output still there.
-    await bar(page).click();
-    await expect(tabs(page)).toHaveCount(1);
-    await expect(bar(page)).toHaveCount(0);
     await expect(screen(page)).toContainText("ok-42");
     expect(await shellPid(page, "after")).toBe(pid);
+
+    // Hidden: gone from the screen, not closed.
+    await panel(page).getByRole("button", { name: "Hide terminal" }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await reopenTerminalPanel(app, page);
+    await expect(tabs(page)).toHaveCount(1);
+    expect(await shellPid(page, "hidden")).toBe(pid);
   } finally {
     await app.close();
     await plane.close();
@@ -362,7 +417,7 @@ test("switching projects keeps a running shell running, and coming back shows it
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     const pid = await shellPid(page, "alpha");
     // Still running when the project is switched away from.
@@ -370,9 +425,9 @@ test("switching projects keeps a running shell running, and coming back shows it
 
     await switchTo(page, "Beta");
     // Beta has its own tabs — none — and switching starts nothing: there is
-    // no empty panel, only the bar, with no count.
+    // no empty panel.
     await expect(panel(page)).toHaveCount(0);
-    await expect(bar(page)).toHaveAccessibleName("Terminal");
+    expect(await shells(page, "ws-beta")).toEqual([]);
     await page.waitForTimeout(2_500);
 
     await switchTo(page, "Alpha");
@@ -396,7 +451,7 @@ test("a reloaded window finds its terminals again", async () => {
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     const pid = await shellPid(page, "before");
     await run(page, "echo written-before-reload");
 
@@ -404,7 +459,7 @@ test("a reloaded window finds its terminals again", async () => {
     await expect(
       page.getByRole("button", { name: "Switch project — currently Alpha" }),
     ).toBeVisible();
-    await menu(app, "terminal-toggle");
+    await reopenTerminalPanel(app, page);
     // The one it had, not a new one.
     await expect(tabs(page)).toHaveCount(1);
     await expect(screen(page)).toContainText("written-before-reload");
@@ -425,7 +480,7 @@ test("a closed tab stops its shell, and + starts another", async () => {
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     const first = await shellPid(page, "first");
 
@@ -436,7 +491,7 @@ test("a closed tab stops its shell, and + starts another", async () => {
 
     await panel(page).getByRole("button", { name: "Close terminal 2" }).click();
     await expect(tabs(page)).toHaveCount(1);
-    await expect(bar(page)).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
     // The shell is gone, not merely hidden.
     await expect
       .poll(() => {
@@ -451,12 +506,12 @@ test("a closed tab stops its shell, and + starts another", async () => {
     // And the first one is shown again, still the same shell.
     expect(await shellPid(page, "still")).toBe(first);
 
-    // Closing the last one folds the panel away: no empty panel, the bar.
+    // Closing the last one folds the panel away: no empty panel, no shell.
     await panel(page).getByRole("button", { name: "Close terminal 1" }).click();
     await expect(panel(page)).toHaveCount(0);
-    await expect(bar(page)).toHaveAccessibleName("Terminal");
-    // And the bar opens a new one, the same as ⌘`.
-    await bar(page).click();
+    await expect.poll(() => shells(page)).toEqual([]);
+    // And New Terminal (⌃⇧`) starts a fresh one.
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     expect(await shellPid(page, "fresh")).not.toBe(first);
   } finally {
@@ -481,7 +536,7 @@ test("⇧↩ sends a new line without submitting, and a dropped file is typed as
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
 
     // Raw mode, so the bytes arrive as sent: ESC + CR for ⇧↩, and ONE CR —
@@ -569,7 +624,7 @@ test("dragging a tab moves it, leaves the shown one alone, and outlives a reload
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     const first = await shellPid(page, "first");
     await newTab(page, "Terminal");
@@ -593,7 +648,7 @@ test("dragging a tab moves it, leaves the shown one alone, and outlives a reload
     await expect(
       page.getByRole("button", { name: "Switch project — currently Alpha" }),
     ).toBeVisible();
-    await menu(app, "terminal-toggle");
+    await reopenTerminalPanel(app, page);
     await expect(tabs(page)).toHaveCount(2);
     await current(0).click();
     expect(await shellPid(page, "reloaded-0")).toBe(second);
@@ -630,7 +685,7 @@ test("the Sessions + opens a new conversation, and a new agent opens in the main
     await switchTo(page, "Alpha");
 
     // The panel's + is shells only now (FE-26/D3).
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     await panel(page).getByRole("button", { name: "New terminal" }).click();
     await expect(page.getByRole("menuitem")).toHaveText([/^Terminal\s*⌃⇧`$/]);
@@ -653,13 +708,15 @@ test("the Sessions + opens a new conversation, and a new agent opens in the main
     // The title bar names the agent; the folder it runs in is no longer
     // drawn there.
     await expect(titlebar(page)).toContainText("New Claude session");
+    await openSessions(page);
     // Its own row, in Sessions, marked as the one on screen — and no tab
-    // in the panel: the bar (the panel folds on the page load `newAgent`
-    // makes) still counts the one shell.
+    // in the terminal panel, which still has the one shell (it is hidden by
+    // the page load `newAgent` makes).
     await expect(
       sessions(page).getByRole("button", { name: "Open new Claude session" }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(bar(page)).toHaveAccessibleName("Terminal 1");
+    await reopenTerminalPanel(app, page);
+    await expect(tabs(page)).toHaveCount(1);
   } finally {
     await app.close();
     await plane.close();
@@ -802,6 +859,7 @@ test("a running agent keeps ONE row as its CLI moves between conversations (FE-3
         .getByRole("region", { name: "Codex — New Codex session" })
         .locator(".xterm-rows"),
     ).toContainText("codex-heard-Respond to hello");
+    await openSessions(page);
     const hello = group.getByRole("button", {
       name: "Open “Respond to hello”",
     });
@@ -902,7 +960,7 @@ test("an Agents row resumes its conversation in the main view, which outlives le
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
     // The seeded conversations are on the rail once pulled (FE-112).
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     // One Sessions group (FE-98): a row whose conversation a pty runs has a
     // dot under its icon, where it used to move to a Running group. Both
     // CLIs' rows open the chat; a terminal is the row's context menu's
@@ -935,7 +993,7 @@ test("an Agents row resumes its conversation in the main view, which outlives le
 
     // The terminal panel is its own: no agent tab in it, and a shell opened
     // there leaves the agent where it was (FE-26).
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     await expect(
       tabs(page).first().getByRole("button").first(),
@@ -1102,7 +1160,7 @@ test("an Agents row is renamed and pinned from its context menu, and spins while
   try {
     let page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     // One Sessions group (FE-98): a pinned row leads it, with a pin mark,
     // rather than moving to a Pinned group. Claude's row is the one that is
     // not Codex's "Settings page cleanup": its own name changes below.
@@ -1169,8 +1227,9 @@ test("an Agents row is renamed and pinned from its context menu, and spins while
     await page.getByRole("menuitem", { name: "Rename" }).click();
     await page.getByRole("textbox", { name: "Session name" }).fill("");
     await page.getByRole("button", { name: "Save" }).click();
+    // The turn that ended just now is still unseen, so the row says so.
     await expect(claude()).toHaveAccessibleName(
-      claudeRowName("Flaky login test"),
+      `${claudeRowName("Flaky login test")}, unread`,
     );
     // Unpin, from the same menu: there are no hover quick actions any more.
     await claude().click({ button: "right" });
@@ -1213,7 +1272,7 @@ test("FE-57: an Agents row's transcript is deleted for good from its context men
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     // Both CLIs' rows read "Open “…”" now (FE-98): each is found by its
     // conversation's title.
     const rows = sessions(page).getByRole("button", { name: CONVERSATION_ROW });
@@ -1349,7 +1408,7 @@ test("a conversation's sub-agents sit under its row — folded until one works (
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     const group = sessions(page);
     const claudeRow = page.getByRole("button", {
       name: claudeRowName("Flaky login test"),
@@ -1490,7 +1549,7 @@ test("FE-35: a sub-agent's row opens its transcript read-only, drawn as a chat �
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     const subRows = page.getByRole("button", {
       name: "a sub-agent of “Flaky login test”",
     });
@@ -1529,7 +1588,7 @@ test("FE-35: a sub-agent's row opens its transcript read-only, drawn as a chat �
     await expect(viewer).toContainText("The rail is mapped.");
     const calls = viewer.getByRole("listitem");
     await expect(calls).toHaveCount(0);
-    await viewer.getByRole("button", { name: /read 1 file/i }).click();
+    await viewer.getByRole("button", { name: /read nav\.tsx/i }).click();
     await expect(calls).toHaveCount(2);
     await expect(calls.nth(0)).toContainText('"subagents" src');
     await expect(calls.nth(1)).toContainText("src/nav.tsx");
@@ -1562,8 +1621,10 @@ test("FE-35: a sub-agent's row opens its transcript read-only, drawn as a chat �
     ).toBeVisible();
     await expect(counting).toHaveAttribute("aria-current", "page");
     await expect(mapped).not.toHaveAttribute("aria-current", "page");
-    // Its calls are open while one of them runs.
+    // At work its calls are one line, closed until the reader opens it.
     const liveCalls = live.getByRole("listitem");
+    await expect(liveCalls).toHaveCount(0);
+    await live.getByRole("button", { name: /^Working/ }).click();
     await expect(liveCalls).toHaveCount(1);
     // ⚠️ Written AGAIN until it is seen: the watcher takes a moment to start.
     await expect(async () => {
@@ -1669,7 +1730,7 @@ test("FE-38: an agent's view shows its conversation's numbers and Claude's recap
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
 
     // A row's hover card has its context once it is hovered — read then, and
     // not before (FE-38/D5). It took the place of the row's tooltip.
@@ -1728,9 +1789,13 @@ test("FE-38: an agent's view shows its conversation's numbers and Claude's recap
       "142k (14%)",
     ]);
     // The cost says what it is: an estimate, sub-agents in it (V5).
+    // The value is above; the note is the row's tooltip.
+    await claudeUsage.getByRole("term").filter({ hasText: "Cost" }).hover();
     await expect(
-      claudeUsage.locator('[title^="An estimate at API prices"]'),
-    ).toContainText("≈ $0.73");
+      page.locator('[data-slot="tooltip-content"]').filter({
+        hasText: /^An estimate at API prices.*sub-agents\./,
+      }),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
     // Claude's newer recap, one line until opened (D4).
     const recap = claude.getByRole("region", { name: "Recap" });
@@ -1857,7 +1922,7 @@ test("FE-42: an agent's header counts its background tasks; a shell opens its co
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
 
     // The rail: its running shell and monitor under it, unasked — never the
     // failed shell, and never the agent, which is a sub-agent row (D1).
@@ -1954,7 +2019,7 @@ test("FE-43: shell Stop confirms all entry points, cancels safely, reports races
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     const seeded = await page.evaluate(
       async (conversation) =>
         (
@@ -2073,7 +2138,7 @@ test("FE-56: running shells and monitors show their pid, and a found monitor can
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     const seeded = await page.evaluate(
       async (conversation) =>
         (
@@ -2199,11 +2264,11 @@ test("the panel opens tall, and at the height it was dragged to — after a hide
   try {
     let page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     // The first time: 40% of the column, not the 96px minimum. The column is
-    // the page's card, the page and the panel in it: under the session tabs
-    // since FE-144, so no longer the window's whole height.
+    // the page's card, the page and the panel in it: not the window's whole
+    // height.
     const column =
       (await page.locator('[id="lanework:terminal"]').boundingBox())?.height ??
       0;
@@ -2219,15 +2284,15 @@ test("the panel opens tall, and at the height it was dragged to — after a hide
       expect(await height(page)).toBeLessThan(dragged + 8);
     };
 
-    // Hidden, then shown from the bar: the dragged height.
+    // Hidden, then shown again: the dragged height.
     await panel(page).getByRole("button", { name: "Hide terminal" }).click();
     await expect(panel(page)).toHaveCount(0);
-    await bar(page).click();
+    await reopenTerminalPanel(app, page);
     await near();
 
     // ⚠️ Hidden BEFORE the relaunch. A panel that starts collapsed has no size
     // of its own to go back to, and this is where it used to open at 96px.
-    await menu(app, "terminal-toggle");
+    await panel(page).getByRole("button", { name: "Hide terminal" }).click();
     await expect(panel(page)).toHaveCount(0);
     await app.close();
 
@@ -2236,16 +2301,16 @@ test("the panel opens tall, and at the height it was dragged to — after a hide
     await expect(
       page.getByRole("button", { name: "Switch project — currently Alpha" }),
     ).toBeVisible();
-    await menu(app, "terminal-toggle");
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     await near();
 
-    // Dragged shut past its minimum: a hide — the bar — and the height it
+    // Dragged shut past its minimum: a hide, not a close — and the height it
     // had is still the one it opens at.
     await dragHandle(page, dragged + 80);
     await expect(panel(page)).toHaveCount(0);
-    await expect(bar(page)).toHaveAccessibleName("Terminal 1");
-    await bar(page).click();
+    expect(await shells(page)).toHaveLength(1);
+    await reopenTerminalPanel(app, page);
     await near();
   } finally {
     await app.close();
@@ -2312,7 +2377,7 @@ test("a card an agent is working on carries its spinner, on the board and in the
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     // A project opens on its Assistant since FE-206 (17d131f).
     await toBoard(page);
     const working = issueRow(page, "Show who is working");
@@ -2460,7 +2525,7 @@ test("an agent on another machine marks its card too, and this machine's own is 
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     // A project opens on its Assistant since FE-206 (17d131f).
     await toBoard(page);
     const decio = issueRow(page, "Decio is on this one");
@@ -2843,7 +2908,7 @@ test("FE-34: a group with no recommendation can only be reviewed in session — 
   }
 });
 
-test("folded, the window gets a title bar and the rail shows each agent as an icon, without its sub-agents", async () => {
+test("folded, page headers clear the window controls and the rail shows each agent as an icon, without its sub-agents", async () => {
   const plane = await startStubPlane({ projects });
   plane.setBoard("ws-alpha", board);
   plane.setBoard("ws-beta", board);
@@ -2883,7 +2948,7 @@ test("folded, the window gets a title bar and the rail shows each agent as an ic
   try {
     const page = await app.firstWindow();
     await switchTo(page, "Alpha");
-    await pullSessions(page);
+    await pullAndOpenSessions(page);
     await expect(
       page
         .locator("nav")
@@ -2916,37 +2981,30 @@ test("folded, the window gets a title bar and the rail shows each agent as an ic
       rail.getByRole("button", { name: /a sub-agent of/ }),
     ).toHaveCount(0);
 
-    // The window's title bar runs across its whole width (FE-58), holding the
-    // window controls, back and forward; every page's header sits IN its slot
-    // or starts under it, never beside the controls.
-    const bar = async () =>
-      page.locator(".window-titlebar").evaluate((node) => {
-        const box = node.getBoundingClientRect();
-        return box.height > 0 ? box.bottom : 0;
-      });
+    // The sidebar button, back and forward sit beside the window controls,
+    // over the top left of the page's card: every page's header starts right
+    // of them or under them, never beneath them.
     const vibrancy = await page.evaluate(
       () => document.documentElement.dataset.vibrancy === "true",
     );
+    const controls = page.getByRole("navigation", { name: "Window" });
     if (vibrancy) {
-      await expect.poll(bar).toBeGreaterThan(30);
-      const back = await page
-        .getByRole("button", { name: "Go back" })
-        .boundingBox();
-      expect((back?.y ?? 99) + (back?.height ?? 0)).toBeLessThanOrEqual(
-        await bar(),
-      );
+      await expect(controls).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Show sidebar" }),
+      ).toBeVisible();
     }
     const below = async (target: import("@playwright/test").Locator) => {
       await expect(target).toBeVisible();
-      const inSlot = await target.evaluate(
-        (node) => !!node.closest(".window-titlebar-slot"),
-      );
-      if (!inSlot)
+      if (vibrancy)
         await expect
-          .poll(
-            async () => ((await target.boundingBox())?.y ?? 0) - (await bar()),
-          )
-          .toBeGreaterThanOrEqual(0);
+          .poll(async () => {
+            const box = await target.boundingBox();
+            const nav = await controls.boundingBox();
+            if (!box || !nav) return false;
+            return box.x >= nav.x + nav.width || box.y >= nav.y + nav.height;
+          })
+          .toBe(true);
       const box = await target.boundingBox();
       expect(box?.x ?? 0).toBeGreaterThanOrEqual(56);
     };

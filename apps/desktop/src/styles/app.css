@@ -689,19 +689,8 @@ html[data-window-inactive] .text-shimmer {
     flex-shrink: 0;
     app-region: drag;
   }
-  /* When the rail is folded to 56px on macOS, the fixed sidebar toggle and
-     back/forward buttons sit over the top-left of the content card; clear them
-     in the card's top header row. */
-  html[data-vibrancy="true"][data-rail-mini="true"] [data-slot="page-header"],
-  html[data-vibrancy="true"][data-rail-mini="true"]
-    [data-slot="conversation-header"] {
-    padding-left: calc(
-      var(--sidebar-nav-left) +
-      var(--sidebar-nav-width) -
-      56px +
-      12px
-    );
-  }
+  /* The folded rail's inset for the card's top-left row is below, unlayered:
+     see "clear the window's buttons". */
   /* The window controls live in the window's title bar above the rail, so
      the rail itself is no drag region; its controls say so anyway, for a
      rail drawn inside one. */
@@ -862,6 +851,59 @@ html[data-window-inactive] .text-shimmer {
       ) +
       12px
     );
+  }
+}
+
+/* Clear the window's buttons. When the rail is folded to 56px on macOS, the
+   fixed sidebar toggle and back/forward buttons sit over the top-left of the
+   content card, so the row there starts after them, with a 12px gap: a page's
+   header, a chat's, or a list column's (`SourceHeader`, or the first row of a
+   column marked `data-list-head`). Not a header in a column beside a list
+   (`data-list-column`), where the buttons are not over it, unless that list
+   is collapsed (`data-collapsed`, dragged shut or by focus mode) and the
+   column starts at the card's edge again.
+
+   NOTE: Unlayered, like the reduced-motion rule above: those headers set their
+   inset with a utility (`px-5`, `ps-4.5`), and `@layer utilities` beats any
+   rule in `@layer base` however specific, which left this one with no effect.
+   `padding-inline-start` because that is the property the utilities set. */
+[data-list-column] {
+  container: list-column / inline-size;
+}
+html[data-vibrancy="true"][data-rail-mini="true"]
+  :is(
+    [data-slot="page-header"],
+    [data-slot="conversation-header"],
+    [data-slot="list-header"],
+    [data-list-head] > :first-child
+  ):not([data-list-column]:not([data-collapsed]) ~ * *) {
+  padding-inline-start: calc(
+    var(--sidebar-nav-left) +
+    var(--sidebar-nav-width) -
+    56px +
+    12px
+  );
+}
+/* A list column too narrow for its row beside the buttons (INF-19): the row
+   keeps its own inset and starts below them instead, its top padding the gap.
+   The 24px buttons end at `--sidebar-toggle-top` + 24px in the window, and
+   the card starts 7px down (app-shell's `mt-1.5` and its 1px border).
+   NOTE: 332px is the widest row measured with the inset: Inbox's Pulls /
+   Issues tabs need 331px, Routines' title and actions 323px, the Git tabs
+   312px, and Issues 313px with its search no narrower than its placeholder.
+   A wider row added to a list column raises it. */
+@container list-column (width < 332px) {
+  /* `[data-list-column]` and the `:not()` again so this outranks the rule
+     above, whose `:not()` counts as two attributes. */
+  html[data-vibrancy="true"][data-rail-mini="true"]
+    [data-list-column]
+    :is(
+      [data-slot="page-header"],
+      [data-slot="list-header"],
+      [data-list-head] > :first-child
+    ):not([data-list-column]:not([data-collapsed]) ~ * *) {
+    padding-inline-start: revert-layer;
+    margin-top: calc(var(--sidebar-toggle-top, 10px) + 24px - 7px);
   }
 }
 

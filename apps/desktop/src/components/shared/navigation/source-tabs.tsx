@@ -77,7 +77,12 @@ export function SourceHeader({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 px-2 pt-2 pb-2">
+    // `list-header`: the row the folded rail's window buttons are cleared
+    // from (app.css, "clear the window's buttons").
+    <div
+      data-slot="list-header"
+      className="flex shrink-0 flex-col gap-1.5 px-2 pt-2 pb-2"
+    >
       {tab && <SourceTabs slug={slug} value={tab} />}
       {tabs}
       {search && (

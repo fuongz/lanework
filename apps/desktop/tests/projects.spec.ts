@@ -2827,7 +2827,12 @@ test("a linked folder is migrated to the cloud from here, then handed over", asy
     // ⚠️ A migration starts from the same place every time — Settings →
     // Projects — not only from an empty board (FE-08 D14).
     await openImport(page, "Cloud project");
-    await expect(page.getByText("This project on this machine")).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "This project on this machine",
+        level: 3,
+      }),
+    ).toBeVisible();
     // ⚠️ The lossy number is on screen BEFORE the button: markdown says `- [x]`
     // and never when, so every ticked box arrives with a derived date.
     await expect(page.getByText(/ticked box.*approximate date/)).toBeVisible();
@@ -2870,7 +2875,12 @@ test("a linked folder is migrated to the cloud from here, then handed over", asy
     // D14) — but the offer to send does not. After a cutover the files on disk are a frozen
     // copy, and a button that would send them again points somebody at the
     // version that stopped being true.
-    await expect(page.getByText("This project on this machine")).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "This project on this machine",
+        level: 3,
+      }),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /^(Sync to cloud|Send again)$/ }),
     ).toHaveCount(0);
@@ -2896,7 +2906,12 @@ test("a stopped run keeps what landed, and a refused seal names both numbers", a
     const page = await app.firstWindow();
     await switchTo(page, "Cloud project");
     await openImport(page, "Cloud project");
-    await expect(page.getByText("This project on this machine")).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "This project on this machine",
+        level: 3,
+      }),
+    ).toBeVisible();
 
     // ⚠️ A batch that fails stops the run and SAYS so. Nothing is lost by
     // stopping: records already accepted are keyed on their source ref, so the
@@ -2922,7 +2937,12 @@ test("a stopped run keeps what landed, and a refused seal names both numbers", a
       page.getByText(/the run accounted for 4, the board holds 3/),
     ).toBeVisible();
     // Still not migrated, so the panel is still offering the cutover.
-    await expect(page.getByText("This project on this machine")).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "This project on this machine",
+        level: 3,
+      }),
+    ).toBeVisible();
   } finally {
     await app.close();
     await plane.close();

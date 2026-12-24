@@ -301,6 +301,7 @@ export function FilesLayout({
             <>
               <ResizablePanel
                 id="tree"
+                data-list-column=""
                 defaultSize="280px"
                 minSize="15%"
                 maxSize="45%"
@@ -308,6 +309,7 @@ export function FilesLayout({
               >
                 <aside
                   aria-label="Files"
+                  data-list-head=""
                   className="bg-background flex h-full min-h-0 flex-col"
                 >
                   {switcher}

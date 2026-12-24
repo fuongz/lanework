@@ -77,6 +77,7 @@ export function RoutinesLayout() {
       >
         <ResizablePanel
           id="list"
+          data-list-column=""
           defaultSize="340px"
           minSize="280px"
           maxSize="45%"

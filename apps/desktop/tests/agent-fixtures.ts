@@ -12,6 +12,22 @@ export const CODEX_ID = "01a0db07-52f1-7020-abe9-92d305f1ecd4";
 export const claudeRowName = (title: string) => `Open “${title}”`;
 
 /**
+ * Open the rail's Sessions group. It starts folded to its header until a
+ * person opens it (f3b756e2), so its rows are not in the page before this.
+ * Opening is remembered, so after one call the group stays open, across a
+ * relaunch too. `within` narrows where the group is found.
+ */
+export async function showSessions(within: Page | Locator) {
+  const toggle = within
+    .getByRole("navigation", { name: "Sessions" })
+    .getByRole("button", { name: /^(Show|Hide) sessions/ });
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) === "false")
+    await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+/**
  * Resume a Claude conversation in a terminal the way a person now does
  * (FE-62/D3): its rail row's context menu, Open in terminal (the chat's
  * title-bar button moved there), hands the conversation to a pty — the

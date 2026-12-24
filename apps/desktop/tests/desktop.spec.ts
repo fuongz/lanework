@@ -28,18 +28,18 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       page.getByRole("button", { name: /^Switch project/ }),
     ).toBeVisible();
     if (process.platform === "darwin") {
-      // ⚠️ Clearance is HORIZONTAL again: the project switcher sits in the
-      // title bar on the same line as the window buttons (`trafficLightPosition`
-      // x 20, three 14pt lights and their gaps, ~78pt), so it has to start to
-      // the right of them rather than below them. Same bug class, other axis.
+      // ⚠️ Clearance is VERTICAL: the window controls sit over the top of the
+      // rail (`trafficLightPosition` y 15, 14pt lights), which leaves them a
+      // title bar's height (44px) of drag region, so the project switcher has
+      // to start below it.
       await expect
         .poll(async () => {
           const bounds = await page
             .getByRole("button", { name: /^Switch project/ })
             .boundingBox();
-          return bounds?.x ?? 0;
+          return bounds?.y ?? 0;
         })
-        .toBeGreaterThanOrEqual(80);
+        .toBeGreaterThanOrEqual(44);
       await expect(page.locator("body")).toHaveCSS(
         "background-color",
         "rgba(0, 0, 0, 0)",
@@ -99,6 +99,7 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "onThemeChange",
       "onViewCommand",
       "zoomFactor",
+      "setZoomFactor",
       "auth",
       "projects",
       "git",
@@ -110,6 +111,7 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "notificationHistory",
       "attention",
       "metrics",
+      "mobile",
       "storage",
       "reports",
       "routines",
@@ -128,10 +130,12 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "conductors",
       "fsSearch",
       "permissions",
+      "permissionPreview",
       "connectors",
       "autonomy",
       // FE-206 (17d131f): the project's Assistant.
       "assistant",
+      "broadcast",
     ]);
     expect(
       await page.evaluate(
