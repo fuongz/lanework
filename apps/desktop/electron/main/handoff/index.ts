@@ -23,14 +23,7 @@
 // NOTE: The Preview writes none of it (`channel.ts`): not the CLIs' settings,
 // not OpenCode's plugin, not the shared Keychain item, not the hook's cache.
 // The release app owns the hooks; the Preview only reads their state.
-import {
-  chmod,
-  mkdir,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { app, BrowserWindow, dialog, type MessageBoxOptions } from "electron";
@@ -52,7 +45,7 @@ import { resolveApi } from "../auth/client";
 import { readLocalMode } from "../auth/local-mode";
 import { type MachineRecord, readRecord } from "../auth/store";
 import { refuseInPreview, skipInPreview } from "../channel";
-import { updateConfigFile } from "../config-file";
+import { updateConfigFile, writeFileAtomic } from "../config-file";
 import {
   assertHarnessEnabled,
   isHarnessEnabled,
@@ -160,11 +153,19 @@ async function readConfig(): Promise<HookConfig> {
   };
 }
 
+/**
+ * Write the hook's config.
+ *
+ * NOTE: Atomic, like the shim (BE-71): the hook reads this file on every turn,
+ * and an in-place write could hand it an empty file mid-write.
+ */
 async function writeConfig(config: HookConfig): Promise<void> {
   await mkdir(hooksDir(), { recursive: true, mode: 0o700 });
-  await writeFile(configPath(), `${JSON.stringify(config, null, 2)}\n`, {
-    mode: 0o600,
-  });
+  await writeFileAtomic(
+    configPath(),
+    `${JSON.stringify(config, null, 2)}\n`,
+    0o600,
+  );
 }
 
 /** The event BE-59 added to Claude Code's entry. */
@@ -199,10 +200,16 @@ function hookPath(): string {
   );
 }
 
-/** Write the shim for this build of the app. Cheap, so every launch does it. */
+/**
+ * Write the shim for this build of the app. Cheap, so every launch does it.
+ *
+ * NOTE: Atomic (BE-71). A Stop hook may run the shim while a launch rewrites
+ * it, and an in-place write could hand it an empty script that exits 0,
+ * losing the checkpoint without a message.
+ */
 async function writeShim(record: MachineRecord | null): Promise<void> {
   await mkdir(dirname(shimPath()), { recursive: true, mode: 0o700 });
-  await writeFile(
+  await writeFileAtomic(
     shimPath(),
     buildShim({
       execPath: process.execPath,
@@ -212,9 +219,8 @@ async function writeShim(record: MachineRecord | null): Promise<void> {
       secretFile: process.env.LANEWORK_HOOK_SECRET_FILE || null,
       home: process.env.LANEWORK_HOME || null,
     }),
-    { mode: 0o700 },
+    0o700,
   );
-  await chmod(shimPath(), 0o700);
 }
 
 const commandFor = (agent: Exclude<HookAgent, "opencode">) =>

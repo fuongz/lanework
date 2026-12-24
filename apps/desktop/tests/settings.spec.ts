@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -477,6 +484,17 @@ test("Agents: the switch installs the hook and its credential, and removes only 
     expect(await readFile(shim, "utf8")).toContain(
       "export ELECTRON_RUN_AS_NODE=1",
     );
+    // BE-71: written through a temp file and a rename, the shim keeps 0700,
+    // the hook's config 0600, and no temp file is left beside them.
+    expect((await stat(shim)).mode & 0o777).toBe(0o700);
+    expect(
+      (await stat(join(profile, "home", "hooks", "config.json"))).mode & 0o777,
+    ).toBe(0o600);
+    expect(
+      (await readdir(join(profile, "home", "hooks"))).filter((name) =>
+        name.endsWith(".tmp"),
+      ),
+    ).toEqual([]);
     expect((await readFile(secretFile, "utf8")).trim()).toBe(
       "lw_mch_test-secret",
     );
