@@ -34,6 +34,15 @@ test("a routine saved before 15 loads as it was, then keeps all three fields", (
   try {
     store.saveRoutine(routine);
     store.db.exec(`
+      DROP INDEX agent_session_rail;
+      ALTER TABLE agent_session DROP COLUMN unread_at;
+      CREATE INDEX agent_session_rail ON agent_session(
+        project, archived_at, pinned_at, updated_at DESC,
+        conductor_id, key, agent, cli_id, cli_title, name,
+        working, card_board, card_id, bg_running, bg_total,
+        launched_by_conductor, launched_by_project, launched_user_access,
+        former_conductor_id
+      );
       ALTER TABLE routine DROP COLUMN failures;
       ALTER TABLE routine DROP COLUMN skip_notified;
       ALTER TABLE routine DROP COLUMN moved_to;

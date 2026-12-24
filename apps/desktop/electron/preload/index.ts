@@ -494,6 +494,8 @@ const conversation: DesktopConversationApi = {
     ipcRenderer.invoke(conversationChannels.takeQueued, project, id, message),
   removeQueued: (project, id, message) =>
     ipcRenderer.invoke(conversationChannels.removeQueued, project, id, message),
+  steerQueued: (project, id, message) =>
+    ipcRenderer.invoke(conversationChannels.steerQueued, project, id, message),
   resumeQueue: (project, id) =>
     ipcRenderer.invoke(conversationChannels.resumeQueue, project, id),
   answerPermission: (project, id, request, answer) =>
@@ -1115,6 +1117,14 @@ function createTerminal(): DesktopTerminalApi {
         agent,
         id,
         pinned,
+      ),
+    unreadAgentSession: (project, agent, id, unread) =>
+      ipcRenderer.invoke(
+        terminalChannels.agentSessionUnread,
+        project,
+        agent,
+        id,
+        unread,
       ),
     releaseAgentSessionConductor: (project, agent, id) =>
       ipcRenderer.invoke(

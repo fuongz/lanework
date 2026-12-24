@@ -23,7 +23,6 @@ import {
   type ConductorStatus,
   useConductorStatuses,
   useConductorStops,
-  useFinishedConductors,
 } from "#/components/shared/conductors/conductor-status";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
@@ -63,7 +62,7 @@ import { orderConductors } from "#/lib/conductors";
 import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
 import { cn } from "#/lib/utils";
-import { useAgentSessions } from "#/stores/agent-sessions";
+import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAttentionCount } from "#/stores/assistant";
 import { useChatEngines } from "#/stores/chat-engines";
 import { useContextCost } from "#/stores/context-cost";
@@ -197,7 +196,9 @@ export function ConductorsNav({
     matchRoute({ to: "/w/$slug/assistant", params: { slug } }),
   );
   const live = useConductorStatuses(project, conductors);
-  const finished = useFinishedConductors((state) => state.keys);
+  const projectSessions = useAgentSessions((state) => state.byProject[project]);
+  const unread = useAgentSessions((state) => state.unread);
+  const setUnread = useAgentSessions((state) => state.setUnread);
   const releaseConductor = useAgentSessions((state) => state.releaseConductor);
   const openInTerminal = useOpenInTerminal(slug, project);
   const [dialog, setDialog] = useState<{
@@ -278,22 +279,35 @@ export function ConductorsNav({
   // still green dot until it is opened: otherwise the dot just goes out, and
   // work left running in the background is easy to forget.
   const seen = useRef<Record<string, ConductorState>>({});
+  const conductorSession = (id: string, status: ConductorStatus) =>
+    projectSessions?.find(
+      (entry) =>
+        (status.conversation !== null && entry.id === status.conversation) ||
+        entry.conductor === id,
+    );
   useEffect(() => {
-    const { mark, clear } = useFinishedConductors.getState();
     for (const lead of conductors) {
       const status = live[lead.id];
       if (!status) continue;
       const key = `${project}:${lead.id}`;
       const was = seen.current[key];
       seen.current[key] = status.state;
-      if (isCurrent(lead, status) || status.state !== "idle") clear(key);
-      else if (was === "working" || was === "running") mark(key);
+      const session = conductorSession(lead.id, status);
+      if (!session) continue;
+      const isUnread = Boolean(unread[agentKey(session)]);
+      if (isCurrent(lead, status) || status.state !== "idle") {
+        if (isUnread) setUnread(session, false, project);
+      } else if ((was === "working" || was === "running") && !isUnread) {
+        setUnread(session, true, project);
+      }
     }
   });
   const statuses: Record<string, ConductorStatus> = {};
-  for (const [id, status] of Object.entries(live))
+  for (const [id, status] of Object.entries(live)) {
+    const session = conductorSession(id, status);
+    const isUnread = session ? Boolean(unread[agentKey(session)]) : false;
     statuses[id] =
-      status.state === "idle" && finished.has(`${project}:${id}`)
+      status.state === "idle" && isUnread
         ? { ...status, state: "done", reason: "Finished, not opened yet" }
         : // Its engine still runs between turns (the row offers Stop): a
           // still green dot, as a session's (StatusPing `running`).
@@ -302,6 +316,7 @@ export function ConductorsNav({
             alive?.includes(status.conversation)
           ? { ...status, state: "running", reason: "Running, between turns" }
           : status;
+  }
 
   if (!hasFolder || (mini && (!list || conductors.length === 0))) return null;
   // The Assistant's row: none until the listing has made it.

@@ -412,6 +412,13 @@ export function useIslandShowing(id: string): boolean {
 }
 
 /**
+ * Escape events that folded an `escapeAnywhere` island without calling
+ * `preventDefault()`, so a dialog under the island still gets Escape while
+ * conversation-level Escape (FE-261) does not also fire.
+ */
+export const islandConsumedEscape = new WeakSet<KeyboardEvent>();
+
+/**
  * While this content shows with its panel open, fold it on a press outside
  * the island and, with `escapeAnywhere`, on Escape anywhere in the window.
  *
@@ -438,7 +445,9 @@ export function useIslandFoldOutside(
       if (!inside(event.target)) setIslandOpen(id, false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIslandOpen(id, false);
+      if (event.key !== "Escape" || event.isComposing) return;
+      islandConsumedEscape.add(event);
+      setIslandOpen(id, false);
     };
     document.addEventListener("pointerdown", onDown);
     if (escapeAnywhere) document.addEventListener("keydown", onKey);

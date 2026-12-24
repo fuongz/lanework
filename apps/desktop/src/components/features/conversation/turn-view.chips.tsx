@@ -32,6 +32,7 @@ import {
 import { sentAttachment } from "#/lib/attachment-previews";
 import { fileSize } from "#/lib/file-size";
 import { leadIcon } from "#/lib/orchestration-prompt";
+import { fileName, mentionOf, type Placed } from "#/lib/prompt-markdown";
 import { cn } from "#/lib/utils";
 
 /** An attachment the prompt's text does not place, above the bubble's text. */
@@ -57,22 +58,6 @@ export function AttachmentChip({ attachment }: { attachment: Attachment }) {
       </TooltipContent>
     </Tooltip>
   );
-}
-
-/** A path's last part, its file name; the full path stays in the tooltip. */
-export function fileName(path: string): string {
-  return path.replace(/\/+$/, "").split("/").pop() || path;
-}
-
-/**
- * What an `@` mention names: the path as written, without the quotes main
- * puts around one with a space in it (`@"/a b/c.csv"`, as the CLI reads it).
- */
-export function mentionOf(token: string): string {
-  const rest = token.slice(1);
-  return rest.length > 1 && rest.startsWith('"') && rest.endsWith('"')
-    ? rest.slice(1, -1).replace(/\\(.)/g, "$1")
-    : rest;
 }
 
 /** The commands the composer names rather than spells out. */
@@ -182,15 +167,6 @@ export function PromptToken({
       </TooltipContent>
     </Tooltip>
   );
-}
-
-/** An attachment drawn where the composer's chip for it was. */
-export interface Placed {
-  name: string;
-  path: string | null;
-  image: boolean;
-  folder: boolean;
-  size?: number;
 }
 
 /**

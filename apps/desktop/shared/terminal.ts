@@ -325,6 +325,8 @@ export interface AgentSession {
   updatedAt: string;
   /** When it was pinned, epoch ms, or null. */
   pinnedAt: number | null;
+  /** When it was marked unread, epoch ms, or null when read. */
+  unreadAt?: number | null;
   /**
    * The conductor (a team lead, by id) whose own conversation this is in
    * this project (FE-95), or null. The rail lists it under Conductors, not
@@ -1240,6 +1242,8 @@ export const terminalChannels = {
   agentSessionRename: "terminal:agent-sessions:rename",
   /** Pin a conversation to the top of the group, or unpin it. */
   agentSessionPin: "terminal:agent-sessions:pin",
+  /** Mark a conversation unread or read (FE-260/D1). */
+  agentSessionUnread: "terminal:agent-sessions:unread",
   /** Let a conversation go from its conductor (FE-95): Reset. */
   agentSessionConductor: "terminal:agent-sessions:conductor",
   /**
@@ -1467,6 +1471,13 @@ export interface DesktopTerminalApi {
     agent: HarnessAgent,
     id: string,
     pinned: boolean,
+  ) => Promise<AgentSession[]>;
+  /** Marks a conversation unread or read, and answers the new listing. */
+  unreadAgentSession: (
+    project: string,
+    agent: HarnessAgent,
+    id: string,
+    unread: boolean,
   ) => Promise<AgentSession[]>;
   /**
    * Lets a conversation go from its conductor (FE-95), and answers the new

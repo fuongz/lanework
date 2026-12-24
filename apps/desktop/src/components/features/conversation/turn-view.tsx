@@ -8,8 +8,10 @@ import {
   memo,
   type ReactNode,
   useContext,
+  useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -49,21 +51,23 @@ import {
   fullDateTime,
   relativeClock,
   turnText,
+  withoutEnvelopes,
 } from "#/lib/conversation-format";
 import { type Block, parseMarkdown } from "#/lib/markdown";
+import {
+  NO_PLACEMENT,
+  outsideCode,
+  type Placement,
+  placeAttachments,
+  promptTokens,
+  shouldRenderPromptMarkdown,
+} from "#/lib/prompt-markdown";
 import { splitQuotes } from "#/lib/quote";
 import { cn } from "#/lib/utils";
 import { answerSources } from "#/lib/web-sources";
 import { useBoard } from "#/stores/board";
 import { AssistantActions, UserActions } from "./turn-view.actions";
-import {
-  AttachmentChip,
-  fileName,
-  mentionOf,
-  type Placed,
-  PlacedChip,
-  PromptToken,
-} from "./turn-view.chips";
+import { AttachmentChip, PlacedChip, PromptToken } from "./turn-view.chips";
 import { CompactionDivider } from "./turn-view.compaction";
 import { HandoffDivider } from "./turn-view.handoff";
 import { LaunchedSessionCard } from "./turn-view.launched-session";
@@ -86,43 +90,8 @@ import { ToolGroup, WorkingRow } from "./turn-view.tool-group";
 const OFFSCREEN =
   "[content-visibility:auto] [contain-intrinsic-size:auto_160px]";
 
-/**
- * Where an envelope of the app's starts, its name with it. One right after a
- * backtick is quoted in inline code, not an envelope: it stays in the text.
- */
-const ENVELOPE_OPEN = /(?<!`)<(lanework_[A-Za-z_]*)/g;
 /** A close tag, for one whose open tag landed in an earlier line. */
 const ENVELOPE_CLOSE = /(?<!`)<\/(lanework_[A-Za-z_]+)>/;
-/** `<lanework_` still being typed at the very end: `<`, `<lan`, `<lanework`. */
-const PARTIAL_OPEN = /<(?:l(?:a(?:n(?:e(?:w(?:o(?:r(?:k)?)?)?)?)?)?)?)?$/;
-
-/**
- * `text` without the app's envelopes (`<lanework_proposal>` and every other
- * `<lanework_…>` block), as it is still being written (FE-91/U2).
- *
- * An envelope is hidden from its open tag on, even before its close tag
- * arrives; with `streaming`, so is a tag whose name is still coming. The
- * card below the chat draws the proposal, so its JSON never shows.
- */
-function withoutEnvelopes(text: string, streaming: boolean): string {
-  if (!text.includes("<")) return text;
-  let out = "";
-  let from = 0;
-  ENVELOPE_OPEN.lastIndex = 0;
-  for (;;) {
-    const open = ENVELOPE_OPEN.exec(text);
-    if (!open) break;
-    out += text.slice(from, open.index);
-    const close = `</${open[1]}>`;
-    const end = text.indexOf(close, open.index);
-    // Not closed yet: hidden to the end.
-    if (end === -1) return out.trimEnd();
-    from = end + close.length;
-    ENVELOPE_OPEN.lastIndex = from;
-  }
-  out += text.slice(from);
-  return streaming ? out.replace(PARTIAL_OPEN, "") : out;
-}
 
 /**
  * The streamed text, without what is still inside an envelope whose open tag
@@ -141,121 +110,6 @@ function deltaAfterOpen(delta: string, before: string): string {
  * it, drawn as the composer drew them while it was written (FE-92, FE-93):
  * weighted, with the command's mark. The rest is linked text.
  */
-const PROMPT_TOKEN = /^\/[^\s/]+(?=\s|$)|(?<=^|\s)@(?:"(?:[^"\\]|\\.)*"|\S+)/g;
-
-/**
- * Where a prompt's code is: its fenced blocks (to the end when a fence never
- * closes) and inline code spans. A `@` or `/` in there is code, not a token.
- */
-const PROMPT_CODE =
-  /^ {0,3}(`{3,})[^`\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))|^ {0,3}(~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[ \t]*$|(?![\s\S]))|`[^`\n]+`/gm;
-
-/** `pattern`'s matches in a prompt, without the ones inside its code. */
-function outsideCode(text: string, pattern: RegExp): RegExpExecArray[] {
-  const code = [...text.matchAll(PROMPT_CODE)].map(
-    (m) => [m.index ?? 0, (m.index ?? 0) + m[0].length] as const,
-  );
-  return [...text.matchAll(pattern)].filter((m) => {
-    const at = m.index ?? 0;
-    return !code.some(([from, to]) => at >= from && at < to);
-  });
-}
-
-/** The composer's tokens of a prompt, without the ones inside its code. */
-function promptTokens(text: string): RegExpExecArray[] {
-  return outsideCode(text, PROMPT_TOKEN);
-}
-
-/** Where a prompt's attachments are, by the offset of each `[name]`. */
-interface Placement {
-  at: Map<number, { length: number; file: Placed }>;
-  /** The offsets of the `@path` mentions an inline chip already shows. */
-  skip: Set<number>;
-  /** The attachments shown inline, by index: not shown above again. */
-  used: Set<number>;
-}
-
-/** `[name]`, never a markdown link's text. */
-const PLACED_NAME = /\[([^\]\n]{1,200})\](?!\()/g;
-const IMAGE_NAME = /\.(?:png|jpe?g|gif|webp)$/i;
-const NO_PLACEMENT: Placement = {
-  at: new Map(),
-  skip: new Set(),
-  used: new Set(),
-};
-
-/**
- * Where a prompt names its attachments: the composer sends each one's chip
- * as `[name]`, and its files and images in the order of those chips.
- *
- * - With an `@…/name` mention (main adds one after the text for each file):
- *   that file, and the mention is not drawn again.
- * - With an attachment of that name (a message still being sent): that one.
- * - The name of an image: the next image the message carries.
- *
- * Any other `[…]` stays as written.
- */
-function placeAttachments(
-  text: string,
-  attachments: readonly Attachment[],
-): Placement {
-  const names = outsideCode(text, PLACED_NAME);
-  if (!names.length) return NO_PLACEMENT;
-  const placement: Placement = {
-    at: new Map(),
-    skip: new Set(),
-    used: new Set(),
-  };
-  const mentions = promptTokens(text)
-    .filter((match) => match[0].startsWith("@"))
-    .map((match) => ({ at: match.index ?? 0, path: mentionOf(match[0]) }));
-  const unused = (test: (file: Attachment) => boolean) =>
-    attachments.findIndex(
-      (file, index) => !placement.used.has(index) && test(file),
-    );
-  for (const match of names) {
-    const name = match[1] ?? "";
-    const at = match.index ?? 0;
-    const length = match[0].length;
-    const mention = mentions.find(
-      (entry) => !placement.skip.has(entry.at) && fileName(entry.path) === name,
-    );
-    if (mention) {
-      placement.skip.add(mention.at);
-      const named = unused((file) => file.path === mention.path);
-      if (named !== -1) placement.used.add(named);
-      placement.at.set(at, {
-        length,
-        file: {
-          name,
-          path: mention.path,
-          image: IMAGE_NAME.test(name),
-          folder: mention.path.endsWith("/"),
-          size: attachments[named]?.size,
-        },
-      });
-      continue;
-    }
-    let index = unused((file) => file.name === name);
-    if (index === -1 && IMAGE_NAME.test(name))
-      index = unused((file) => file.mediaType.startsWith("image/"));
-    const file = attachments[index];
-    if (!file) continue;
-    placement.used.add(index);
-    placement.at.set(at, {
-      length,
-      file: {
-        name,
-        path: file.path,
-        image: file.mediaType.startsWith("image/"),
-        folder: false,
-        size: file.size,
-      },
-    });
-  }
-  return placement;
-}
-
 function PromptText({
   text,
   placement = NO_PLACEMENT,
@@ -333,24 +187,6 @@ function PromptText({
   );
 }
 
-/**
- * Whether a prompt is written in markdown worth drawing: a fence, a list, a
- * heading, emphasis or inline code. A prompt with the composer's tokens
- * (`@file`, `/command`, a conductor) outside its code keeps its chips and
- * stays plain text,
- * and so does plain prose, whose line breaks are kept as typed.
- */
-function looksLikeMarkdown(text: string): boolean {
-  if (promptTokens(text).length) return false;
-  return (
-    /^\s*(```|~~~)/m.test(text) ||
-    /^\s{0,3}([-*+]|\d+[.)])\s+\S/m.test(text) ||
-    /^\s{0,3}#{1,6}\s+\S/m.test(text) ||
-    /\*\*[^*\n]+\*\*|__[^_\n]+__/.test(text) ||
-    /`[^`\n]+`/.test(text)
-  );
-}
-
 /** What the person wrote: a bubble on the right, attachments above. */
 export function UserBubble({
   text,
@@ -373,10 +209,19 @@ export function UserBubble({
   summary?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const foldRef = useRef<HTMLDivElement>(null);
   const messenger = useContext(MessengerContext) !== null;
   const openQuote = useContext(QuoteOpener);
   const { maskText } = useBroadcast();
   const folded = !!summary && !open;
+
+  useEffect(() => {
+    const el = foldRef.current;
+    if (!el || !summary) return;
+    const onBeforeMatch = () => setOpen(true);
+    el.addEventListener("beforematch", onBeforeMatch);
+    return () => el.removeEventListener("beforematch", onBeforeMatch);
+  }, [summary]);
   const { quotes, rest } = splitQuotes(text);
   const body = rest.trim();
   const placement = useMemo(
@@ -385,7 +230,7 @@ export function UserBubble({
   );
   const above = attachments.filter((_, index) => !placement.used.has(index));
   const useMarkdown =
-    !folded && !!body && placement.at.size === 0 && looksLikeMarkdown(body);
+    !folded && shouldRenderPromptMarkdown(body, placement.at.size > 0);
   const segments = useMemo(
     () =>
       useMarkdown
@@ -464,7 +309,11 @@ export function UserBubble({
         <div className="flex min-w-0 flex-col items-end gap-1.5">
           {(hasBubbleChrome || !segments) && (
             <div
+              ref={summary ? foldRef : undefined}
               data-bubble=""
+              data-find-fold={
+                summary ? (folded ? "closed" : "open") : undefined
+              }
               className={cn(
                 "flex w-fit max-w-full min-w-0 flex-col gap-2",
                 bubbleClass,
@@ -484,7 +333,10 @@ export function UserBubble({
                     aria-hidden="true"
                     data-bubble-ink="dim"
                   />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <span
+                    data-find-text=""
+                    className="min-w-0 [overflow-wrap:anywhere]"
+                  >
                     {summary}
                   </span>
                 </button>
@@ -503,7 +355,10 @@ export function UserBubble({
               {!folded &&
                 body &&
                 (leadingBlocks ? (
-                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <div
+                    data-find-text=""
+                    className="min-w-0 [overflow-wrap:anywhere]"
+                  >
                     <MarkdownBlocks
                       blocks={leadingBlocks}
                       link={chatLink}
@@ -511,7 +366,10 @@ export function UserBubble({
                     />
                   </div>
                 ) : !segments ? (
-                  <p className="font-content text-[length:calc(14px*var(--lw-font-scale,1))] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  <p
+                    data-find-text=""
+                    className="font-content text-[length:calc(14px*var(--lw-font-scale,1))] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
                     <PromptText text={body} placement={placement} />
                   </p>
                 ) : null)}
@@ -523,6 +381,7 @@ export function UserBubble({
                 // biome-ignore lint/suspicious/noArrayIndexKey: parsed segments are positional and never reorder.
                 key={`card-${index}`}
                 data-bubble=""
+                data-find-text=""
                 className="w-fit max-w-full min-w-0 rounded-xl"
               >
                 <MarkdownBlocks
@@ -541,7 +400,10 @@ export function UserBubble({
                   bubbleClass,
                 )}
               >
-                <div className="min-w-0 [overflow-wrap:anywhere]">
+                <div
+                  data-find-text=""
+                  className="min-w-0 [overflow-wrap:anywhere]"
+                >
                   <MarkdownBlocks
                     blocks={segment.blocks}
                     link={chatLink}
@@ -759,6 +621,7 @@ function AssistantView({
               >
                 <div
                   data-bubble=""
+                  data-find-text=""
                   className="w-fit max-w-[78%] min-w-0 rounded-xl"
                 >
                   <MarkdownBlocks
@@ -777,11 +640,13 @@ function AssistantView({
           return (
             <LeftRow key={entry.key} mark={messenger.mark} showMark={showMark}>
               <Bubble side="left" place={place}>
-                <MarkdownBlocks
-                  blocks={entry.blocks}
-                  link={turn.open ? liveChatLink : chatLink}
-                  variant="chat"
-                />
+                <div data-find-text="" className="min-w-0">
+                  <MarkdownBlocks
+                    blocks={entry.blocks}
+                    link={turn.open ? liveChatLink : chatLink}
+                    variant="chat"
+                  />
+                </div>
               </Bubble>
             </LeftRow>
           );
@@ -806,15 +671,20 @@ function AssistantView({
         if (block.type === "text") {
           if (!block.text.trim()) return null;
           return (
-            <MarkdownBody
+            <div
               // biome-ignore lint/suspicious/noArrayIndexKey: a turn's blocks only grow at the end — the index is the block's identity.
               key={`text-${index}`}
-              source={block.text}
-              link={turn.open ? liveChatLink : chatLink}
-              variant="chat"
-              breaks={handlers.kind === "antigravity"}
-              empty=""
-            />
+              data-find-text=""
+              className="min-w-0"
+            >
+              <MarkdownBody
+                source={block.text}
+                link={turn.open ? liveChatLink : chatLink}
+                variant="chat"
+                breaks={handlers.kind === "antigravity"}
+                empty=""
+              />
+            </div>
           );
         }
         if (block.type === "tools") {

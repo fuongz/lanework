@@ -90,6 +90,8 @@ export interface ConversationEngine {
   deliver(out: Outgoing): Promise<void>;
   /** Let a paused queue go on. */
   resume(): void;
+  /** Steer a queued message into the running turn now. */
+  steerQueued?(id: string): boolean;
   /**
    * Answer card `id`.
    *

@@ -1,4 +1,5 @@
 import {
+  ArrowUp02Icon,
   Attachment01Icon,
   Delete02Icon,
   PauseIcon,
@@ -8,6 +9,12 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
 import type { QueuedMessage } from "#/../shared/conversation";
+import { Kbd } from "#/components/ui/kbd";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { readEnvelope, visibleText } from "#/lib/orchestration-prompt";
 import { cn } from "#/lib/utils";
 
@@ -33,6 +40,7 @@ export function MessageQueue({
   paused = false,
   onEdit = noop,
   onRemove = noop,
+  onSteer,
   onResume = noop,
   onClear = noop,
 }: {
@@ -52,6 +60,7 @@ export function MessageQueue({
   paused?: boolean;
   onEdit?: (id: string) => void;
   onRemove?: (id: string) => void;
+  onSteer?: (id: string) => void;
   onResume?: () => void;
   onClear?: () => void;
 }) {
@@ -114,7 +123,7 @@ export function MessageQueue({
         </div>
       )}
       <ul>
-        {queue.map((message) => {
+        {queue.map((message, index) => {
           const said = visibleText(message.text).trim();
           const label =
             said ||
@@ -151,6 +160,31 @@ export function MessageQueue({
                   </p>
                 )}
               </div>
+              {onSteer && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Steer now"
+                        onClick={() => onSteer(message.id)}
+                        className="hover:bg-foreground/[0.06] hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md transition-colors"
+                      />
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={ArrowUp02Icon}
+                      className="size-3.5"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent className="gap-2">
+                    Steer now
+                    {index === 0 && <Kbd>⇧⌘↩</Kbd>}
+                  </TooltipContent>
+                </Tooltip>
+              )}
               {editable && (
                 <button
                   type="button"

@@ -50,6 +50,8 @@ interface ConversationState {
   loadingEarlier: boolean;
   /** Bring in the page of turns before the oldest one held, when there is one. */
   loadEarlier: () => void;
+  /** Bring in all remaining earlier turns (e.g. for Find in Chat). */
+  loadAllEarlier: () => Promise<void>;
 }
 
 interface Inner {
@@ -145,6 +147,7 @@ export function useConversation(
   const readRef = useRef<(() => void) | null>(null);
   const resyncRef = useRef<(() => void) | null>(null);
   const earlierRef = useRef<(() => void) | null>(null);
+  const allEarlierRef = useRef<(() => Promise<void>) | null>(null);
   /** The state as last drawn, for `loadEarlier` to page back from. */
   const stateRef = useRef(state);
   /** The engine's state as last heard, for the effect's listeners. */
@@ -379,6 +382,42 @@ export function useConversation(
         });
     };
     earlierRef.current = loadEarlier;
+
+    const loadAllEarlier = async () => {
+      const held = stateRef.current;
+      const conversation = held.key === key ? held.conversation : null;
+      if (paging || !conversation || !conversation.earlier) return;
+      paging = true;
+      setState((previous) =>
+        previous.key === key ? { ...previous, loadingEarlier: true } : previous,
+      );
+      try {
+        const full = await surface.read(project, id, { full: true });
+        if (gone) return;
+        agent = full.agent;
+        learn(full.turns);
+        if (full.seq !== undefined) seen.read = Math.max(seen.read, full.seq);
+        setState((previous) => {
+          if (previous.key !== key) return previous;
+          return {
+            ...previous,
+            loadingEarlier: false,
+            conversation: merged(previous.conversation, full),
+            error: null,
+          };
+        });
+      } catch {
+        if (gone) return;
+        setState((previous) =>
+          previous.key === key
+            ? { ...previous, loadingEarlier: false }
+            : previous,
+        );
+      } finally {
+        paging = false;
+      }
+    };
+    allEarlierRef.current = loadAllEarlier;
 
     /**
      * Read everything events would have told: the conversation, its
@@ -636,6 +675,8 @@ export function useConversation(
       if (readRef.current === read) readRef.current = null;
       if (resyncRef.current === resync) resyncRef.current = null;
       if (earlierRef.current === loadEarlier) earlierRef.current = null;
+      if (allEarlierRef.current === loadAllEarlier)
+        allEarlierRef.current = null;
       offActivity?.();
       offEvent();
       void surface.unsubscribe(project, id).catch(() => {});
@@ -655,6 +696,10 @@ export function useConversation(
   const reload = useCallback(() => readRef.current?.(), []);
   const resync = useCallback(() => resyncRef.current?.(), []);
   const loadEarlier = useCallback(() => earlierRef.current?.(), []);
+  const loadAllEarlier = useCallback(
+    () => allEarlierRef.current?.() ?? Promise.resolve(),
+    [],
+  );
 
   // Another conversation's, still on screen from before: none yet.
   const mine = state.key === key ? state : empty(key);
@@ -671,5 +716,6 @@ export function useConversation(
     earlier: mine.conversation?.earlier ?? 0,
     loadingEarlier: mine.loadingEarlier,
     loadEarlier,
+    loadAllEarlier,
   };
 }

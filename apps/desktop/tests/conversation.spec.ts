@@ -922,3 +922,51 @@ test("V6: a long conversation opens at its end and follows a new turn", async ()
     await close();
   }
 });
+
+/**
+ * FE-263: the first find in a long chat drew every undrawn turn in one go and
+ * froze the window. Counted in turns per frame, not in milliseconds, so a slow
+ * machine does not fail it.
+ */
+test("FE-263: find reaches an early turn without drawing the whole chat at once", async () => {
+  test.setTimeout(60_000);
+  const PROMPTS = 300;
+  const { page, row, chat, close } = await openLong(PROMPTS);
+  try {
+    await row.click();
+    await expect(
+      chat.getByText(`Answer number ${PROMPTS}.`, { exact: true }),
+    ).toBeInViewport();
+    await page.keyboard.press("ControlOrMeta+f");
+    const find = chat.getByRole("searchbox", { name: "Find in chat" });
+    await expect(find).toBeFocused();
+
+    // The most turns added between two frames, from here on.
+    await page.evaluate(() => {
+      const count = () => document.querySelectorAll("[data-turn]").length;
+      const seen = window as unknown as { __mostDrawn: number };
+      seen.__mostDrawn = 0;
+      let last = count();
+      const look = () => {
+        const now = count();
+        seen.__mostDrawn = Math.max(seen.__mostDrawn, now - last);
+        last = now;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+
+    await find.fill("Answer number 1.");
+    await expect(
+      chat.getByText("Answer number 1.", { exact: true }),
+    ).toBeInViewport({ timeout: 10_000 });
+    const most = await page.evaluate(
+      () => (window as unknown as { __mostDrawn: number }).__mostDrawn,
+    );
+    // Something was drawn, and never more than a batch or so of it at once.
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(200);
+  } finally {
+    await close();
+  }
+});

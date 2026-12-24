@@ -66,6 +66,20 @@ export function pinSession(
 }
 
 /**
+ * Mark conversation `key` unread or read. One already unread keeps the time it
+ * was first marked so oldest-first ordering stays stable.
+ *
+ * @returns False when the store has no such conversation.
+ */
+export function unreadSession(
+  store: SessionStore,
+  key: string,
+  unread: boolean,
+): boolean {
+  return store.setUnread(key, unread);
+}
+
+/**
  * Make `key` the conductor's own conversation in `conductor.project`, and let
  * go the one it had there before (FE-95): one per conductor per project.
  *

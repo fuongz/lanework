@@ -104,6 +104,7 @@ export function sendRequest(value: unknown): SendRequest {
     text: v.text,
     attachments,
     settings,
+    ...(v.delivery === "queue" ? { delivery: "queue" as const } : {}),
   };
 }
 

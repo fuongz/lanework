@@ -1,5 +1,8 @@
 import {
   Add01Icon,
+  ArrowDown01Icon,
+  ArrowUp01Icon,
+  BubbleChatIcon,
   Grid2X2Icon,
   InboxIcon,
   ListViewIcon,
@@ -11,7 +14,16 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type BoardCard, matchesSearch } from "#/../shared/projects";
+import { AgentMark } from "#/components/shared/agents/agent-mark";
+import {
+  currentViewedSession,
+  cycleProjectSession,
+  jumpToNextUnreadSession,
+  openProjectSession,
+  orderedProjectSessions,
+} from "#/components/shared/agents/session-nav";
 import { listedProjects } from "#/components/shared/auth/local-mode.utils";
+import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import {
   Empty,
@@ -31,6 +43,9 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { useBroadcast } from "#/hooks/use-broadcast";
+import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
+import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
+import { awaitingKey, useAwaiting } from "#/stores/awaiting";
 import { useBoard } from "#/stores/board";
 import { useCommandPalette } from "#/stores/command-palette";
 import { useOpenProject } from "#/stores/last-route";
@@ -46,7 +61,7 @@ import {
 } from "./command-palette.parts";
 
 /** The palette's sections, in the order they are drawn. */
-const GROUPS = ["Issues", "This project", "Projects", "App"] as const;
+const GROUPS = ["Chats", "Issues", "This project", "Projects", "App"] as const;
 
 /** How long typing has to pause before the service is asked (FE-18/D4). */
 const SEARCH_DEBOUNCE_MS = 250;
@@ -70,13 +85,28 @@ export function CommandPalette() {
   const setTheme = usePreferences((state) => state.setTheme);
   const theme = usePreferences((state) => state.theme);
   const { enabled: broadcastEnabled, toggle: toggleBroadcast } = useBroadcast();
-  const params = useParams({ strict: false }) as { slug?: string };
+  const params = useParams({ strict: false }) as {
+    slug?: string;
+    terminalId?: string;
+    conversation?: string;
+    sub?: string;
+    task?: string;
+  };
   const slug = params.slug;
   const navigate = useNavigate();
   const openProject = useOpenProject();
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const projectId = useBoard((state) => state.active?.id ?? null);
+  const unread = useAgentSessions((state) => state.unread);
+  const setUnread = useAgentSessions((state) => state.setUnread);
+  const ensureSessions = useAgentSessions((state) => state.ensure);
+  const sessionsByProject = useAgentSessions((state) =>
+    projectId ? state.byProject[projectId] : undefined,
+  );
+  const awaitingByKey = useAwaiting((state) => state.byKey);
+  const leads = useTeamLeads(projectId, isOpen);
+  const runs = useOrchestrationRuns(isOpen ? projectId : null);
   /** The service's answer, for the query it answered; never a stale one. */
   const [remote, setRemote] = useState<{
     query: string;
@@ -147,9 +177,10 @@ export function CommandPalette() {
     if (isOpen) {
       setQuery("");
       setAt(0);
+      if (projectId) ensureSessions(projectId);
     } else setSub(null);
     setGone(new Set());
-  }, [isOpen]);
+  }, [isOpen, projectId, ensureSessions]);
 
   const commands = useMemo<Command[]>(() => {
     const out: Command[] = [];
@@ -190,6 +221,81 @@ export function CommandPalette() {
             void navigate({ to: "/w/$slug/issues/new", params: { slug } }),
         },
       );
+      if (projectId) {
+        const navOptions = { leads, runs };
+        const currentSession = currentViewedSession(
+          projectId,
+          params,
+          navOptions,
+        );
+        if (currentSession) {
+          const isUnread = Boolean(unread[agentKey(currentSession)]);
+          out.push({
+            id: "session:toggle-unread",
+            label: isUnread ? "Mark session as read" : "Mark session as unread",
+            group: "This project",
+            detail: currentSession.title,
+            verb: "Run",
+            icon: BubbleChatIcon,
+            run: () => setUnread(currentSession, !isUnread, projectId),
+          });
+        }
+        out.push(
+          {
+            id: "session:next",
+            label: "Next session",
+            group: "This project",
+            detail: "Switch to the next session in the rail",
+            keys: ["⇧", "⌘", "]"],
+            verb: "Run",
+            icon: ArrowDown01Icon,
+            run: () =>
+              cycleProjectSession(
+                projectId,
+                slug,
+                1,
+                params,
+                navigate,
+                navOptions,
+              ),
+          },
+          {
+            id: "session:prev",
+            label: "Previous session",
+            group: "This project",
+            detail: "Switch to the previous session in the rail",
+            keys: ["⇧", "⌘", "["],
+            verb: "Run",
+            icon: ArrowUp01Icon,
+            run: () =>
+              cycleProjectSession(
+                projectId,
+                slug,
+                -1,
+                params,
+                navigate,
+                navOptions,
+              ),
+          },
+          {
+            id: "session:next-unread",
+            label: "Jump to next unread session",
+            group: "This project",
+            detail: "Open the next unread or awaiting session",
+            keys: ["⇧", "⌘", "J"],
+            verb: "Run",
+            icon: BubbleChatIcon,
+            run: () =>
+              jumpToNextUnreadSession(
+                projectId,
+                slug,
+                params,
+                navigate,
+                navOptions,
+              ),
+          },
+        );
+      }
     }
     for (const project of listedProjects(projects, projectId))
       out.push({
@@ -241,6 +347,45 @@ export function CommandPalette() {
     projectId,
     broadcastEnabled,
     toggleBroadcast,
+    params,
+    unread,
+    setUnread,
+    leads,
+    runs,
+  ]);
+
+  const chatCommands = useMemo<Command[]>(() => {
+    if (!slug || !projectId || !sessionsByProject) return [];
+    const navOptions = { leads, runs };
+    const sessions = orderedProjectSessions(projectId, navOptions);
+    const current = currentViewedSession(projectId, params, navOptions);
+    const currentKey = current ? agentKey(current) : null;
+    return sessions.map((session) => {
+      const key = agentKey(session);
+      const isCurrent = key === currentKey;
+      const isAwaiting = awaitingKey(projectId, session.id) in awaitingByKey;
+      const isUnread = Boolean(unread[key]);
+      return {
+        id: `chat:${key}`,
+        label: session.title || "Untitled chat",
+        group: "Chats",
+        detail: isCurrent ? "Current chat" : undefined,
+        hint: isAwaiting ? "Waiting" : isUnread ? "Unread" : undefined,
+        mark: <AgentMark kind={session.agent} className="size-3.5" />,
+        verb: "Open",
+        run: () => openProjectSession(projectId, slug, session, navigate),
+      };
+    });
+  }, [
+    slug,
+    projectId,
+    sessionsByProject,
+    leads,
+    runs,
+    params,
+    awaitingByKey,
+    unread,
+    navigate,
   ]);
 
   const answered = remote?.query === trimmed ? remote : null;
@@ -281,10 +426,14 @@ export function CommandPalette() {
       .toLowerCase()
       .includes(needle);
   const found = !needle
-    ? [...cardCommands, ...commands].slice(0, 12)
+    ? [...cardCommands, ...chatCommands.slice(0, 5), ...commands].slice(0, 12)
     : searching
-      ? [...cardCommands, ...commands.filter(byText)]
-      : [...cardCommands, ...commands].filter(byText);
+      ? [
+          ...cardCommands,
+          ...chatCommands.filter(byText),
+          ...commands.filter(byText),
+        ]
+      : [...chatCommands, ...commands].filter(byText);
   // A task id that is not among the loaded cards still opens (FE-17/D4). A
   // board is read one page per group, so "not loaded" is not "not there": the
   // card page asks the service for it by that id, and says so if it is not a

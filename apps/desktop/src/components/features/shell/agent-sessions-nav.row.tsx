@@ -297,6 +297,8 @@ export function SessionRow({
   const { agent: viewingAgent } = useSearch({ strict: false });
   const key = agentKey(session);
   const live = useAgentSessions((state) => state.live);
+  const unread = useAgentSessions((state) => Boolean(state.unread[key]));
+  const setUnread = useAgentSessions((state) => state.setUnread);
   const openState = useAgentSessions((state) => state.open[key]);
   const setOpenSubagents = useAgentSessions((state) => state.setOpen);
   const pin = useAgentSessions((state) => state.pin);
@@ -452,7 +454,7 @@ export function SessionRow({
                       type="button"
                       onClick={onResume}
                       aria-current={current ? "page" : undefined}
-                      aria-label={`Open “${session.title}”${awaiting ? ", waiting for you" : ""}`}
+                      aria-label={`Open “${session.title}”${awaiting ? ", waiting for you" : unread ? ", unread" : ""}`}
                       aria-busy={working || undefined}
                       className={`${row} w-full text-left ${current ? activeClass : ""}`}
                     />
@@ -465,13 +467,20 @@ export function SessionRow({
                 className={`relative flex shrink-0 ${nested ? MAKES_ROOM : ""}`}
               >
                 <ThreadAgentIcons session={session} />
-                {(awaiting || working || running) && !session.agents && (
-                  <StatusPing
-                    tone={
-                      awaiting ? "awaiting" : working ? "working" : "running"
-                    }
-                  />
-                )}
+                {(awaiting || working || running || unread) &&
+                  !session.agents && (
+                    <StatusPing
+                      tone={
+                        awaiting
+                          ? "awaiting"
+                          : working
+                            ? "working"
+                            : running
+                              ? "running"
+                              : "done"
+                      }
+                    />
+                  )}
               </span>
               <span
                 className={`min-w-0 flex-1 truncate ${working ? "text-breathe" : ""}`}
@@ -492,12 +501,18 @@ export function SessionRow({
               {/* NOTE: A thread's dot sits at the row's right end, centred on
                   its line: on the overlapped agent icons it read as one more
                   mark. */}
-              {(awaiting || working || running) && session.agents && (
+              {(awaiting || working || running || unread) && session.agents && (
                 <span className="flex shrink-0 items-center self-center">
                   <StatusPing
                     inline
                     tone={
-                      awaiting ? "awaiting" : working ? "working" : "running"
+                      awaiting
+                        ? "awaiting"
+                        : working
+                          ? "working"
+                          : running
+                            ? "running"
+                            : "done"
                     }
                   />
                 </span>
@@ -509,6 +524,9 @@ export function SessionRow({
                 onClick={() => void pin(project, session, !isPinned)}
               >
                 {isPinned ? "Unpin" : "Pin"}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => setUnread(session, !unread)}>
+                {unread ? "Mark as read" : "Mark as unread"}
               </ContextMenuItem>
               {/* Off while a tab runs it (FE-72/D5), as Delete is. OpenCode
                 keeps no archive (FE-104/D11), nor does Antigravity. */}

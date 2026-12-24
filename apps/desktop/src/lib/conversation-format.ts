@@ -256,3 +256,29 @@ export function mcpName(tool: string): string {
   const parts = tool.split("__");
   return parts.length >= 3 ? parts.slice(2).join("__") : tool;
 }
+
+const ENVELOPE_OPEN = /(?<!`)<(lanework_[A-Za-z_]*)/g;
+const PARTIAL_OPEN = /<(?:l(?:a(?:n(?:e(?:w(?:o(?:r(?:k)?)?)?)?)?)?)?)?$/;
+
+/**
+ * `text` without the app's envelopes (`<lanework_proposal>` and every other
+ * `<lanework_…>` block), as it is still being written (FE-91/U2).
+ */
+export function withoutEnvelopes(text: string, streaming: boolean): string {
+  if (!text.includes("<")) return text;
+  let out = "";
+  let from = 0;
+  ENVELOPE_OPEN.lastIndex = 0;
+  for (;;) {
+    const open = ENVELOPE_OPEN.exec(text);
+    if (!open) break;
+    out += text.slice(from, open.index);
+    const close = `</${open[1]}>`;
+    const end = text.indexOf(close, open.index);
+    if (end === -1) return out.trimEnd();
+    from = end + close.length;
+    ENVELOPE_OPEN.lastIndex = from;
+  }
+  out += text.slice(from);
+  return streaming ? out.replace(PARTIAL_OPEN, "") : out;
+}

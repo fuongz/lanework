@@ -23,6 +23,7 @@ import { PortsStrip } from "#/components/features/terminal/ports-strip";
 import { useTerminalSessions } from "#/components/features/terminal/use-terminal-sessions";
 import { UpdateIsland } from "#/components/features/updater/update-island";
 import { HarnessIsland } from "#/components/shared/agents/harness-island";
+import { useSessionCycleKeys } from "#/components/shared/agents/session-nav";
 import {
   BroadcastBadge,
   WindowTitlebarHost,
@@ -274,6 +275,7 @@ export function AppShell() {
   const projectKey = activeProject
     ? (activeProject.id ?? activeProject.slug)
     : null;
+  useSessionCycleKeys(projectKey, slug);
   // For the menu listener below; written once the render commits.
   const keyRef = useRef(projectKey);
   const slugRef = useRef(slug);

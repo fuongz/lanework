@@ -78,6 +78,7 @@ interface SessionRow {
   created_at: string;
   updated_at: string;
   pinned_at: number | null;
+  unread_at: number | null;
   conductor_id: string | null;
   conductor_project: string | null;
   archived_at: string | null;
@@ -143,7 +144,7 @@ const UPSERT_SQL = `INSERT INTO agent_session (${CLI_COLUMNS.join(", ")})
 
 /** What the rail reads of a row; every one is in `agent_session_rail`. */
 const RAIL_COLUMNS =
-  "key, agent, cli_id, cli_title, name, updated_at, pinned_at, conductor_id, working, card_board, card_id, bg_running, bg_total, launched_by_conductor, launched_by_project, launched_user_access, former_conductor_id";
+  "key, agent, cli_id, cli_title, name, updated_at, pinned_at, unread_at, conductor_id, working, card_board, card_id, bg_running, bg_total, launched_by_conductor, launched_by_project, launched_user_access, former_conductor_id";
 
 type RailRow = Pick<
   SessionRow,
@@ -154,6 +155,7 @@ type RailRow = Pick<
   | "name"
   | "updated_at"
   | "pinned_at"
+  | "unread_at"
   | "conductor_id"
   | "working"
   | "card_board"
@@ -244,6 +246,7 @@ function toAgentSession(
     cliTitle: row.cli_title,
     updatedAt: row.updated_at,
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
+    unreadAt: row.unread_at === null ? null : Number(row.unread_at),
     conductor: row.conductor_id,
     ...(row.former_conductor_id
       ? { formerConductor: row.former_conductor_id }
@@ -279,6 +282,7 @@ function toStored(row: SessionRow, subagents: AgentSubagent[]): StoredSession {
     sourcePath: row.source_path,
     name: row.name,
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
+    unreadAt: row.unread_at === null ? null : Number(row.unread_at),
     conductor:
       row.conductor_id && row.conductor_project
         ? { id: row.conductor_id, project: row.conductor_project }
@@ -840,6 +844,26 @@ export class SessionStore extends SqlStore {
   }
 
   /**
+   * Mark a conversation unread or read.
+   *
+   * Marking one already unread keeps the time it was first marked, so
+   * oldest-first ordering stays stable.
+   *
+   * @param at Epoch ms; default now.
+   * @returns False when there is no such row.
+   */
+  setUnread(key: string, unread: boolean, at = Date.now()): boolean {
+    return (
+      this.run(
+        unread
+          ? "UPDATE agent_session SET unread_at = COALESCE(unread_at, ?) WHERE key = ?"
+          : "UPDATE agent_session SET unread_at = NULL WHERE key = ?",
+        ...(unread ? [at, key] : [key]),
+      ) > 0
+    );
+  }
+
+  /**
    * Make `key` a conductor's own conversation in a project, or let it go.
    *
    * One per conductor per project (FE-95): the one it had there before is
@@ -983,7 +1007,7 @@ export class SessionStore extends SqlStore {
     return (
       this.run(
         archived
-          ? "UPDATE agent_session SET archived_at = COALESCE(archived_at, ?), pinned_at = NULL WHERE key = ?"
+          ? "UPDATE agent_session SET archived_at = COALESCE(archived_at, ?), pinned_at = NULL, unread_at = NULL WHERE key = ?"
           : "UPDATE agent_session SET archived_at = NULL WHERE key = ?",
         ...(archived ? [at, key] : [key]),
       ) > 0

@@ -1322,6 +1322,11 @@ export class AntigravityEngine implements ConversationEngine {
     this.queue.resume();
   }
 
+  /** Steer a queued message into the running turn immediately. */
+  steerQueued(id: string): boolean {
+    return this.queue.steer(id);
+  }
+
   /** Start the held queue's drain unless it is already running. */
   pump(): void {
     this.queue.pump();

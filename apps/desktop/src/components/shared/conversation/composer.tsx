@@ -649,8 +649,9 @@ function readBase64(file: File): Promise<string> {
 /**
  * The composer, where the next turn is written and sent.
  *
- * A turn sent while one runs is queued behind it. The composer carries
- * attachments, `/` and `@` suggestions, and the settings it is sent with.
+ * A turn sent while one runs steers it (or queues behind it with ⌘↩). The
+ * composer carries attachments, `/` and `@` suggestions, and the settings it is
+ * sent with.
  */
 export const Composer = forwardRef<
   ComposerHandle,
@@ -691,6 +692,12 @@ export const Composer = forwardRef<
     /** How many messages wait above: ↑ in an empty composer takes the last. */
     queued: number;
     onSend: (
+      text: string,
+      attachments: OutgoingAttachment[],
+      names: { name: string; image: boolean; size?: number }[],
+    ) => Promise<boolean>;
+    /** Queue after the running turn instead of steering it (FE-262). */
+    onQueue?: (
       text: string,
       attachments: OutgoingAttachment[],
       names: { name: string; image: boolean; size?: number }[],
@@ -772,6 +779,7 @@ export const Composer = forwardRef<
     suspended = false,
     queued,
     onSend,
+    onQueue,
     onStop,
     onEditLastQueued,
     onOrchestrate,
@@ -1447,7 +1455,7 @@ export const Composer = forwardRef<
     );
   };
 
-  const send = async () => {
+  const send = async (delivery: "steer" | "queue" = "steer") => {
     if (empty || isSending()) return;
     // `/clear` alone is the page's, and asks first: the words go, nothing is
     // sent. With attachments it is a message, and goes as written.
@@ -1576,7 +1584,9 @@ export const Composer = forwardRef<
             })
           : request !== null && onOrchestrate
             ? await onOrchestrate(request, outgoing, names, teamLead)
-            : await onSend(`${quoted}${plain.trim()}`, outgoing, names);
+            : delivery === "queue" && onQueue
+              ? await onQueue(`${quoted}${plain.trim()}`, outgoing, names)
+              : await onSend(`${quoted}${plain.trim()}`, outgoing, names);
     } catch {
       setError("Could not send. Your message has been restored.");
     }
@@ -1676,11 +1686,13 @@ export const Composer = forwardRef<
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
+      !event.altKey &&
       !event.nativeEvent.isComposing
     ) {
+      const mod = event.metaKey || event.ctrlKey;
       event.preventDefault();
       // A held Enter sends once, not once per repeat.
-      if (!event.repeat) void send();
+      if (!event.repeat) void send(mod && working ? "queue" : "steer");
     }
   };
 
@@ -1901,6 +1913,8 @@ export const Composer = forwardRef<
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target for files; the + menu's Upload file is the keyboard's way to attach. */}
       <div
         ref={root}
+        data-composer=""
+        data-composer-empty={empty ? "true" : "false"}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
@@ -2129,7 +2143,7 @@ export const Composer = forwardRef<
                               handingTo
                                 ? `Send in ${AGENT_LABELS[handingTo]}`
                                 : working
-                                  ? "Queue message"
+                                  ? "Steer"
                                   : "Send"
                             }
                             disabled={sending}
@@ -2145,12 +2159,24 @@ export const Composer = forwardRef<
                         />
                       </TooltipTrigger>
                       <TooltipContent className="gap-3">
-                        {handingTo
-                          ? `Send in ${AGENT_LABELS[handingTo]}`
-                          : working
-                            ? "Queue"
-                            : "Send"}
-                        <Kbd>↵</Kbd>
+                        {handingTo ? (
+                          <>
+                            {`Send in ${AGENT_LABELS[handingTo]}`}
+                            <Kbd>↵</Kbd>
+                          </>
+                        ) : working ? (
+                          <>
+                            <span>Steer</span>
+                            <Kbd>↵</Kbd>
+                            <span className="text-muted-foreground">Queue</span>
+                            <Kbd>⌘↩</Kbd>
+                          </>
+                        ) : (
+                          <>
+                            Send
+                            <Kbd>↵</Kbd>
+                          </>
+                        )}
                       </TooltipContent>
                     </Tooltip>
                   ) : (
