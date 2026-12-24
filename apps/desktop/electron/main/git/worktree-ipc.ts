@@ -31,8 +31,14 @@ import {
   type WorktreeState,
   worktreeChannels,
 } from "../../../shared/worktree";
+import {
+  checkWorktreeSetup,
+  copyEntryError,
+  type WorktreeSetupState,
+} from "../../../shared/worktree-setup";
 import { broadcast, handle as handleIpc } from "../ipc";
-import { workerFolderOf } from "../orchestration";
+import { workerFolderOf, worktreeSetups } from "../orchestration";
+import { suggestionFor } from "../orchestration/worktree-setup";
 import { knownProject } from "../projects";
 import { readFolders } from "../projects/store";
 import { onQuit } from "../quit";
@@ -116,6 +122,39 @@ async function repoTrust(slug: string, folder = 0): Promise<RepoTrust> {
 async function folderAt(slug: string, index: number): Promise<string | null> {
   const { record, project } = await knownProject(slug);
   return (await readFolders(record))[project.slug]?.[index] ?? null;
+}
+
+/**
+ * How project `slug`'s run workers' checkouts are prepared (BE-63).
+ *
+ * NOTE: Filed under the key a run names its project by (`projectKeyOf`: the
+ * id, else the slug), which is what the run engine looks it up with.
+ */
+async function worktreeSetup(slug: string): Promise<WorktreeSetupState> {
+  const { project } = await knownProject(slug);
+  const folder = await folderAt(slug, 0);
+  return {
+    setup: worktreeSetups.read(project.id ?? project.slug),
+    suggestion: folder ? await suggestionFor(folder) : null,
+  };
+}
+
+/** @throws When the setup is not one that can be saved, saying why. */
+async function saveWorktreeSetup(
+  slug: string,
+  value: unknown,
+): Promise<WorktreeSetupState> {
+  const copy = (value as { copy?: unknown } | null)?.copy;
+  if (Array.isArray(copy))
+    for (const entry of copy) {
+      const wrong = typeof entry === "string" ? copyEntryError(entry) : null;
+      if (wrong) throw new Error(`${entry}: ${wrong}`);
+    }
+  const setup = checkWorktreeSetup(value);
+  if (!setup) throw new Error("That is not a worker setup.");
+  const { project } = await knownProject(slug);
+  worktreeSetups.save(project.id ?? project.slug, setup);
+  return worktreeSetup(slug);
 }
 
 /**
@@ -782,6 +821,19 @@ export function registerWorktree(devUrl?: string): void {
       if (!("state" in found)) await restrictTrust(found.top);
       return repoTrust(slug, folder);
     },
+  );
+
+  // BE-63: how a run's worker checkouts are prepared.
+  handle(
+    worktreeChannels.worktreeSetup,
+    devUrl,
+    (args): Promise<WorktreeSetupState> => worktreeSetup(slugOf(args[0])),
+  );
+  handle(
+    worktreeChannels.saveWorktreeSetup,
+    devUrl,
+    (args): Promise<WorktreeSetupState> =>
+      saveWorktreeSetup(slugOf(args[0]), args[1]),
   );
 
   handle(worktreeChannels.log, devUrl, async (args): Promise<CommitHistory> => {

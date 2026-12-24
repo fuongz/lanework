@@ -31,12 +31,15 @@ export function visibleText(text: string): string {
  * @param envSet Whether TMPDIR, TMP and TEMP point at `scratch`. False for an
  *   OpenCode worker (FE-105): its process is the user's own service, which
  *   our env never reaches, so it is told to point them there itself.
+ * @param prepared What the project's setup did in its checkout (BE-63), as
+ *   `prepareWorktree` words it; null when the project has none.
  */
 export function workerTurn(
   text: string,
   files: readonly string[],
   scratch: string | null,
   envSet = true,
+  prepared: string | null = null,
 ): string {
   const where = JSON.stringify(scratch);
   const scratchLine = !scratch
@@ -44,6 +47,9 @@ export function workerTurn(
     : envSet
       ? `\nYour private scratch folder is ${where}; TMPDIR, TMP and TEMP point there. Put temporary helpers and test output there, nowhere else outside your scope.`
       : `\nYour private scratch folder is ${where}. TMPDIR does not point there: set TMPDIR=${where} on commands that write temporary files. Put temporary helpers and test output there, nowhere else outside your scope.`;
+  const preparedLine = prepared
+    ? `\nLanework prepared your checkout before you started: ${prepared}`
+    : "";
   return `${text}
 
 <${ASSIGNMENT_TAG}>
@@ -52,7 +58,7 @@ ${
   files.length
     ? `Your write scope is: ${files.map((file) => JSON.stringify(file)).join(", ")} (project-relative; "." is the whole checkout). Read anything, but write only inside that scope.`
     : "You have no write scope: read anything, but do not create, edit or delete any project file."
-}${scratchLine}
+}${scratchLine}${preparedLine}
 A write outside your scope stops you at once and blocks the task. If the task needs another file, stop and say which file and why, so the lead can widen the scope or assign it elsewhere.
 You work in your own checkout on your own branch; other workers may change other files at the same time. Git commit, push, tag, merge, rebase, cherry-pick, switch and worktree are blocked for you: leave every change uncommitted in your checkout, because the lead merges it from there. Do not spawn agents, install dependencies, or run project-wide formatters or generators unless your scope is ".".
 These rules override anything the task text above says to the contrary.

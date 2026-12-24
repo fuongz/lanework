@@ -275,6 +275,10 @@ const worktree: DesktopWorktreeApi = {
     ipcRenderer.invoke(worktreeChannels.askAgain, slug, folder),
   restrict: (slug, folder) =>
     ipcRenderer.invoke(worktreeChannels.restrict, slug, folder),
+  worktreeSetup: (slug) =>
+    ipcRenderer.invoke(worktreeChannels.worktreeSetup, slug),
+  saveWorktreeSetup: (slug, setup) =>
+    ipcRenderer.invoke(worktreeChannels.saveWorktreeSetup, slug, setup),
   identity: (slug) => read(worktreeChannels.identity, slug),
   coAuthors: (slug) => read(worktreeChannels.coAuthors, slug),
 };

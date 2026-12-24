@@ -24,6 +24,44 @@ words. Prompts: `apps/desktop/electron/main/orchestration/prompts.ts`,
 - `list` shows each choice's quota: percent used per window and a near-limit
   flag. Pick from it and avoid a near-limit model for heavy tasks (Jev does).
 
+## Worker setup: files and dependencies
+
+A worker's checkout starts with the project's tracked, changed and unignored
+files. **Settings → Projects → (project) → Worker setup** adds what a fresh
+checkout lacks. It is kept in the app, per project, never in the repository.
+
+- **Files to copy**: paths or globs inside the project (`.env`,
+  `apps/*/.env.local`). Only git-ignored files are copied. A path or link that
+  leads outside the project is refused.
+- **Setup command**: runs in the user's login shell in each new checkout,
+  before the worker starts. The app suggests one from the lockfile; nothing
+  runs until the user saves it.
+- **Log**: `<app data>/orchestration/worktrees/<run>/<task>.setup.log`, beside
+  the checkout and readable by the owner only. It holds the command's output
+  as printed; the error shown on the task has credentials removed.
+- **Failure**: a refused file, a non-zero exit or the time limit fails the task
+  with the reason and the log's last lines. No worker starts. `retry` makes the
+  checkout again and runs the setup again. Pausing or cancelling ends a command
+  still running.
+- **What counts as the worker's**: when setup ends, the app records the
+  git-ignored files in the checkout, copied or made by the command (size, time
+  and hash, never contents), in the worktree's git dir. A file unchanged since
+  then is never merged, moved, saved or counted toward the limits, even when
+  the user edits or deletes the project's own copy meanwhile. A file the
+  command made and the worker changed is merged like any other ignored file.
+- **Secrets**: copies are readable by the owner only, live in the app's data
+  and go when the checkout is removed. A copy the worker changed is never
+  written into the project and never put in a git ref: when the project's file
+  differs or is gone, it is listed under `notMerged` and the checkout stays
+  until **Clean up leftovers**. When a worker takes a copy's ignore rule away or
+  stages it (`git add -f`), its task is blocked, or its checkout kept at the
+  end of the run, before Lanework puts anything in git. Not covered: a worker
+  that writes a secret's contents into another file, or that gets past the git
+  guard and commits the copy itself (those commits are kept in a rogue ref).
+
+Not covered: ports or dev servers per checkout, and worktrees made by the user
+or by routines.
+
 ## Work that was not merged
 
 - `review` merges every file in the task's write scope, git-ignored ones

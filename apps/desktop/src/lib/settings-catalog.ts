@@ -206,7 +206,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         label: "Projects",
         icon: DashboardSquare02Icon,
         keywords:
-          "project projects workspace general rename folder folders import readiness ready danger delete remove issues sync cloud",
+          "project projects workspace general rename folder folders import readiness ready danger delete remove issues sync cloud worker setup worktree env dependencies install",
       },
     ],
   },

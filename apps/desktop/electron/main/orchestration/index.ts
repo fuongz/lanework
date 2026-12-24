@@ -24,8 +24,10 @@ import {
   orchestrationChannels,
   type StartControlServer,
 } from "../../../shared/orchestration";
+import { checkWorktreeSetups } from "../../../shared/worktree-setup";
 import { findInstance, instanceStore, isSignedIn } from "../accounts/instances";
 import { instanceQuota } from "../accounts/quota";
+import { settingSlot } from "../app-db/settings";
 import { conductorMemory } from "../conversation";
 import { sharedEngines } from "../conversation/engine";
 import { isHarnessEnabled } from "../harness/enabled";
@@ -38,6 +40,7 @@ import { setEngineTap } from "./engine-tap";
 import { teamLeadOf } from "./leads";
 import { RunOwnership } from "./owner";
 import { Orchestrator } from "./runtime";
+import { worktreeSetupStore } from "./worktree-setup";
 
 export { visibleText } from "./prompts";
 
@@ -84,6 +87,11 @@ export function runMemoryEntry(
   };
 }
 
+/** Each project's worker setup (BE-63): one row, by project key. */
+export const worktreeSetups = worktreeSetupStore(
+  settingSlot("worktree-setup-projects", checkWorktreeSetups, {}),
+);
+
 let instance: Orchestrator | null = null;
 let endpoint: string | null = null;
 let jev: JevMainHandlers | null = null;
@@ -114,6 +122,7 @@ function orchestrator(): Orchestrator {
     teamLead: teamLeadOf,
     // FE-202: a disabled harness is neither offered nor started.
     harnessEnabled: isHarnessEnabled,
+    worktreeSetup: worktreeSetups.read,
     // FE-197/D7: the instances a task may name, each with its own quota.
     instances: {
       all: () => instanceStore().all(),

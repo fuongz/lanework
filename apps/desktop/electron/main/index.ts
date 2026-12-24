@@ -100,7 +100,12 @@ import { registerNotifications } from "./notifications";
 import { registerAttention } from "./notifications/attention";
 import { registerNotificationHistory } from "./notifications/history";
 import { startPullWatcher } from "./notifications/pull-watcher";
-import { orchestrationMain, setJev, startControlServer } from "./orchestration";
+import {
+  orchestrationMain,
+  setJev,
+  startControlServer,
+  worktreeSetups,
+} from "./orchestration";
 import type { SessionsControl } from "./orchestration/control-server";
 import {
   isRepoOverlayInput,
@@ -777,10 +782,11 @@ app
       .catch((error: unknown) => {
         console.warn("Unable to start the kit socket", error);
       });
-    // A board synced to the cloud takes its conversations and conductors
-    // along (FE-142); boards synced before this get theirs now.
+    // A board synced to the cloud takes its conversations, conductors
+    // (FE-142) and worker setup (BE-63) along; boards synced before this get theirs now.
     onProjectMoved(async (from, to) => {
       moveProjectSessions(from, to);
+      worktreeSetups.move(from, to);
       await moveConductors(from, to);
     });
     void adoptMovedProjects();

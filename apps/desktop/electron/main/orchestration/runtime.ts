@@ -101,6 +101,7 @@ import {
   workerModels,
 } from "../../../shared/orchestration";
 import { isSecretFile } from "../../../shared/secret-files";
+import type { WorktreeSetup } from "../../../shared/worktree-setup";
 import { redact } from "../../hook/redact";
 import type { Outgoing } from "../conversation/queue";
 import { type LimitStop, onLimitStop } from "../conversation/usage-limits";
@@ -118,20 +119,24 @@ import {
 import type { EngineResult, EngineTarget, EngineWrite } from "./engine-tap";
 import {
   auditWorkerHead,
+  CopyExposedError,
   checkoutTop,
   checkPointer,
   createWorktree,
   dropRogue,
+  dropUnprepared,
   ignoredInScope,
   MoveFailed,
   mergeIgnored,
   mergeWorker,
   moveWorktree,
   notInCheckout,
+  type PrepareTree,
   removeLeftovers,
   removeWorktree,
   rogueCommits,
   runLeftovers,
+  SETUP_LOG,
   saveBranch,
   saveWork,
   type WorkerTree,
@@ -171,6 +176,7 @@ import {
   readsInside,
   scopesOverlap,
 } from "./scopes";
+import { prepareWorktree } from "./worktree-setup";
 
 // ─── Seams ──────────────────────────────────────────────────────────────────
 
@@ -275,6 +281,11 @@ export interface RuntimeDeps {
    * is.
    */
   harnessEnabled?: (agent: ConversationAgent) => boolean;
+  /**
+   * How the user has a project's worker checkouts prepared (BE-63), by the
+   * run's project key. Absent or null: they are only seeded.
+   */
+  worktreeSetup?: (project: string) => WorktreeSetup | null;
 }
 
 /** The control secret's file under the app home (BE-02/D5). */
@@ -349,6 +360,8 @@ interface TaskPrivate {
   gitDir?: string | null;
   scratch: string | null;
   baseline: string | null;
+  /** What the project's setup did in the worktree (BE-63), for its prompt. */
+  prepared?: string | null;
   /** The text the next dispatch sends: a message, a retry, a recovery. */
   turn: string | null;
   /** The current dispatch's turn has been seen running. */
@@ -461,6 +474,10 @@ const privateOf = (): TaskPrivate => ({
 
 const hash = (token: string) =>
   createHash("sha256").update(token).digest("hex");
+
+/** What a task blocked on copied files says (BE-63). */
+const exposedText = (error: CopyExposedError) =>
+  `${error.message} Message the worker to do that, or cancel the task.`;
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -714,6 +731,8 @@ export class Orchestrator {
   >();
   /** `<run>\0<task>` → the dispatch starting that worker (FE-90/D1). */
   private dispatching = new Map<string, Promise<void>>();
+  /** Ends the setup command of a dispatch still preparing (BE-63). */
+  private preparing = new Map<string, AbortController>();
   /** Project → the proposal being approved there (FE-90/D2). */
   private approving = new Map<
     string,
@@ -1857,10 +1876,16 @@ export class Orchestrator {
         });
         this.disarm(record.run.id, task.id);
         const key = `${run.id}\0${task.id}`;
-        const started = this.dispatch(record, task).finally(() => {
-          if (this.dispatching.get(key) === started)
-            this.dispatching.delete(key);
-        });
+        const preparing = new AbortController();
+        this.preparing.set(key, preparing);
+        const started = this.dispatch(record, task, preparing.signal).finally(
+          () => {
+            if (this.preparing.get(key) === preparing)
+              this.preparing.delete(key);
+            if (this.dispatching.get(key) === started)
+              this.dispatching.delete(key);
+          },
+        );
         this.dispatching.set(key, started);
       }
     });
@@ -1868,7 +1893,8 @@ export class Orchestrator {
 
   /**
    * Wait until no dispatch of `tasks` is still starting its worker (D1): a
-   * stop decided before it ends would miss the CLI it is opening.
+   * stop decided before it ends would miss the CLI it is opening. A setup
+   * command (BE-63) may take minutes, so it is ended, not waited for.
    *
    * NOTE: Called inside the run's serial chain; `dispatch` never waits on
    * that chain, so this cannot wait on itself.
@@ -1877,11 +1903,51 @@ export class Orchestrator {
     record: RunRecord,
     tasks: readonly OrchestrationTask[],
   ): Promise<void> {
+    for (const task of tasks)
+      this.preparing.get(`${record.run.id}\0${task.id}`)?.abort();
     await Promise.all(
       tasks.map((task) =>
         this.dispatching.get(`${record.run.id}\0${task.id}`)?.catch(() => {}),
       ),
     );
+  }
+
+  /** Where `task`'s setup command writes: beside its worktree, not in it. */
+  private setupLog(record: RunRecord, task: OrchestrationTask): string {
+    return join(
+      this.deps.dataDir,
+      "worktrees",
+      record.run.id,
+      `${task.id}${SETUP_LOG}`,
+    );
+  }
+
+  /**
+   * The step that makes `task`'s new worktree ready (BE-63), or undefined
+   * when the project has no saved setup.
+   */
+  private prepareStep(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+    signal: AbortSignal,
+  ): PrepareTree | undefined {
+    own.prepared = null;
+    const setup = this.deps.worktreeSetup?.(record.run.project);
+    if (!setup) return undefined;
+    return async (tree) => {
+      const { summary, copied } = await prepareWorktree({
+        root: record.folder,
+        tree,
+        setup,
+        log: this.setupLog(record, task),
+        signal,
+      }).catch((error: unknown) => {
+        throw signal.aborted ? new Abandoned() : error;
+      });
+      own.prepared = summary;
+      return copied;
+    };
   }
 
   /**
@@ -1891,10 +1957,14 @@ export class Orchestrator {
    * does (stopped meanwhile), what this dispatch opened is undone: the CLI it
    * started is stopped and closed, and a worktree it made is removed with
    * its branch.
+   *
+   * @param signal Aborted when a stop waits for this dispatch: ends its setup
+   *   command (BE-63). The task is then left `running` for the stop to settle.
    */
   private async dispatch(
     record: RunRecord,
     task: OrchestrationTask,
+    signal: AbortSignal,
   ): Promise<void> {
     const own = this.own(record, task);
     own.seen = false;
@@ -1910,7 +1980,7 @@ export class Orchestrator {
       const engines = this.engines();
       // Its review conflicted: its work moves onto the current files (D4).
       if (own.move && own.worktree && own.baseline && task.branch) {
-        const moved = await this.moveOnto(record, task, own, engines);
+        const moved = await this.moveOnto(record, task, own, engines, signal);
         if (moved) own.turn = own.turn ? `${own.turn}\n\n${moved}` : moved;
         stillRunning();
       }
@@ -1922,6 +1992,7 @@ export class Orchestrator {
           join(this.deps.dataDir, "worktrees", record.run.id, task.id),
           branch,
           own.baseline,
+          this.prepareStep(record, task, own, signal),
         );
         madeTree = true;
         this.placeTree(record, task, own, checkout.path);
@@ -1974,6 +2045,7 @@ export class Orchestrator {
           // its result still reach the run through the engine tap. agy's
           // process is the engine's own, so it does (BE-25).
           task.agent !== "opencode",
+          own.prepared ?? null,
         ),
         settings,
       );
@@ -2038,10 +2110,16 @@ export class Orchestrator {
         return;
       }
       if (task.status !== "running") return;
-      this.patch(record, task, {
-        status: "failed",
-        error: `Could not start the worker: ${messageOf(error)}`,
-      });
+      if (error instanceof CopyExposedError)
+        this.patch(record, task, {
+          status: "blocked",
+          error: exposedText(error),
+        });
+      else
+        this.patch(record, task, {
+          status: "failed",
+          error: `Could not start the worker: ${messageOf(error)}`,
+        });
       this.note(record, task.id);
       this.pump(record);
     }
@@ -2086,6 +2164,7 @@ export class Orchestrator {
     task: OrchestrationTask,
     own: TaskPrivate,
     engines: OrchestrationEngines,
+    signal: AbortSignal,
   ): Promise<string> {
     // Gone (a move that could not put it back): nothing to move, the next
     // checkout starts from the current files.
@@ -2105,6 +2184,7 @@ export class Orchestrator {
       await engines
         .release(record.run.project, task.conversation)
         .catch(() => {});
+    const { prepared } = own;
     let moved: Awaited<ReturnType<typeof moveWorktree>>;
     try {
       moved = await moveWorktree(
@@ -2113,12 +2193,25 @@ export class Orchestrator {
         task.branch,
         own.baseline,
         task.files,
+        this.prepareStep(record, task, own, signal),
       );
     } catch (error) {
       // Made again or not, its admin dir is found again next time. Its move
       // and worktree change only on success (FE-100/O3).
       own.gitDir = null;
+      if (error instanceof CopyExposedError) {
+        // Nothing moved. Its next turn runs in this checkout, so the worker
+        // can put it right; the review that conflicts again asks for the move
+        // again.
+        own.move = false;
+        own.prepared = prepared;
+        void this.save(record).catch(() => {});
+        throw error;
+      }
       void this.save(record).catch(() => {});
+      // Stopped while its setup ran (BE-63): put back, and moved next time.
+      if (signal.aborted && error instanceof MoveFailed && error.restored)
+        throw new Abandoned();
       const why = `could not carry its work onto the checkout's current files (${messageOf(error)})`;
       if (error instanceof MoveFailed && !error.restored)
         throw new Error(
@@ -2179,19 +2272,23 @@ export class Orchestrator {
       });
     } else {
       let outside: string[];
-      let pointer: string | null = null;
+      /** Why its files cannot be read into git at all, with what to do. */
+      let refused: string | null = null;
       try {
         outside = await this.outsideScope(record, own, task);
       } catch (failure) {
-        if (failure instanceof WorktreePointerError) pointer = failure.message;
+        if (failure instanceof WorktreePointerError)
+          refused = `${failure.message} Cancel the task.`;
+        else if (failure instanceof CopyExposedError)
+          refused = exposedText(failure);
         outside = [`(could not list its changes: ${messageOf(failure)})`];
       }
-      if (pointer !== null) {
+      if (refused !== null) {
         this.patch(record, task, {
           status: "blocked",
           result,
           needsInput: null,
-          error: `${pointer} Cancel the task.`,
+          error: refused,
         });
       } else if (outside.length) {
         this.patch(record, task, {
@@ -3668,7 +3765,8 @@ export class Orchestrator {
    *
    * @param all As {@link cleanup}'s.
    * @returns Whether the worktree must stay: a stopped run's unreviewed work,
-   *   or files that could not go in a ref (too many, or named like secrets).
+   *   or files that could not go in a ref (too many, named like secrets, or
+   *   copied from the user's checkout: BE-63).
    */
   private async keepWork(
     record: RunRecord,
@@ -3708,7 +3806,10 @@ export class Orchestrator {
       if (!paths.length && !ignored.tooMany) return false;
       const unmerged = new Set(paths);
       const kept = ignored.files.filter((path) => unmerged.has(path));
-      const secret = kept.filter(isSecretFile);
+      const copies = new Set(ignored.copied);
+      const secret = kept.filter(
+        (path) => isSecretFile(path) || copies.has(path),
+      );
       const ref =
         paths.length > secret.length
           ? await saveWork(
@@ -3716,15 +3817,18 @@ export class Orchestrator {
               tree,
               task.branch,
               baseline,
-              kept.filter((path) => !isSecretFile(path)),
+              kept.filter((path) => !secret.includes(path)),
             )
           : null;
       const stays = ignored.tooMany || secret.length > 0;
       note(ref, stays ? worktree : null, paths);
       return stays;
     } catch (error) {
-      console.error("Unable to save a worker's unmerged work", error);
-      note(null, worktree, []);
+      // No ref for a task whose copied files git would take in (BE-63).
+      const exposed = error instanceof CopyExposedError;
+      if (!exposed)
+        console.error("Unable to save a worker's unmerged work", error);
+      note(null, worktree, exposed ? error.files : []);
       return true;
     }
   }
@@ -3763,8 +3867,20 @@ export class Orchestrator {
         await rm(own.scratch, { recursive: true, force: true }).catch(() => {});
         own.scratch = null;
       }
-      if (!own.worktree) continue;
+      const log = this.setupLog(record, task);
+      if (!own.worktree) {
+        // One the app quit while preparing: it may hold copied secrets.
+        await dropUnprepared(
+          record.folder,
+          join(this.deps.dataDir, "worktrees", record.run.id, task.id),
+          `lanework/${record.run.id}/${task.id}`,
+          own.baseline,
+        ).catch(() => {});
+        await rm(log, { force: true }).catch(() => {});
+        continue;
+      }
       if (await this.keepWork(record, task, own, all)) continue;
+      await rm(log, { force: true }).catch(() => {});
       await removeWorktree(record.folder, own.worktree, task.branch).catch(
         () => {},
       );
@@ -4385,10 +4501,15 @@ export class Orchestrator {
         tree,
         baseline,
         ignored.files,
+        ignored.copied,
       );
       applied = taken.applied;
       if (!taken.aside.length) return { applied, complete: true };
-      const plain = taken.aside.filter((path) => !isSecretFile(path));
+      // A copy may hold a secret whatever its name: never in a git ref.
+      const copies = new Set(ignored.copied);
+      const plain = taken.aside.filter(
+        (path) => !isSecretFile(path) && !copies.has(path),
+      );
       const ref =
         plain.length && task.branch
           ? await saveWork(
@@ -4442,7 +4563,17 @@ export class Orchestrator {
       refuse(
         `${task.id}'s checkout is gone; its work cannot be merged. Retry or cancel it.`,
       );
-    const changes = await workerChanges(tree, own.baseline);
+    let changes: Awaited<ReturnType<typeof workerChanges>>;
+    try {
+      changes = await workerChanges(tree, own.baseline);
+    } catch (error) {
+      if (!(error instanceof CopyExposedError)) throw error;
+      this.patch(record, task, {
+        status: "blocked",
+        error: exposedText(error),
+      });
+      return { task: this.taskView(record, task, false) };
+    }
     const outside = changes.filter(
       (change) => !mayWrite(task.files, change.path),
     );
@@ -4494,7 +4625,7 @@ export class Orchestrator {
       ...(extra.applied.length ? { mergedIgnored: extra.applied } : {}),
       ...(task.savedWork
         ? {
-            notMerged: `Some git-ignored files were not merged: the checkout has them with other content, or there are too many. They are kept${task.savedWork.ref ? ` in git at ${task.savedWork.ref}` : ""}${task.savedWork.folder ? ` in ${task.savedWork.folder}` : ""}. Tell the user.`,
+            notMerged: `Some git-ignored files were not merged: the checkout has them with other content, they are changed copies of the user's own files, or there are too many. They are kept${task.savedWork.ref ? ` in git at ${task.savedWork.ref}` : ""}${task.savedWork.folder ? ` in ${task.savedWork.folder}` : ""}. Tell the user.`,
           }
         : {}),
       ...(config.length ? { agentConfig: config, warning } : {}),
