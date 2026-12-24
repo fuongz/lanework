@@ -34,6 +34,7 @@ const noop = () => {};
  */
 export function MessageQueue({
   lead,
+  bareLead = false,
   tone,
   className,
   queue = NO_QUEUE,
@@ -46,6 +47,11 @@ export function MessageQueue({
 }: {
   /** A notice row stacked above the queue's own, inside the same tab. */
   lead?: ReactNode;
+  /**
+   * Render `lead` outside the queue's outer box (used when `NoticeStack` draws
+   * 2+ separate stacked cards so no extra box wraps them).
+   */
+  bareLead?: boolean;
   /**
    * `destructive` tints the tab red, for a notice that stops a send (a
    * harness turned off). Rows inside use `currentColor`, so they follow.
@@ -66,62 +72,56 @@ export function MessageQueue({
 }) {
   if (queue.length === 0 && !lead) return null;
   const failed = queue.some((message) => message.error);
-  return (
-    <section
-      aria-label={queue.length > 0 ? "Queued messages" : "Notices"}
-      className={cn(
-        // Opaque: the chat scrolls behind it.
-        "relative mx-3 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs",
-        tone === "destructive"
-          ? "bg-[color-mix(in_oklab,var(--destructive)_10%,var(--background))] border-destructive/30 text-destructive"
-          : "bg-[color-mix(in_oklab,var(--muted)_60%,var(--background))] border-border text-muted-foreground",
-        className,
-      )}
-    >
-      {lead}
-      {queue.length > 0 && (
-        <div
-          className={`flex h-6 items-center gap-2 ${lead ? "border-border/60 border-t" : ""}`}
-        >
-          {paused && (
+  const toneSurface =
+    tone === "destructive"
+      ? "bg-[color-mix(in_oklab,var(--destructive)_10%,var(--background))] border-destructive/30 text-destructive"
+      : "bg-[color-mix(in_oklab,var(--muted)_60%,var(--background))] border-border text-muted-foreground";
+  const toneText =
+    tone === "destructive" ? "text-destructive" : "text-muted-foreground";
+
+  const queueContent = queue.length > 0 && (
+    <>
+      <div
+        className={`flex h-6 items-center gap-2 ${lead && !bareLead ? "border-border/60 border-t" : ""}`}
+      >
+        {paused && (
+          <HugeiconsIcon
+            icon={PauseIcon}
+            className="size-3.5 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        )}
+        <span className="min-w-0 flex-1 truncate">
+          {paused
+            ? failed
+              ? "A message could not be sent"
+              : "Queue paused because you stopped"
+            : `${queue.length} queued`}
+        </span>
+        {paused && (
+          <button
+            type="button"
+            onClick={onResume}
+            className="hover:bg-foreground/[0.06] hover:text-foreground flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 transition-colors"
+          >
             <HugeiconsIcon
-              icon={PauseIcon}
-              className="size-3.5 shrink-0"
+              icon={PlayIcon}
+              className="size-3.5"
               strokeWidth={1.8}
               aria-hidden="true"
             />
-          )}
-          <span className="min-w-0 flex-1 truncate">
-            {paused
-              ? failed
-                ? "A message could not be sent"
-                : "Queue paused because you stopped"
-              : `${queue.length} queued`}
-          </span>
-          {paused && (
-            <button
-              type="button"
-              onClick={onResume}
-              className="hover:bg-foreground/[0.06] hover:text-foreground flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 transition-colors"
-            >
-              <HugeiconsIcon
-                icon={PlayIcon}
-                className="size-3.5"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              {failed ? "Retry" : "Resume"}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClear}
-            className="hover:text-foreground shrink-0 underline underline-offset-2 transition-colors"
-          >
-            Clear
+            {failed ? "Retry" : "Resume"}
           </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          onClick={onClear}
+          className="hover:text-foreground shrink-0 underline underline-offset-2 transition-colors"
+        >
+          Clear
+        </button>
+      </div>
       <ul>
         {queue.map((message, index) => {
           const said = visibleText(message.text).trim();
@@ -219,6 +219,29 @@ export function MessageQueue({
           );
         })}
       </ul>
+    </>
+  );
+
+  return (
+    <section
+      aria-label={queue.length > 0 ? "Queued messages" : "Notices"}
+      className={cn(
+        // Opaque: the chat scrolls behind it.
+        "relative mx-3 text-xs",
+        bareLead
+          ? toneText
+          : cn("rounded-t-lg border border-b-0 px-2.5 py-1", toneSurface),
+        className,
+      )}
+    >
+      {lead}
+      {bareLead && queueContent ? (
+        <div className={cn("border-x border-t px-2.5 py-1", toneSurface)}>
+          {queueContent}
+        </div>
+      ) : (
+        queueContent
+      )}
     </section>
   );
 }

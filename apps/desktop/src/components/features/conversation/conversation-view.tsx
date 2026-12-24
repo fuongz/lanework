@@ -13,7 +13,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   Fragment,
-  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -217,6 +216,7 @@ import {
 } from "./conversation-view.wrap";
 import { freshContextEstimate } from "./conversation-view.wrap.utils";
 import { JobCapsules } from "./job-capsules";
+import { type NoticeItem, NoticeStack } from "./notice-stack";
 import { SelectionActions } from "./selection-actions";
 import { SessionsRollup } from "./sessions-rollup";
 import { TocRail } from "./toc-rail";
@@ -1825,10 +1825,11 @@ function ConversationPage({
       : 0;
 
   // Notices stacked in the composer's ear above any queued messages.
-  const leadRows: { key: string; node: ReactNode }[] = [];
+  const leadRows: NoticeItem[] = [];
   if (untrusted && trustAgent)
     leadRows.push({
       key: "trust",
+      level: "warning",
       node: (
         <TrustNotice
           agent={trustAgent}
@@ -1840,6 +1841,7 @@ function ConversationPage({
   if (outdated && conversation?.agent)
     leadRows.push({
       key: "outdated",
+      level: "warning",
       node: <OutdatedNotice agent={conversation.agent} />,
     });
   // BE-31: a conductor on OpenCode cannot lead a run, so a proposal it wrote
@@ -1851,25 +1853,34 @@ function ConversationPage({
     last?.role === "assistant" &&
     !last.open &&
     new RegExp(PROPOSAL_TAG.source).test(turnText(last))
-  )
+  ) {
+    const proposalNote =
+      "A conductor on OpenCode can't lead a run, so this proposal has no card. Ask it to start sessions instead, or switch the conductor to Claude, Codex or Antigravity.";
     leadRows.push({
       key: "proposal",
+      level: "danger",
       node: (
-        <div role="status" className="flex min-h-6 items-center gap-2">
+        <div role="status" className="flex h-6 items-center gap-2">
           <HugeiconsIcon
             icon={Alert02Icon}
-            className="text-tone-amber size-3.5 shrink-0"
+            className="text-tone-rose size-3.5 shrink-0"
             strokeWidth={1.8}
             aria-hidden="true"
           />
-          <span className="min-w-0 flex-1">
-            A conductor on OpenCode can't lead a run, so this proposal has no
-            card. Ask it to start sessions instead, or switch the conductor to
-            Claude, Codex or Antigravity.
-          </span>
+          <Tooltip>
+            <TooltipTrigger
+              render={<span className="min-w-0 flex-1 truncate" />}
+            >
+              {proposalNote}
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-pretty">
+              {proposalNote}
+            </TooltipContent>
+          </Tooltip>
         </div>
       ),
     });
+  }
   if (
     conversation &&
     turns.length > 0 &&
@@ -1884,6 +1895,7 @@ function ConversationPage({
   )
     leadRows.push({
       key: "cost",
+      level: "info",
       node: (
         <ContextCostNotice
           tokens={contextTokens}
@@ -2624,21 +2636,11 @@ function ConversationPage({
               {project && settings && !readOnly && (
                 <div className={asking.length ? "hidden" : "flex flex-col"}>
                   <MessageQueue
+                    bareLead={leadRows.length > 1}
                     lead={
-                      leadRows.length > 0
-                        ? leadRows.map((row, index) =>
-                            index === 0 ? (
-                              <Fragment key={row.key}>{row.node}</Fragment>
-                            ) : (
-                              <div
-                                key={row.key}
-                                className="border-border/60 border-t"
-                              >
-                                {row.node}
-                              </div>
-                            ),
-                          )
-                        : undefined
+                      leadRows.length > 0 ? (
+                        <NoticeStack notices={leadRows} />
+                      ) : undefined
                     }
                     queue={queue}
                     paused={paused}
@@ -2825,8 +2827,8 @@ function ConversationPage({
 }
 
 /**
- * The untrusted-folder notice, the top row of the tab on the composer. Its
- * words go in `title` too, since the row is one truncated line.
+ * The untrusted-folder notice, the top row of the tab on the composer. The
+ * whole row opens the trust dialog; its full text is in a tooltip.
  */
 function TrustNotice({
   agent,
@@ -2842,24 +2844,32 @@ function TrustNotice({
       ? "This chat runs without the project’s .claude settings, because Claude Code doesn’t trust this folder."
       : "This chat runs without the project’s .codex config and AGENTS.md, because Codex doesn’t trust this folder.";
   return (
-    <div role="status" className="flex h-6 items-center gap-2">
-      <HugeiconsIcon
-        icon={SecurityCheckIcon}
-        className="size-3.5 shrink-0"
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1 truncate" title={text}>
-        {text}
-      </span>
-      <button
-        type="button"
-        disabled={trusting !== null}
-        onClick={onTrust}
-        className="hover:bg-foreground/[0.06] hover:text-foreground flex h-6 shrink-0 items-center rounded-md px-1.5 transition-colors disabled:pointer-events-none disabled:opacity-50"
-      >
-        {trusting === agent ? "Trusting…" : "Trust this folder"}
-      </button>
+    <div role="status" className="w-full">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              disabled={trusting !== null}
+              onClick={onTrust}
+              className="hover:text-foreground focus-visible:outline-ring flex h-6 w-full items-center gap-2 rounded-sm text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 disabled:pointer-events-none disabled:opacity-50"
+            />
+          }
+        >
+          <HugeiconsIcon
+            icon={SecurityCheckIcon}
+            className="text-tone-amber size-3.5 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate">{text}</span>
+          {trusting === agent && <span className="shrink-0">Trusting…</span>}
+        </TooltipTrigger>
+        {/* Below: above, it covers the notices the stack spreads (FE-269). */}
+        <TooltipContent side="bottom" className="text-pretty">
+          {text}
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }
