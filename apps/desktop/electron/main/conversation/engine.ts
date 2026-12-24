@@ -140,6 +140,8 @@ interface EngineDeps {
    * absent, an OpenCode conversation cannot run.
    */
   opencode?: OpenCodeEngineDeps["service"];
+  /** lanework-control for an OpenCode conductor (BE-31). */
+  opencodeControl?: OpenCodeEngineDeps["control"];
   /**
    * The `agy` binary, for an Antigravity conversation (BE-25); absent, an
    * Antigravity conversation cannot run.
@@ -1834,6 +1836,9 @@ export function createEngines(input: EngineDeps) {
     emit: deps.emit,
     remember: deps.remember,
     outcome: deps.outcome,
+    board: deps.board,
+    ownConductor: deps.ownConductor,
+    control: deps.opencodeControl,
   });
   const antigravityDeps = (
     instance: () => string | null,

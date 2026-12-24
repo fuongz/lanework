@@ -9,6 +9,7 @@
 //   OpenCode `ses_` id its database has for that folder (FE-104);
 // - settings come from the fixed lists.
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -113,7 +114,7 @@ import {
 } from "../../../shared/conversation";
 import {
   ControlInputError,
-  canLead,
+  canConduct,
   LEAD_REF_PATTERN,
   leadConnectorRule,
   parseTeamLead,
@@ -280,6 +281,7 @@ import {
 import { type ImageScope, openableImage, previewImage } from "./image-preview";
 import { createLinkPreviews } from "./link-preview";
 import { claudePidsOn } from "./live-claude";
+import { controlShimPath } from "./mcp-args";
 import {
   boardFor,
   claudeLaneworkEntry,
@@ -304,6 +306,7 @@ import {
 } from "./messaging/policy";
 import { unopenedConductors } from "./messaging/unopened";
 import { openCodeClient } from "./opencode-client";
+import { OpenCodeControl } from "./opencode-control";
 import { createOpenCodeModels, openCodeModelsOfIds } from "./opencode-models";
 import {
   createOpenCodeService,
@@ -2564,6 +2567,13 @@ export function registerConversation(
   const usageStore = createContextUsageStore(
     join(app.getPath("userData"), "conversation-context-usage.json"),
   );
+  // BE-31: the folders where an OpenCode conductor has lanework-control.
+  const opencodeControl = new OpenCodeControl({
+    mint: (folder) => sessions?.mintOpenCodeFolder(folder) ?? null,
+    revoke: (token) => sessions?.revokeOpenCodeFolder(token),
+    shim: () => (existsSync(controlShimPath()) ? controlShimPath() : null),
+    cli: () => controlCliPath(),
+  });
   const engines = createEngines({
     cli: claudeCli,
     noteUsage: (_project, conversation, reply) => {
@@ -2588,6 +2598,13 @@ export function registerConversation(
     opencode: (fresh) => {
       if (fresh) opencode.forget();
       return opencode.service(fresh);
+    },
+    // BE-31: an OpenCode conductor's lanework-control, by its session id.
+    opencodeControl: {
+      registry: opencodeControl,
+      bind: (session, folder, token) =>
+        sessions?.bindOpenCode(session, folder, token) ?? false,
+      unbind: (session) => sessions?.unbindOpenCode(session),
     },
     // FE-77/D3: Claude's trust record, under the test seam's home too.
     trusted: (folder, env) =>
@@ -3623,7 +3640,7 @@ export function registerConversation(
               conductor,
               (lead) => {
                 const agent = agentOfModel(lead.lead.model);
-                return canLead(agent) ? agent : "claude";
+                return canConduct(agent) ? agent : "claude";
               },
             )
           : []),
@@ -3789,8 +3806,8 @@ export function registerConversation(
     await codexModels();
     await knowModel(lead.lead.model);
     const settings = conductorSettings(await store.last(), lead);
-    // A conductor never runs on OpenCode: the last pick may be one.
-    return canLead(agentOfModel(settings.model))
+    // A conductor may run on OpenCode too (BE-31); a worker-only pick may not.
+    return canConduct(agentOfModel(settings.model))
       ? settings
       : {
           ...settings,
@@ -4572,7 +4589,7 @@ export function registerConversation(
       const entry = allModels().find(
         (known) => known.id === model && !known.legacy,
       );
-      return entry && canLead(entry.agent) && isHarnessEnabled(entry.agent)
+      return entry && canConduct(entry.agent) && isHarnessEnabled(entry.agent)
         ? entry.agent
         : null;
     });
@@ -6585,6 +6602,8 @@ export function registerConversation(
   onQuit("conversation", () => {
     limits.dispose();
     engines.killAll();
+    // BE-31: OpenCode outlives the app; its registrations go with it.
+    void opencodeControl.releaseAll();
   });
   if (!app.isPackaged) process.once("SIGTERM", () => engines.killAll());
 }

@@ -42,6 +42,14 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  type AssistantAskPlan,
+  SET_STATUS_TOOL,
+} from "../../../shared/assistant";
+import {
+  CREATE_CONDUCTOR_HINT,
+  SESSIONS_ENV,
+} from "../../../shared/conductor-sessions";
+import {
   type AskQuestion,
   type AssistantTurn,
   agentOfModel,
@@ -56,7 +64,16 @@ import {
   type UserTurn,
 } from "../../../shared/conversation";
 import { isAgentSessionIdOf } from "../../../shared/terminal";
-import { engineTap, safely, workerToolDeny } from "../orchestration/engine-tap";
+import { bashDenyRule, toolPolicyHint } from "../connectors/flags";
+import {
+  agentEnv,
+  assistantAsks,
+  conductorToolDeny,
+  type EngineTarget,
+  engineTap,
+  safely,
+  workerToolDeny,
+} from "../orchestration/engine-tap";
 import {
   GUARD_MESSAGE,
   workerGitPatterns,
@@ -64,7 +81,15 @@ import {
 } from "../orchestration/git-guard";
 import { autoAllow, engineMayAnswer, noteSubject } from "../permissions/gate";
 import type { PermissionSubject } from "../permissions/matcher";
+import { assistantGate } from "./assistant-gate";
 import type { ConversationEngine } from "./conversation-engine";
+import {
+  acpControlAllowed,
+  askToolHint,
+  boardHint,
+  isConductorTurn,
+  joinHints,
+} from "./mcp-args";
 import {
   errorMessage,
   frameOf,
@@ -75,6 +100,12 @@ import {
   openCodeClient,
   segment,
 } from "./opencode-client";
+import {
+  claudeToolOf,
+  type OpenCodeControl,
+  type OpenCodeRule,
+  opencodePolicyRules,
+} from "./opencode-control";
 import { modelRef, opencodeAgent, opencodeVariant } from "./opencode-models";
 import {
   addPart,
@@ -102,7 +133,36 @@ export interface OpenCodeEngineDeps {
   outcome?: (outcome: TurnOutcome) => void;
   /** How long Stop waits for OpenCode to end the turn before it lets go. */
   stopTimeoutMs?: number;
+  /** See `EngineDeps.board`. */
+  board?: (project: string) => Promise<{ id: string; name: string } | null>;
+  /** See `EngineDeps.ownConductor` (BE-16). */
+  ownConductor?: (
+    project: string,
+    agent: "opencode",
+    conversation: string,
+  ) => Promise<string | null>;
+  /**
+   * lanework-control for a conductor's (or the Assistant's) own
+   * conversation (BE-31); absent, OpenCode runs as no conductor.
+   */
+  control?: OpenCodeControlLink;
 }
+
+/** How an OpenCode conductor's session reaches lanework-control (BE-31). */
+export interface OpenCodeControlLink {
+  /** The folders' registrations of the shim. */
+  registry: OpenCodeControl;
+  /**
+   * Let `session` call as the conversation `token` (its sessions token)
+   * was minted for. False when the token is not a live one.
+   */
+  bind: (session: string, folder: string, token: string) => boolean;
+  /** Its calls are refused from now on. */
+  unbind: (session: string) => void;
+}
+
+/** The instruction entry a conductor's hints go in (BE-31). */
+const HINT_ENTRY = "lanework.conductor";
 
 type Json = Record<string, unknown>;
 
@@ -421,6 +481,24 @@ export class OpenCodeEngine implements ConversationEngine {
   private throttled = false;
   /** Lets go of a Stop OpenCode does not answer. */
   private stopTimer: NodeJS.Timeout | null = null;
+  /**
+   * A conductor's (or the Assistant's) own conversation, its sessions token
+   * live (BE-31). Read once until the engine lets go of the service.
+   */
+  conductor = false;
+  /** The role read for this conversation, once per hold of the service. */
+  private prepared: Promise<void> | null = null;
+  /** What its session adds to the mode's rules (`opencodePolicyRules`). */
+  private policy: OpenCodeRule[] = opencodePolicyRules("none");
+  /** The Assistant's policy (FE-206); null for every other conversation. */
+  private asks: AssistantAskPlan | null = null;
+  /** The sessions token its calls go as; null when it is no conductor. */
+  private sessionsToken: string | null = null;
+  /** The hints its session is to have, and those it was last given. */
+  private hint: string | null = null;
+  private hinted: string | null = null;
+  /** It holds its folder's lanework-control registration. */
+  private holdsControl = false;
 
   constructor(
     readonly project: string,
@@ -523,6 +601,147 @@ export class OpenCodeEngine implements ConversationEngine {
     }
   }
 
+  /** The session's rules: the mode's, then its role's (BE-31), last wins. */
+  private sessionRules(permission: Permission): OpenCodeRule[] {
+    return [...opencodeRules(permission, this.workerGit()), ...this.policy];
+  }
+
+  /**
+   * Read what this conversation is (BE-31): a conductor's own, the
+   * Assistant's, or neither, as the Codex engine reads it at process start.
+   * Only a conductor's gets a sessions token, a policy and hints.
+   */
+  private async prepare(conductor: boolean, own?: string): Promise<void> {
+    this.conductor = false;
+    this.asks = null;
+    this.sessionsToken = null;
+    this.hint = null;
+    this.policy = opencodePolicyRules("none");
+    if (!conductor || !this.deps.control) return;
+    const target: EngineTarget = {
+      project: this.project,
+      conversation: this.conversation,
+      folder: this.folder,
+      named: () => this.conversation,
+      ...(own ? { conductor: own } : {}),
+    };
+    const token = agentEnv({}, target)[SESSIONS_ENV.token] ?? null;
+    if (!token) return;
+    this.asks = await assistantAsks(target, "opencode", true);
+    const denied = await conductorToolDeny(target, "opencode", true);
+    this.policy = opencodePolicyRules(
+      this.asks ? "assistant" : "conductor",
+      denied,
+      this.asks,
+      acpControlAllowed(
+        true,
+        false,
+        this.asks !== null,
+        this.asks?.controlTools ?? [],
+      ),
+    );
+    this.sessionsToken = token;
+    this.conductor = true;
+    const board =
+      (await this.deps.board?.(this.project).catch(() => null)) ?? null;
+    this.hint = joinHints(
+      CREATE_CONDUCTOR_HINT,
+      board ? boardHint(board) : null,
+      toolPolicyHint(denied),
+      askToolHint("question"),
+    );
+    // The session's rules take the policy on the next turn.
+    this.rules = null;
+  }
+
+  /**
+   * The conductor whose own conversation this is: the turn's, else its
+   * binding's (BE-16). A new conversation has no binding to read.
+   */
+  private async ownConductor(out: Outgoing): Promise<string | undefined> {
+    if (out.conductor) return out.conductor;
+    if (!this.conversation) return undefined;
+    const id = await this.deps
+      .ownConductor?.(this.project, "opencode", this.conversation)
+      .catch(() => null);
+    return id ?? undefined;
+  }
+
+  /**
+   * A conductor's session: its folder has lanework-control, its id answers
+   * as its conversation, and it has its hints (BE-31). A registration that
+   * fails leaves the turn to run without the tools.
+   */
+  private async attachControl(): Promise<void> {
+    const control = this.deps.control;
+    const client = this.client;
+    const session = this.conversation;
+    if (!control || !client || !session) return;
+    if (!this.conductor || !this.sessionsToken) {
+      this.detachControl();
+      return;
+    }
+    this.holdsControl = true;
+    await control.registry.ensure(this, client, this.folder);
+    control.bind(session, this.folder, this.sessionsToken);
+    if (this.hint === this.hinted) return;
+    // Instruction entries live under the experimental API, not `/api/session/`.
+    const entry = `/api/experimental/session/${segment(session)}/instructions/entries/${segment(HINT_ENTRY)}`;
+    try {
+      if (this.hint) await this.request("PUT", entry, { value: this.hint });
+      else await this.request("DELETE", entry);
+      this.hinted = this.hint;
+    } catch (error) {
+      console.error("Could not give the OpenCode conductor its hints", error);
+    }
+  }
+
+  /** Let go of lanework-control: the id unbound, the registration released. */
+  private detachControl(): void {
+    if (this.conversation) this.deps.control?.unbind(this.conversation);
+    if (!this.holdsControl) return;
+    this.holdsControl = false;
+    void this.deps.control?.registry.release(this, this.folder);
+  }
+
+  /**
+   * What the Assistant's policy (FE-206) does with an OpenCode ask: `user`
+   * goes to the user past every rule, `allow` goes through, `ask` is not
+   * answered by full access. Null: the usual path.
+   */
+  private policyAsk(
+    action: string,
+    metadata: unknown,
+  ): "user" | "allow" | "ask" | null {
+    const plan = this.asks;
+    if (!plan) return null;
+    const tool = claudeToolOf(action);
+    if (!tool) return null;
+    const command =
+      tool === "Bash" ? (str(record(metadata).command) ?? "") : null;
+    const input = command === null ? record(metadata) : { command };
+    // NOTE: A move whose lane the ask does not show is never let through
+    // as one to a lane that is not done.
+    if (tool === SET_STATUS_TOOL && typeof input.status !== "string")
+      return plan.always.includes(tool)
+        ? "user"
+        : plan.ask.includes(tool)
+          ? "ask"
+          : null;
+    const gate = assistantGate(
+      plan,
+      tool,
+      input,
+      this.applied?.permission ?? null,
+    );
+    if (gate) return gate;
+    const hit =
+      command === null
+        ? plan.ask.includes(tool)
+        : bashDenyRule(command, plan.ask) !== null;
+    return hit ? "ask" : null;
+  }
+
   /** Whether this session is a run worker's (BE-35): its git rules apply. */
   private workerGit(): boolean {
     return (
@@ -550,7 +769,7 @@ export class OpenCodeEngine implements ConversationEngine {
           location: { directory: this.folder },
           agent: opencodeAgent(),
           model: modelOf(settings),
-          permissions: opencodeRules(settings.permission, this.workerGit()),
+          permissions: this.sessionRules(settings.permission),
         }),
       );
       const id = created.id;
@@ -1009,7 +1228,20 @@ export class OpenCodeEngine implements ConversationEngine {
         ).catch(() => {});
         return;
       }
-      if (this.applied?.permission === "bypassPermissions") {
+      // FE-206: the Assistant's policy before full access and the rules.
+      const policy = this.policyAsk(
+        str(request.action) ?? str(request.permission) ?? "",
+        request.metadata,
+      );
+      if (policy === "allow") {
+        void this.request(
+          "POST",
+          `/api/session/${segment(session)}/permission/${segment(wire)}/reply`,
+          { decision: "once" },
+        ).catch(() => {});
+        return;
+      }
+      if (policy === null && this.applied?.permission === "bypassPermissions") {
         void this.request(
           "POST",
           `/api/session/${segment(session)}/permission/${segment(wire)}/reply`,
@@ -1054,7 +1286,12 @@ export class OpenCodeEngine implements ConversationEngine {
         folder: this.folder,
       };
       const conversation = this.conversation;
-      if (!subject || !conversation || !engineMayAnswer(target)) {
+      if (
+        policy === "user" ||
+        !subject ||
+        !conversation ||
+        !engineMayAnswer(target)
+      ) {
         show();
         return;
       }
@@ -1323,7 +1560,14 @@ export class OpenCodeEngine implements ConversationEngine {
     this.error = null;
     this.emitState();
     try {
+      // BE-16, BE-31: the role is the conversation's, whoever sent the turn;
+      // a new one is told it on `out`, as it has no binding yet.
+      this.prepared ??= this.ownConductor(out).then((own) =>
+        this.prepare(Boolean(own) || isConductorTurn(out.text), own),
+      );
+      await this.prepared;
       await this.open(settings);
+      await this.attachControl();
       const model = JSON.stringify(modelOf(settings));
       if (this.model !== model) {
         await this.request("POST", this.path("/model"), {
@@ -1333,7 +1577,7 @@ export class OpenCodeEngine implements ConversationEngine {
       }
       if (this.rules !== settings.permission) {
         await this.request("PATCH", this.path(), {
-          permissions: opencodeRules(settings.permission, this.workerGit()),
+          permissions: this.sessionRules(settings.permission),
         });
         this.rules = settings.permission;
       }
@@ -1387,6 +1631,8 @@ export class OpenCodeEngine implements ConversationEngine {
    */
   async halt(): Promise<void> {
     if (this.busy) await this.stop().catch(() => {});
+    this.detachControl();
+    this.prepared = null;
     this.close();
     if (this.busy) this.onTurnEnd(true);
   }
@@ -1396,6 +1642,7 @@ export class OpenCodeEngine implements ConversationEngine {
    * interrupted (its asks refused) without waiting, and the stream closed.
    */
   kill(): void {
+    this.detachControl();
     if (this.busy && this.conversation && this.client) {
       this.stopping = true;
       const path = this.path("/interrupt?resume=false");

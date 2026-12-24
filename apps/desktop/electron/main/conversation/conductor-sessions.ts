@@ -70,6 +70,7 @@ import {
   MEMORY_SUMMARY_MAX,
   type PaidStartAnswer,
   type PaidStartInfo,
+  parseOpenCodeCallerToken,
   READ_CHARS_DEFAULT,
   SESSIONS_ENV,
   SESSIONS_LIST_MAX,
@@ -110,6 +111,7 @@ import {
   CONDUCTOR_DEFAULTS,
   CONDUCTOR_INSTRUCTIONS,
   CONTROL_ENV,
+  type ConductorAgent,
   ControlInputError,
   connectorsNotAllowed,
   DEFAULT_TIERS,
@@ -678,6 +680,16 @@ export class ConductorSessions {
   private saving: Promise<void> = Promise.resolve();
   /** Token hash → the process it was minted for. */
   private callers = new Map<string, Caller>();
+  /** BE-31: an OpenCode folder token's hash → the folder it was minted for. */
+  private opencodeFolders = new Map<string, string>();
+  /**
+   * BE-31: an OpenCode conductor's session id → its folder and the hash of
+   * the sessions token its conversation was given.
+   */
+  private opencodeSessions = new Map<
+    string,
+    { folder: string; caller: string }
+  >();
   /** Request id → its answer, so a retried call is applied once. */
   private requests = new Map<string, Promise<unknown>>();
   /** Session key → the turn its conductor waits on. */
@@ -794,10 +806,71 @@ export class ConductorSessions {
     };
   }
 
-  /** The process a token was minted for, or null for a wrong one. */
+  /**
+   * The process a token was minted for, or null for a wrong one.
+   *
+   * BE-31: an OpenCode call's token is its folder's plus the session OpenCode
+   * says made it ({@link opencodeCallerToken}). It answers only for a
+   * session bound with {@link bindOpenCode} in that same folder, whose
+   * conversation is that session: the folder token alone, another folder's,
+   * an unbound session (a plain chat, a worker, a sub-agent's child, the
+   * user's own) or a revoked token gets nothing, never a wider caller.
+   */
   callerOf(token: string): Caller | null {
-    if (typeof token !== "string" || token.length !== 64) return null;
+    if (typeof token !== "string") return null;
+    const opencode = parseOpenCodeCallerToken(token);
+    if (opencode) {
+      const folder = this.opencodeFolders.get(hash(opencode.folderToken));
+      const bound = this.opencodeSessions.get(opencode.session);
+      if (!folder || !bound || bound.folder !== folder) return null;
+      const caller = this.callers.get(bound.caller);
+      return caller && caller.conversation() === opencode.session
+        ? caller
+        : null;
+    }
+    if (token.length !== 64) return null;
     return this.callers.get(hash(token)) ?? null;
+  }
+
+  // ── OpenCode (BE-31) ──
+
+  /**
+   * A new token for the lanework-control server registered in an OpenCode
+   * folder, and the endpoint; null for a worker's folder or before the
+   * control server listens. It answers nothing alone ({@link callerOf}).
+   */
+  mintOpenCodeFolder(
+    folder: string,
+  ): { endpoint: string; token: string } | null {
+    if (this.deps.isWorkerFolder(folder)) return null;
+    const endpoint = this.deps.endpoint();
+    if (!endpoint) return null;
+    const token = randomBytes(32).toString("hex");
+    this.opencodeFolders.set(hash(token), folder);
+    return { endpoint, token };
+  }
+
+  /** The folder token answers nothing from now on. */
+  revokeOpenCodeFolder(token: string): void {
+    this.opencodeFolders.delete(hash(token));
+  }
+
+  /**
+   * Let an OpenCode conductor's session call lanework-control as its
+   * conversation: `token` is the sessions token {@link envFor} gave it.
+   *
+   * @returns False when the token is not a live one.
+   */
+  bindOpenCode(session: string, folder: string, token: string): boolean {
+    const caller = hash(token);
+    if (!this.callers.has(caller)) return false;
+    this.opencodeSessions.set(session, { folder, caller });
+    return true;
+  }
+
+  /** The session's calls are refused from now on. */
+  unbindOpenCode(session: string): void {
+    this.opencodeSessions.delete(session);
   }
 
   // ── Calls ──
@@ -1050,8 +1123,9 @@ export class ConductorSessions {
     const mine = conversation
       ? await this.settingsOf(conversation, callerAgent ?? "claude")
       : DEFAULT_SETTINGS;
-    // A conductor runs on Claude or Codex (FE-105): an OpenCode caller's
-    // conductor defaults to Claude. FE-202: the other one when that harness
+    // An OpenCode caller's conductor defaults to Claude unless it names
+    // "opencode" (BE-31: a conductor may run there; Antigravity is named
+    // too). FE-202: the other one when that harness
     // is disabled and the other is not.
     const usual = callerAgent === "codex" ? "codex" : "claude";
     const other = usual === "codex" ? "claude" : "codex";
@@ -1111,7 +1185,7 @@ export class ConductorSessions {
       id: lead.id,
       name: lead.name,
       icon: lead.icon,
-      agent: lead.lead.agent as "claude" | "codex",
+      agent: lead.lead.agent as ConductorAgent,
       model: lead.lead.model,
       effort: lead.lead.effort,
       contextFiles: lead.contextFiles,

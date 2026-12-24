@@ -233,9 +233,10 @@ export type ConnectorRule = LeadConnectors | LegacyLeadConnectors;
 
 /**
  * The agents whose conductor policy (FE-179/FE-206) is read at process
- * start: Claude, Codex and Antigravity (BE-25). OpenCode keeps no policy.
+ * start: Claude, Codex, Antigravity (BE-25) and OpenCode (BE-31), whose
+ * session gets it as permission rules.
  */
-export type PolicyAgent = "claude" | "codex" | "antigravity";
+export type PolicyAgent = "claude" | "codex" | "antigravity" | "opencode";
 
 /** Where a process's connector rule comes from; main installs it. */
 export interface ConnectorSource {

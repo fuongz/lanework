@@ -52,6 +52,8 @@ import {
 } from "./conversation";
 import type { HarnessAgent } from "./harness";
 import {
+  CONDUCTOR_AGENTS,
+  type ConductorAgent,
   ControlInputError,
   contextPath,
   controlConnectors,
@@ -61,13 +63,11 @@ import {
   controlRequestId,
   controlSpecialist,
   controlText,
-  LEAD_AGENTS,
   LEAD_CONTEXT_FILES_MAX,
   LEAD_ICONS,
   LEAD_INSTRUCTIONS_MAX,
   LEAD_NAME_MAX,
   LEAD_REF_PATTERN,
-  type LeadAgent,
   type LeadIcon,
   MODEL_ID_PATTERN,
   MODEL_REASON_MAX,
@@ -143,6 +143,41 @@ export const SESSIONS_ENV = {
   /** The control CLI's path, so the conductor's rules can name it. */
   cli: "LANEWORK_CONTROL_CLI",
 } as const;
+
+/**
+ * How an OpenCode conductor reaches lanework-control (BE-31). OpenCode runs
+ * one MCP process per folder for every session there, so main registers the
+ * shim once per folder with a folder token that gives no access alone: each
+ * call names its OpenCode session (`meta` in the call's `_meta`), and main
+ * answers only for a session it bound to a conductor's conversation in that
+ * folder.
+ */
+export const OPENCODE_CONTROL = {
+  /** The MCP server's name; OpenCode lists its tools as `<server>_<tool>`. */
+  server: "lanework_control",
+  /** Env: `opencode` makes the shim send {@link opencodeCallerToken}s. */
+  via: "LANEWORK_SESSIONS_VIA",
+  /** The `_meta` key OpenCode puts the calling session's id under. */
+  meta: "ai.opencode/sessionID",
+} as const;
+
+// The session as `isAgentSessionIdOf("opencode", …)` reads one (`shared/terminal.ts`).
+const OPENCODE_TOKEN = /^opencode:([0-9a-f]{64}):(ses_[0-9A-Za-z]{26})$/;
+
+/** The token one OpenCode session's call goes with: folder token + session. */
+export function opencodeCallerToken(folderToken: string, session: string) {
+  return `opencode:${folderToken}:${session}`;
+}
+
+/** {@link opencodeCallerToken}'s parts, or null for any other token. */
+export function parseOpenCodeCallerToken(
+  token: string,
+): { folderToken: string; session: string } | null {
+  const match = OPENCODE_TOKEN.exec(token);
+  return match
+    ? { folderToken: match[1] as string, session: match[2] as string }
+    : null;
+}
 
 /** The hidden block main sends a conductor when its sessions stopped. */
 export const SESSIONS_TAG = "lanework_sessions";
@@ -342,8 +377,8 @@ export interface SessionInputs {
     /** Absent: the template the rail's dialog starts with. */
     instructions?: string;
     icon?: LeadIcon;
-    /** Absent: the caller's agent, or Claude for an OpenCode caller. */
-    agent?: LeadAgent;
+    /** Absent: the caller's agent (OpenCode too since BE-31). */
+    agent?: ConductorAgent;
     /** Absent: the caller's model when it runs on `agent`. */
     model?: string;
     effort?: Effort;
@@ -695,7 +730,7 @@ export interface SessionResults {
     id: string;
     name: string;
     icon: LeadIcon;
-    agent: LeadAgent;
+    agent: ConductorAgent;
     model: string;
     effort: Effort | null;
     contextFiles: string[];
@@ -1232,14 +1267,17 @@ const SCHEMAS: {
       if (input.icon !== undefined)
         out.icon = oneOf(input.icon, LEAD_ICONS, "icon");
       if (input.agent !== undefined)
-        out.agent = oneOf(input.agent, LEAD_AGENTS, "agent");
+        out.agent = oneOf(input.agent, CONDUCTOR_AGENTS, "agent");
       if (input.model !== undefined) {
-        if (
+        // An OpenCode conductor's model is OpenCode's `provider/model` (BE-31).
+        if (out.agent === "opencode")
+          out.model = sessionModel(input.model, "opencode");
+        else if (
           typeof input.model !== "string" ||
           !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(input.model)
         )
           fail("model must be a model id; leave it out for yours");
-        out.model = input.model;
+        else out.model = input.model;
       }
       if (input.effort !== undefined)
         out.effort = controlEffort(input.effort, "effort");
@@ -1316,9 +1354,12 @@ const SCHEMAS: {
       if (input.model !== undefined) {
         if (
           typeof input.model !== "string" ||
-          !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(input.model)
+          !(
+            /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(input.model) ||
+            OPENCODE_MODEL_ID.test(input.model)
+          )
         )
-          fail("model must be a model id");
+          fail("model must be a model id (OpenCode's are provider/model)");
         out.model = input.model;
       }
       if (input.effort !== undefined)
@@ -1777,7 +1818,7 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             The project's Assistant only: with "about":"you", rewrite what
             it remembers about the user instead, in sections (FE-218).`,
   "conductors.create": `  conductors.create {"name":"Release captain","instructions":"## Role\\n...",
-                  "icon":"Robot02Icon","agent":"${LEAD_AGENTS.join('"|"')}",
+                  "icon":"Robot02Icon","agent":"${CONDUCTOR_AGENTS.join('"|"')}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",
                   "contextFiles":["docs/release.md"],
                   "permission":"${PERMISSIONS.join("|")}"}

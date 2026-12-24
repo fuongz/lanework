@@ -20,11 +20,14 @@
 // file is imported by the preload and the renderer, so it must not import
 // Node or Electron.
 //
-// NOTE: OpenCode may be a worker, never the lead (FE-105/D5). A lead's CLI
+// NOTE: OpenCode may be a worker, never a run's lead (FE-105/D5). A run's lead
 // must start with the run's control env, and OpenCode runs inside the user's
 // own service, which no env of ours reaches. Every validator that reads a
-// lead's agent ({@link LEAD_AGENTS}) refuses it; the ones that read a
-// worker's ({@link WORKER_AGENTS}) take it, with a `provider/model` id.
+// run lead's agent ({@link LEAD_AGENTS}) refuses it; the ones that read a
+// worker's ({@link WORKER_AGENTS}) take it, with a `provider/model` id. A
+// conductor ({@link CONDUCTOR_AGENTS}) may run on OpenCode: the app registers
+// its control server with that service and tells callers apart by the
+// session id OpenCode sends with each call (BE-31).
 
 import { isInstanceId } from "./accounts";
 import type { AssistantProfile } from "./assistant-profile";
@@ -94,6 +97,20 @@ export const WORKER_AGENTS = [
 /** Whether `agent` may lead a run: OpenCode may only be a worker. */
 export function canLead(agent: ConversationAgent | null): agent is LeadAgent {
   return (LEAD_AGENTS as readonly string[]).includes(agent ?? "");
+}
+
+/**
+ * The CLIs a conductor (and the Assistant) may run on: a run lead's, and
+ * OpenCode (BE-31). Its runs still need a lead from {@link LEAD_AGENTS}.
+ */
+export const CONDUCTOR_AGENTS = [...LEAD_AGENTS, "opencode"] as const;
+export type ConductorAgent = (typeof CONDUCTOR_AGENTS)[number];
+
+/** Whether `agent` may run a conductor's own conversation (BE-31). */
+export function canConduct(
+  agent: ConversationAgent | null,
+): agent is ConductorAgent {
+  return (CONDUCTOR_AGENTS as readonly string[]).includes(agent ?? "");
 }
 
 // ─── Run and task ───────────────────────────────────────────────────────────
@@ -823,6 +840,13 @@ function leadAgent(value: unknown, label = "leadAgent"): LeadAgent {
   return value as LeadAgent;
 }
 
+/** A conductor's own CLI: a run lead's, or OpenCode (BE-31). */
+function conductorAgent(value: unknown, label: string): ConductorAgent {
+  if (!canConduct(value as ConversationAgent))
+    fail(`${label} must be "claude", "codex", "antigravity" or "opencode"`);
+  return value as ConductorAgent;
+}
+
 /**
  * A model id: a plain name (Claude, Codex), OpenCode's `provider/model` or
  * Antigravity's `agy:<id>`. Given `on`, the id must have that CLI's shape.
@@ -1464,10 +1488,14 @@ export const JUDGE_CONTEXT_MAX = 20_000;
  * A tier's model, or a team lead's own (`lead`: Claude or Codex only). A
  * tier's runs a worker, so it may be OpenCode's (FE-105).
  */
-function tierModel(value: unknown, label: string, lead = false): TierModel {
+function tierModel(
+  value: unknown,
+  label: string,
+  conductor = false,
+): TierModel {
   const input = strictObject(value, ["agent", "model", "effort"], label);
-  const on = lead
-    ? leadAgent(input.agent, `${label}'s agent`)
+  const on = conductor
+    ? conductorAgent(input.agent, `${label}'s agent`)
     : agent(input.agent, `${label}'s agent`);
   return {
     agent: on,
@@ -1826,7 +1854,10 @@ export interface TeamLead {
    * A project-style avatar or a pixel mascot. Absent wears {@link TeamLead.icon}.
    */
   avatar?: ConductorAvatar;
-  /** The lead's own CLI (Claude or Codex, never OpenCode: FE-105), model and effort. */
+  /**
+   * The conductor's own CLI ({@link CONDUCTOR_AGENTS}, OpenCode too since
+   * BE-31), model and effort. A run it proposes still needs a run lead.
+   */
   lead: TierModel;
   /**
    * The account (harness instance, FE-197) of the lead's CLI its own

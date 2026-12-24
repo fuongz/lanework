@@ -70,8 +70,9 @@ const CACHE_TTL: ToolParam = {
 };
 
 // BE-25: Antigravity runs sessions, chain steps and workers, and leads
-// conductors, but the contract's enums stop at OpenCode. Literals: the app's
-// `SESSION_AGENTS`, `WORKER_AGENTS` and `LEAD_AGENTS`.
+// conductors, but the contract's enums stop at OpenCode. BE-31: a conductor
+// may run on OpenCode too. Literals: the app's `SESSION_AGENTS`,
+// `WORKER_AGENTS` and `CONDUCTOR_AGENTS`.
 const AGENTS = ["claude", "codex", "opencode", "antigravity"];
 const AGENT: ToolParam = { type: "string", enum: AGENTS };
 const SESSION_AGENT: ToolParam = {
@@ -80,7 +81,8 @@ const SESSION_AGENT: ToolParam = {
 };
 const LEAD_AGENT: ToolParam = {
   type: "string",
-  enum: ["claude", "codex", "antigravity"],
+  enum: ["claude", "codex", "antigravity", "opencode"],
+  description: "The CLI it runs on (OpenCode's models are provider/model)",
 };
 
 const ABOUT_YOU: ToolParam = {

@@ -11,6 +11,10 @@
 //   `LANEWORK_CONTROL_AS` narrows the sessions token: `conductor` adds the
 //   conductor tools, `routine` (FE-172) the loop's schedule_* ones,
 //   `assistant` (BE-21) both the conductor tools and the Assistant's own.
+// - Registered for an OpenCode folder (`LANEWORK_SESSIONS_VIA=opencode`,
+//   BE-31), one process serves every session there: each call sends the
+//   folder's token with the session id OpenCode put in its `_meta`, and the
+//   app answers only a conductor's session it bound in that folder.
 // - A call is checked against the contract's shape (`checkShape`, as
 //   lanework-kit does), then sent through `../control/client.ts` exactly as
 //   the CLI sends it: sessions actions with the sessions token, run actions
@@ -23,7 +27,12 @@
 // logs go to stderr. No Electron here: it runs as `ELECTRON_RUN_AS_NODE=1`.
 import { randomUUID } from "node:crypto";
 import type { ControlToolContract } from "@lanework/contracts";
-import { isSessionAction, SESSIONS_ENV } from "../../shared/conductor-sessions";
+import {
+  isSessionAction,
+  OPENCODE_CONTROL,
+  opencodeCallerToken,
+  SESSIONS_ENV,
+} from "../../shared/conductor-sessions";
 import { CONTROL_ENV } from "../../shared/orchestration";
 import { type ControlCall, requestControl } from "../control/client";
 import { checkShape, InvalidParams } from "../mcp-local/schema";
@@ -70,6 +79,12 @@ export interface ControlEnv {
   sessionsToken: string | null;
   controlToken: string | null;
   /**
+   * The app registered this server for an OpenCode folder (BE-31): its
+   * sessions token is the folder's, and each call adds the OpenCode session
+   * that made it (`_meta`), or is refused.
+   */
+  opencode: boolean;
+  /**
    * The app says this is a conductor's process (`LANEWORK_CONTROL_AS`). Every
    * conversation it starts holds a sessions token, so the token alone does
    * not.
@@ -94,6 +109,7 @@ export function controlEnvOf(env: NodeJS.ProcessEnv): ControlEnv {
     endpoint: env[CONTROL_ENV.endpoint] || null,
     sessionsToken: env[SESSIONS_ENV.token] || null,
     controlToken: env[CONTROL_ENV.token] || null,
+    opencode: env[OPENCODE_CONTROL.via] === "opencode",
     conductor: env.LANEWORK_CONTROL_AS === "conductor",
     routine: env.LANEWORK_CONTROL_AS === "routine",
     assistant: env.LANEWORK_CONTROL_AS === "assistant",
@@ -189,7 +205,17 @@ export class ControlMcpSession extends McpRpcSession {
     // As the CLI picks it per action: a conversation's own actions carry the
     // sessions token, a run's the control token.
     const sessions = isSessionAction(tool.action);
-    const token = sessions ? this.#env.sessionsToken : this.#env.controlToken;
+    let token = sessions ? this.#env.sessionsToken : this.#env.controlToken;
+    // BE-31: the folder's token alone answers nothing; the app looks up the
+    // session OpenCode says made the call. None said: refused here.
+    if (token && sessions && this.#env.opencode) {
+      const session = opencodeSessionOf(params._meta);
+      if (!session)
+        return failure(
+          "OpenCode did not say which session made this call, so Lanework refused it.",
+        );
+      token = opencodeCallerToken(token, session);
+    }
     if (!this.#env.endpoint)
       return failure(
         "No Lanework control connection. Only a conversation the Lanework app started can use lanework-control.",
@@ -228,6 +254,13 @@ export class ControlMcpSession extends McpRpcSession {
       },
     );
   }
+}
+
+/** The calling OpenCode session's id in a call's `_meta`, or null. */
+function opencodeSessionOf(meta: unknown): string | null {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
+  const id = (meta as Record<string, unknown>)[OPENCODE_CONTROL.meta];
+  return typeof id === "string" && id ? id : null;
 }
 
 interface RunOptions extends ControlSessionOptions {

@@ -301,7 +301,8 @@ export interface ConductorUpdatePlan {
  * @param permission The permission its conversation runs with now: its own,
  *   else the composer's last pick. A new one may only be lower.
  * @param agentOf The CLI a model runs on when the app offers it for a
- *   conductor (Claude or Codex); null when it does not.
+ *   conductor (Claude, Codex, Antigravity or OpenCode: BE-31); null when
+ *   it does not.
  * @throws {ControlInputError} On an edit only the user may make.
  */
 export function planConductorUpdate(
@@ -349,7 +350,7 @@ export function planConductorUpdate(
     const agent = input.model !== undefined ? agentOf(model) : lead.lead.agent;
     if (!agent)
       refuse(
-        `model "${model}" is not a Claude or Codex model Lanework offers: call models_list for the ids.`,
+        `model "${model}" is not a model Lanework offers for a conductor: call models_list for the ids.`,
       );
     leadModel = {
       agent,

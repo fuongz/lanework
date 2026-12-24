@@ -42,6 +42,7 @@ import {
   withoutAttachmentPlaceholders,
 } from "#/../shared/conversation";
 import { canLead, type TeamLead } from "#/../shared/orchestration";
+import { PROPOSAL_TAG } from "#/../shared/orchestration-proposals";
 import { type AgentSession, userMayActOn } from "#/../shared/terminal";
 import { useAssistantDock } from "#/components/features/assistant/assistant-dock";
 import {
@@ -132,7 +133,7 @@ import {
   readDraftSettings,
   writeDraftSettings,
 } from "#/lib/conversation-draft";
-import { firstLine } from "#/lib/conversation-format";
+import { firstLine, turnText } from "#/lib/conversation-format";
 import { glideTo, glideToEnd } from "#/lib/glide";
 import { ipcMessage } from "#/lib/ipc-error";
 import {
@@ -1743,6 +1744,34 @@ function ConversationPage({
     leadRows.push({
       key: "outdated",
       node: <OutdatedNotice agent={conversation.agent} />,
+    });
+  // BE-31: a conductor on OpenCode cannot lead a run, so a proposal it wrote
+  // anyway draws no card; say so instead of letting it vanish.
+  if (
+    conductorId &&
+    agent &&
+    !canLead(agent) &&
+    last?.role === "assistant" &&
+    !last.open &&
+    new RegExp(PROPOSAL_TAG.source).test(turnText(last))
+  )
+    leadRows.push({
+      key: "proposal",
+      node: (
+        <div role="status" className="flex min-h-6 items-center gap-2">
+          <HugeiconsIcon
+            icon={Alert02Icon}
+            className="text-tone-amber size-3.5 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1">
+            A conductor on OpenCode can't lead a run, so this proposal has no
+            card. Ask it to start sessions instead, or switch the conductor to
+            Claude, Codex or Antigravity.
+          </span>
+        </div>
+      ),
     });
   if (
     conversation &&
