@@ -20,6 +20,7 @@ export function TaskRow({
   badge,
   trailing,
   actions,
+  onOpen,
   expandable = true,
   open,
   onToggle,
@@ -41,6 +42,8 @@ export function TaskRow({
   trailing?: ReactNode;
   /** Shown while the row is hovered or holds the focus: Open chat. */
   actions?: ReactNode;
+  /** Opens the task (e.g. its conversation in the side panel); chevron still toggles. */
+  onOpen?: () => void;
   /** It has a body to open. Without one: no chevron, and it never opens. */
   expandable?: boolean;
   open: boolean;
@@ -79,10 +82,10 @@ export function TaskRow({
       >
         <button
           type="button"
-          aria-expanded={expandable ? open : undefined}
+          aria-expanded={!onOpen && expandable ? open : undefined}
           aria-label={label}
-          disabled={!expandable}
-          onClick={onToggle}
+          disabled={!onOpen && !expandable}
+          onClick={onOpen ?? onToggle}
           className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none disabled:cursor-default"
         >
           <span className="flex shrink-0">{mark}</span>
@@ -107,8 +110,12 @@ export function TaskRow({
         {expandable ? (
           <button
             type="button"
-            tabIndex={-1}
-            aria-hidden="true"
+            tabIndex={onOpen ? undefined : -1}
+            aria-hidden={onOpen ? undefined : true}
+            aria-expanded={onOpen ? open : undefined}
+            aria-label={
+              onOpen ? `${open ? "Collapse" : "Expand"} ${title}` : undefined
+            }
             onClick={onToggle}
             className="text-muted-foreground/70 hover:text-foreground grid size-5 shrink-0 place-items-center"
           >

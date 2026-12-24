@@ -12,7 +12,6 @@ import {
   Target02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactElement,
   type ReactNode,
@@ -115,6 +114,7 @@ import {
 } from "#/lib/orchestration-status";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
+import { useSidePane } from "#/stores/side-pane";
 import { useProposalEdits } from "./orchestration-panel.store";
 import { RunReportSummary } from "./run-report-summary";
 
@@ -873,6 +873,7 @@ function WorkerRow({
           </Button>
         ) : undefined
       }
+      onOpen={onOpen ?? undefined}
       open={open}
       onToggle={() => setChosen(!open)}
       label={`${taskLabel(task)}: ${task.title}`}
@@ -1121,7 +1122,6 @@ export function RunPanel({
   const [left, setLeft] = useState<RunLeftovers | null>(null);
   const [leftError, setLeftError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const navigate = useNavigate();
   const base = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusRequested = useProposalEdits(
@@ -1258,12 +1258,10 @@ export function RunPanel({
         onOpen={
           task.conversation
             ? () =>
-                void navigate({
-                  to: "/w/$slug/agents/chat/$conversation",
-                  params: {
-                    slug,
-                    conversation: task.conversation ?? "",
-                  },
+                useSidePane.getState().openConversation({
+                  slug,
+                  id: task.conversation ?? "",
+                  title: task.title,
                 })
             : null
         }
