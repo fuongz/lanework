@@ -165,10 +165,10 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
       page.getByRole("button", { name: "Unsubscribe" }),
     ).toBeHidden();
 
-    // The window says the board is local, and the rail offers the way in
-    // (D5): the sync banner's button, which signs in first.
+    // The window says the board is local and opens sign-in, and the rail
+    // offers the way in (D5): the sync banner's button, which signs in first.
     await expect(
-      page.getByRole("img", { name: "Local project" }),
+      page.getByRole("button", { name: "Local", exact: true }),
     ).toBeVisible();
     await expect(
       page
@@ -257,6 +257,87 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Sign in to sync" }),
+    ).toHaveCount(0);
+  } finally {
+    await closeQuietly(app);
+    await plane.close();
+    await removeProfile(profile, home);
+  }
+});
+
+// FE-265: signed out, the "Local" button stays, banner or not, so hiding the
+// sync banner does not leave the window with no way to sign in. Once signed
+// in, a local project still shows "Local" with a link to project settings.
+// The browser half of signing in is `auth.spec.ts`'s; here a credential on
+// disk stands for it.
+test("the Local button stays with the banner hidden and switches to project settings after sign-in", async () => {
+  const profile = await mkdtemp(join(tmpdir(), "lanew-local-signin-"));
+  const home = await mkdtemp(join(tmpdir(), "lanew-local-signin-home-"));
+  let app: ElectronApplication | null = null;
+  const plane = await startStubPlane({ projects: [] });
+  try {
+    let page: Page;
+    ({ app, page } = await launch(launchEnv({ profile, home })));
+    await skipSignIn(page);
+    await createProjectAndCard(page);
+
+    // Read from the current window: the app is launched twice here.
+    const localButton = () =>
+      page.getByRole("button", { name: "Local", exact: true });
+    const banner = page.getByRole("region", {
+      name: "Sync this project to the cloud",
+    });
+    // With the banner on screen too (D2a).
+    await expect(banner).toBeVisible();
+    await expect(localButton()).toBeVisible();
+
+    await banner.getByRole("button", { name: "Hide for this project" }).click();
+    await expect(banner).toBeHidden();
+    await expect(localButton()).toBeVisible();
+
+    // It opens what local mode means, with the button that starts sign-in.
+    await localButton().click();
+    const localModeDialog = page.getByRole("dialog", {
+      name: "You're in local mode",
+    });
+    await expect(
+      localModeDialog.getByText(
+        "Your projects are saved on this machine only.",
+      ),
+    ).toBeVisible();
+    await expect(
+      localModeDialog.getByRole("button", { name: "Sign in", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(localModeDialog).toBeHidden();
+
+    await app.close();
+    app = null;
+    await seedCredential(home, plane.origin);
+    ({ app, page } = await launch(
+      launchEnv({ profile, home, apiUrl: plane.origin }),
+    ));
+    await expect(
+      page.getByRole("button", { name: /^Switch project/ }),
+    ).toBeVisible();
+    // Signing in lands on Choose a project: none is open, so no Local yet.
+    await expect(localButton()).toHaveCount(0);
+    await page.getByRole("option", { name: new RegExp(PROJECT) }).click();
+    // Signed in with a local project open, Local opens project settings instead
+    // of Sign in.
+    await expect(localButton()).toBeVisible();
+    await localButton().click();
+    const localProjectDialog = page.getByRole("dialog", {
+      name: "This project is local",
+    });
+    await expect(
+      localProjectDialog.getByText("It is saved on this machine only."),
+    ).toBeVisible();
+    await expect(
+      localProjectDialog.getByRole("link", { name: "Project settings" }),
+    ).toBeVisible();
+    await expect(
+      localProjectDialog.getByRole("button", { name: "Sign in", exact: true }),
     ).toHaveCount(0);
   } finally {
     await closeQuietly(app);

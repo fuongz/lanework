@@ -1,6 +1,5 @@
 import {
   ChartHistogramIcon,
-  LaptopIcon,
   SidebarLeftIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -24,6 +23,7 @@ import { useTerminalSessions } from "#/components/features/terminal/use-terminal
 import { UpdateIsland } from "#/components/features/updater/update-island";
 import { HarnessIsland } from "#/components/shared/agents/harness-island";
 import { useSessionCycleKeys } from "#/components/shared/agents/session-nav";
+import { LocalIndicator } from "#/components/shared/auth/local-mode";
 import {
   BroadcastBadge,
   WindowTitlebarHost,
@@ -48,7 +48,6 @@ import { useBoard } from "#/stores/board";
 import { useClaudeAuthWatch } from "#/stores/claude-auth";
 import { useLayout } from "#/stores/layout";
 import { useMcpAuthWatch } from "#/stores/mcp-auth";
-import { isLocalProject } from "#/stores/session";
 import { type SidePaneTab, useSidePane } from "#/stores/side-pane";
 import { terminalShown, useTerminal } from "#/stores/terminal";
 import { AgentUsageStrip } from "./agent-usage-strip";
@@ -146,6 +145,28 @@ export function AppShell() {
   const firstRun = atLanding && noProjects;
   const sidebarRef = usePanelRef();
   const railElement = useRef<HTMLDivElement | null>(null);
+  const localIndicatorObserver = useRef<ResizeObserver | null>(null);
+  const localIndicatorRef = useCallback((button: HTMLButtonElement | null) => {
+    localIndicatorObserver.current?.disconnect();
+    localIndicatorObserver.current = null;
+    const root = document.documentElement;
+    if (!button) {
+      root.style.removeProperty("--local-indicator-space");
+      return;
+    }
+    const update = () => {
+      const width = button.offsetWidth;
+      if (width > 0) {
+        root.style.setProperty("--local-indicator-space", `${width + 6}px`);
+      } else {
+        root.style.removeProperty("--local-indicator-space");
+      }
+    };
+    update();
+    const watch = new ResizeObserver(update);
+    watch.observe(button);
+    localIndicatorObserver.current = watch;
+  }, []);
   // "Hidden" is the rail folded to the mini rail, never gone altogether.
   const [railHidden, setRailHidden] = useState(false);
   const railWidth = useRef(readRailWidth());
@@ -631,6 +652,10 @@ export function AppShell() {
                   <TooltipContent side="top">Reports</TooltipContent>
                 </Tooltip>
               )}
+              <LocalIndicator
+                tooltipSide="top"
+                className="bottom-local-indicator"
+              />
             </div>
           </div>
         </ResizablePanel>
@@ -671,28 +696,11 @@ export function AppShell() {
           aria-hidden="true"
         />
       </button>
-      {!railHidden && activeProject && isLocalProject(activeProject) && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                aria-label="Local project"
-                role="img"
-                className="window-local-indicator text-muted-foreground h-6 items-center gap-1 rounded-md px-1.5 text-[length:calc(11.5px*var(--lw-font-scale,1))] font-medium"
-              />
-            }
-          >
-            <HugeiconsIcon
-              icon={LaptopIcon}
-              className="size-3.5 shrink-0"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-            <span>Local</span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Local project</TooltipContent>
-        </Tooltip>
-      )}
+      <LocalIndicator
+        buttonRef={localIndicatorRef}
+        tooltipSide="bottom"
+        className="window-local-indicator"
+      />
       {/* The island, fixed at the top centre over the title bar's edge and
           the page, and what it may say: dictation, board notices, an agent
           waiting on the person (FE-97), the Lanework MCP sign-in, `notify()`

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import art from "#/components/features/shell/sync-banner-art.jpg";
 import { SignInButton } from "#/components/shared/auth/local-mode";
 import { isMovedProject } from "#/components/shared/auth/local-mode.utils";
+import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,
@@ -209,6 +210,12 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
                   : "This board lives on this machine. Sync it to pick up your work on any other."}
           </p>
         </div>
+        {error && (
+          <Alert variant="destructive">
+            <AlertTitle>Could not sync</AlertTitle>
+            <AlertDescription className="break-words">{error}</AlertDescription>
+          </Alert>
+        )}
         {waiting > 0 ? (
           <div className="flex flex-col gap-2">
             <p role="status" className="text-xs font-medium">
@@ -241,11 +248,6 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
           </Button>
         ) : (
           <SignInButton label="Sign in to sync" className="w-full" />
-        )}
-        {error && (
-          <p role="alert" className="text-destructive text-xs break-words">
-            {error}
-          </p>
         )}
         {notice && (
           <p role="status" className="text-muted-foreground text-xs">

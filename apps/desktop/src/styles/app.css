@@ -47,10 +47,12 @@
   display: none;
 }
 
-/* Unlayered to beat the global border reset as well as utility defaults. */
+/* NOTE: Unlayered to beat the global border reset, so it also beats any border
+   colour utility on the element. On a filled button set `--spinner-color`. */
 .startup-loading-spinner {
-  border-color: color-mix(in oklab, var(--foreground) 20%, transparent);
-  border-top-color: color-mix(in oklab, var(--foreground) 75%, transparent);
+  --spinner: var(--spinner-color, var(--foreground));
+  border-color: color-mix(in oklab, var(--spinner) 20%, transparent);
+  border-top-color: color-mix(in oklab, var(--spinner) 75%, transparent);
 }
 
 /* Keep a complete logo and a distinct static ring for reduced motion. */
@@ -59,7 +61,7 @@
     mask-image: none;
   }
   .startup-loading-spinner {
-    border-top-color: var(--color-foreground);
+    border-top-color: var(--spinner);
     opacity: 0.75;
   }
 }
@@ -796,6 +798,12 @@ html[data-window-inactive] .text-shimmer {
   .window-local-indicator {
     display: none;
   }
+  .bottom-local-indicator {
+    display: inline-flex;
+  }
+  html[data-vibrancy="true"] .bottom-local-indicator {
+    display: none;
+  }
   html[data-vibrancy="true"] .window-sidebar-toggle {
     display: grid;
     position: fixed;
@@ -812,6 +820,10 @@ html[data-window-inactive] .text-shimmer {
     top: var(--sidebar-toggle-top, 10px);
     transform: translateX(calc(-100% - 4px));
     app-region: no-drag;
+  }
+  html[data-vibrancy="true"][data-rail-mini="true"] .window-local-indicator {
+    left: calc(var(--sidebar-nav-left) + var(--sidebar-nav-width) + 6px);
+    transform: none;
   }
   /* Folded, the sidebar button stays in the title bar, so the mini rail's
      own (the way back on other platforms) is not drawn.
@@ -842,12 +854,16 @@ html[data-window-inactive] .text-shimmer {
     app-region: no-drag;
   }
   /* The shell's bar clears both the rail (when open) and the back/forward
-     buttons (when collapsed), with a 12px gap. */
+     buttons plus any Local indicator (when collapsed), with a 12px gap. */
   html[data-vibrancy="true"] .app-titlebar .window-titlebar-slot {
     left: calc(
       max(
         var(--rail-width, 240px),
-        calc(var(--sidebar-nav-left) + var(--sidebar-nav-width))
+        calc(
+          var(--sidebar-nav-left) +
+          var(--sidebar-nav-width) +
+          var(--local-indicator-space, 0px)
+        )
       ) +
       12px
     );
@@ -855,13 +871,13 @@ html[data-window-inactive] .text-shimmer {
 }
 
 /* Clear the window's buttons. When the rail is folded to 56px on macOS, the
-   fixed sidebar toggle and back/forward buttons sit over the top-left of the
-   content card, so the row there starts after them, with a 12px gap: a page's
-   header, a chat's, or a list column's (`SourceHeader`, or the first row of a
-   column marked `data-list-head`). Not a header in a column beside a list
-   (`data-list-column`), where the buttons are not over it, unless that list
-   is collapsed (`data-collapsed`, dragged shut or by focus mode) and the
-   column starts at the card's edge again.
+   fixed sidebar toggle, back/forward buttons, and optional Local indicator
+   sit over the top-left of the content card, so the row there starts after
+   them, with a 12px gap: a page's header, a chat's, or a list column's
+   (`SourceHeader`, or the first row of a column marked `data-list-head`). Not
+   a header in a column beside a list (`data-list-column`), where the buttons
+   are not over it, unless that list is collapsed (`data-collapsed`, dragged
+   shut or by focus mode) and the column starts at the card's edge again.
 
    NOTE: Unlayered, like the reduced-motion rule above: those headers set their
    inset with a utility (`px-5`, `ps-4.5`), and `@layer utilities` beats any
@@ -879,7 +895,8 @@ html[data-vibrancy="true"][data-rail-mini="true"]
   ):not([data-list-column]:not([data-collapsed]) ~ * *) {
   padding-inline-start: calc(
     var(--sidebar-nav-left) +
-    var(--sidebar-nav-width) -
+    var(--sidebar-nav-width) +
+    var(--local-indicator-space, 0px) -
     56px +
     12px
   );
