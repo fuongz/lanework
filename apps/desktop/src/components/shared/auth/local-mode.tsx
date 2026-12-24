@@ -26,6 +26,7 @@ import {
 import { ipcMessage } from "#/lib/ipc-error";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
+import { MCP_AGENTS, useMcpAuth } from "#/stores/mcp-auth";
 import { useSession } from "#/stores/session";
 
 /**
@@ -77,6 +78,12 @@ export function useSyncToCloud() {
       // the list again keeps the store's own bookkeeping (`listLoaded`, the
       // active project) the one place that decides them.
       await useBoard.getState().hydrate();
+      if (useSession.getState().session?.principal.kind === "machine") {
+        void useMcpAuth
+          .getState()
+          .loadStatus()
+          .then(() => useMcpAuth.getState().promptInstall(MCP_AGENTS));
+      }
       return result;
     } catch (failure) {
       setError(

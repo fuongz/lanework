@@ -552,6 +552,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       "needs-login": "Needs login",
       failed: "Could not connect",
       login: "Waiting for browser…",
+      installing: "Connecting…",
       "no-cli": "Not installed",
       unknown: "Could not check",
       checking: "Checking…",

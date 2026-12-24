@@ -5,20 +5,35 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { useParams, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { HarnessIcon } from "#/components/shared/agents/harness-island";
+import { useChatAgent } from "#/components/shared/conversation/chat-agent";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { useAgentSessions } from "#/stores/agent-sessions";
+import { useBoard } from "#/stores/board";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
 import { type IslandTone, useStatusIsland } from "#/stores/island";
 import {
   cloudAgents,
+  installStateKey,
+  MCP_AGENTS,
   MCP_LOGIN_COMMAND,
   needsAttention,
+  unconnectedAgents,
   useMcpAuth,
 } from "#/stores/mcp-auth";
+import { useNewChats } from "#/stores/new-chats";
+import { isLocalProject, useSession } from "#/stores/session";
+import { useTerminal } from "#/stores/terminal";
 import type { LaneworkMcpAgent } from "../../../../shared/auth";
 import type { HarnessAgent } from "../../../../shared/harness";
+import {
+  harnessOfMcpAgent,
+  mcpAgentOfHarness,
+} from "../../../../shared/harness-enabled";
+import { isTerminalAgent } from "../../../../shared/terminal";
 
 const NAMES: Record<LaneworkMcpAgent, string> = {
   "claude-code": "Claude Code",
@@ -34,25 +49,110 @@ const HARNESS: Record<LaneworkMcpAgent, HarnessAgent> = {
 /** How long "✓ Signed in" stays before the island goes. */
 const DONE_MS = 2000;
 
-type Shown = "needs-login" | "failed" | "login" | "done";
+type Shown =
+  | "needs-install"
+  | "installing"
+  | "needs-login"
+  | "failed"
+  | "login"
+  | "done";
 interface Row {
   agent: LaneworkMcpAgent;
   shown: Shown;
 }
 
 /**
+ * Watches triggers for prompting to connect an enabled agent to the cloud
+ * board (FE-264):
+ * - Right after sign-in.
+ * - In a chat whose project is on the cloud and whose agent has no entry.
+ * (Project moved to the cloud is triggered directly by `useSyncToCloud` and
+ * `SyncBanner.move`.)
+ */
+function useMcpConnectWatch(): void {
+  const kind = useSession((state) => state.session?.principal.kind);
+  const projects = useBoard((state) => state.projects);
+  const status = useMcpAuth((state) => state.status);
+  const loadStatus = useMcpAuth((state) => state.loadStatus);
+  const promptInstall = useMcpAuth((state) => state.promptInstall);
+  const enabled = useEnabledHarnesses();
+  const newChatAgent = useChatAgent();
+
+  const { slug, conversation } = useParams({ strict: false }) as {
+    slug?: string;
+    conversation?: string;
+  };
+  const onNewChat = useRouterState({
+    select: (state) =>
+      Boolean(slug && state.location.pathname === `/w/${slug}/agents/chat/new`),
+  });
+  const activeProject = slug
+    ? (projects.find((entry) => entry.slug === slug) ?? null)
+    : null;
+  const projectKey = activeProject
+    ? (activeProject.id ?? activeProject.slug)
+    : null;
+  const sessions = useAgentSessions((state) =>
+    projectKey ? state.byProject[projectKey] : undefined,
+  );
+  const started = useNewChats((state) =>
+    conversation ? state.started[conversation] : undefined,
+  );
+
+  // Trigger 3: right after sign-in.
+  const prevKind = useRef(kind);
+  useEffect(() => {
+    const was = prevKind.current;
+    prevKind.current = kind;
+    if (was && was !== "machine" && kind === "machine") {
+      void loadStatus().then(() => promptInstall(MCP_AGENTS));
+    }
+  }, [kind, loadStatus, promptInstall]);
+
+  // Trigger 2: in a chat whose project is on the cloud and whose agent has no entry.
+  const chatAgent: HarnessAgent | null = conversation
+    ? (sessions?.find((s) => s.id === conversation)?.agent ??
+      started?.agent ??
+      null)
+    : onNewChat
+      ? newChatAgent
+      : null;
+
+  useEffect(() => {
+    if (
+      kind !== "machine" ||
+      !activeProject ||
+      isLocalProject(activeProject) ||
+      !chatAgent ||
+      !enabled[chatAgent]
+    ) {
+      return;
+    }
+    const mcpAgent = mcpAgentOfHarness(chatAgent);
+    if (!mcpAgent) return;
+    if (unconnectedAgents(status, enabled).includes(mcpAgent)) {
+      promptInstall([mcpAgent]);
+    }
+  }, [kind, activeProject, chatAgent, enabled, status, promptInstall]);
+}
+
+/**
  * The agents the island is about.
  *
- * Those signing in, signed out or failing (and not dismissed for that same
- * answer), or signed in from here a moment ago.
+ * Those connecting, signing in, signed out or failing (and not dismissed for
+ * that same answer), or signed in from here a moment ago.
  */
 export function useMcpAuthRows(): Row[] {
   const status = useMcpAuth((state) => state.status);
   // FE-202: a harness turned off asks for no sign-in.
   const enabled = useEnabledHarnesses();
+  const agents = useTerminal((state) => state.agents);
+  const agentsAsked = useTerminal((state) => state.agentsAsked);
   const view = useMcpAuth((state) => state.view);
   const settled = useMcpAuth((state) => state.settled);
   const dismissed = useMcpAuth((state) => state.dismissed);
+  const installPrompted = useMcpAuth((state) => state.installPrompted);
+  const dismissedInstall = useMcpAuth((state) => state.dismissedInstall);
   const signedInAt = useMcpAuth((state) => state.signedInAt);
   const [now, setNow] = useState(() => Date.now());
   const latest = Math.max(0, ...Object.values(signedInAt).map((at) => at ?? 0));
@@ -65,20 +165,55 @@ export function useMcpAuthRows(): Row[] {
   }, [latest]);
 
   const rows: Row[] = [];
+  const seen = new Set<LaneworkMcpAgent>();
   for (const agent of cloudAgents(status, enabled)) {
     const answer = settled[agent];
     const at = signedInAt[agent];
-    if (view[agent] === "login") rows.push({ agent, shown: "login" });
-    else if (answer && needsAttention(answer) && dismissed[agent] !== answer)
+    if (view[agent] === "login") {
+      rows.push({ agent, shown: "login" });
+      seen.add(agent);
+    } else if (
+      answer &&
+      needsAttention(answer) &&
+      dismissed[agent] !== answer
+    ) {
       rows.push({ agent, shown: answer as "needs-login" | "failed" });
-    else if (at !== undefined && now - at < DONE_MS)
+      seen.add(agent);
+    } else if (at !== undefined && now - at < DONE_MS) {
       rows.push({ agent, shown: "done" });
+      seen.add(agent);
+    }
+  }
+  for (const agent of unconnectedAgents(status, enabled)) {
+    if (seen.has(agent)) continue;
+    const harness = harnessOfMcpAgent(agent);
+    if (agentsAsked && isTerminalAgent(harness) && !agents.includes(harness)) {
+      continue;
+    }
+    if (view[agent] === "installing") {
+      rows.push({ agent, shown: "installing" });
+      continue;
+    }
+    const stateKey = installStateKey(status, agent);
+    if (
+      installPrompted[agent] &&
+      (!stateKey || dismissedInstall[agent] !== stateKey)
+    ) {
+      rows.push({ agent, shown: "needs-install" });
+    }
   }
   return rows;
 }
 
 function lead(rows: Row[]): Row | undefined {
-  for (const shown of ["login", "needs-login", "failed", "done"] as const) {
+  for (const shown of [
+    "installing",
+    "login",
+    "needs-login",
+    "failed",
+    "needs-install",
+    "done",
+  ] as const) {
     const row = rows.find((item) => item.shown === shown);
     if (row) return row;
   }
@@ -89,6 +224,10 @@ function announce(row: Row | undefined): string {
   if (!row) return "";
   const name = NAMES[row.agent];
   switch (row.shown) {
+    case "installing":
+      return `${name} is connecting to Lanework.`;
+    case "needs-install":
+      return `${name} is not connected to the cloud board.`;
     case "login":
       return `${name} is signing in to Lanework.`;
     case "done":
@@ -114,10 +253,12 @@ function Spinner({ className }: { className?: string }) {
 const MCP_AUTH_ISLAND_ID = "mcpAuth" as const;
 
 const TONE: Record<Shown, IslandTone> = {
+  installing: "loading",
   login: "loading",
   done: "success",
   failed: "error",
   "needs-login": "warning",
+  "needs-install": "info",
 };
 
 /**
@@ -138,6 +279,7 @@ const TONE: Record<Shown, IslandTone> = {
  * Draws nothing itself: `<IslandHost/>` in the shell does.
  */
 export function McpAuthIsland() {
+  useMcpConnectWatch();
   const rows = useMcpAuthRows();
   const top = lead(rows);
   useStatusIsland({
@@ -159,13 +301,17 @@ export function McpAuthIsland() {
 }
 
 function Glyph({ shown, className }: { shown: Shown; className?: string }) {
-  if (shown === "login")
+  if (shown === "login" || shown === "installing")
     return <Spinner className={cn("text-white/80", className)} />;
   return (
     <HugeiconsIcon
       icon={shown === "done" ? Tick02Icon : Alert02Icon}
       className={cn(
-        shown === "done" ? "text-emerald-400" : "text-amber-400",
+        shown === "done"
+          ? "text-emerald-400"
+          : shown === "needs-install"
+            ? "text-sky-400"
+            : "text-amber-400",
         className,
       )}
       strokeWidth={2.2}
@@ -189,9 +335,13 @@ function Pill({
       ? "Signed in"
       : row.shown === "failed"
         ? "Lanework MCP failed"
-        : row.shown === "login"
-          ? "Signing in"
-          : "Sign in to Lanework";
+        : row.shown === "installing"
+          ? "Connecting"
+          : row.shown === "needs-install"
+            ? "Connect to Lanework"
+            : row.shown === "login"
+              ? "Signing in"
+              : "Sign in to Lanework";
   return (
     <button
       type="button"
@@ -213,10 +363,12 @@ const PILL_BUTTON =
 
 /** The open island: one row per agent, and what to do about it. */
 function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
+  const connect = useMcpAuth((state) => state.connect);
   const login = useMcpAuth((state) => state.login);
   const cancelLogin = useMcpAuth((state) => state.cancelLogin);
   const check = useMcpAuth((state) => state.check);
   const dismiss = useMcpAuth((state) => state.dismiss);
+  const dismissInstall = useMcpAuth((state) => state.dismissInstall);
   const view = useMcpAuth((state) => state.view);
   const [error, setError] = useState<string | null>(null);
 
@@ -229,6 +381,24 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
       );
   }
 
+  async function connectAgent(agent: LaneworkMcpAgent) {
+    setError(null);
+    const result = await connect(agent);
+    if (result === "install-failed") {
+      setError(`Could not add Lanework to ${NAMES[agent]}'s config.`);
+      return;
+    }
+    if (result === "needs-login" || result === "unknown") {
+      setError(
+        `${NAMES[agent]} did not finish signing in. Try again, or run ${MCP_LOGIN_COMMAND[agent]} in a terminal.`,
+      );
+    }
+  }
+
+  const hasInstall = rows.some(
+    (row) => row.shown === "needs-install" || row.shown === "installing",
+  );
+
   return (
     <section
       aria-label="Lanework MCP sign-in"
@@ -238,7 +408,15 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
         <h2 className="text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold tracking-tight">
           {rows.every((row) => row.shown === "done")
             ? "Signed in to Lanework"
-            : "Sign in to Lanework"}
+            : hasInstall &&
+                rows.every(
+                  (row) =>
+                    row.shown === "needs-install" ||
+                    row.shown === "installing" ||
+                    row.shown === "done",
+                )
+              ? "Connect to Lanework"
+              : "Sign in to Lanework"}
         </h2>
         <Button
           variant="ghost"
@@ -247,7 +425,10 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
           title="Not now — ask again if this changes"
           className="-mr-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white dark:hover:bg-white/10"
           onClick={() => {
-            for (const row of rows) dismiss(row.agent);
+            for (const row of rows) {
+              if (row.shown === "needs-install") dismissInstall(row.agent);
+              else dismiss(row.agent);
+            }
             onClose();
           }}
         >
@@ -277,14 +458,38 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
               <span className="truncate text-[length:calc(12px*var(--lw-font-scale,1))] text-white/60">
                 {row.shown === "done"
                   ? "Signed in"
-                  : row.shown === "login"
-                    ? "Finish in your browser"
-                    : row.shown === "failed"
-                      ? "Could not reach the server"
-                      : "Signed out, or the token expired"}
+                  : row.shown === "installing"
+                    ? "Adding Lanework to config…"
+                    : row.shown === "needs-install"
+                      ? "Not connected to the cloud board"
+                      : row.shown === "login"
+                        ? "Finish in your browser"
+                        : row.shown === "failed"
+                          ? "Could not reach the server"
+                          : "Signed out, or the token expired"}
               </span>
             </div>
-            {row.shown === "login" ? (
+            {row.shown === "installing" ? (
+              <span
+                className={cn(
+                  PILL_BUTTON,
+                  "flex items-center gap-1.5 bg-white/10 text-white/80",
+                )}
+              >
+                <Spinner className="size-3.5" />
+                Connecting
+              </span>
+            ) : row.shown === "needs-install" ? (
+              <Button
+                onClick={() => void connectAgent(row.agent)}
+                className={cn(
+                  PILL_BUTTON,
+                  "bg-white text-black hover:bg-white/85",
+                )}
+              >
+                Connect
+              </Button>
+            ) : row.shown === "login" ? (
               // Hovering (or tabbing to) Waiting turns it into Stop.
               <div className="group/stop grid">
                 <span
@@ -359,8 +564,9 @@ function Panel({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
         </p>
       )}
       <p className="text-[length:calc(12px*var(--lw-font-scale,1))] text-white/50">
-        Board tools in the agent stop working until it signs in. It opens your
-        browser and keeps its own token.
+        {hasInstall
+          ? "Adds Lanework to the agent's config and opens your browser to sign in."
+          : "Board tools in the agent stop working until it signs in. It opens your browser and keeps its own token."}
       </p>
     </section>
   );

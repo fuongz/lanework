@@ -18,6 +18,7 @@ import { RadioGroup, RadioGroupItem } from "#/components/ui/radio-group";
 import { ipcMessage } from "#/lib/ipc-error";
 import { findDesktopSurface } from "#/server/desktop";
 import { useBoard } from "#/stores/board";
+import { MCP_AGENTS, useMcpAuth } from "#/stores/mcp-auth";
 import { isLocalProject, useSession } from "#/stores/session";
 import { useSyncBanner } from "#/stores/sync-banner";
 import type { Project, RepoChoice } from "../../../../shared/projects";
@@ -93,6 +94,12 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
     try {
       const result = await api.syncToCloud(target.id, repo ?? undefined);
       await useBoard.getState().hydrate();
+      if (useSession.getState().session?.principal.kind === "machine") {
+        void useMcpAuth
+          .getState()
+          .loadStatus()
+          .then(() => useMcpAuth.getState().promptInstall(MCP_AGENTS));
+      }
       const cloud = result.snapshot.projects.find(
         (entry) => entry.id === result.cloudId,
       );
