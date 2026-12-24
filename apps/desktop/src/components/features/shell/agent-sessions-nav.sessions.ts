@@ -4,13 +4,14 @@ import type { AgentSession, TerminalSession } from "#/../shared/terminal";
 import { partitionProjectSessions } from "#/components/shared/agents/session-nav";
 import { useChatAgent } from "#/components/shared/conversation/chat-agent";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
+import { useAgentsCheck } from "#/hooks/use-agents-check";
 import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { useSessionListing } from "#/hooks/use-session-listing";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { NO_CHATS, useChatEngines } from "#/stores/chat-engines";
 import { type NewChat, useNewChats } from "#/stores/new-chats";
-import { useTerminal } from "#/stores/terminal";
+import { listableAgents, useTerminal } from "#/stores/terminal";
 
 /** Stable empty lists: a selector that allocates one re-renders forever. */
 const NONE: AgentSession[] = [];
@@ -44,7 +45,8 @@ export interface PendingChat {
  * only through a Pull.
  *
  * `visible` is false when there is nothing here to do: no agent CLI on this
- * machine, or no folder and no conversation (FE-23/D9).
+ * machine, or no folder and no conversation (FE-23/D9). A CLI check that has
+ * not finished counts as neither: `unchecked`.
  */
 export function useAgentRail(
   project: string,
@@ -65,7 +67,10 @@ export function useAgentRail(
   const loading = !asked;
   const load = useAgentSessions((state) => state.load);
   const agents = useTerminal((state) => state.agents);
-  const loadAgents = useTerminal((state) => state.loadAgents);
+  const answered = useTerminal((state) => state.agentsAnswered);
+  // Asked, with no answer yet: nothing is hidden as if no CLI were here.
+  const unchecked = asked && !answered;
+  const listable = useTerminal(listableAgents);
   const running = useAgentTerminals(
     (state) => state.sessions[project] ?? NO_TERMINALS,
   );
@@ -177,9 +182,7 @@ export function useAgentRail(
   // the pty host and a shell, which a project with no conversation has no
   // reason to pay for.
   const any = all.length > 0 || hasFolder;
-  useEffect(() => {
-    if (any) void loadAgents();
-  }, [any, loadAgents]);
+  useAgentsCheck(any);
 
   // A conductor's own conversation is its row under Conductors, not here
   // (FE-95/D13): Reset brings it back, and so does its conductor going away
@@ -204,13 +207,13 @@ export function useAgentRail(
     () =>
       partitionProjectSessions({
         all,
-        agents,
+        agents: listable,
         running,
         chats,
         leads,
         runs,
       }),
-    [all, agents, running, chats, leads, runs],
+    [all, listable, running, chats, leads, runs],
   );
 
   /** Thinking or working: a turn open in its transcript. */
@@ -272,7 +275,7 @@ export function useAgentRail(
   const hasRunning =
     pending.length > 0 || fresh.length > 0 || inRunning.length > 0;
   const visible =
-    (agents.length > 0 || sessions.length > 0) &&
+    (unchecked || agents.length > 0 || sessions.length > 0) &&
     (hasRunning || idle.length > 0 || hasFolder);
 
   const go = (next: TerminalSession | null) => {
@@ -306,6 +309,7 @@ export function useAgentRail(
   return {
     visible,
     loading,
+    unchecked,
     listed,
     /** The CLIs on this machine: the ones a Pull can read (FE-112). */
     agents,

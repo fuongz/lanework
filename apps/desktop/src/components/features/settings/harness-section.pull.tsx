@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { TerminalAgent } from "#/../shared/terminal";
 import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
@@ -10,6 +10,7 @@ import {
 } from "#/components/shared/settings/settings-page";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
+import { useAgentsCheck } from "#/hooks/use-agents-check";
 import {
   type AgentPull,
   type AgentPullEnd,
@@ -71,10 +72,8 @@ export function usePullAllSection(only?: TerminalAgent): SettingsSectionSpec {
   const installed = useTerminal((state) => state.agents);
   const agents = only ? installed.filter((agent) => agent === only) : installed;
   const asked = useTerminal((state) => state.agentsAsked);
-  const loadAgents = useTerminal((state) => state.loadAgents);
-  useEffect(() => {
-    if (!asked) void loadAgents();
-  }, [asked, loadAgents]);
+  const answered = useTerminal((state) => state.agentsAnswered);
+  useAgentsCheck(!answered);
 
   const pullAll = useAgentSessions((state) => state.pullAll);
   const cancel = useAgentSessions((state) => state.cancelPull);
@@ -127,9 +126,11 @@ export function usePullAllSection(only?: TerminalAgent): SettingsSectionSpec {
       rows: [
         {
           label: only ? SYNC_LABEL : "Pull all projects",
-          description: only
-            ? `${HARNESS_NAMES[only]} is not on this machine.`
-            : "No agent CLI on this machine. Install Claude Code, Codex or OpenCode first.",
+          description: !answered
+            ? "Could not check which agent CLIs are on this machine yet."
+            : only
+              ? `${HARNESS_NAMES[only]} is not on this machine.`
+              : "No agent CLI on this machine. Install Claude Code, Codex or OpenCode first.",
           keywords: KEYWORDS,
         },
       ],

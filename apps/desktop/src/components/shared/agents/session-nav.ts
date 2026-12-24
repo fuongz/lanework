@@ -14,7 +14,7 @@ import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { awaitingKey, useAwaiting } from "#/stores/awaiting";
 import { NO_CHATS, useChatEngines } from "#/stores/chat-engines";
-import { useTerminal } from "#/stores/terminal";
+import { listableAgents, useTerminal } from "#/stores/terminal";
 
 const NONE: AgentSession[] = [];
 const NO_TERMINALS: TerminalSession[] = [];
@@ -118,7 +118,7 @@ export function orderedProjectSessions(
   options?: { leads?: LeadsList | null; runs?: readonly OrchestrationRun[] },
 ): AgentSession[] {
   const all = useAgentSessions.getState().byProject[project] ?? NONE;
-  const agents = useTerminal.getState().agents;
+  const agents = listableAgents(useTerminal.getState());
   const running =
     useAgentTerminals.getState().sessions[project] ?? NO_TERMINALS;
   const chats = useChatEngines.getState().alive[project] ?? NO_CHATS;

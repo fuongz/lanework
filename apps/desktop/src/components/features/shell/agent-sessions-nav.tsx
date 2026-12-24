@@ -277,8 +277,10 @@ function AgentSessionsList({
     .join(", ");
   // A folder with nothing in Lanework yet: what a Pull would bring (FE-112).
   // Only once listed: unread is not empty, and "No sessions yet" would lie.
+  // Nor with the CLIs unchecked: its Pull would have none to name.
   const empty =
     listed &&
+    !rail.unchecked &&
     hasFolder &&
     sessions.length === 0 &&
     pending.length === 0 &&

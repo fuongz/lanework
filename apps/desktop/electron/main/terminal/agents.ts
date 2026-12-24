@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { TERMINAL_AGENTS, type TerminalAgent } from "../../../shared/terminal";
+import { runInLoginShell } from "../harness/shell";
 import {
   defaultShell,
   exportWords,
@@ -27,6 +28,8 @@ interface AgentProbeOptions {
 
 /** Printed by the probe for each CLI it finds; nothing else counts. */
 const found = (agent: TerminalAgent) => `__lanework_found_${agent}__`;
+/** Printed last: without it the shell never got through the check. */
+const CHECKED = "__lanework_found_end__";
 
 /**
  * Make a probe that asks the user's own shell which agent CLIs it can run.
@@ -47,6 +50,11 @@ const found = (agent: TerminalAgent) => `__lanework_found_${agent}__`;
  * profile can take a second to load, and the menu is opened far more often
  * than a CLI is installed. A probe already running is shared, not started
  * twice.
+ *
+ * NOTE: A check that did not finish (killed at `timeoutMs`, or a profile that
+ * ended the shell) rejects, and is not cached: an empty list would read as
+ * "no agent CLI installed". What it did print is dropped too, since a partial
+ * list says the same of the rest. A shell that cannot start answers `[]`.
  */
 export function createAgentProbe(options: AgentProbeOptions = {}) {
   const ttlMs = options.ttlMs ?? 30_000;
@@ -58,32 +66,19 @@ export function createAgentProbe(options: AgentProbeOptions = {}) {
     if (process.platform === "win32") return Promise.resolve([]);
     const env = options.env ?? process.env;
     const shell = options.shell ?? defaultShell(env);
-    const script = TERMINAL_AGENTS.map(
+    const checks = TERMINAL_AGENTS.map(
       (agent) =>
         `command -v ${agent} >/dev/null 2>&1 && printf '%s\\n' '${found(agent)}'`,
-    ).join("; ");
-    return new Promise((resolve) => {
-      let out = "";
-      const settle = () => {
-        clearTimeout(timer);
-        resolve(TERMINAL_AGENTS.filter((agent) => out.includes(found(agent))));
-      };
-      const child = spawn(shell.file, [...shell.args, "-i", "-c", script], {
-        cwd: homedir(),
-        env: shellEnv(env),
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-      const timer = setTimeout(
-        () => child.kill("SIGKILL"),
-        options.timeoutMs ?? 8_000,
-      );
-      child.stdout?.setEncoding("utf8");
-      child.stdout?.on("data", (chunk: string) => {
-        out += chunk;
-      });
-      // A shell that could not start offers nothing but the plain terminal.
-      child.once("error", settle);
-      child.once("close", settle);
+    );
+    const script = [...checks, `printf '%s\\n' '${CHECKED}'`].join("; ");
+    return runInLoginShell(script, {
+      shell,
+      env,
+      timeoutMs: options.timeoutMs ?? 8_000,
+    }).then(({ stdout, started }) => {
+      if (started && !stdout.includes(CHECKED))
+        throw new Error("The shell did not finish the agent check.");
+      return TERMINAL_AGENTS.filter((agent) => stdout.includes(found(agent)));
     });
   }
 

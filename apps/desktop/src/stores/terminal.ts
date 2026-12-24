@@ -3,6 +3,7 @@ import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
 import { desktopSurface } from "#/server/desktop";
 import {
+  TERMINAL_AGENTS,
   TERMINAL_LIMITS,
   type TerminalAgent,
   type TerminalKind,
@@ -102,6 +103,15 @@ function readHeight(): number {
 export type TerminalLocation = "panel" | "pane";
 
 /**
+ * The CLIs whose conversations the rail lists: all of them while a check has
+ * yet to finish, so none is hidden on a guess.
+ */
+export const listableAgents = (
+  state: Pick<TerminalState, "agents" | "agentsAsked" | "agentsAnswered">,
+): readonly TerminalAgent[] =>
+  state.agentsAsked && !state.agentsAnswered ? TERMINAL_AGENTS : state.agents;
+
+/**
  * Whether the panel is on screen, rather than the bar that stands in for it.
  *
  * @param project Null is never shown.
@@ -154,6 +164,11 @@ interface TerminalState {
   agents: TerminalAgent[];
   /** The CLIs were asked for once, answered or not: the rail stops waiting. */
   agentsAsked: boolean;
+  /**
+   * A check finished. Until then an empty `agents` means "not known", never
+   * "none installed".
+   */
+  agentsAnswered: boolean;
   loadAgents: () => Promise<void>;
   setOpen: (project: string, open: boolean) => void;
   setLocation: (
@@ -300,11 +315,13 @@ export const useTerminal = create<TerminalState>()((set, get) => {
     spawningPanel: false,
     agents: [],
     agentsAsked: false,
+    agentsAnswered: false,
 
     loadAgents: async () => {
       try {
         const agents = await desktopSurface("terminal").agents();
         if (agents.join() !== get().agents.join()) set({ agents });
+        if (!get().agentsAnswered) set({ agentsAnswered: true });
       } catch {
         // Not asked, or not answered: + keeps offering what it did.
       } finally {

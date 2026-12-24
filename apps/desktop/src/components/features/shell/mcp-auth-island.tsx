@@ -147,7 +147,7 @@ export function useMcpAuthRows(): Row[] {
   // FE-202: a harness turned off asks for no sign-in.
   const enabled = useEnabledHarnesses();
   const agents = useTerminal((state) => state.agents);
-  const agentsAsked = useTerminal((state) => state.agentsAsked);
+  const agentsAnswered = useTerminal((state) => state.agentsAnswered);
   const view = useMcpAuth((state) => state.view);
   const settled = useMcpAuth((state) => state.settled);
   const dismissed = useMcpAuth((state) => state.dismissed);
@@ -187,7 +187,11 @@ export function useMcpAuthRows(): Row[] {
   for (const agent of unconnectedAgents(status, enabled)) {
     if (seen.has(agent)) continue;
     const harness = harnessOfMcpAgent(agent);
-    if (agentsAsked && isTerminalAgent(harness) && !agents.includes(harness)) {
+    if (
+      agentsAnswered &&
+      isTerminalAgent(harness) &&
+      !agents.includes(harness)
+    ) {
       continue;
     }
     if (view[agent] === "installing") {
