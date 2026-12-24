@@ -16,9 +16,7 @@ import { cn } from "#/lib/utils";
 import {
   announceIsland,
   ISLAND_PRIORITY,
-  type IslandHistory,
   type IslandTone,
-  markIslandRead,
   setIslandOpen,
   useIslandContent,
   useIslandFoldOutside,
@@ -45,23 +43,6 @@ function announce(shown: Shown, version: string): string {
     default:
       return `Lanework ${version} is ready to install.`;
   }
-}
-
-/**
- * What the Inbox keeps (FE-200): an update offered, and one ready. The
- * download in between is a step, not news.
- */
-function updateHistory(shown: Shown, version: string): IslandHistory | false {
-  if (shown === "downloading") return false;
-  return {
-    title: announce(shown, version).replace(/\.$/, ""),
-    description:
-      shown === "available"
-        ? "Download it from the island, or from Settings › About."
-        : "Restart to start using it, or it installs the next time you quit.",
-    route: "/settings/about",
-    projectSlug: null,
-  };
 }
 
 /**
@@ -121,7 +102,6 @@ export function UpdateIsland() {
           tone: TONE[shown],
           label: "Lanework update",
           swapKey: `${shown}:${actions.live ? "live" : ""}`,
-          history: updateHistory(shown, version),
           progress,
           attributes: {
             "data-testid": "update-island",
@@ -149,7 +129,6 @@ export function UpdateIsland() {
                       context.setOpen(false);
                     }}
                     onLater={() => {
-                      markIslandRead(UPDATE_ISLAND_ID);
                       actions.later();
                       context.setOpen(false);
                     }}

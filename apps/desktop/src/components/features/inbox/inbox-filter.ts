@@ -12,13 +12,7 @@ import type { NotificationEntry } from "../../../../shared/notification-history"
 // here, on the list main already sent; the Inbox holds at most a few hundred.
 
 /** What an entry is about, from its `kind` and where it came from. */
-export type InboxType =
-  | "pulls"
-  | "runs"
-  | "routines"
-  | "updates"
-  | "sign-in"
-  | "other";
+export type InboxType = "pulls" | "runs" | "routines" | "sign-in" | "other";
 
 /**
  * The type of an entry. An OS notification's kind is a `NotificationKind`;
@@ -32,8 +26,6 @@ export function inboxType(entry: NotificationEntry): InboxType {
       return "runs";
     case "routines":
       return "routines";
-    case "update":
-      return "updates";
     case "claudeAuth":
       return "sign-in";
     default:
@@ -56,7 +48,6 @@ export const INBOX_FILTERS: (MenuField & { key: InboxFilterKey })[] = [
       { value: "pulls", label: "Pull requests" },
       { value: "runs", label: "Orchestration runs" },
       { value: "routines", label: "Routines" },
-      { value: "updates", label: "Updates" },
       { value: "sign-in", label: "Sign-in" },
       { value: "other", label: "Other" },
     ],

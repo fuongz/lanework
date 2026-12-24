@@ -80,7 +80,7 @@ function SessionActions({
     setConfirming(false);
     void window.desktop?.conversation
       .close(project, session.id)
-      .then(() => notify("success", `Stopped ${title}`))
+      .then(() => notify("success", `Stopped ${title}`, { inbox: false }))
       .catch(() => {})
       .finally(() => void refreshChats(project));
   };

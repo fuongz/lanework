@@ -121,8 +121,9 @@ export interface IslandContent {
   /**
    * What the Inbox keeps of it. Recorded when it first registers and each
    * time its `swapKey` changes; false (or absent) records nothing, for a
-   * content that is not news (dictation, an agent waiting, a harness update,
-   * an agent's Lanework sign-in, a quota forecast) or records itself (notify).
+   * content that is not news (dictation, an agent waiting, a Lanework or
+   * harness update, an agent's Lanework sign-in, a quota forecast) or records
+   * itself (notify).
    */
   history?: IslandHistory | false;
 }

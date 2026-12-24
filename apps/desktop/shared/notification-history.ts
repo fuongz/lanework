@@ -1,8 +1,9 @@
 // The Inbox's history (FE-200): notify() toasts, island contents and OS
 // notifications, kept by main in the app database. An entry opens its target
 // when clicked; the original buttons are not replayed.
-// An agent waiting or finishing, a harness update, an agent's Lanework
-// sign-in and a quota forecast are told by the island or a banner alone.
+// An agent waiting, finishing or stopped, a Lanework or harness update, an
+// agent's Lanework sign-in and a quota forecast are told by the island, a
+// toast or a banner alone.
 
 /** Where an entry was shown first. */
 export const NOTIFICATION_SOURCES = ["toast", "island", "os"] as const;

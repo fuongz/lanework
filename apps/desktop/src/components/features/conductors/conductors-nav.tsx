@@ -252,7 +252,7 @@ export function ConductorsNav({
     if (!surface) return;
     void surface
       .stopAll(project, lead.id)
-      .then(() => notify("success", `Stopped ${lead.name}`))
+      .then(() => notify("success", `Stopped ${lead.name}`, { inbox: false }))
       .catch((failure: unknown) =>
         notify("error", `Could not stop ${lead.name}`, {
           description: ipcMessage(failure, "Try again in a moment."),

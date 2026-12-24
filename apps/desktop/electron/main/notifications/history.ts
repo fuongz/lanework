@@ -93,12 +93,15 @@ function scopeWhere(scope: NotificationScope): {
 
 /**
  * Entries older versions kept that the Inbox no longer shows: an agent
- * waiting or finishing, a harness update, an agent's Lanework sign-in, a
- * quota forecast. They age out
- * with the rest; Clear all deletes them too.
+ * waiting, finishing or stopped, a Lanework or harness update, an agent's
+ * Lanework sign-in, a quota forecast. They age out with the rest; Clear all
+ * deletes them too.
  */
-const RETIRED =
-  "(kind IN ('sessions', 'input', 'awaiting', 'harness', 'mcpAuth') OR kind LIKE 'usage-forecast:%')";
+const RETIRED = `(
+  kind IN ('sessions', 'input', 'awaiting', 'harness', 'mcpAuth', 'update')
+  OR kind LIKE 'usage-forecast:%'
+  OR (source = 'toast' AND kind = 'success' AND title LIKE 'Stopped %')
+)`;
 
 /** {@link scopeWhere}, less what the Inbox no longer shows. */
 function shownWhere(scope: NotificationScope): ReturnType<typeof scopeWhere> {

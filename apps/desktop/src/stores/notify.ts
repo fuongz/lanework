@@ -50,7 +50,7 @@ export interface NotifyOptions {
    * moved to another project.
    */
   project?: string | null;
-  /** False keeps it out of the Inbox: a passing "Link copied". */
+  /** False keeps it out of the Inbox: a passing "Link copied" or "Stopped". */
   inbox?: boolean;
 }
 
