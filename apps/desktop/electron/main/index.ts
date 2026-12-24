@@ -243,6 +243,14 @@ function registerOrchestration(
       ipcId(args[2], "taskId"),
     );
   });
+  handle(orchestrationChannels.approveReturn, devUrl, (args) => {
+    arity(args, 3);
+    return runs.approveReturn(
+      ipcSlug(args[0]),
+      ipcId(args[1], "runId"),
+      ipcId(args[2], "taskId"),
+    );
+  });
   // BE-02: adopt a task merged by hand, retry one on another model, and keep
   // the run's auto-resume choice.
   handle(orchestrationChannels.adoptTask, devUrl, (args) => {

@@ -734,6 +734,13 @@ const orchestration: DesktopOrchestrationApi = {
       runId,
       taskId,
     ),
+  approveReturn: (project, runId, taskId) =>
+    ipcRenderer.invoke(
+      orchestrationChannels.approveReturn,
+      project,
+      runId,
+      taskId,
+    ),
   // NOTE: Always four arguments: main checks the count, and a note left out
   // goes as null.
   adoptTask: (project, runId, taskId, note) =>

@@ -76,8 +76,12 @@ const ACTION_HELP: Record<ControlAction, string> = {
             the user approved, or naming agent config (.claude, .codex,
             .mcp.json, .vscode, .husky, .lanework), waits for the user to
             allow it on the run's panel: the task shows "scopeApproval".`,
-  get: `  get       {"taskId":"..."}
-            One task, with its latest result. A tool approval it waits on
+  get: `  get       {"taskId":"...","diff":true}
+            One task, with its latest result. "reportStatus" is what its
+            worker says of it: "not_stated" is never done. "briefCheck", when
+            the run asks for it, compares the diff with the task. "diff"
+            (optional) also returns what a stopped worker changed: read it
+            before you review a code change. A tool approval it waits on
             shows in "needsInput" with the tool's "input" (the command, path
             or URL, secrets redacted): decide on that, not on "summary".`,
   wait: `  wait      {"timeoutSeconds":20}
@@ -100,7 +104,10 @@ const ACTION_HELP: Record<ControlAction, string> = {
             first: the worker's chat shows the text folded under it.`,
   message: `  message   {"taskId":"...","text":"...","summary":"A few words"}
             Give a stopped worker another turn in its own scope; it keeps its
-            session, worktree and history. "summary" works as in steer.`,
+            session, worktree and history. "summary" works as in steer.
+            Finished work may be sent back (message or retry) 3 times per
+            task; the next one is held until the user allows it, and the
+            answer then holds "askedUser".`,
   retry: `  retry     {"taskId":"...","text":"...","files":["src/feature"],
              "agent":"claude"|"codex"|"opencode","model":"<id from list>"}
             Retry a stopped worker with corrected write scopes. Use it only

@@ -25,6 +25,7 @@ import {
 } from "react";
 import { EFFORT_LABELS, modelName } from "#/../shared/conversation";
 import type {
+  BriefCheck,
   NeedsInput,
   OrchestrationRun,
   OrchestrationTask,
@@ -33,7 +34,7 @@ import type {
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
-import { holdsSavedWork } from "#/../shared/orchestration";
+import { holdsSavedWork, RETURNS_MAX } from "#/../shared/orchestration";
 import {
   committedTip,
   ParkedCommits,
@@ -90,10 +91,13 @@ import { ipcMessage } from "#/lib/ipc-error";
 import {
   canAdopt,
   canRetryOn,
+  checkBadge,
+  type ResultBadge,
   resumeTimeText,
   retryChoices,
   runOverall,
   shownStatus,
+  statedBadge,
   TONE_TEXT,
   taskHint,
   taskLabel,
@@ -185,7 +189,7 @@ function needsInputText(needs: NeedsInput): string {
 
 /** What about a worker is worth saying aloud when it changes. */
 function signal(task: OrchestrationTask): string {
-  return `${task.status}:${task.needsInput?.requestId ?? ""}`;
+  return `${task.status}:${task.needsInput?.requestId ?? ""}:${task.returnAsk?.at ?? ""}`;
 }
 
 /**
@@ -206,6 +210,7 @@ function changes(
       lines.push(`${task.title} failed.`);
     else if (task.status === "blocked" && wasStatus !== "blocked")
       lines.push(`${task.title} is blocked.`);
+    else if (task.returnAsk) lines.push(`${task.title} is waiting for you.`);
     else if (task.needsInput && was !== signal(task))
       lines.push(`${task.title} is waiting for the lead.`);
   }
@@ -215,6 +220,59 @@ function changes(
     else if (run.status === "paused") lines.push("The run paused.");
   }
   return lines.join(" ");
+}
+
+/** A fact about a worker's result beside its title (BE-64). */
+function FactBadge({ badge }: { badge: ResultBadge }) {
+  return (
+    <Tip label={badge.tip}>
+      <span className="inline-flex">
+        <TaskBadge tone={TONE_TEXT[badge.tone]}>{badge.label}</TaskBadge>
+      </span>
+    </Tip>
+  );
+}
+
+/** What the brief check found (BE-64), one short list per kind. */
+function BriefFindings({ check }: { check: BriefCheck }) {
+  const groups = [
+    { label: "Missing", items: check.missing },
+    { label: "Not asked for", items: check.extra },
+    {
+      label: "A diff cannot show",
+      items: check.unclear.map((what) => ({ what, where: "" })),
+    },
+  ].filter((group) => group.items.length > 0);
+  if (!groups.length) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] select-text">
+      {groups.map((group) => (
+        <section key={group.label} className="flex min-w-0 flex-col gap-0.5">
+          <h4 className="font-medium">{group.label}</h4>
+          <ul className="flex min-w-0 flex-col gap-0.5">
+            {group.items.map((item) => (
+              <li
+                key={`${item.what}\n${item.where}`}
+                className="text-muted-foreground min-w-0 break-words"
+              >
+                {item.what}
+                {item.where && (
+                  <span className="text-muted-foreground/70 block">
+                    {item.where}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {check.partial && (
+        <p className="text-muted-foreground">
+          Only part of the diff could be read.
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** A worker's error: two lines, and the rest behind a toggle (FE-91). */
@@ -531,6 +589,7 @@ function WorkerRow({
   onOpen,
   onCancel,
   onAllow,
+  onSendBack,
   retry,
   onAdopt,
   parked,
@@ -550,6 +609,8 @@ function WorkerRow({
   onOpen: (() => void) | null;
   onCancel: (() => void) | null;
   onAllow: (() => void) | null;
+  /** Let the lead send it back once more (BE-64); null when it may not. */
+  onSendBack: (() => void) | null;
   /** Continue on another model (BE-02/D2); null when it may not. */
   retry: {
     choices: WorkerChoice[];
@@ -562,7 +623,18 @@ function WorkerRow({
   /** The run's automatic resume at a limit's reset (BE-02/D3a). */
   autoResume: { on: boolean; onChange: (on: boolean) => void } | null;
 }) {
-  const attention = Boolean(task.needsInput || task.error || wider);
+  // Its lead sent it back too often: the next round is the user's to allow.
+  const ask = task.returnAsk && !task.accepted ? task.returnAsk : null;
+  const check = task.briefCheck ?? null;
+  const facts = task.accepted
+    ? []
+    : [statedBadge(task), checkBadge(task)].filter(
+        (badge): badge is ResultBadge => badge !== null,
+      );
+  const jobs = task.backgroundJobs ?? 0;
+  const attention = Boolean(
+    task.needsInput || task.error || wider || ask || check?.state === "gaps",
+  );
   const [chosen, setChosen] = useState<boolean | null>(null);
   // Anything to show under the row? A finished read-only worker has
   // nothing, so it gets no chevron and never opens on an empty body.
@@ -577,6 +649,11 @@ function WorkerRow({
       retry ||
       onAdopt ||
       onCancel ||
+      ask ||
+      jobs ||
+      task.returns ||
+      check?.unclear.length ||
+      check?.state === "gaps" ||
       task.savedWork ||
       task.committedAgainstRules,
   );
@@ -591,10 +668,14 @@ function WorkerRow({
       tip={`${task.title} (${task.id})`}
       badge={
         (task.files.length === 0 ||
+          facts.length > 0 ||
           task.adoptedNote ||
           task.committedAgainstRules) && (
           <>
             {task.files.length === 0 && <ReadOnlyBadge />}
+            {facts.map((badge) => (
+              <FactBadge key={badge.label} badge={badge} />
+            ))}
             {/* FE-233: it stays, even once its parked commits are discarded. */}
             {task.committedAgainstRules && (
               <Tip label={committedTip(task.committedAgainstRules)}>
@@ -729,6 +810,33 @@ function WorkerRow({
           </span>
         )}
         {task.error && <WorkerError id={`${id}-error`} error={task.error} />}
+        {jobs > 0 && (
+          <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))]">
+            {jobs === 1
+              ? "1 background job it started is still running"
+              : `${jobs} background jobs it started are still running`}
+          </p>
+        )}
+        {check && <BriefFindings check={check} />}
+        {ask ? (
+          <div className="flex min-w-0 flex-col gap-0.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
+            <p className="text-tone-amber">
+              The lead sent this back {task.returns} times and wants to send it
+              back once more:
+            </p>
+            <p className="text-muted-foreground max-h-40 overflow-y-auto break-words whitespace-pre-wrap select-text">
+              {ask.text}
+            </p>
+          </div>
+        ) : (
+          Boolean(task.returns) && (
+            <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
+              {(task.returns ?? 0) <= RETURNS_MAX
+                ? `Sent back ${task.returns} of ${RETURNS_MAX}`
+                : `Sent back ${task.returns} times`}
+            </p>
+          )
+        )}
         {parked && (
           <ParkedCommits
             task={task}
@@ -764,8 +872,23 @@ function WorkerRow({
           </p>
         )}
         {/* Open chat is the row's hover action now. */}
-        {(onAllow || onCancel || retry || onAdopt) && (
+        {(onAllow || onSendBack || onCancel || retry || onAdopt) && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {onSendBack && (
+              <Tip label="Allow one more round: the worker starts on the lead's message">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Send ${task.title} back again`}
+                  disabled={busy !== null}
+                  onClick={onSendBack}
+                >
+                  {busy === `return:${task.id}`
+                    ? "Sending back…"
+                    : "Send back again"}
+                </Button>
+              </Tip>
+            )}
             {retry && (
               <RetryMenu
                 task={task}
@@ -954,7 +1077,9 @@ export function RunPanel({
   const running = run.tasks.filter((task) => task.status === "running").length;
   const waiting = run.tasks.filter((task) => task.needsInput).length;
   const yours = run.tasks.filter(
-    (task) => task.status === "queued" && task.scopeApproval?.length,
+    (task) =>
+      (task.status === "queued" && task.scopeApproval?.length) ||
+      (task.returnAsk && !task.accepted),
   ).length;
   const queued = run.tasks.filter((task) => task.status === "queued").length;
   const live = run.status === "active" || run.status === "paused";
@@ -1023,7 +1148,10 @@ export function RunPanel({
             : null
         }
         onCancel={
-          live && surface && CANCELLABLE.includes(task.status)
+          live &&
+          surface &&
+          (CANCELLABLE.includes(task.status) || task.returnAsk) &&
+          !task.accepted
             ? () =>
                 void act(
                   `cancel:${task.id}`,
@@ -1080,6 +1208,16 @@ export function RunPanel({
                     "Could not change automatic resume.",
                   ),
               }
+            : null
+        }
+        onSendBack={
+          live && surface && task.returnAsk && !task.accepted
+            ? () =>
+                void act(
+                  `return:${task.id}`,
+                  () => surface.approveReturn(project, run.id, task.id),
+                  "Could not send the task back.",
+                )
             : null
         }
         onAllow={

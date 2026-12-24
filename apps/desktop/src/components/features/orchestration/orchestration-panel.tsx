@@ -328,7 +328,10 @@ function needsYou(run: OrchestrationRun): boolean {
     run.status === "paused" ||
     (run.status === "active" &&
       run.tasks.some(
-        (task) => task.needsInput || (task.scopeApproval?.length ?? 0) > 0,
+        (task) =>
+          task.needsInput ||
+          task.returnAsk ||
+          (task.scopeApproval?.length ?? 0) > 0,
       ))
   );
 }

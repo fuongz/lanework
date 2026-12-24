@@ -85,10 +85,12 @@ import {
   type OrchestrationTask,
   type ProposedTask,
   parkedRefs,
+  RETURNS_MAX,
   type RogueCommitList,
   type RunInstance,
   type RunLeftovers,
   type RunReport,
+  readReportStatus,
   SAVED_FILES_MAX,
   SETTLED_STATUSES,
   TASKS_MAX,
@@ -98,6 +100,7 @@ import {
   type TierModel,
   WAIT_MAX_SECONDS,
   type WorkerChoice,
+  type WorkerDiff,
   workerModels,
 } from "../../../shared/orchestration";
 import { isSecretFile } from "../../../shared/secret-files";
@@ -111,6 +114,14 @@ import { appHomeDir } from "../paths";
 import { recordAutoAllow, subjectOf, verdictFor } from "../permissions/gate";
 import type { PermissionSubject } from "../permissions/matcher";
 import { type Watch, watchPath } from "../watch";
+import {
+  type AskBrief,
+  checkBrief,
+  checkerModel,
+  noCheck,
+  skipReason,
+  untrusted,
+} from "./brief-check";
 import {
   deriveControlToken,
   newControlSecret,
@@ -142,6 +153,7 @@ import {
   type WorkerTree,
   WorktreePointerError,
   workerChanges,
+  workerDiff,
   worktreeGitDir,
 } from "./git";
 import { installGitGuard } from "./git-guard";
@@ -222,6 +234,8 @@ export interface OrchestrationEngines {
   close(project: string, conversation: string): Promise<void>;
   settingsOf(conversation: string): ComposerSettings | null;
   alive(project: string): string[];
+  /** Keep an idle conversation's process alive, or let it end again. */
+  keep?(project: string, conversation: string, on: boolean): void;
 }
 
 export interface RuntimeDeps {
@@ -286,6 +300,16 @@ export interface RuntimeDeps {
    * run's project key. Absent or null: they are only seeded.
    */
   worktreeSetup?: (project: string) => WorktreeSetup | null;
+  /**
+   * How many background tasks (a shell left running, a Monitor) Claude
+   * conversation `id` of `folder` still has going (BE-64): its turn can end
+   * with them running. Absent: none are counted.
+   */
+  backgroundRunning?: (folder: string, id: string) => Promise<number>;
+  /** How long those are waited for, and how often counted; for specs. */
+  jobsWait?: { maxMs: number; everyMs: number };
+  /** Asks the brief check's model (BE-64). Absent: no check can be made. */
+  askBrief?: AskBrief;
 }
 
 /** The control secret's file under the app home (BE-02/D5). */
@@ -382,8 +406,34 @@ interface TaskPrivate {
   move?: boolean;
   /** Its review merged its files: its worktree holds nothing more (BE-60). */
   merged?: boolean;
+  /**
+   * Its worker finished a turn and reported since it last started (BE-64):
+   * sending it back now is a returned round. A crash, a limit or a stop is
+   * not one.
+   */
+  reported?: boolean;
+  /** What the lead told it since its prompt, oldest first: its brief too. */
+  said?: string[];
+  /** The send-back that waits for the user, whole (BE-64). */
+  held?: SendBack | null;
+  /**
+   * When its turn ended with background jobs running (BE-64), epoch ms, how
+   * many were last counted, and whether the last count found none. Never
+   * read back: a run read from disk interrupted its worker.
+   */
+  jobs?: { since: number; count: number; gone: boolean } | null;
   /** Approvals and questions waiting on the lead, oldest first. */
   inputs: { needs: NeedsInput; logId: string | null }[];
+}
+
+/** A lead's `message` or `retry` of a stopped worker. */
+interface SendBack {
+  /** The next turn's text. */
+  text: string;
+  /** The lead's words alone, for the brief. */
+  said: string;
+  files: string[] | null;
+  choice: RetryChoice | null;
 }
 
 interface RunRecord {
@@ -405,6 +455,12 @@ interface RunRecord {
    * runs saved before it was kept: the first task's title stands in.
    */
   title?: string;
+  /**
+   * The user's request and the plan's summary, for the brief check (BE-64).
+   * Absent in runs saved before they were kept.
+   */
+  request?: string;
+  summary?: string;
   /**
    * Every write scope the user approved: the proposal's, then each one they
    * approved on the run's panel (FE-89/D11). A `delegate` or `retry` beyond
@@ -434,6 +490,18 @@ const JEV_TIMEOUT_MS = 2 * JUDGE_TIMEOUT_MS + 5_000;
 /** The reason a run shows while its lead cannot be reached (FE-90/D7). */
 const LEAD_UNREACHABLE = "Lanework could not reach the lead:";
 const ACTIVE = new Set(["running", "cancelling"]);
+/**
+ * How long a task waits for the background jobs its worker left (BE-64/D5),
+ * and how often they are counted.
+ *
+ * NOTE: `runningBackgroundCount` takes a silent shell for lost once its
+ * transcript was quiet for 10 minutes, which starts at the turn's end too.
+ * So the last count before the limit is the one reported, never a later 0.
+ */
+const JOBS_WAIT = { maxMs: 10 * 60_000, everyMs: 30_000 };
+/** The most lead messages, and of each, the brief keeps. */
+const SAID_MAX = 20;
+const SAID_TEXT_MAX = 6_000;
 
 /** A run's title: the proposal's, else its first task's, else its id. */
 const recordTitle = (record: RunRecord): string =>
@@ -591,16 +659,6 @@ ${checks.map((check) => `- ${check}`).join("\n")}`;
 const cut = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max)}…` : text;
 
-/**
- * `text` fenced as data for the judge (FE-89/D6): a worker wrote it, so it
- * may carry instructions meant for Jev. The judge's system prompt says to
- * read what is inside `<untrusted_data>` as data only; a closing tag inside
- * is broken so the fence holds.
- */
-function untrusted(text: string): string {
-  return `<untrusted_data>\n${text.replace(/<\/?untrusted_data/gi, "<_untrusted_data")}\n</untrusted_data>`;
-}
-
 /** A waiting tool's input as the lead and Jev see it (FE-89/D13). */
 const shownInput = (input: string) => cut(redact(input), NEEDS_INPUT_MAX);
 
@@ -640,7 +698,8 @@ const SCOPE_BLOCK = /outside its scope/;
 /**
  * What a run came to, by task (FE-136/D4). In order, so a task is in one
  * list at most: `done` (accepted, or completed and awaiting review), then
- * `needsYou` (an approval or a question, scopes awaiting the user, blocked
+ * `needsYou` (completed with no status stated, a round that waits on the
+ * user, an approval or a question, scopes awaiting the user, blocked
  * for its scope), then `failed` (failed, cancelled, blocked otherwise). A
  * task fitting none (queued, interrupted) is in none.
  */
@@ -653,8 +712,17 @@ export function runReport(run: OrchestrationRun, now = Date.now()): RunReport {
     seen: false,
   };
   for (const task of run.tasks) {
-    if (task.accepted || task.status === "completed") report.done.push(task.id);
+    if (
+      task.accepted ||
+      // BE-64/D3: a worker that did not say it is done is not listed as done.
+      (task.status === "completed" &&
+        task.reportStatus !== "not_stated" &&
+        !task.returnAsk)
+    )
+      report.done.push(task.id);
     else if (
+      task.status === "completed" ||
+      task.returnAsk ||
       task.needsInput ||
       task.scopeApproval?.length ||
       (task.status === "blocked" && SCOPE_BLOCK.test(task.error ?? ""))
@@ -756,6 +824,10 @@ export class Orchestrator {
   private jev: JevMainHandlers | null = null;
   /** `<run>\0<task>` → its auto-resume timer (BE-02/D3a); in memory only. */
   private resumeTimers = new Map<string, NodeJS.Timeout>();
+  /** `<run>\0<task>` → the brief check running for it (BE-64). */
+  private checks = new Map<string, AbortController>();
+  /** `<run>\0<task>` → the next count of its background jobs (BE-64). */
+  private jobTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly deps: RuntimeDeps) {
     // NOTE: Never let go: one orchestrator lives as long as main does.
@@ -944,6 +1016,14 @@ export class Orchestrator {
       own.inputs = [];
       own.lastText = "";
       own.turnError = null;
+      own.jobs = null;
+      if (task.briefCheck?.state === "checking") {
+        task.briefCheck = noCheck(
+          "unavailable",
+          "Lanework quit during the check",
+        );
+        changed = true;
+      }
       if (task.needsInput) {
         task.needsInput = null;
         changed = true;
@@ -1029,6 +1109,14 @@ export class Orchestrator {
     patch: Partial<OrchestrationTask>,
   ): void {
     Object.assign(task, patch, { updatedAt: Date.now() });
+    // BE-64: a task that moved on is past its check and its ask to the user.
+    if (patch.status || patch.accepted) {
+      this.endCheck(record, task, null);
+      if (!patch.returnAsk) {
+        task.returnAsk = null;
+        this.own(record, task).held = null;
+      }
+    }
     this.touch(record, [task.id]);
   }
 
@@ -1397,6 +1485,242 @@ export class Orchestrator {
         return;
       }
     }
+  }
+
+  // ── The brief check (BE-64) ──
+
+  /**
+   * Check `task`'s finished diff against its brief, when the run asks for it.
+   * The lead is told once it is over.
+   *
+   * NOTE: Called inside the run's serial chain, which is held only while git
+   * reads the diff: the model's call takes up to two minutes. It cannot run
+   * in `review`, whose control call times out before that.
+   *
+   * @returns Whether a check now runs.
+   */
+  private async startCheck(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+  ): Promise<boolean> {
+    if (!record.run.briefCheck) return false;
+    const settle = (check: OrchestrationTask["briefCheck"]) => {
+      this.patch(record, task, { briefCheck: check });
+      return false;
+    };
+    let diff: WorkerDiff;
+    try {
+      diff = await this.diffOf(record, own);
+    } catch (error) {
+      return settle(noCheck("unavailable", cut(messageOf(error), 300)));
+    }
+    const skipped = skipReason(task.files, diff);
+    if (skipped) return settle(noCheck("skipped", skipped));
+    const ask = this.deps.askBrief;
+    if (!ask || !this.enabled("claude"))
+      return settle(
+        noCheck("unavailable", "it runs on Claude Code, which is off here"),
+      );
+    const on = checkerModel((await this.tiers(record.run.leadAgent)).standard);
+    const key = `${record.run.id}\0${task.id}`;
+    const running = new AbortController();
+    this.patch(record, task, { briefCheck: noCheck("checking", null) });
+    this.checks.set(key, running);
+    void checkBrief(
+      ask,
+      {
+        title: task.title,
+        prompt: task.prompt,
+        messages: own.said ?? [],
+        request: cut(record.request ?? "", SAID_TEXT_MAX),
+        summary: record.summary ?? "",
+        files: task.files,
+        diff,
+      },
+      on,
+      task.agent === "claude" ? (task.instance ?? null) : null,
+      running.signal,
+    )
+      .then((check) =>
+        this.serial(record.run.id, async () => {
+          // Sent back, taken or stopped meanwhile: not about it any more.
+          if (this.checks.get(key) !== running) return;
+          this.checks.delete(key);
+          this.patch(record, task, { briefCheck: check });
+          this.note(record, task.id);
+        }),
+      )
+      .catch((error: unknown) =>
+        console.error("Orchestration brief check failed", error),
+      );
+    return true;
+  }
+
+  /**
+   * Stop `task`'s brief check, when one runs.
+   *
+   * @param why Kept on the task as why there is none; null keeps nothing.
+   */
+  private endCheck(
+    record: RunRecord,
+    task: OrchestrationTask,
+    why: string | null,
+  ): void {
+    const key = `${record.run.id}\0${task.id}`;
+    this.checks.get(key)?.abort();
+    this.checks.delete(key);
+    if (task.briefCheck?.state === "checking")
+      task.briefCheck = why === null ? null : noCheck("unavailable", why);
+  }
+
+  /** What a stopped worker changed, as text. */
+  private async diffOf(
+    record: RunRecord,
+    own: TaskPrivate,
+  ): Promise<WorkerDiff> {
+    if (!own.worktree || !own.baseline || !(await exists(own.worktree)))
+      throw new Error("The worker's checkout is gone");
+    const tree = await this.treeOf(record, own);
+    if (!tree) throw new Error("The worker's checkout is gone");
+    return workerDiff(tree, own.baseline);
+  }
+
+  // ── Background jobs (BE-64) ──
+
+  /**
+   * How many background jobs `task`'s worker left running. Only Claude's are
+   * known, from its transcript; 0 for the others and when it cannot be read.
+   */
+  private async jobsOf(
+    task: OrchestrationTask,
+    own: TaskPrivate,
+  ): Promise<number> {
+    const count = this.deps.backgroundRunning;
+    const folder = own.transcriptFolder ?? own.worktree;
+    if (!count || task.agent !== "claude" || !task.conversation || !folder)
+      return 0;
+    return count(folder, task.conversation).catch(() => 0);
+  }
+
+  /**
+   * Whether `task`, whose turn just ended, still waits on background jobs:
+   * it stays `running`, its process kept alive, and is counted again until
+   * they end, its worker's next turn ends, or the wait is over.
+   *
+   * NOTE: The CLI starts a turn of its own when a job ends, so the end of
+   * that turn, with its newer report, is what usually settles the task.
+   */
+  private async waitsOnJobs(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+  ): Promise<boolean> {
+    const { maxMs } = this.deps.jobsWait ?? JOBS_WAIT;
+    const since = own.jobs?.since ?? Date.now();
+    if (own.jobs && Date.now() - since >= maxMs) return false;
+    const count = await this.jobsOf(task, own);
+    // The CLI started its next turn meanwhile: the end of that one settles it.
+    if (own.seen) return true;
+    if (count === 0) {
+      if (own.jobs) own.jobs.count = 0;
+      return false;
+    }
+    own.jobs = { since, count, gone: false };
+    if (task.conversation)
+      this.deps.engines()?.keep?.(record.run.project, task.conversation, true);
+    this.patch(record, task, { backgroundJobs: count });
+    this.armJobs(record, task);
+    return true;
+  }
+
+  private armJobs(record: RunRecord, task: OrchestrationTask): void {
+    const key = `${record.run.id}\0${task.id}`;
+    clearTimeout(this.jobTimers.get(key));
+    const { maxMs, everyMs } = this.deps.jobsWait ?? JOBS_WAIT;
+    const own = this.own(record, task);
+    // The last count falls before the limit, not after it (JOBS_WAIT).
+    const left = maxMs - (Date.now() - (own.jobs?.since ?? Date.now()));
+    const timer = setTimeout(
+      () => {
+        this.jobTimers.delete(key);
+        void this.serial(record.run.id, () =>
+          this.countJobs(record, task),
+        ).catch((error: unknown) =>
+          console.error("Unable to count a worker's background jobs", error),
+        );
+      },
+      Math.max(0, Math.min(everyMs, left)),
+    );
+    timer.unref?.();
+    this.jobTimers.set(key, timer);
+  }
+
+  private async countJobs(
+    record: RunRecord,
+    task: OrchestrationTask,
+  ): Promise<void> {
+    const own = this.own(record, task);
+    if (!own.jobs) return;
+    if (task.status !== "running") {
+      this.dropJobs(record, task, own);
+      return;
+    }
+    // A turn runs again: its end counts them anew.
+    if (own.seen) return;
+    const { maxMs } = this.deps.jobsWait ?? JOBS_WAIT;
+    if (Date.now() - own.jobs.since < maxMs) {
+      const count = await this.jobsOf(task, own);
+      if (own.seen) return;
+      if (count > 0) {
+        own.jobs = { ...own.jobs, count, gone: false };
+        if (task.backgroundJobs !== count)
+          this.patch(record, task, { backgroundJobs: count });
+        this.armJobs(record, task);
+        return;
+      }
+      // None: once more, since the CLI may be about to start a turn on it.
+      if (!own.jobs.gone) {
+        own.jobs.gone = true;
+        this.armJobs(record, task);
+        return;
+      }
+      own.jobs.count = 0;
+    }
+    await this.settleTurn(record, task, null);
+  }
+
+  /** Forget `task`'s background jobs, and let its process end again. */
+  private dropJobs(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+  ): void {
+    const key = `${record.run.id}\0${task.id}`;
+    clearTimeout(this.jobTimers.get(key));
+    this.jobTimers.delete(key);
+    if (!own.jobs) return;
+    own.jobs = null;
+    if (task.conversation)
+      this.deps.engines()?.keep?.(record.run.project, task.conversation, false);
+  }
+
+  /**
+   * End the background jobs of a worker stopped while it waited on them: no
+   * turn runs, so stopping its turn would not end them; its process does.
+   */
+  private async endJobs(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+  ): Promise<void> {
+    if (!own.jobs) return;
+    this.dropJobs(record, task, own);
+    if (task.conversation)
+      await this.deps
+        .engines()
+        ?.release(record.run.project, task.conversation)
+        .catch(() => {});
   }
 
   // ── Jev ──
@@ -1873,6 +2197,7 @@ export class Orchestrator {
           error: null,
           limited: false,
           resumeAt: null,
+          backgroundJobs: null,
         });
         this.disarm(record.run.id, task.id);
         const key = `${run.id}\0${task.id}`;
@@ -1970,6 +2295,7 @@ export class Orchestrator {
     own.seen = false;
     own.lastText = "";
     own.turnError = null;
+    own.reported = false;
     const turn = own.turn;
     let madeTree = false;
     let opened: string | null = null;
@@ -2236,14 +2562,37 @@ export class Orchestrator {
       : "Your work could not be merged, so it was carried onto the project's current files; it applied cleanly. Check it still holds together with what changed.";
   }
 
-  /** A worker's turn ended: check its files, then settle it. */
+  /**
+   * A worker's turn ended: settle its task, unless background jobs it left
+   * running are waited for first (BE-64).
+   */
   private async turnEnded(
     record: RunRecord,
     task: OrchestrationTask,
     error: string | null,
   ): Promise<void> {
     const own = this.own(record, task);
+    if (
+      task.status === "running" &&
+      !error &&
+      !own.turnError &&
+      !own.limitHit &&
+      (await this.waitsOnJobs(record, task, own))
+    )
+      return;
+    await this.settleTurn(record, task, error);
+  }
+
+  /** Check a worker's files once its turn is over, then settle its task. */
+  private async settleTurn(
+    record: RunRecord,
+    task: OrchestrationTask,
+    error: string | null,
+  ): Promise<void> {
+    const own = this.own(record, task);
     if (task.status === "cancelling") {
+      await this.endJobs(record, task, own);
+      task.backgroundJobs = null;
       this.patch(record, task, { status: "cancelled", needsInput: null });
       own.inputs = [];
       this.note(record, task.id);
@@ -2251,6 +2600,11 @@ export class Orchestrator {
       return;
     }
     if (task.status !== "running") return;
+    // Still running when the wait for them ended: said on the task.
+    const jobs = own.jobs?.count || null;
+    this.dropJobs(record, task, own);
+    task.backgroundJobs = null;
+    let checking = false;
     own.inputs = [];
     const result = own.lastText;
     // BE-35/D7: whatever way the turn ended, its branch must still be at the
@@ -2271,6 +2625,9 @@ export class Orchestrator {
         needsInput: null,
       });
     } else {
+      own.reported = true;
+      const reportStatus = readReportStatus(result);
+      const settled = { result, reportStatus, backgroundJobs: jobs };
       let outside: string[];
       /** Why its files cannot be read into git at all, with what to do. */
       let refused: string | null = null;
@@ -2285,17 +2642,31 @@ export class Orchestrator {
       }
       if (refused !== null) {
         this.patch(record, task, {
+          ...settled,
           status: "blocked",
-          result,
           needsInput: null,
           error: refused,
         });
       } else if (outside.length) {
         this.patch(record, task, {
+          ...settled,
           status: "blocked",
-          result,
           needsInput: null,
           error: `Changed files outside its scope: ${outside.slice(0, 20).join(", ")}. Message it to undo them, retry with corrected files, or cancel it.`,
+        });
+      } else if (
+        reportStatus === "needs_context" ||
+        reportStatus === "blocked"
+      ) {
+        // NOTE: Never its own words here: `SCOPE_BLOCK` reads this text.
+        this.patch(record, task, {
+          ...settled,
+          status: "blocked",
+          needsInput: null,
+          error:
+            reportStatus === "needs_context"
+              ? "The worker needs more context to go on. Read its report, then message it with the answer, or cancel it."
+              : "The worker reports it is blocked. Read its report, then message it, retry it, or cancel it.",
         });
       } else {
         let status: "completed" | "failed" = "completed";
@@ -2323,14 +2694,17 @@ export class Orchestrator {
           }
         }
         this.patch(record, task, {
+          ...settled,
           status,
-          result,
           error: note,
           needsInput: null,
         });
+        if (status === "completed")
+          checking = await this.startCheck(record, task, own);
       }
     }
-    this.note(record, task.id);
+    // While its diff is checked the lead is not told: it hears both at once.
+    if (!checking) this.note(record, task.id);
     this.pump(record);
   }
 
@@ -2441,6 +2815,7 @@ export class Orchestrator {
         await this.engines()
           .stop(record.run.project, task.conversation)
           .catch(() => {});
+      await this.endJobs(record, task, own);
       this.note(record, task.id);
     });
     this.pump(record);
@@ -3270,6 +3645,7 @@ export class Orchestrator {
         : proposal.maxWorkers,
       choices,
       jev,
+      briefCheck: proposal.briefCheck === true,
       autoResume: false,
       tasks: [],
       createdAt: now,
@@ -3283,6 +3659,8 @@ export class Orchestrator {
       receipts: {},
       teamLead,
       title: proposal.title,
+      request: proposal.request,
+      summary: proposal.summary,
       approvedScopes: [
         ...new Set(proposal.tasks.flatMap((task) => task.files)),
       ],
@@ -3366,6 +3744,32 @@ export class Orchestrator {
     return this.shown(record);
   }
 
+  /**
+   * The user lets the lead send a task back once more (BE-64/D6): what it
+   * asked for is sent as it was. The next one asks again.
+   */
+  async approveReturn(
+    project: string,
+    runId: string,
+    taskId: string,
+  ): Promise<OrchestrationRun> {
+    const record = await this.recordIn(project, runId);
+    this.refuseFollower();
+    await this.serial(runId, async () => {
+      this.refuseEnded(record);
+      const task = this.task(record, taskId);
+      const { held } = this.own(record, task);
+      if (!task.returnAsk || !held) return;
+      this.checkRetryable(record, task);
+      task.returns = (task.returns ?? 0) + 1;
+      this.tell(record, task, held.said);
+      this.requeue(record, task, held);
+      this.note(record, task.id);
+    });
+    this.pump(record);
+    return this.shown(record);
+  }
+
   async pause(project: string, runId: string): Promise<OrchestrationRun> {
     const record = await this.recordIn(project, runId);
     this.refuseFollower();
@@ -3439,6 +3843,8 @@ export class Orchestrator {
         .engines()
         ?.stop(run.project, run.lead)
         .catch(() => {});
+      for (const task of run.tasks)
+        this.endCheck(record, task, "the run was stopped during the check");
       await this.cleanup(record, false);
       run.report = runReport(run);
       this.touch(
@@ -3736,6 +4142,8 @@ export class Orchestrator {
         await engines
           ?.stop(record.run.project, task.conversation)
           .catch(() => {});
+      await this.endJobs(record, task, own);
+      task.backgroundJobs = null;
     }
   }
 
@@ -3946,7 +4354,18 @@ export class Orchestrator {
     if (call.action === "get") {
       const task = this.task(record, call.input.taskId);
       this.seen(record, [task.id]);
-      return { task: this.taskView(record, task, true) };
+      if (!call.input.diff) return { task: this.taskView(record, task, true) };
+      // In the run's chain: git writes the worker's index to read its files.
+      return this.serial(run.id, async () => {
+        if (task.status === "queued" || ACTIVE.has(task.status))
+          refuse(
+            `${task.id} is ${task.status}: its diff is read once its worker stopped.`,
+          );
+        const diff = await this.diffOf(record, this.own(record, task)).catch(
+          (error: unknown) => refuse(messageOf(error)),
+        );
+        return { task: this.taskView(record, task, true), diff };
+      });
     }
     if (call.action === "wait") return this.wait(record, call.input);
     if (run.status !== "active")
@@ -4102,6 +4521,14 @@ export class Orchestrator {
           refuse("That question was already answered.");
         }
         own.inputs.shift();
+        if (call.input.answers)
+          this.tell(
+            record,
+            task,
+            Object.entries(call.input.answers)
+              .map(([question, answer]) => `${question}\n${answer}`)
+              .join("\n\n"),
+          );
         this.patch(record, task, { needsInput: own.inputs[0]?.needs ?? null });
         return { task: this.taskView(record, task, false) };
       }
@@ -4126,23 +4553,26 @@ export class Orchestrator {
           outgoing(withSummary(call.input.summary, call.input.text), settings),
           task.agent,
         );
+        this.tell(record, task, call.input.text);
+        void this.save(record).catch(() => {});
         return { task: this.taskView(record, task, false) };
       }
       case "message": {
         const task = this.task(record, call.input.taskId);
         this.checkRetryable(record, task);
-        this.requeue(record, task, {
+        return this.sendBack(record, task, {
           text: withSummary(call.input.summary, call.input.text),
+          said: call.input.text,
           files: null,
           choice: null,
         });
-        return { task: this.taskView(record, task, false) };
       }
       case "retry": {
         const task = this.task(record, call.input.taskId);
         this.checkRetryable(record, task);
-        this.requeue(record, task, {
+        return this.sendBack(record, task, {
           text: call.input.text,
+          said: call.input.text,
           files: call.input.files,
           choice: this.retryChoice(
             record,
@@ -4152,7 +4582,6 @@ export class Orchestrator {
             call.input.instance,
           ),
         });
-        return { task: this.taskView(record, task, false) };
       }
       case "cancel": {
         const task = this.task(record, call.input.taskId);
@@ -4219,6 +4648,50 @@ export class Orchestrator {
       refuse(
         `${started.id} depends on ${task.id} and already started; delegate a separate fix instead.`,
       );
+  }
+
+  /** Keep what the lead told `task`'s worker: part of its brief (BE-64). */
+  private tell(record: RunRecord, task: OrchestrationTask, text: string): void {
+    const own = this.own(record, task);
+    own.said = [...(own.said ?? []), cut(text, SAID_TEXT_MAX)].slice(-SAID_MAX);
+  }
+
+  /**
+   * The lead sends a stopped worker back (BE-64/D4): queued again, or, once
+   * it was sent back {@link RETURNS_MAX} times, held until the user allows
+   * another round.
+   *
+   * NOTE: Only a worker that finished and reported is "sent back". One that
+   * crashed, hit a limit or was interrupted goes on with its first round, an
+   * answer to `needs_context` is an answer, and a merge conflict is no fault
+   * of its work.
+   */
+  private sendBack(
+    record: RunRecord,
+    task: OrchestrationTask,
+    next: SendBack,
+  ): { task: OrchestrationTask; askedUser?: string } {
+    const own = this.own(record, task);
+    if (task.returnAsk)
+      refuse(
+        `${task.id} already waits for the user to allow another round. Tell them why and end your turn; or review it as it is, or cancel it.`,
+      );
+    const returned =
+      own.reported && !own.move && task.reportStatus !== "needs_context";
+    if (returned && (task.returns ?? 0) >= RETURNS_MAX) {
+      own.held = next;
+      this.patch(record, task, {
+        returnAsk: { text: cut(next.said, 2_000), at: Date.now() },
+      });
+      return {
+        task: this.taskView(record, task, false),
+        askedUser: `Not sent: ${task.id} was already sent back ${task.returns} times. The run's panel now asks the user to allow one more round, which sends this text. Tell them in a line or two what keeps going wrong, then end your turn. You may still review it as it is, or cancel it.`,
+      };
+    }
+    if (returned) task.returns = (task.returns ?? 0) + 1;
+    this.tell(record, task, next.said);
+    this.requeue(record, task, next);
+    return { task: this.taskView(record, task, false) };
   }
 
   /** A task that depends on `task` and has started, if any. */
@@ -4306,6 +4779,9 @@ export class Orchestrator {
       status: "queued",
       error: null,
       result: "",
+      reportStatus: null,
+      briefCheck: null,
+      backgroundJobs: null,
       needsInput: null,
       limited: false,
       resumeAt: null,
@@ -4381,6 +4857,7 @@ export class Orchestrator {
       await this.engines()
         .stop(record.run.project, task.conversation)
         .catch(() => {});
+    await this.endJobs(record, task, own);
     this.note(record, task.id);
   }
 
@@ -4452,6 +4929,17 @@ export class Orchestrator {
     this.denyAll(record, task, own, "The lead cancelled this task.");
     if (task.status !== "running") {
       this.patch(record, task, { status: "cancelled", needsInput: null });
+      this.note(record, task.id);
+      return;
+    }
+    if (own.jobs && !own.seen) {
+      // Its turn is over: only its background jobs run.
+      this.patch(record, task, {
+        status: "cancelled",
+        needsInput: null,
+        backgroundJobs: null,
+      });
+      await this.endJobs(record, task, own);
       this.note(record, task.id);
       return;
     }
@@ -4542,6 +5030,10 @@ export class Orchestrator {
     if (task.status !== "completed")
       refuse(
         `Only a completed task can be reviewed; ${task.id} is ${task.status}. ${["failed", "blocked", "interrupted"].includes(task.status) ? "message it, retry it with corrected files, or cancel it." : "Wait for it, or cancel it."}`,
+      );
+    if (task.briefCheck?.state === "checking")
+      refuse(
+        `${task.id}'s diff is still being checked against its task. End your turn: Lanework sends you one when the check is over.`,
       );
     const own = this.own(record, task);
     if (!own.worktree || !own.baseline || !(await exists(own.worktree)))

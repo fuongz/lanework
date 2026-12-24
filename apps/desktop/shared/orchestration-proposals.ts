@@ -149,7 +149,14 @@ export function readConductorEnvelope(text: string): ConductorEnvelope | null {
 
 /** What the lead proposed, checked; or why it could not be read. */
 export type ReadProposal =
-  | { ok: true; title: string; summary: string; tasks: ProposedTask[] }
+  | {
+      ok: true;
+      title: string;
+      summary: string;
+      tasks: ProposedTask[];
+      /** The lead suggests checking each diff against its brief (BE-64). */
+      briefCheck: boolean;
+    }
   | { ok: false; error: string };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -283,6 +290,8 @@ export function readProposal(
       title,
       summary,
       tasks: checkModels(parseProposedTasks(input.tasks), lead),
+      // A suggestion: anything but true is off, never a refused proposal.
+      briefCheck: input.briefCheck === true,
     };
   } catch (caught) {
     return {
@@ -317,6 +326,8 @@ export interface DerivedProposal {
   summary: string;
   /** The lead's tasks, before the user's edits. */
   tasks: ProposedTask[];
+  /** The lead suggests the brief check (BE-64); absent: it does not. */
+  briefCheck?: boolean;
   error: string | null;
   /** The lead's last reply, for the one repair prompt. */
   response: string;
@@ -418,6 +429,7 @@ export function deriveProposals(
       entry.title = read.title;
       entry.summary = read.summary;
       entry.tasks = read.tasks;
+      entry.briefCheck = read.briefCheck;
       entry.error = null;
     } else {
       entry.status = "invalid";

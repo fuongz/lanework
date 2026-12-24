@@ -13,6 +13,8 @@ export interface ProposalEdits {
   /** The tasks as the user edited them; absent: the lead's, untouched. */
   tasks?: ProposedTask[];
   maxWorkers?: number;
+  /** Check each diff against its brief (BE-64); absent: as the lead asked. */
+  briefCheck?: boolean;
   /** The user cancelled the card: nothing will run from it. */
   cancelled?: boolean;
   /** The run its approval started. */

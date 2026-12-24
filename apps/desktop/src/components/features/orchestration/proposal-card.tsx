@@ -44,6 +44,7 @@ import {
 } from "#/components/shared/orchestration/task-row";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
+import { Switch } from "#/components/ui/switch";
 import { Textarea } from "#/components/ui/textarea";
 import {
   Tooltip,
@@ -684,6 +685,7 @@ export function ProposalCard({
     edits?.maxWorkers ?? teamLead?.maxWorkers ?? DEFAULT_MAX_WORKERS,
     workersCap,
   );
+  const briefCheck = edits?.briefCheck ?? proposal.briefCheck === true;
   const approved = Boolean(edits?.runId);
   const cancelled = Boolean(edits?.cancelled) && !approved;
   const planning = proposal.status === "planning";
@@ -792,6 +794,7 @@ export function ProposalCard({
       title: proposal.title,
       summary: proposal.summary,
       maxWorkers,
+      briefCheck,
       tasks,
       error: null,
     };
@@ -1148,6 +1151,30 @@ export function ProposalCard({
               </Tooltip>
             )}
           </span>
+          <div className="flex items-center gap-1.5">
+            <Switch
+              id={`${base}-brief`}
+              size="sm"
+              checked={briefCheck}
+              disabled={!editable}
+              onCheckedChange={(on) => patch(proposal.id, { briefCheck: on })}
+            />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  // biome-ignore lint/a11y/noLabelWithoutControl: htmlFor names the switch beside it.
+                  <label htmlFor={`${base}-brief`} />
+                }
+              >
+                Check against the brief
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                When a worker finishes, a second model compares its diff with
+                its task and tells the lead what is missing or was not asked
+                for. One extra call each time; small diffs are skipped.
+              </TooltipContent>
+            </Tooltip>
+          </div>
           <div className="flex items-center gap-1.5">
             <span id={`workers-${proposal.id}`}>Parallel workers</span>
             <div

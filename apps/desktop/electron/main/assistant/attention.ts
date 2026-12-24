@@ -434,6 +434,7 @@ async function approveProposal(
       teamLead?.maxWorkers ?? CARD_MAX_WORKERS,
       teamLead?.maxWorkers ?? WORKERS_MAX,
     ),
+    briefCheck: derived.briefCheck === true,
     tasks: derived.tasks,
     error: null,
   });

@@ -146,10 +146,26 @@ const OVERLAY: Record<
   },
   conductors_create: { properties: { agent: LEAD_AGENT } },
   run_delegate: { properties: { agent: AGENT, instance: INSTANCE } },
+  // BE-64: the worker's status, its diff, and the cap on returned rounds.
+  run_get: {
+    properties: {
+      diff: {
+        type: "boolean",
+        description:
+          "Also return what the worker changed, once it stopped: read it before run_review of a code change",
+      },
+    },
+    describe:
+      "reportStatus is what the worker says of its task; not_stated is never done. briefCheck, when the run asks for it, lists what the diff misses or adds against the task.",
+  },
+  run_message: {
+    describe:
+      "Finished work may be sent back 3 times per task; the next one is held until the user allows it, and the answer then holds askedUser.",
+  },
   run_retry: {
     properties: { agent: AGENT, instance: INSTANCE },
     describe:
-      "instance (optional) moves it to another account of its agent the same way.",
+      "instance (optional) moves it to another account of its agent the same way. It counts as sending the work back, as run_message does.",
   },
   run_list: {
     describe:

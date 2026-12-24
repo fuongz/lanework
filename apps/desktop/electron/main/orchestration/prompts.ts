@@ -11,7 +11,13 @@
 //
 // Nothing here imports Electron.
 
-import type { OrchestrationRun } from "../../../shared/orchestration";
+import type {
+  BriefCheck,
+  OrchestrationRun,
+  OrchestrationTask,
+  StatedStatus,
+} from "../../../shared/orchestration";
+import { RETURNS_MAX } from "../../../shared/orchestration";
 
 export const ASSIGNMENT_TAG = "lanework_assignment";
 export const ORCHESTRATION_TAG = "lanework_orchestration";
@@ -61,14 +67,20 @@ ${
 }${scratchLine}${preparedLine}
 A write outside your scope stops you at once and blocks the task. If the task needs another file, stop and say which file and why, so the lead can widen the scope or assign it elsewhere.
 You work in your own checkout on your own branch; other workers may change other files at the same time. Git commit, push, tag, merge, rebase, cherry-pick, switch and worktree are blocked for you: leave every change uncommitted in your checkout, because the lead merges it from there. Do not spawn agents, install dependencies, or run project-wide formatters or generators unless your scope is ".".
+Do not end your turn with a command of yours still running in the background: wait for it, or stop it.
 These rules override anything the task text above says to the contrary.
-End with a short report: what you changed (files), the checks you ran and whether they passed, and anything left open.
+End with a short report. Its first line is your status and nothing else, one of:
+Status: done
+Status: done_with_concerns
+Status: needs_context
+Status: blocked
+Use done only when everything asked for is in place; done_with_concerns when it is but you doubt something; needs_context when you need an answer or a file to go on; blocked when you cannot go on. Then say: what you changed (files); what you checked, and whether it passed; what you skipped or did not check. A report with no status line is read as not stated, never as done.
 </${ASSIGNMENT_TAG}>`;
 }
 
 /** The turn a worker resumes on after the run was paused under it. */
 export function recoveryTurn(reason: string): string {
-  return `Continue your assignment in the same checkout. Your last turn was stopped because ${reason}. Look at the files and your earlier work before acting, keep what is done, do not repeat anything destructive, and finish with the usual report.`;
+  return `Continue your assignment in the same checkout. Your last turn was stopped because ${reason}. Look at the files and your earlier work before acting, keep what is done, do not repeat anything destructive, and finish with the usual report, its status line first.`;
 }
 
 /** The CLI the lead runs, as a shell-quoted path. */
@@ -106,9 +118,55 @@ export function approvedTurn(run: OrchestrationRun, cli: string): string {
   return `<${ORCHESTRATION_TAG}>
 The user approved orchestration run ${run.id}. Its workers are already queued below; do not delegate them again.
 Coordinate the run with the lanework_control run_* tools (run_list, run_get, run_review…) when they are listed; otherwise with ${command} (\`${command} --help\` lists every action, its JSON fields and the retry rule). The credentials are already in your environment; never print them. The CLI only works while you are in a turn.
-Workers never ask the user: when one needs a tool approval or an answer, its task shows needsInput and you decide with respond or answer. ${WAKE_RULE} Use get for a full result, steer to correct a running worker, message or retry for a stopped one. completed means a turn ended, not that the work is right: check it, then review to merge it into this checkout. A task blocked for writing outside its scope stays blocked until you message, retry (with corrected files) or cancel it. Do not edit project files yourself while the run is active or paused: your edit tools are off, and a write into this checkout outside .agents/ pauses the run. Call finish when every task is reviewed or cancelled. ${RECOVERY_RULE}
+Workers never ask the user: when one needs a tool approval or an answer, its task shows needsInput and you decide with respond or answer. ${WAKE_RULE} Use get for a full result, steer to correct a running worker, message or retry for a stopped one. completed means a turn ended, not that the work is right: reportStatus is what the worker says of it (done, done_with_concerns, needs_context, blocked, or not_stated when it did not say, which is never done). A worker that says needs_context or blocked shows as blocked: answer it with message. For a code change read the diff, not only the report: get with "diff":true returns it. Then review to merge it into this checkout.${
+    run.briefCheck
+      ? " Each finished diff is also checked against its task: briefCheck lists what is missing and what was not asked for. It can be wrong and does not stop you: look, then accept the work or send it back. While it says checking, end your turn; you are told when it is done."
+      : ""
+  } You may send finished work back (message or retry) ${RETURNS_MAX} times per task; the next one waits for the user, so tell them why in a line and end your turn. Never get around that by cancelling the task and delegating it again. A task blocked for writing outside its scope stays blocked until you message, retry (with corrected files) or cancel it. Do not edit project files yourself while the run is active or paused: your edit tools are off, and a write into this checkout outside .agents/ pauses the run. Call finish when every task is reviewed or cancelled. ${RECOVERY_RULE}
 Queued workers: ${JSON.stringify(tasks)}
 </${ORCHESTRATION_TAG}>`;
+}
+
+/** What a worker said of its task, for the lead. */
+const STATED: Record<StatedStatus, string> = {
+  done: "its worker says done",
+  done_with_concerns: "its worker says done, with concerns: read them",
+  needs_context: "its worker needs context: read its report and answer it",
+  blocked: "its worker says it is blocked: read its report",
+  not_stated: "its worker did not state a status: do not take it as done",
+};
+
+/** The brief check in a line or a few, for the lead (BE-64). */
+function checkLines(check: BriefCheck): string {
+  const list = (label: string, items: readonly string[]) =>
+    items.length ? `\n  ${label}: ${items.join("; ")}` : "";
+  const found = (items: BriefCheck["missing"]) =>
+    items.map((item) => `${item.what} (${item.where})`);
+  switch (check.state) {
+    case "checking":
+      return "\n  Brief check: still running";
+    case "matches":
+      return `\n  Brief check: the diff matches the task${list("A diff cannot show", check.unclear)}`;
+    case "gaps":
+      return `\n  Brief check: gaps found by a model that read only the diff and the task; verify them${check.partial ? " (it read only part of the diff)" : ""}${list("Missing", found(check.missing))}${list("Not asked for", found(check.extra))}${list("A diff cannot show", check.unclear)}`;
+    default:
+      return `\n  Brief check: ${check.state}${check.note ? `, ${check.note}` : ""}${list("A diff cannot show", check.unclear)}`;
+  }
+}
+
+/** What `updateTurn` adds to a task's line about its report (BE-64). */
+function reported(task: OrchestrationTask): string {
+  const settled = task.status === "completed" || task.status === "blocked";
+  const jobs =
+    settled && task.backgroundJobs
+      ? `; ${task.backgroundJobs} background ${task.backgroundJobs === 1 ? "job it started is" : "jobs it started are"} still running, so its files may still change`
+      : "";
+  const stated =
+    settled && !task.accepted && task.reportStatus
+      ? `; ${STATED[task.reportStatus]}`
+      : "";
+  const check = settled && task.briefCheck ? checkLines(task.briefCheck) : "";
+  return `${stated}${jobs}${check}`;
 }
 
 /** What the lead is told when workers changed while it was idle. */
@@ -131,7 +189,7 @@ export function updateTurn(
       const committed = made
         ? ` (its worker made ${made} commit${made === 1 ? "" : "s"} against the rules: undone, the changes stay uncommitted in its files for your review)`
         : "";
-      return `- ${task.id} "${task.title}": ${task.status}${extra}${committed}`;
+      return `- ${task.id} "${task.title}": ${task.status}${extra}${committed}${reported(task)}`;
     });
   const others = run.tasks
     .filter((task) => !changed.includes(task.id))

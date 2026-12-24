@@ -48,7 +48,10 @@ import { dirname, join, resolve } from "node:path";
 import type {
   RogueCommit,
   RogueCommitList,
+  WorkerDiff,
 } from "../../../shared/orchestration";
+import { isSecretFile } from "../../../shared/secret-files";
+import { redactSecrets } from "../../hook/redact";
 import { withLoginPath } from "../git/login-path";
 import { MAX_OUTPUT, READ_ENV, READ_FLAGS } from "../git/runner";
 import { mayWrite, resolvedPath, within } from "./scopes";
@@ -1041,6 +1044,92 @@ export async function workerChanges(
       own.push(change);
   }
   return own;
+}
+
+/** The most of a worker's diff that is read, in characters (BE-64). */
+export const DIFF_MAX = 120_000;
+/** The most files one diff call names, and the most lines it may hold. */
+const DIFF_FILES_MAX = 400;
+const DIFF_LINES_MAX = 20_000;
+
+/**
+ * What a worker changed since `baseline`, as text (BE-64): for its lead, and
+ * for the check against its brief.
+ *
+ * NOTE: Only the files {@link workerChanges} names, so nothing the setup
+ * copied from the user's checkout is in it. A file named like a secret is
+ * listed and its text left out; the rest is redacted.
+ *
+ * @throws {CopyExposedError} As {@link workerChanges}.
+ */
+export async function workerDiff(
+  tree: WorkerTree,
+  baseline: string,
+  max = DIFF_MAX,
+): Promise<WorkerDiff> {
+  const changed = new Set(
+    (await workerChanges(tree, baseline)).map((change) => change.path),
+  );
+  if (!changed.size) return { text: "", files: [], lines: 0, partial: false };
+  const files: WorkerDiff["files"] = [];
+  const shown: string[] = [];
+  let lines = 0;
+  let held = 0;
+  let partial = false;
+  const stat = await treeText(tree, [
+    "diff",
+    "--cached",
+    "--numstat",
+    "-z",
+    "--no-renames",
+    baseline,
+  ]);
+  for (const entry of zList(stat)) {
+    const match = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(entry);
+    const path = match?.[3];
+    if (!match || !path || !changed.has(path)) continue;
+    // "-": a binary, which has no lines to read.
+    const binary = match[1] === "-";
+    const added = binary ? 0 : Number(match[1]);
+    const removed = binary ? 0 : Number(match[2]);
+    files.push({ path, added, removed });
+    lines += added + removed;
+    if (
+      binary ||
+      isSecretFile(path) ||
+      shown.length >= DIFF_FILES_MAX ||
+      held + added + removed > DIFF_LINES_MAX
+    ) {
+      partial = true;
+      continue;
+    }
+    held += added + removed;
+    shown.push(path);
+  }
+  let text = "";
+  if (shown.length)
+    try {
+      text = await treeText(tree, [
+        "--literal-pathspecs",
+        "diff",
+        "--cached",
+        "--no-renames",
+        "--no-color",
+        baseline,
+        "--",
+        ...shown,
+      ]);
+    } catch (error) {
+      if (error instanceof WorktreePointerError) throw error;
+      // Lines too long for one read: the files are still listed.
+      partial = true;
+    }
+  text = redactSecrets(text);
+  if (text.length > max) {
+    text = text.slice(0, max);
+    partial = true;
+  }
+  return { text, files, lines, partial };
 }
 
 /**

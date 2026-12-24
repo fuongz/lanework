@@ -24,6 +24,33 @@ words. Prompts: `apps/desktop/electron/main/orchestration/prompts.ts`,
 - `list` shows each choice's quota: percent used per window and a near-limit
   flag. Pick from it and avoid a near-limit model for heavy tasks (Jev does).
 
+## Results: status, brief check, returned rounds
+
+- **Status**: a worker's report starts with `Status: done`,
+  `done_with_concerns`, `needs_context` or `blocked`. The task keeps it as
+  `reportStatus`. With no such line, or two that disagree, it is `not_stated`,
+  which never reads as done. `needs_context` and `blocked` make the task
+  `blocked`: answer with `message`.
+- **Diff**: `get` with `"diff": true` returns what a stopped worker changed,
+  credentials redacted. Read it before `review` of a code change.
+- **Brief check**: optional per run, a switch on the proposal; the lead may
+  suggest it with `"briefCheck": true`. When a worker finishes, one call on the
+  standard tier (never Opus) compares its diff with its prompt and the lead's
+  later messages, not with its report. `briefCheck` lists what is missing and
+  what was not asked for. It informs; it does not stop `review`. Diffs of at
+  most 20 lines in 2 files are skipped. A check that could not be made, or
+  read only part of the diff, is `unavailable`, never a pass. `costUSD` is what
+  the call cost.
+- **Returned rounds**: a lead may send finished work back 3 times per task. The
+  next `message` or `retry` is held (`askedUser` in the answer) until the user
+  clicks **Send back again**, which allows one round. A crash, a usage limit, a
+  merge conflict or an answer to `needs_context` does not count.
+- **Background jobs**: a Claude worker that ends its turn with a command still
+  running stays `running` until the command ends, for at most 10 minutes. After
+  that the task settles and `backgroundJobs` says how many still run. Jobs of
+  Codex, OpenCode and Antigravity workers cannot be seen; every worker is told
+  not to leave one.
+
 ## Worker setup: files and dependencies
 
 A worker's checkout starts with the project's tracked, changed and unignored
