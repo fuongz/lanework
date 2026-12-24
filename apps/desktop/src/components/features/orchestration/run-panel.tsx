@@ -26,6 +26,9 @@ import {
 import { EFFORT_LABELS, modelName } from "#/../shared/conversation";
 import type {
   BriefCheck,
+  CheckRun,
+  CheckRuns,
+  FactCheck,
   NeedsInput,
   OrchestrationRun,
   OrchestrationTask,
@@ -34,7 +37,11 @@ import type {
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
-import { holdsSavedWork, RETURNS_MAX } from "#/../shared/orchestration";
+import {
+  checkRunsFailed,
+  holdsSavedWork,
+  RETURNS_MAX,
+} from "#/../shared/orchestration";
 import {
   committedTip,
   ParkedCommits,
@@ -92,6 +99,9 @@ import {
   canAdopt,
   canRetryOn,
   checkBadge,
+  commandsBadge,
+  FACT_LABELS,
+  factsBadge,
   type ResultBadge,
   resumeTimeText,
   retryChoices,
@@ -230,6 +240,94 @@ function FactBadge({ badge }: { badge: ResultBadge }) {
         <TaskBadge tone={TONE_TEXT[badge.tone]}>{badge.label}</TaskBadge>
       </span>
     </Tip>
+  );
+}
+
+const FACT_STATES = {
+  passed: { label: "Passed", tone: TONE_TEXT.emerald },
+  failed: { label: "Failed", tone: TONE_TEXT.rose },
+  unsure: { label: "Not certain", tone: TONE_TEXT.amber },
+} as const;
+
+/** What a finished worker's files show (FE-191): each fact, then why. */
+function FileFacts({ check }: { check: FactCheck }) {
+  return (
+    <ul className="flex min-w-0 flex-col gap-1 text-[length:calc(11px*var(--lw-font-scale,1))] select-text">
+      {check.facts.map((fact) => (
+        <li key={fact.id} className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0">{FACT_LABELS[fact.id]}</span>
+            <span className={cn("shrink-0", FACT_STATES[fact.state].tone)}>
+              {FACT_STATES[fact.state].label}
+            </span>
+          </span>
+          {fact.details.map((detail) => (
+            <span
+              key={detail}
+              className="text-muted-foreground min-w-0 break-words"
+            >
+              {detail}
+            </span>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** How a check command stands, in words, with its colour. */
+function commandState(run: CheckRun): { label: string; tone: string } {
+  switch (run.state) {
+    case "waiting":
+      return { label: "Waiting", tone: TONE_TEXT.neutral };
+    case "running":
+      return { label: "Running", tone: TONE_TEXT.sky };
+    case "passed":
+      return { label: "Passed", tone: TONE_TEXT.emerald };
+    case "timeout":
+      return { label: "Timed out", tone: TONE_TEXT.rose };
+    case "stopped":
+      return { label: "Stopped", tone: TONE_TEXT.neutral };
+    default:
+      return {
+        label: run.exit === null ? "Failed" : `Failed, exit ${run.exit}`,
+        tone: TONE_TEXT.rose,
+      };
+  }
+}
+
+/** Each check command the user approved, and what it came to (FE-191). */
+function CommandResults({ checks }: { checks: CheckRuns }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-[length:calc(11px*var(--lw-font-scale,1))] select-text">
+      <ul className="flex min-w-0 flex-col gap-1">
+        {checks.runs.map((run, at) => {
+          const { label, tone } = commandState(run);
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and a command may be in it twice.
+            <li key={at} className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex min-w-0 items-baseline gap-2">
+                <code className="min-w-0 font-mono break-all">
+                  {run.command}
+                </code>
+                <span className={cn("shrink-0", tone)}>{label}</span>
+              </span>
+              {run.output &&
+                (run.state === "failed" || run.state === "timeout") && (
+                  <pre className="text-muted-foreground max-h-40 overflow-y-auto font-mono break-words whitespace-pre-wrap">
+                    {run.output}
+                  </pre>
+                )}
+            </li>
+          );
+        })}
+      </ul>
+      {checks.changed.length > 0 && (
+        <p className="text-tone-amber break-words">
+          The checks changed files in its checkout: {checks.changed.join(", ")}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -628,12 +726,24 @@ function WorkerRow({
   const check = task.briefCheck ?? null;
   const facts = task.accepted
     ? []
-    : [statedBadge(task), checkBadge(task)].filter(
-        (badge): badge is ResultBadge => badge !== null,
-      );
+    : [
+        statedBadge(task),
+        factsBadge(task),
+        commandsBadge(task),
+        checkBadge(task),
+      ].filter((badge): badge is ResultBadge => badge !== null);
   const jobs = task.backgroundJobs ?? 0;
+  const fileFacts = task.accepted ? null : (task.facts ?? null);
+  const commands = task.accepted ? null : (task.checkRuns ?? null);
+  const found = fileFacts?.facts.find((fact) => fact.state === "failed");
   const attention = Boolean(
-    task.needsInput || task.error || wider || ask || check?.state === "gaps",
+    task.needsInput ||
+      task.error ||
+      wider ||
+      ask ||
+      found?.state === "failed" ||
+      checkRunsFailed(commands) ||
+      check?.state === "gaps",
   );
   const [chosen, setChosen] = useState<boolean | null>(null);
   // Anything to show under the row? A finished read-only worker has
@@ -652,6 +762,9 @@ function WorkerRow({
       ask ||
       jobs ||
       task.returns ||
+      fileFacts ||
+      commands ||
+      task.factReturn ||
       check?.unclear.length ||
       check?.state === "gaps" ||
       task.savedWork ||
@@ -815,6 +928,13 @@ function WorkerRow({
             {jobs === 1
               ? "1 background job it started is still running"
               : `${jobs} background jobs it started are still running`}
+          </p>
+        )}
+        {fileFacts && <FileFacts check={fileFacts} />}
+        {commands && <CommandResults checks={commands} />}
+        {task.factReturn && !task.accepted && (
+          <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] break-words">
+            Lanework sent this back once: {task.factReturn.reasons.join("; ")}
           </p>
         )}
         {check && <BriefFindings check={check} />}

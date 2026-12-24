@@ -1,11 +1,13 @@
 // Run with `bun test ./electron/main/orchestration/worker-results.test.ts`.
 //
 // BE-64 through the run engine: a worker's stated status, the check of its
-// diff, the cap on returned rounds, and the background jobs it left. Real git
+// diff, the cap on returned rounds, and the background jobs it left; FE-191:
+// what its files show, the one time Lanework sends it back, and its checks. Real git
 // in temp repos; the CLIs are stand-ins, and no model is called.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,8 +28,10 @@ import {
   type OrchestrationRun,
   type OrchestrationTask,
   parseControlInput,
+  parseProposedTasks,
   type WorkerDiff,
 } from "../../../shared/orchestration";
+import { readProposal } from "../../../shared/orchestration-proposals";
 import type { AskBrief, BriefCall } from "./brief-check";
 import { updateTurn } from "./prompts";
 import {
@@ -229,9 +233,9 @@ async function drive({
     state,
     runs: () => runs,
     /** The app quit and came back: the run is read from disk again. */
-    restart: async () => {
+    restart: async (saved = '"t1"') => {
       await until("the run is saved", () =>
-        readFileSync(join(dataDir, "runs/r1.json"), "utf8").includes('"t1"'),
+        readFileSync(join(dataDir, "runs/r1.json"), "utf8").includes(saved),
       );
       runs = make();
       await runs.resume("p", "r1");
@@ -379,6 +383,259 @@ describe("the check against the brief", () => {
     answer({ ...NONE, extra: [{ file: "b.txt", what: "Late" }] });
     await until("turn 2", () => run.turns.length === 2);
     assert.equal((await run.now()).briefCheck ?? null, null);
+  });
+});
+
+describe("what a finished worker's files show", () => {
+  const declared = { files: ["a.txt"] };
+  const intact = (task: OrchestrationTask) =>
+    task.facts?.facts.find((fact) => fact.id === "intact")?.state;
+
+  test("a declared file emptied is sent back once, then is the lead's", async () => {
+    const asked: BriefCall[] = [];
+    const askBrief: AskBrief = async (call) => {
+      asked.push(call);
+      return { value: NONE, costUSD: 0 };
+    };
+    const run = await drive({
+      task: declared,
+      run: { briefCheck: true },
+      deps: { askBrief },
+    });
+    await run.turn(1, "Status: done", { "a.txt": "" });
+    await until("turn 2", () => run.turns.length === 2);
+    assert.match(run.turns[1] ?? "", /a\.txt is empty now/);
+    // No brief check was spent on it, and no round of the lead's.
+    const back = await run.now();
+    assert.equal(asked.length, 0);
+    assert.equal(back.briefCheck ?? null, null);
+    assert.equal(back.returns ?? 0, 0);
+    await run.turn(2, "Status: done");
+    const task = await run.see("settled", completed);
+    assert.equal(intact(task), "failed");
+    assert.equal(run.turns.length, 2);
+    assert.match(
+      updateTurn(runOf([task]), ["t1"], "cli"),
+      /File contents: failed: a\.txt is empty now[\s\S]*sent it back once/,
+    );
+    assert.deepEqual(runReport(runOf([task])).needsYou, ["t1"]);
+  });
+
+  test("a clean worker goes straight to review", async () => {
+    const run = await drive({ task: declared });
+    await run.turn(1, "Status: done", { "a.txt": "a\nb\n" });
+    const task = await run.see("settled", completed);
+    assert.deepEqual(
+      task.facts?.facts.map((fact) => fact.state),
+      ["passed", "passed", "passed"],
+    );
+    assert.equal(task.factReturn ?? null, null);
+    assert.equal(run.turns.length, 1);
+  });
+
+  test("what is not certain goes to the lead alone", async () => {
+    // Under a folder scope, not a file the task declares.
+    const run = await drive({ task: { files: ["."] } });
+    await run.turn(1, "Status: done", { "a.txt": "" });
+    const task = await run.see("settled", completed);
+    assert.equal(intact(task), "unsure");
+    assert.equal(run.turns.length, 1);
+  });
+
+  test("a task that asks for a deletion is not sent back", async () => {
+    const run = await drive({
+      task: { ...declared, prompt: "Delete everything in a.txt." },
+    });
+    await run.turn(1, "Status: done", { "a.txt": "" });
+    const task = await run.see("settled", completed);
+    assert.equal(task.factReturn ?? null, null);
+    assert.equal(run.turns.length, 1);
+  });
+
+  test("a change outside its scope is sent back once, then blocks", async () => {
+    const run = await drive({ task: declared });
+    await run.turn(1, "Status: done", { "b.txt": "b\n" });
+    await until("turn 2", () => run.turns.length === 2);
+    assert.match(run.turns[1] ?? "", /b\.txt changed, outside its write scope/);
+    await run.turn(2, "Status: done");
+    const task = await run.see("blocked", (t) => t.status === "blocked");
+    assert.match(task.error ?? "", /outside its scope: b\.txt/);
+    assert.equal(run.turns.length, 2);
+  });
+
+  test("agent config outside its scope blocks at once", async () => {
+    const run = await drive({ task: declared });
+    await run.turn(1, "Status: done", { ".claude/settings.json": "{}\n" });
+    const task = await run.see("blocked", (t) => t.status === "blocked");
+    assert.equal(task.factReturn ?? null, null);
+    assert.equal(run.turns.length, 1);
+  });
+
+  test("a worker that asks for context is not looked at", async () => {
+    const run = await drive({ task: declared });
+    await run.turn(1, "Status: needs_context\nWhich one?", { "a.txt": "" });
+    const task = await run.see("blocked", (t) => t.status === "blocked");
+    assert.equal(task.facts ?? null, null);
+    assert.equal(run.turns.length, 1);
+  });
+
+  test("the one send-back survives a restart", async () => {
+    const run = await drive({ task: declared });
+    await run.turn(1, "Status: done", { "a.txt": "" });
+    await until("turn 2", () => run.turns.length === 2);
+    await run.restart('"factReturn":{');
+    await until("turn 3", () => run.turns.length === 3);
+    assert.ok((await run.now()).factReturn);
+    await run.turn(3, "Status: done");
+    assert.equal(intact(await run.see("settled", completed)), "failed");
+    assert.equal(run.turns.length, 3);
+  });
+});
+
+describe("a task's approved check commands", () => {
+  const clean = { "a.txt": "a\nb\n" };
+  const drives = (
+    checks: string[],
+    { on = true, deps }: { on?: boolean; deps?: Partial<RuntimeDeps> } = {},
+  ) =>
+    drive({
+      task: { files: ["a.txt"], checks },
+      run: { autoChecks: on },
+      deps,
+    });
+
+  test("off runs none, and a task without any runs nothing", async () => {
+    const off = await drives(["exit 3"], { on: false });
+    await off.turn(1, "Status: done", clean);
+    assert.equal((await off.see("settled", completed)).checkRuns ?? null, null);
+    const none = await drives([]);
+    await none.turn(1, "Status: done", clean);
+    assert.equal(
+      (await none.see("settled", completed)).checkRuns ?? null,
+      null,
+    );
+  });
+
+  test("on records each exit status, in the worker's checkout", async () => {
+    const run = await drives(["grep -c b a.txt", "echo oops; exit 3"]);
+    await run.turn(1, "Status: done", clean);
+    const task = await run.see("settled", completed);
+    assert.deepEqual(
+      task.checkRuns?.runs.map(({ state, exit }) => [state, exit]),
+      [
+        ["passed", 0],
+        ["failed", 3],
+      ],
+    );
+    assert.match(task.checkRuns?.runs[1]?.output ?? "", /oops/);
+    assert.match(
+      updateTurn(runOf([task]), ["t1"], "cli"),
+      /exit 3`: failed, exit 3/,
+    );
+    // A failed check is the lead's: it does not send the worker back.
+    assert.equal(run.turns.length, 1);
+    assert.equal(task.factReturn ?? null, null);
+    assert.deepEqual(runReport(runOf([task])).needsYou, ["t1"]);
+    assert.equal((await run.control("review", {})).task.accepted, true);
+  });
+
+  test("one past its time is killed and recorded as a timeout", async () => {
+    const run = await drives(["sleep 30", "true"], {
+      deps: { checkTimeoutMs: 500 },
+    });
+    await run.turn(1, "Status: done", clean);
+    const task = await run.see("settled", completed);
+    assert.deepEqual(
+      task.checkRuns?.runs.map(({ state }) => state)[0],
+      "timeout",
+    );
+    assert.equal(task.checkRuns?.runs[0]?.exit, null);
+    assert.equal(run.turns.length, 1);
+  });
+
+  test("a task a fact sends back runs none", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "lanework-ran-")));
+    roots.push(base);
+    const ran = join(base, "ran");
+    const run = await drives([`echo x >> '${ran}'`]);
+    await run.turn(1, "Status: done", { "a.txt": "" });
+    await until("turn 2", () => run.turns.length === 2);
+    assert.equal(existsSync(ran), false);
+    await run.turn(2, "Status: done", clean);
+    await run.see("settled", completed);
+    assert.equal(readFileSync(ran, "utf8"), "x\n");
+  });
+
+  test("cancel and pause kill a running one", async () => {
+    const runs = (task: OrchestrationTask) =>
+      task.checkRuns?.runs[0]?.state === "running";
+    const cancelled = await drives(["sleep 30"]);
+    await cancelled.turn(1, "Status: done", clean);
+    assert.equal((await cancelled.see("running", runs)).status, "running");
+    const { task } = await cancelled.control("cancel", {});
+    assert.equal(task.status, "cancelled");
+    assert.equal(task.checkRuns ?? null, null);
+    const paused = await drives(["sleep 30"]);
+    await paused.turn(1, "Status: done", clean);
+    await paused.see("running", runs);
+    // It waits for the command to be gone: well before its 30 s.
+    const began = Date.now();
+    await paused.runs().pause("p", "r1");
+    assert.ok(Date.now() - began < 10_000);
+    assert.equal((await paused.now()).status, "interrupted");
+  });
+
+  test("cannot commit: the branch stays at its baseline", async () => {
+    const run = await drives([
+      "git add -A && git -c user.name=T -c user.email=t@example.com commit -q -m x",
+    ]);
+    await until("turn 1", () => run.turns.length === 1);
+    const { conversation } = await run.now();
+    const tree = run.runs().workerFolder("p", conversation ?? "") as string;
+    const baseline = git(tree, "rev-parse", "HEAD");
+    await run.turn(1, "Status: done", clean);
+    const task = await run.see("settled", completed);
+    const [check] = task.checkRuns?.runs ?? [];
+    assert.equal(check?.state, "failed");
+    assert.match(check?.output ?? "", /run workers may not commit/);
+    assert.equal(git(tree, "rev-parse", "HEAD"), baseline);
+    // Refused by the guard, not undone by the audit.
+    assert.equal(task.committedAgainstRules ?? null, null);
+  });
+
+  test("the lead's autoChecks is a suggestion, not the switch", () => {
+    const read = readProposal(
+      `<lanework_proposal>${JSON.stringify({
+        title: "T",
+        summary: "S",
+        tasks: [
+          { id: "t1", title: "T", prompt: "P", files: [], checks: ["ls"] },
+        ],
+        autoChecks: true,
+      })}</lanework_proposal>`,
+      null,
+    );
+    assert.ok(read.ok && read.suggestsChecks);
+    assert.equal("autoChecks" in read, false);
+  });
+
+  test("says which files a command changed", async () => {
+    const run = await drives(["echo c >> a.txt; echo n > new.txt"]);
+    await run.turn(1, "Status: done", clean);
+    const task = await run.see("settled", completed);
+    assert.deepEqual(task.checkRuns?.changed, ["a.txt", "new.txt"]);
+  });
+
+  test("a proposal takes exact one-line commands, and no hidden characters", () => {
+    const of = (checks: unknown) =>
+      parseProposedTasks([
+        { id: "t1", title: "T", prompt: "P", files: [], checks },
+      ])[0]?.checks;
+    assert.deepEqual(of(["bun run typecheck"]), ["bun run typecheck"]);
+    assert.equal(of(undefined), undefined);
+    assert.throws(() => of(["a\nb"]), /one line/);
+    assert.throws(() => of(["ls \u202e x"]), /invisible/);
+    assert.throws(() => of(Array(6).fill("ls")), /at most 5/);
   });
 });
 

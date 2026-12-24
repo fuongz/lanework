@@ -37,6 +37,7 @@ import {
   shellEnv,
 } from "../terminal/shell-env";
 import { ignoredMatching, notIgnored, withoutGitOverrides } from "./git";
+import { withGitGuard } from "./git-guard";
 import { resolvedPath, within } from "./scopes";
 
 // ── The saved setup ──
@@ -195,26 +196,57 @@ async function copyIgnored({
   return [...done];
 }
 
-/** Run `command` in the checkout; how long it took, in ms. */
-async function runSetup(
-  { tree, setup, log, signal }: PrepareInput,
+/** How a command run by {@link runInCheckout} ended. */
+export interface CommandEnd {
+  /** Its exit status; null when a signal ended it. */
+  status: number | null;
+  /** That signal's name; null when it exited. */
+  name: string | null;
+  /** Why it was killed; null when it ended by itself. */
+  killed: "timeout" | "stopped" | null;
+  ms: number;
+}
+
+/**
+ * Run `command` in a worker's checkout, in the user's login shell, its
+ * output going to `log` (made anew, the owner's only). Past `timeoutMs`, or
+ * once `signal` aborts, it is killed with everything it started.
+ *
+ * @param guarded Run it with the worker's git guard (BE-35): git refuses a
+ *   commit, a tag and a push. For a command that runs the worker's code.
+ * @throws When the shell cannot start.
+ */
+export async function runInCheckout(
   command: string,
-): Promise<number> {
+  {
+    tree,
+    log,
+    timeoutMs,
+    signal,
+    guarded = false,
+  }: {
+    tree: string;
+    log: string;
+    timeoutMs: number;
+    signal?: AbortSignal;
+    guarded?: boolean;
+  },
+): Promise<CommandEnd> {
   // The user's shell and PATH, without the app's own switches, a host Claude
   // session's variables, or a GIT_DIR that names another repository.
-  const env = await withLoginPath({
+  const base = {
     ...shellEnv(withoutGitOverrides(process.env)),
     GIT_TERMINAL_PROMPT: "0",
-  });
+  };
+  const env = await withLoginPath(guarded ? withGitGuard(base) : base);
   await mkdir(dirname(log), { recursive: true });
   await rm(log, { force: true });
   const out = await open(log, "wx", 0o600);
   const began = Date.now();
-  /** Why it did not finish well; null when it did. */
-  let failure: string | null;
   try {
-    if (signal?.aborted) throw new Error("Setup was stopped");
-    failure = await new Promise<string | null>((resolve, reject) => {
+    if (signal?.aborted)
+      return { status: null, name: null, killed: "stopped", ms: 0 };
+    return await new Promise<CommandEnd>((resolve, reject) => {
       const child = spawn(defaultShell().file, ["-lc", command], {
         cwd: tree,
         env,
@@ -223,19 +255,13 @@ async function runSetup(
         detached: true,
       });
       const exited = killGroupOnExit(child.pid);
-      let ended: string | null = null;
-      const kill = (why: string) => {
-        ended ??= why;
+      let killed: CommandEnd["killed"] = null;
+      const kill = (why: "timeout" | "stopped") => {
+        killed ??= why;
         if (child.pid) killShellTree(child.pid);
       };
-      const abort = () => kill("Setup was stopped");
-      const timer = setTimeout(
-        () =>
-          kill(
-            `Setup command timed out after ${setup.timeoutMinutes} ${setup.timeoutMinutes === 1 ? "minute" : "minutes"}`,
-          ),
-        setup.timeoutMinutes * 60_000,
-      );
+      const abort = () => kill("stopped");
+      const timer = setTimeout(() => kill("timeout"), timeoutMs);
       const settle = () => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);
@@ -244,22 +270,41 @@ async function runSetup(
       signal?.addEventListener("abort", abort, { once: true });
       child.once("error", (error) => {
         settle();
-        reject(new Error(`Setup command could not start: ${error.message}`));
+        reject(error);
       });
       child.once("exit", (status, name) => {
         settle();
-        resolve(
-          ended ??
-            (status === 0
-              ? null
-              : `Setup command failed (exit ${status ?? name})`),
-        );
+        resolve({ status, name, killed, ms: Date.now() - began });
       });
     });
   } finally {
     await out.close();
   }
-  if (failure === null) return Date.now() - began;
+}
+
+/** Run the setup command in the checkout; how long it took, in ms. */
+async function runSetup(
+  { tree, setup, log, signal }: PrepareInput,
+  command: string,
+): Promise<number> {
+  const minutes = setup.timeoutMinutes;
+  const end = await runInCheckout(command, {
+    tree,
+    log,
+    timeoutMs: minutes * 60_000,
+    signal,
+  }).catch((error: unknown) => {
+    throw new Error(
+      `Setup command could not start: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
+  if (!end.killed && end.status === 0) return end.ms;
+  const failure =
+    end.killed === "stopped"
+      ? "Setup was stopped"
+      : end.killed
+        ? `Setup command timed out after ${minutes} ${minutes === 1 ? "minute" : "minutes"}`
+        : `Setup command failed (exit ${end.status ?? end.name})`;
   const tail = await tailOf(log);
   throw new Error(
     [failure, tail, `Full log: ${log}`].filter(Boolean).join("\n"),
@@ -267,7 +312,7 @@ async function runSetup(
 }
 
 /** The log's last lines, without anything that looks like a credential. */
-async function tailOf(log: string): Promise<string> {
+export async function tailOf(log: string): Promise<string> {
   const file = await open(log, "r").catch(() => null);
   if (!file) return "";
   try {

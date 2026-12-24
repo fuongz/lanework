@@ -15,6 +15,8 @@ export interface ProposalEdits {
   maxWorkers?: number;
   /** Check each diff against its brief (BE-64); absent: as the lead asked. */
   briefCheck?: boolean;
+  /** Run checks automatically (FE-191); absent: off, whatever the lead asked. */
+  autoChecks?: boolean;
   /** The user cancelled the card: nothing will run from it. */
   cancelled?: boolean;
   /** The run its approval started. */

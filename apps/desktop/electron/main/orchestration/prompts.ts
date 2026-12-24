@@ -13,6 +13,9 @@
 
 import type {
   BriefCheck,
+  CheckRuns,
+  FactCheck,
+  FactId,
   OrchestrationRun,
   OrchestrationTask,
   StatedStatus,
@@ -83,6 +86,13 @@ export function recoveryTurn(reason: string): string {
   return `Continue your assignment in the same checkout. Your last turn was stopped because ${reason}. Look at the files and your earlier work before acting, keep what is done, do not repeat anything destructive, and finish with the usual report, its status line first.`;
 }
 
+/** What a worker is sent when Lanework itself sends it back (FE-191). */
+export function factsTurn(reasons: readonly string[]): string {
+  return `Lanework looked at your files before your lead reviews them, and found:
+${reasons.map((reason) => `- ${reason}`).join("\n")}
+Put this right in the same checkout: bring back what was lost, create what is missing, undo changes outside your write scope. If the task needs a file outside your scope, undo it and end with "Status: needs_context", naming the file. If something here is meant to be this way, leave it and say why in your report. Then finish with the usual report, its status line first. You are sent back like this only once.`;
+}
+
 /** The CLI the lead runs, as a shell-quoted path. */
 export function shellPath(path: string): string {
   return /^[A-Za-z0-9_./~-]+$/.test(path)
@@ -122,6 +132,10 @@ Workers never ask the user: when one needs a tool approval or an answer, its tas
     run.briefCheck
       ? " Each finished diff is also checked against its task: briefCheck lists what is missing and what was not asked for. It can be wrong and does not stop you: look, then accept the work or send it back. While it says checking, end your turn; you are told when it is done."
       : ""
+  } Before you hear of a finished worker, Lanework looks at its files: "facts" says whether the files its task creates exist, whether anything outside its scope changed, and whether a file was emptied, shrank below half or holds only a placeholder. On a certain failure Lanework sends the worker back once by itself (factReturn; it does not count toward your rounds); a second failure, and anything unsure, is yours: look at the diff before you accept it.${
+    run.autoChecks
+      ? " A task with approved check commands stays running while Lanework runs them in its checkout, then checkRuns holds each one's exit status and last output. A failing one does not send the worker back: that is your decision. A task you delegate yourself has none."
+      : ""
   } You may send finished work back (message or retry) ${RETURNS_MAX} times per task; the next one waits for the user, so tell them why in a line and end your turn. Never get around that by cancelling the task and delegating it again. A task blocked for writing outside its scope stays blocked until you message, retry (with corrected files) or cancel it. Do not edit project files yourself while the run is active or paused: your edit tools are off, and a write into this checkout outside .agents/ pauses the run. Call finish when every task is reviewed or cancelled. ${RECOVERY_RULE}
 Queued workers: ${JSON.stringify(tasks)}
 </${ORCHESTRATION_TAG}>`;
@@ -135,6 +149,64 @@ const STATED: Record<StatedStatus, string> = {
   blocked: "its worker says it is blocked: read its report",
   not_stated: "its worker did not state a status: do not take it as done",
 };
+
+const FACT_NAMES: Record<FactId, string> = {
+  exists: "Files it creates",
+  scope: "Write scope",
+  intact: "File contents",
+};
+
+/** The facts that did not pass, a line each (FE-191); "" when all did. */
+export function factsText(check: FactCheck): string {
+  return check.facts
+    .filter((fact) => fact.state !== "passed")
+    .map(
+      (fact) =>
+        `${FACT_NAMES[fact.id]}: ${fact.state === "failed" ? "failed" : "not certain, look yourself"}: ${fact.details.join("; ")}`,
+    )
+    .join("\n");
+}
+
+/** How one check command ended. */
+const ended = (run: CheckRuns["runs"][number]): string =>
+  run.state === "timeout"
+    ? "timed out"
+    : run.state === "failed"
+      ? run.exit === null
+        ? "failed with no exit status"
+        : `failed, exit ${run.exit}`
+      : run.state;
+
+/** What the check commands came to, a line each (FE-191); "" for none. */
+export function checksText(checks: CheckRuns | null | undefined): string {
+  if (!checks?.runs.length) return "";
+  return [
+    ...checks.runs.map((run) => `Check \`${run.command}\`: ${ended(run)}`),
+    ...(checks.changed.length
+      ? [
+          `The checks themselves changed files in its checkout, now among its changes: ${checks.changed.slice(0, 20).join(", ")}`,
+        ]
+      : []),
+  ].join("\n");
+}
+
+/** What its files show, and whether Lanework sent it back, for the lead. */
+function factLines(task: OrchestrationTask): string {
+  const { facts, factReturn } = task;
+  const found = facts ? factsText(facts) : "";
+  const lines = [
+    ...(facts
+      ? found
+        ? found.split("\n")
+        : ["Files: every fact passed"]
+      : []),
+    ...(factReturn
+      ? [`Lanework sent it back once for: ${factReturn.reasons.join("; ")}`]
+      : []),
+    ...checksText(task.checkRuns).split("\n").filter(Boolean),
+  ];
+  return lines.map((line) => `\n  ${line}`).join("");
+}
 
 /** The brief check in a line or a few, for the lead (BE-64). */
 function checkLines(check: BriefCheck): string {
@@ -166,7 +238,8 @@ function reported(task: OrchestrationTask): string {
       ? `; ${STATED[task.reportStatus]}`
       : "";
   const check = settled && task.briefCheck ? checkLines(task.briefCheck) : "";
-  return `${stated}${jobs}${check}`;
+  const facts = settled && !task.accepted ? factLines(task) : "";
+  return `${stated}${jobs}${facts}${check}`;
 }
 
 /** What the lead is told when workers changed while it was idle. */

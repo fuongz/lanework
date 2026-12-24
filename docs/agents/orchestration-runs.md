@@ -33,6 +33,42 @@ words. Prompts: `apps/desktop/electron/main/orchestration/prompts.ts`,
   `blocked`: answer with `message`.
 - **Diff**: `get` with `"diff": true` returns what a stopped worker changed,
   credentials redacted. Read it before `review` of a code change.
+- **Facts**: when a worker finishes, Lanework looks at its files, with no
+  model, before the lead or the brief check does. `facts` holds three results:
+  `exists` (each file its task says it creates is there), `scope` (nothing
+  outside its write scope changed) and `intact` (no file was emptied, shrank
+  below half or holds only a TODO). A certain failure sends the worker back
+  once per task by itself (`factReturn`), with the reason; it is not one of the
+  lead's rounds, and it survives a restart. A second failure is the lead's: a
+  change outside scope blocks the task, anything else leaves it for review.
+  - Certain means: the write scope names that file exactly, and the brief
+    neither asks for a removal or a rewrite nor is in a language the word lists
+    cannot read. A missing file is certain only when the brief plainly says
+    "create `path`". Everything else is `unsure`: the lead is told, the worker
+    is not sent back.
+  - A write to agent config outside its scope (`.claude`, `.vscode`...) goes
+    straight to the lead: the next turn's CLI would load it. So does a write a
+    CLI reports while it works, which stops the worker at once.
+- **Run checks automatically**: a switch on the proposal, always off until the
+  user clicks it; with `"autoChecks": true` the lead only suggests it, and the
+  card says so. A task may name up to 5 exact
+  shell commands in `checks`, all shown on the card. With the switch on they
+  run in the worker's checkout, in the user's login shell, after the facts
+  passed and before Jev and the brief check. The task stays `running`
+  meanwhile. `checkRuns` holds each one's exit status or timeout (10 minutes
+  each) and its last lines, credentials removed.
+  - They run with the worker's git guard: a commit, a tag or a push is refused,
+    in any repository the command touches, and the branch is audited again after
+    the last one. The setup command is not guarded.
+  - A failure goes to the lead; it never sends the worker back by itself.
+  - Pause, cancel, stop and a new turn of the worker kill a running command.
+    After a pause or a restart the worker takes a turn, then they run again.
+  - A task delegated later has no commands, and neither does a proposal
+    approved from the Assistant's list, which does not show them.
+  - Files the commands change count as the worker's: they are listed under
+    `checkRuns.changed` (git-ignored ones are not), and one outside its scope
+    makes `review` block the task.
+  - A team lead's own `checks` stay text for the worker's report: never run.
 - **Brief check**: optional per run, a switch on the proposal; the lead may
   suggest it with `"briefCheck": true`. When a worker finishes, one call on the
   standard tier (never Opus) compares its diff with its prompt and the lead's

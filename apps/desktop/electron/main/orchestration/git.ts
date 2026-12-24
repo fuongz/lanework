@@ -285,13 +285,20 @@ export async function checkoutTop(folder: string): Promise<string> {
   return realTop;
 }
 
-/** What the user changed in `root` since HEAD, or added, and not ignored. */
+/** Where a lead keeps its scratch notes (see `prompts.ts`). */
+const LEAD_NOTES = ".agents/runs/";
+
+/**
+ * What the user changed in `root` since HEAD, or added, and not ignored.
+ * Never a lead's own notes: they say what it expects of its workers.
+ */
 async function uncommitted(root: string): Promise<string[]> {
   const [changed, added] = await Promise.all([
     gitText(root, ["diff", "--name-only", "-z", "--no-renames", "HEAD"]),
     gitText(root, ["ls-files", "-z", "--others", "--exclude-standard"]),
   ]);
-  return [...new Set([...zList(changed), ...zList(added)])];
+  const own = zList(added).filter((path) => !path.startsWith(LEAD_NOTES));
+  return [...new Set([...zList(changed), ...own])];
 }
 
 /** The options that list untracked files git ignores. */
@@ -1130,6 +1137,111 @@ export async function workerDiff(
     partial = true;
   }
   return { text, files, lines, partial };
+}
+
+/** One file of a worker's, before and after it worked (FE-191). */
+export interface WorkerFile {
+  path: string;
+  /** As {@link WorkerChange}; null for a scope whose file did not change. */
+  status: string | null;
+  /** Something is on disk at `path`. */
+  present: boolean;
+  /** Its bytes at the baseline, and as git reads it now; null when none. */
+  before: Buffer | null;
+  now: Buffer | null;
+  added: number;
+  removed: number;
+}
+
+/** The most changed files whose contents are compared. */
+const COMPARE_MAX = 50;
+
+/**
+ * The files a worker's facts are read from (FE-191): each of `scopes` that
+ * is a file or names nothing yet, and each other changed file, with its
+ * contents when it lost more lines than it gained.
+ *
+ * NOTE: `before` and `now` stay null where nothing needs comparing: another
+ * file that grew is not read.
+ *
+ * @returns `unread`: how many files that lost lines were past the limit.
+ * @throws {CopyExposedError} As {@link workerChanges}.
+ */
+export async function workerFiles(
+  tree: WorkerTree,
+  baseline: string,
+  scopes: readonly string[],
+): Promise<{ files: WorkerFile[]; unread: number }> {
+  const changed = new Map(
+    (await workerChanges(tree, baseline)).map((change) => [
+      change.path,
+      change.status,
+    ]),
+  );
+  const counts = new Map<string, { added: number; removed: number }>();
+  if (changed.size)
+    for (const entry of zList(
+      await treeText(tree, [
+        "diff",
+        "--cached",
+        "--numstat",
+        "-z",
+        "--no-renames",
+        baseline,
+      ]),
+    )) {
+      const match = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(entry);
+      if (match?.[3])
+        counts.set(match[3], {
+          added: Number(match[1]) || 0,
+          removed: Number(match[2]) || 0,
+        });
+    }
+  const files: WorkerFile[] = [];
+  let compared = 0;
+  let unread = 0;
+  for (const path of new Set([...scopes, ...changed.keys()])) {
+    if (path === ".") continue;
+    const status = changed.get(path) ?? null;
+    const { added, removed } = counts.get(path) ?? { added: 0, removed: 0 };
+    const declared = scopes.includes(path);
+    const file: WorkerFile = {
+      path,
+      status,
+      present:
+        status !== "D" &&
+        (!declared ||
+          (await lstat(join(tree.path, path)).catch(() => null)) !== null),
+      before: null,
+      now: null,
+      added,
+      removed,
+    };
+    const lost = status === "M" && removed > added;
+    if (declared ? status !== null && status !== "D" : lost) {
+      if (!declared && compared >= COMPARE_MAX) unread++;
+      else {
+        if (!declared) compared++;
+        file.before = await atBaseline(tree, baseline, path);
+        // `:0:path`: the file as `workerChanges` just staged it.
+        file.now = await atBaseline(tree, ":0", path);
+      }
+    }
+    files.push(file);
+  }
+  return { files, unread };
+}
+
+/**
+ * The files changed in a worktree since {@link workerChanges} last staged it:
+ * what a check command run there (FE-191) wrote, ignored files aside.
+ */
+export async function changedSinceStaged(tree: WorkerTree): Promise<string[]> {
+  const [changed, made] = [
+    await treeText(tree, ["diff", "--name-only", "-z", "--no-renames"]),
+    await treeText(tree, ["ls-files", "--others", "--exclude-standard", "-z"]),
+  ];
+  return [...new Set([...zList(changed), ...zList(made)])];
 }
 
 /**

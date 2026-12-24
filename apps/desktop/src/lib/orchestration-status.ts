@@ -2,13 +2,14 @@
 // colour, the same in the lead's run panel and in the rail.
 import type {
   ChoiceUsage,
+  FactId,
   OrchestrationRun,
   OrchestrationTask,
   StatedStatus,
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
-import { SETTLED_STATUSES } from "#/../shared/orchestration";
+import { checkRunsFailed, SETTLED_STATUSES } from "#/../shared/orchestration";
 
 export const TASK_LABELS: Record<TaskStatus, string> = {
   queued: "Queued",
@@ -126,6 +127,54 @@ const STATED_BADGES: Record<StatedStatus, ResultBadge | null> = {
 export function statedBadge(task: OrchestrationTask): ResultBadge | null {
   return task.reportStatus ? STATED_BADGES[task.reportStatus] : null;
 }
+
+/** What a task's files show (FE-191); null when every fact passed. */
+export function factsBadge(task: OrchestrationTask): ResultBadge | null {
+  const states = task.facts?.facts.map((fact) => fact.state) ?? [];
+  if (states.includes("failed"))
+    return {
+      label: "Files failed",
+      tip: "Its files do not hold what they should: open the row to see what was found",
+      tone: "rose",
+    };
+  if (states.includes("unsure"))
+    return {
+      label: "Look at files",
+      tip: "Something in its files may be a mistake: open the row to see what was found",
+      tone: "amber",
+    };
+  return null;
+}
+
+/** What a task's check commands came to (FE-191); null when none ran. */
+export function commandsBadge(task: OrchestrationTask): ResultBadge | null {
+  const runs = task.checkRuns?.runs ?? [];
+  if (!runs.length) return null;
+  if (runs.some((run) => run.state === "waiting" || run.state === "running"))
+    return {
+      label: "Running checks",
+      tip: "Lanework runs the commands you approved in the worker's checkout",
+      tone: "sky",
+    };
+  return checkRunsFailed(task.checkRuns)
+    ? {
+        label: "Checks failed",
+        tip: "A command you approved did not pass: open the row to see which",
+        tone: "rose",
+      }
+    : {
+        label: "Checks passed",
+        tip: "Every command you approved exited with 0",
+        tone: "emerald",
+      };
+}
+
+/** Each fact of a task's files, as it reads when it passed or did not. */
+export const FACT_LABELS: Record<FactId, string> = {
+  exists: "Files it creates exist",
+  scope: "Only files in its scope changed",
+  intact: "No file emptied or cut below half",
+};
 
 /** Where a task's brief check stands (BE-64); null when it has none. */
 export function checkBadge(task: OrchestrationTask): ResultBadge | null {

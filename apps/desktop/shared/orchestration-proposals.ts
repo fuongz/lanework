@@ -156,6 +156,11 @@ export type ReadProposal =
       tasks: ProposedTask[];
       /** The lead suggests checking each diff against its brief (BE-64). */
       briefCheck: boolean;
+      /**
+       * The lead suggests running its tasks' checks (its `autoChecks`,
+       * FE-191). Only said on the card: the user's own click turns it on.
+       */
+      suggestsChecks: boolean;
     }
   | { ok: false; error: string };
 
@@ -292,6 +297,7 @@ export function readProposal(
       tasks: checkModels(parseProposedTasks(input.tasks), lead),
       // A suggestion: anything but true is off, never a refused proposal.
       briefCheck: input.briefCheck === true,
+      suggestsChecks: input.autoChecks === true,
     };
   } catch (caught) {
     return {
@@ -328,6 +334,12 @@ export interface DerivedProposal {
   tasks: ProposedTask[];
   /** The lead suggests the brief check (BE-64); absent: it does not. */
   briefCheck?: boolean;
+  /**
+   * The lead suggests running its tasks' checks (FE-191); absent: no.
+   * NOTE: Never the switch itself, so it has another name than the
+   * `autoChecks` an approval carries.
+   */
+  suggestsChecks?: boolean;
   error: string | null;
   /** The lead's last reply, for the one repair prompt. */
   response: string;
@@ -430,6 +442,7 @@ export function deriveProposals(
       entry.summary = read.summary;
       entry.tasks = read.tasks;
       entry.briefCheck = read.briefCheck;
+      entry.suggestsChecks = read.suggestsChecks;
       entry.error = null;
     } else {
       entry.status = "invalid";

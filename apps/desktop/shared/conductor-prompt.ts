@@ -70,6 +70,7 @@ import {
   isLegacyConnectors,
   migrateLeadConnectors,
   remembersOn,
+  TASK_CHECKS_MAX,
   type TeamLead,
   TIERS,
   TITLE_MAX,
@@ -261,9 +262,11 @@ function proposalRules(
     root,
     "instance picks which account of its agent a worker runs on: an id from models_list's instances (e.g. Claude Code - Personal), chosen by its quota; leave it null for that agent's default account.",
     "Return the proposal as one JSON object inside <lanework_proposal>...</lanework_proposal>, and nothing after it. The app renders it as an editable card, so do not ask for approval in prose. No Markdown inside the JSON. dependsOn names other task ids; the graph must have no cycle.",
-    `Schema: {"title":"Short title","summary":"What will be done and how the tasks fit together","tasks":[{"id":"task-1","title":"Short task title","prompt":"Self-contained instructions, constraints and checks","agent":"claude|codex|opencode|null","model":"exact model id or null","effort":"${EFFORTS.join("|")}|null","tier":"${TIERS.join("|")}|null","reason":"one line, for Opus or heavy only, else null","instance":"harness instance id or null","files":["src/feature"],"dependsOn":[]}],"briefCheck":false}`,
+    `Schema: {"title":"Short title","summary":"What will be done and how the tasks fit together","tasks":[{"id":"task-1","title":"Short task title","prompt":"Self-contained instructions, constraints and checks","agent":"claude|codex|opencode|null","model":"exact model id or null","effort":"${EFFORTS.join("|")}|null","tier":"${TIERS.join("|")}|null","reason":"one line, for Opus or heavy only, else null","instance":"harness instance id or null","files":["src/feature"],"dependsOn":[],"checks":["bun run typecheck"]}],"briefCheck":false,"autoChecks":false}`,
     // BE-64/D1: a suggestion; the user has the last word on the card.
     "A worker sees only its task's own prompt: write every approved decision that binds a task into it. Set \"briefCheck\":true when a missed or added piece would be costly: a standard-tier model then compares each worker's diff with its prompt and tells you what is missing or was not asked for. It costs one extra call per finished round, so leave it false for chores and small edits.",
+    // FE-191/D3: a suggestion only; the user's own click turns it on.
+    `A task's "checks" (optional, at most ${TASK_CHECKS_MAX}, one line each) are exact shell commands Lanework itself runs from the root of the worker's checkout after the worker finishes, if the user turns that on; you then get each one's real exit status. Name only commands this project has, that end by themselves, that pass without the user's input, and that change no tracked file: no formatter, no server, no watch mode, never a sentence. Leave it out when none applies. Set "autoChecks":true when those results would decide whether you accept the work: it only suggests it. The card lists every command and the switch starts off; nothing runs unless the user turns it on.`,
     ...(catalogHas(lead, "opencode")
       ? [
           'OpenCode models (agent "opencode", ids "provider/model") run as workers only, never as the lead. Name the exact id.',
@@ -342,7 +345,7 @@ export function repairPrompt(
 // ─── A conductor's own conversation (FE-95) ─────────────────────────────────
 
 /** Bumped when the rules below change, so a live conversation gets them again. */
-const CONDUCTOR_PROMPT_VERSION = 12;
+const CONDUCTOR_PROMPT_VERSION = 13;
 
 /**
  * How the lead asks the user a question (BE-27): the ask tool of its own

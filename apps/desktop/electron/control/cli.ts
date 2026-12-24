@@ -79,7 +79,10 @@ const ACTION_HELP: Record<ControlAction, string> = {
   get: `  get       {"taskId":"...","diff":true}
             One task, with its latest result. "reportStatus" is what its
             worker says of it: "not_stated" is never done. "briefCheck", when
-            the run asks for it, compares the diff with the task. "diff"
+            the run asks for it, compares the diff with the task. "facts"
+            is what its files show: a "failed" one needs a fix, an "unsure"
+            one a look. "checkRuns" is each check command the user approved,
+            with its exit status and last output. "diff"
             (optional) also returns what a stopped worker changed: read it
             before you review a code change. A tool approval it waits on
             shows in "needsInput" with the tool's "input" (the command, path

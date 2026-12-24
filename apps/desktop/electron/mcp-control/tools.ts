@@ -156,7 +156,7 @@ const OVERLAY: Record<
       },
     },
     describe:
-      "reportStatus is what the worker says of its task; not_stated is never done. briefCheck, when the run asks for it, lists what the diff misses or adds against the task.",
+      "reportStatus is what the worker says of its task; not_stated is never done. briefCheck, when the run asks for it, lists what the diff misses or adds against the task. facts is what its files show: failed needs a fix, unsure a look. checkRuns is each approved check command with its real exit status and last output.",
   },
   run_message: {
     describe:

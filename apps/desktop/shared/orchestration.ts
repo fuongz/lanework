@@ -337,6 +337,65 @@ export interface BriefCheck {
   at: number;
 }
 
+/**
+ * What a finished worker's files show without a model (FE-191).
+ *
+ * - `exists`: each file its brief says it creates is there.
+ * - `scope`: nothing outside its write scope changed.
+ * - `intact`: no file was emptied, shrank below half or became a placeholder.
+ */
+export type FactId = "exists" | "scope" | "intact";
+
+/** One fact: `unsure` may be what the task asked for, so the lead looks. */
+export interface FactResult {
+  id: FactId;
+  state: "passed" | "failed" | "unsure";
+  /** What was found, a line each; empty when it passed. */
+  details: string[];
+}
+
+export interface FactCheck {
+  facts: FactResult[];
+  at: number;
+}
+
+/** The most check commands one task may name, and the longest one (FE-191). */
+export const TASK_CHECKS_MAX = 5;
+export const TASK_CHECK_MAX = 500;
+
+/** One check command of a task, run by Lanework in the worker's checkout. */
+export interface CheckRun {
+  /** Exactly as the user approved it. */
+  command: string;
+  /** `stopped`: killed because its task was stopped. */
+  state: "waiting" | "running" | "passed" | "failed" | "timeout" | "stopped";
+  /** Its exit status; null when it has none (killed, or never started). */
+  exit: number | null;
+  /** How long it ran; null while it has not ended. */
+  ms: number | null;
+  /** Its last lines, credentials removed. */
+  output: string;
+}
+
+/** A task's check commands and what came of them (FE-191). */
+export interface CheckRuns {
+  runs: CheckRun[];
+  /** Files the commands themselves changed in the checkout. */
+  changed: string[];
+}
+
+/** Whether a check command did not pass. */
+export const checkRunsFailed = (
+  checks: CheckRuns | null | undefined,
+): boolean =>
+  checks?.runs.some(
+    (run) => run.state === "failed" || run.state === "timeout",
+  ) === true;
+
+/** Whether any of a task's facts failed. */
+export const factsFailed = (check: FactCheck | null | undefined): boolean =>
+  check?.facts.some((fact) => fact.state === "failed") === true;
+
 /** A worker's changes as `get` with `diff` answers them (BE-64). */
 export interface WorkerDiff {
   /** The unified diff, secrets redacted; "" when nothing changed. */
@@ -422,6 +481,27 @@ export interface OrchestrationTask {
    * null or absent while there is no finished turn to check.
    */
   briefCheck?: BriefCheck | null;
+  /**
+   * What its files show (FE-191); null or absent while no finished turn was
+   * looked at, and when its files could not be read.
+   */
+  facts?: FactCheck | null;
+  /**
+   * The shell commands the user approved with it (FE-191), run after each
+   * finished turn when the run's `autoChecks` is on. Absent on a task
+   * delegated later: nothing runs that the user did not see.
+   */
+  checks?: string[];
+  /**
+   * What those commands came to (FE-191); null or absent when none ran. The
+   * task stays `running` until the last one ends.
+   */
+  checkRuns?: CheckRuns | null;
+  /**
+   * Lanework itself sent it back on a failed fact (FE-191). Once per task,
+   * and apart from `returns`: the next failure is the lead's.
+   */
+  factReturn?: { reasons: string[]; at: number } | null;
   /** How many times the lead sent its finished work back (BE-64). */
   returns?: number;
   /**
@@ -520,6 +600,11 @@ export interface OrchestrationRun {
   jev: boolean;
   /** Each finished diff is checked against its brief (BE-64); absent: not. */
   briefCheck?: boolean;
+  /**
+   * The user turned on running its tasks' `checks` (FE-191); absent: off.
+   * Never set from the lead's suggestion.
+   */
+  autoChecks?: boolean;
   /**
    * The user asked for its limited workers to continue by themselves once
    * their limit lifts (BE-02). False in runs saved before it was kept.
@@ -691,6 +776,8 @@ export interface ProposedTask {
   instance?: string | null;
   files: string[];
   dependsOn: string[];
+  /** Exact shell commands that check its result (FE-191); absent: none. */
+  checks?: string[];
 }
 
 export const PROPOSAL_STATUSES = [
@@ -728,6 +815,11 @@ export interface OrchestrationProposal {
   teamLead: string | null;
   /** Check each worker's diff against its brief (BE-64); absent: no. */
   briefCheck?: boolean;
+  /**
+   * Run each task's `checks` when its worker finishes (FE-191): the user's
+   * own switch, off until they click it. Absent: off.
+   */
+  autoChecks?: boolean;
   tasks: ProposedTask[];
   error: string | null;
 }
@@ -1390,9 +1482,11 @@ export function parseProposedTasks(value: unknown): ProposedTask[] {
         "instance",
         "files",
         "dependsOn",
+        "checks",
       ],
       label,
     );
+    const checks = checkCommands(task.checks, label);
     const on =
       task.agent == null ? null : agent(task.agent, `${label}'s agent`);
     return {
@@ -1417,6 +1511,7 @@ export function parseProposedTasks(value: unknown): ProposedTask[] {
         : { instance: instance(task.instance, `${label}'s instance`) }),
       files: scopes(task.files, `${label}'s files`),
       dependsOn: idList(task.dependsOn ?? [], `${label}'s dependsOn`),
+      ...(checks.length ? { checks } : {}),
     };
   });
   const byId = new Map(tasks.map((task) => [task.id, task]));
@@ -1435,6 +1530,25 @@ export function parseProposedTasks(value: unknown): ProposedTask[] {
   };
   for (const task of tasks) visit(task.id);
   return tasks;
+}
+
+/**
+ * A task's check commands (FE-191); null or absent, none.
+ *
+ * NOTE: A control or invisible formatting character is refused: the card
+ * must show exactly what the shell is given.
+ */
+function checkCommands(value: unknown, label: string): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > TASK_CHECKS_MAX)
+    fail(`${label}'s checks must list at most ${TASK_CHECKS_MAX} commands`);
+  return value.map((entry, index) => {
+    const name = `${label}'s check ${index + 1}`;
+    const command = oneLine(entry, name, TASK_CHECK_MAX);
+    if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(command))
+      fail(`${name} holds a control or invisible character`);
+    return command;
+  });
 }
 
 /**
@@ -1461,6 +1575,7 @@ export function parseProposal(value: unknown): OrchestrationProposal {
       "maxWorkers",
       "teamLead",
       "briefCheck",
+      "autoChecks",
       "tasks",
       "error",
     ],
@@ -1471,6 +1586,8 @@ export function parseProposal(value: unknown): OrchestrationProposal {
     input.teamLead == null ? null : leadRef(input.teamLead, "teamLead");
   if (input.briefCheck !== undefined && typeof input.briefCheck !== "boolean")
     fail("briefCheck must be true or false");
+  if (input.autoChecks !== undefined && typeof input.autoChecks !== "boolean")
+    fail("autoChecks must be true or false");
   if (input.version !== 1) fail("Unknown proposal version");
   if (input.status !== "ready") fail("Only a ready proposal can be approved");
   if (typeof input.project !== "string" || !input.project)
@@ -1504,6 +1621,7 @@ export function parseProposal(value: unknown): OrchestrationProposal {
     maxWorkers: input.maxWorkers as number,
     teamLead,
     briefCheck: input.briefCheck === true,
+    autoChecks: input.autoChecks === true,
     tasks: parseProposedTasks(input.tasks),
     error: null,
   };

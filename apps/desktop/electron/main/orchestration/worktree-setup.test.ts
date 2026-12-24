@@ -173,6 +173,15 @@ describe("files copied into a worker's checkout", () => {
     assert.deepEqual((await ignoredInScope(tree, ["."])).files, [".env"]);
   });
 
+  test("the lead's own notes stay out, the user's new files come along", async () => {
+    const { root, make } = project();
+    put(root, ".agents/runs/r1/notes.md", "expect t1 to fail\n");
+    put(root, ".agents/plan.md", "plan\n");
+    const tree = await make({});
+    assert.ok(!existsSync(join(tree.path, ".agents/runs")));
+    assert.ok(existsSync(join(tree.path, ".agents/plan.md")));
+  });
+
   test("a symlink that points outside the project is refused", async () => {
     const { base, root, path, make } = project();
     put(base, "secret", "s");
