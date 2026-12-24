@@ -433,20 +433,34 @@ describe("end-of-worker audit", () => {
 
 // FE-233: list, drop and clean up the commits parked in refs/lanework/rogue.
 describe("parked commits", () => {
+  // git log sorts by committer date to the second, and a tie keeps the order
+  // the tips were given: each commit gets its own, increasing second.
+  let clock = 1_800_000_000;
+  function dated(): Record<string, string> {
+    clock += 1;
+    return {
+      ...cleanEnv(),
+      GIT_AUTHOR_DATE: `${clock} +0000`,
+      GIT_COMMITTER_DATE: `${clock} +0000`,
+    };
+  }
+
   /** A worker that committed twice, then the audit: its ref and count. */
-  async function parked(root: string, run: string, stream: string) {
+  async function parked(
+    root: string,
+    run: string,
+    stream: string,
+    // runLeftovers only takes worktrees inside the run's own folder.
+    folder: string = scratch(),
+  ) {
     const branch = `lanework/${run}/${stream}`;
-    const checkout = await createWorktree(
-      root,
-      join(scratch(), stream),
-      branch,
-    );
+    const checkout = await createWorktree(root, join(folder, stream), branch);
     for (const [n, text] of ["rogue one\n", "rogue two\n"].entries()) {
       writeFileSync(join(checkout.path, "a.txt"), text);
       writeFileSync(join(checkout.path, `f${n}.txt`), text);
       git(checkout.path, ["add", "-A"]);
       assert.equal(
-        git(checkout.path, ["commit", "-q", "-m", `step ${n}`]).code,
+        git(checkout.path, ["commit", "-q", "-m", `step ${n}`], dated()).code,
         0,
       );
     }
@@ -501,7 +515,7 @@ describe("parked commits", () => {
     const root = repo();
     const first = await parked(root, "r1", "t1");
     writeFileSync(join(first.checkout.path, "a.txt"), "again\n");
-    git(first.checkout.path, ["commit", "-q", "-a", "-m", "again"]);
+    git(first.checkout.path, ["commit", "-q", "-a", "-m", "again"], dated());
     const second = await auditWorkerHead(
       root,
       first.checkout,
@@ -543,10 +557,10 @@ describe("parked commits", () => {
     const branch = "lanework/r1/t1";
     const checkout = await createWorktree(root, join(scratch(), "t"), branch);
     writeFileSync(join(checkout.path, "a.txt"), "on branch\n");
-    git(checkout.path, ["commit", "-q", "-a", "-m", "on branch"]);
+    git(checkout.path, ["commit", "-q", "-a", "-m", "on branch"], dated());
     git(checkout.path, ["checkout", "-q", "--detach"]);
     writeFileSync(join(checkout.path, "a.txt"), "detached\n");
-    git(checkout.path, ["commit", "-q", "-a", "-m", "detached"]);
+    git(checkout.path, ["commit", "-q", "-a", "-m", "detached"], dated());
     const found = await auditWorkerHead(
       root,
       checkout,
@@ -654,9 +668,9 @@ describe("parked commits", () => {
 
   test("removeLeftovers takes the run's rogue refs, and not a longer run id's", async () => {
     const root = repo();
-    const mine = await parked(root, "r1", "t1");
-    const longer = await parked(root, "r10", "t1");
     const worktrees = join(scratch(), "worktrees");
+    const mine = await parked(root, "r1", "t1", worktrees);
+    const longer = await parked(root, "r10", "t1");
     const left = await runLeftovers(root, "r1", worktrees);
     assert.ok(left.refs.includes(mine.found.ref));
     assert.ok(!left.refs.includes(longer.found.ref));
