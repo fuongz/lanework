@@ -1425,6 +1425,11 @@ const projects: DesktopProjectsApi = {
       ipcRenderer.invoke(projectChannels.folderLink, slug, folders),
     pick: (slug) => ipcRenderer.invoke(projectChannels.folderPick, slug),
     forget: (slug) => ipcRenderer.invoke(projectChannels.folderForget, slug),
+    // NOTE: Always one argument, a slug or null: main checks the count.
+    relinkFind: (slug) =>
+      ipcRenderer.invoke(projectChannels.folderRelinkFind, slug ?? null),
+    relinkApply: (scan, picks) =>
+      ipcRenderer.invoke(projectChannels.folderRelinkApply, scan, picks),
     reveal: (slug) => ipcRenderer.invoke(projectChannels.folderReveal, slug),
   },
 };

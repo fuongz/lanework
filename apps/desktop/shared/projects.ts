@@ -1194,6 +1194,10 @@ export const projectChannels = {
   folderRoots: "projects:folder:roots",
   folderLink: "projects:folder:link",
   folderForget: "projects:folder:forget",
+  /** Search this Mac for the clones of projects with no folder (FE-109). */
+  folderRelinkFind: "projects:folder:relink-find",
+  /** Link the rows the user ticked, from a search main itself ran (FE-109). */
+  folderRelinkApply: "projects:folder:relink-apply",
   folderReveal: "projects:folder:reveal",
   /** The git origins of picked folders, before a project exists (FE-121). */
   folderOrigins: "projects:folder:origins",
@@ -1487,7 +1491,65 @@ export interface ProjectRoots {
   others: string[];
 }
 
+/** One clone a search found, as the table lists it (FE-109). */
+export interface RelinkCandidate {
+  /** Minted by main for this search; the only thing the page sends back. */
+  id: string;
+  path: string;
+}
+
+/**
+ * One cloud project with no folder, and what the search found for it.
+ *
+ * - `candidates`: clones of its repo, every one listed and none chosen.
+ * - `none`: no clone matched, or the project has no repo linked.
+ * - `error`: a repo lookup failed, so a match may be missing: not "no match".
+ */
+export type RelinkRow = {
+  slug: string;
+  name: string;
+} & (
+  | { status: "candidates"; candidates: RelinkCandidate[] }
+  | { status: "none" }
+  | { status: "error"; message: string }
+);
+
+/** What a search answers (FE-109). Nothing is written by it. */
+export interface RelinkScan {
+  /** Names this search for {@link DesktopFolderApi.relinkApply}. */
+  id: string;
+  rows: RelinkRow[];
+  /** The directory cap stopped the search before it finished. */
+  truncated: boolean;
+  /** Directories listed, and repos found, for the summary line. */
+  visited: number;
+  repos: number;
+}
+
+/** What applying the ticked rows did, by project slug. */
+export interface RelinkResult {
+  linked: string[];
+  /** Not written, each with the reason: a folder arrived meanwhile, or it is gone. */
+  skipped: { slug: string; reason: string }[];
+}
+
 export interface DesktopFolderApi {
+  /**
+   * Search this Mac for the clones of the cloud projects with no folder
+   * (FE-109), or of one project when `slug` is given. Runs only when called.
+   * Only each repo's normalized `host/owner/name` leaves the machine.
+   */
+  relinkFind: (slug?: string) => Promise<RelinkScan>;
+  /**
+   * Link the folders the user ticked: a project and one of ITS candidates'
+   * ids from the search `scan` names. Main checks every pair against that
+   * search and links nothing else; a project that got a folder meanwhile is
+   * left as it is.
+   */
+  relinkApply: (
+    scan: string,
+    picks: { slug: string; folder: string }[],
+  ) => Promise<RelinkResult>;
   state: (slug: string) => Promise<LocalFolderState>;
   /**
    * Open the OS chooser and answer with what was picked, many folders at once.

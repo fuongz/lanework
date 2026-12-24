@@ -107,6 +107,7 @@ import {
   requireId,
   requireQuery,
 } from "./payloads";
+import { applyFolders, findFolders } from "./relink";
 import { IMPORT_BATCH, planMigration } from "./review-import";
 import {
   assertCanUse,
@@ -128,6 +129,7 @@ import { slugify } from "./slug";
 import { staleVerify } from "./stale-verify";
 import {
   indexProjects,
+  isSlug,
   readActive,
   readBoardCache,
   readFolders,
@@ -1818,6 +1820,39 @@ export function registerProjects(devUrl?: string): void {
       return folderState(slug);
     },
   );
+  // FE-109: search this Mac for the clones of projects with no folder, and
+  // link the rows the user ticked. The page never sends a path.
+  handle(projectChannels.folderRelinkFind, devUrl, async (args) => {
+    if (args.length !== 1) throw new Error("This operation takes one argument");
+    const [slug] = args;
+    if (slug === null) return findFolders(null);
+    if (typeof slug !== "string" || !isSlug(slug))
+      throw new Error("A project is required");
+    return findFolders(slug);
+  });
+  handle(projectChannels.folderRelinkApply, devUrl, async (args) => {
+    const [scan, picks] = args;
+    if (
+      args.length !== 2 ||
+      typeof scan !== "string" ||
+      scan.length > 64 ||
+      !Array.isArray(picks) ||
+      picks.length > 500
+    )
+      throw new Error("A search and its rows are required");
+    const rows = picks.map((pick: unknown) => {
+      const row = (pick ?? {}) as { slug?: unknown; folder?: unknown };
+      if (
+        typeof row.slug !== "string" ||
+        !isSlug(row.slug) ||
+        typeof row.folder !== "string" ||
+        row.folder.length > 64
+      )
+        throw new Error("A search and its rows are required");
+      return { slug: row.slug, folder: row.folder };
+    });
+    return applyFolders(scan, rows);
+  });
   handle(
     projectChannels.folderForget,
     devUrl,

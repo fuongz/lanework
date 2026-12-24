@@ -21,6 +21,7 @@ import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { DefaultModelPicker } from "#/components/shared/conversation/composer.menus";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { ProjectTile } from "#/components/shared/projects/project-tile";
+import { FindOnThisMacButton } from "#/components/shared/projects/relink-dialog";
 import {
   SETTINGS_BUTTON,
   SettingsCard,
@@ -65,6 +66,7 @@ import {
   useNewChatDefaultsStore,
 } from "#/stores/new-chat-defaults";
 import { useReadiness, useReadinessWatch } from "#/stores/readiness";
+import { isLocalProject } from "#/stores/session";
 import { ProjectAvatarDialog } from "./project-avatar-dialog";
 import { ReadinessFixDialog } from "./readiness-fix-dialog";
 import { ReadinessLinkDialog } from "./readiness-link-dialog";
@@ -454,6 +456,7 @@ export function SelectedProjectSection({
   folders,
   onRename,
   onFolders,
+  onFound,
   onImport,
   onDelete,
   onFailed,
@@ -464,6 +467,8 @@ export function SelectedProjectSection({
   folders: string[];
   onRename: (project: Project & { id: string }) => void;
   onFolders: (project: Project) => void;
+  /** A search on this Mac linked its folder (FE-109): read the folders again. */
+  onFound: () => void;
   onImport: (project: Project) => void;
   onDelete: (project: Project & { id: string }) => void;
   onFailed: (message: string | null) => void;
@@ -573,6 +578,16 @@ export function SelectedProjectSection({
             </span>
           }
         >
+          {/* FE-109: a cloud project with no folder may be cloned here already. */}
+          {folders.length === 0 && id && !isLocalProject(project) && (
+            <FindOnThisMacButton
+              slug={project.slug}
+              label="Find on this Mac"
+              size="lg"
+              className={SETTINGS_BUTTON}
+              onApplied={onFound}
+            />
+          )}
           <Button
             size="lg"
             className={SETTINGS_BUTTON}

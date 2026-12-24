@@ -7,6 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
+import { FindOnThisMacButton } from "#/components/shared/projects/relink-dialog";
 import { Button, buttonVariants } from "#/components/ui/button";
 import {
   Empty,
@@ -16,6 +17,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
+import { useBoard } from "#/stores/board";
+import { isLocalProject } from "#/stores/session";
+import { useWorktree } from "#/stores/worktree";
 import {
   type ReadsRefusal,
   refusalOf,
@@ -76,6 +80,22 @@ export interface RepoInitAction {
   error: string | null;
 }
 
+/** "Find on this Mac" for the open cloud project; nothing for any other. */
+function FindHere() {
+  const active = useBoard((state) => state.active);
+  const project = useBoard((state) =>
+    state.projects.find((entry) => entry.slug === state.active?.slug),
+  );
+  if (!active || !project?.id || isLocalProject(project)) return null;
+  return (
+    <FindOnThisMacButton
+      slug={project.slug}
+      label="Find on this Mac"
+      onApplied={() => void useWorktree.getState().refresh()}
+    />
+  );
+}
+
 export function RepoEmpty({
   state,
   init,
@@ -86,12 +106,16 @@ export function RepoEmpty({
   const { title, description, settings } = copy(state);
   const canInit = init && state.kind === "not-repo";
   const openSettings = settings && (
-    <Link
-      to="/settings/projects"
-      className={buttonVariants({ variant: "outline", size: "sm" })}
-    >
-      Open Settings
-    </Link>
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      {/* FE-109: no folder at all may only mean it is not linked on this Mac. */}
+      {state.kind === "none" && <FindHere />}
+      <Link
+        to="/settings/projects"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        Open Settings
+      </Link>
+    </div>
   );
   if (!canInit)
     return (

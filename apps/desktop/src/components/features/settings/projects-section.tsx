@@ -211,6 +211,7 @@ export function ProjectsSection({ slug }: { slug: string }) {
                       folders={selected ? (paths[selected.slug] ?? []) : []}
                       onRename={setRenaming}
                       onFolders={setEditing}
+                      onFound={() => void refresh()}
                       onImport={setImporting}
                       onDelete={(project) => {
                         setTyped("");

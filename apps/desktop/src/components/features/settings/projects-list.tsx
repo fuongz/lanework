@@ -10,6 +10,7 @@ import { LocalBadge } from "#/components/shared/auth/local-mode";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { CreateProjectDialog } from "#/components/shared/projects/create-project-dialog";
 import { ProjectTile } from "#/components/shared/projects/project-tile";
+import { FindOnThisMacButton } from "#/components/shared/projects/relink-dialog";
 import {
   SETTINGS_BUTTON,
   SettingsCard,
@@ -44,7 +45,14 @@ export function ProjectsList() {
   useEffect(() => {
     if (!ready) void hydrate();
   }, [ready, hydrate]);
-  const { paths } = useFolderPaths(projects);
+  const { paths, refresh } = useFolderPaths(projects);
+  // FE-109: a cloud project with no folder here may be cloned already.
+  const unlinked =
+    ready &&
+    projects.some(
+      (project) =>
+        project.id && !isLocalProject(project) && !paths[project.slug]?.length,
+    );
   const [creating, setCreating] = useState(false);
 
   const open = (slug: string) =>
@@ -138,6 +146,14 @@ export function ProjectsList() {
             // project matches.
             keywords: `project projects workspace general rename folder folders import readiness sync cloud ${projects.map((project) => project.name).join(" ")}`,
             content: list,
+            actions: unlinked ? (
+              <FindOnThisMacButton
+                label="Relink all"
+                size="lg"
+                className={SETTINGS_BUTTON}
+                onApplied={() => void refresh()}
+              />
+            ) : undefined,
           },
         ]}
       />
