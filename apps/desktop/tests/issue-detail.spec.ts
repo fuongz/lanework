@@ -123,7 +123,7 @@ async function openIssue(page: Page): Promise<string[]> {
   // ⚠️ Choose the project FIRST. With nothing remembered the app asks rather
   // than guessing, and a `goto` into a project route before that is aborted
   // by the redirect back to the picker.
-  await page.getByRole("link", { name: /Cloud project/ }).click();
+  await page.getByRole("option", { name: /Cloud project/ }).click();
   await expect(
     page.getByRole("button", {
       name: "Switch project — currently Cloud project",

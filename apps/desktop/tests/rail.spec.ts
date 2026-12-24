@@ -470,7 +470,10 @@ test("shared hover follows project, settings, select, filter and issue rows", as
     await follow(page.getByRole("option", { name: "Alpha", exact: true }));
     await follow(page.getByRole("option", { name: "Beta", exact: true }));
     await follow(
-      page.getByRole("button", { name: "New project", exact: true }),
+      // The menu's own: Choose a project behind it has a New project too.
+      page
+        .locator('[data-slot="popover-content"]')
+        .getByRole("button", { name: "New project", exact: true }),
     );
     await follow(
       page.getByRole("button", { name: "Project settings", exact: true }),

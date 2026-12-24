@@ -1,9 +1,7 @@
 import {
   Add01Icon,
   ArrowDown01Icon,
-  ArrowRight01Icon,
   ListOrderedIcon,
-  PinIcon,
   Search01Icon,
   Settings01Icon,
   Sorting05Icon,
@@ -12,11 +10,19 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "#/../shared/projects";
-import type { TerminalSession } from "#/../shared/terminal";
-import { LocalBadge } from "#/components/shared/auth/local-mode";
 import { listedProjects } from "#/components/shared/auth/local-mode.utils";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
 import { CreateProjectDialog } from "#/components/shared/projects/create-project-dialog";
+import {
+  buildProjectEntries,
+  filterProjects,
+  foldText,
+  handleProjectListKeyDown,
+  ProjectGroupSection,
+  ProjectRowContent,
+  sortProjects,
+  useProjectRunningAgents,
+} from "#/components/shared/projects/project-list";
 import { ProjectTile } from "#/components/shared/projects/project-tile";
 import { RenameProjectDialog } from "#/components/shared/projects/rename-project-dialog";
 import { SourceFoldersDialog } from "#/components/shared/projects/source-folders-dialog";
@@ -51,102 +57,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
-import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useBoard } from "#/stores/board";
-import { NO_CHATS, useChatEngines } from "#/stores/chat-engines";
 import { useOpenProject } from "#/stores/last-route";
 import { notify } from "#/stores/notify";
 import { type ProjectSort, usePreferences } from "#/stores/preferences";
-import { isLocalProject } from "#/stores/session";
 import { ProjectReorderList } from "./project-reorder-list";
-
-/** The terminal key a project's agents are filed under. */
-const keyOf = (project: Project) => project.id ?? project.slug;
-
-const NO_AGENTS: TerminalSession[] = [];
-
-/** Lower case, accents off: `Đơn` finds `don`, `Acme` finds `acme`. */
-const fold = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .replace(/đ/gi, "d")
-    .toLowerCase();
-
-/** One running agent: a live agent tab, or a chat whose engine is alive. */
-type RunningAgent = Pick<TerminalSession, "id" | "kind">;
-
-/**
- * The part of a project's name before its first "/": `hiip.ai` for
- * `hiip.ai/content`. Null for a name without one, or one that starts or ends
- * with it.
- */
-function namespaceOf(project: Project): string | null {
-  const at = project.name.indexOf("/");
-  return at > 0 && at < project.name.length - 1
-    ? project.name.slice(0, at)
-    : null;
-}
-
-/** A row of the switcher's list: one project, or a namespace's projects. */
-type Entry =
-  | { kind: "project"; project: Project }
-  | { kind: "group"; namespace: string; projects: Project[] };
-
-/**
- * The list as rows, in the order given.
- *
- * A namespace two or more projects share folds them under one header, drawn
- * where its first project would sit, its projects in the order given. A
- * project alone in its namespace, or with none, stays a row of its own: a
- * header over one row is a click for nothing.
- */
-function groupByNamespace(projects: Project[]): Entry[] {
-  const members = new Map<string, Project[]>();
-  for (const project of projects) {
-    const namespace = namespaceOf(project);
-    if (namespace)
-      members.set(namespace, [...(members.get(namespace) ?? []), project]);
-  }
-  const entries: Entry[] = [];
-  const placed = new Set<string>();
-  for (const project of projects) {
-    const namespace = namespaceOf(project);
-    const group = namespace ? members.get(namespace) : undefined;
-    if (!namespace || !group || group.length < 2) {
-      entries.push({ kind: "project", project });
-    } else if (!placed.has(namespace)) {
-      placed.add(namespace);
-      entries.push({ kind: "group", namespace, projects: group });
-    }
-  }
-  return entries;
-}
-
-/**
- * One small green dot on a row's tile corner when any agent is running in it
- * on this machine, and nothing when none is. Place it inside a `relative`
- * wrapper around the tile. It says "something is going on", not
- * which harness or how many.
- */
-function RunningDot({ agents }: { agents: RunningAgent[] }) {
-  if (agents.length === 0) return null;
-  return (
-    <span
-      aria-hidden="true"
-      className="bg-tone-emerald ring-popover absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
-    />
-  );
-}
-
-/**
- * What the dot says, for a screen reader. Placed after the row's name, so
- * the name still leads: "Lanework, agents running".
- */
-function RunningNote({ agents }: { agents: RunningAgent[] }) {
-  if (agents.length === 0) return null;
-  return <span className="sr-only">, agents running</span>;
-}
 
 /**
  * The project this window is looking at, and the way to any other one.
@@ -189,75 +104,29 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
   );
   const openProject = useOpenProject();
   const navigate = useNavigate();
-  const agentsByKey = useAgentTerminals((state) => state.sessions);
-  const refreshAgents = useAgentTerminals((state) => state.refresh);
-  const chatsByKey = useChatEngines((state) => state.alive);
-  const refreshChats = useChatEngines((state) => state.refresh);
-  /**
-   * A project's running agents: its live agent tabs, then the conversations
-   * the chat runs.
-   *
-   * The chats count too. "New Claude" opens a chat, so a project whose Claude
-   * runs there has no agent tab at all; counting tabs alone would leave its
-   * row blank while the rail lists it under Running.
-   */
-  const runningIn = (project: Project): RunningAgent[] => {
-    const tabs = (agentsByKey[keyOf(project)] ?? NO_AGENTS).filter(
-      (agent) => !agent.exit,
-    );
-    const chats = (chatsByKey[keyOf(project)] ?? NO_CHATS)
-      .filter((id) => !tabs.some((tab) => tab.resume === id))
-      .map((id): RunningAgent => ({ id, kind: "claude" }));
-    return [...tabs, ...chats];
-  };
+  const { runningIn, refreshAll } = useProjectRunningAgents();
   const hasAgents = (project: Project) => runningIn(project).length > 0;
-  const sortedProjects =
-    sort === "default"
-      ? projects
-      : [...projects].sort((a, b) =>
-          sort === "name"
-            ? a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
-            : Number(hasAgents(b)) - Number(hasAgents(a)),
-        );
+  const sortedProjects = sortProjects(projects, sort, hasAgents);
 
   // By name or slug. ⌘1…⌘9 keep the whole list's order, whatever is typed.
-  const needle = fold(query.trim());
-  const shownProjects = needle
-    ? sortedProjects.filter(
-        (project) =>
-          fold(project.name).includes(needle) ||
-          fold(project.slug).includes(needle),
-      )
-    : sortedProjects;
+  const needle = foldText(query.trim());
+  const shownProjects = filterProjects(sortedProjects, query);
 
-  // Rows as drawn. While searching every group is open: a match folded
-  // away would read as no match.
-  //
-  // Sorted by Activate, the projects with agents running stay flat rows on
-  // top, whatever their namespace, and only the rest are grouped below: a
-  // running project folded into a group would undo the sort.
-  const flat = (list: Project[]): Entry[] =>
-    list.map((project) => ({ kind: "project", project }));
-  //
-  // Pinned projects come before all of that: flat rows on top, above every
-  // group, in the order the sort gives them.
   const pinned = new Set(pins);
-  const unpinnedRows = (list: Project[]): Entry[] => {
-    if (!grouping) return flat(list);
-    if (sort !== "activate") return groupByNamespace(list);
-    return [
-      ...flat(list.filter(hasAgents)),
-      ...groupByNamespace(list.filter((project) => !hasAgents(project))),
-    ];
-  };
-  const toRows = (list: Project[]): Entry[] => [
-    ...flat(list.filter((project) => pinned.has(project.slug))),
-    ...unpinnedRows(list.filter((project) => !pinned.has(project.slug))),
-  ];
-  const entries = toRows(shownProjects);
+  const entries = buildProjectEntries(shownProjects, {
+    pinned,
+    grouping,
+    sort,
+    hasAgents,
+  });
   // ⌘1…⌘9 count down the list as drawn with every group open, so a key
   // keeps its project whether a group is folded or not.
-  const menuOrder = toRows(sortedProjects).flatMap((entry) =>
+  const menuOrder = buildProjectEntries(sortedProjects, {
+    pinned,
+    grouping,
+    sort,
+    hasAgents,
+  }).flatMap((entry) =>
     entry.kind === "group" ? entry.projects : [entry.project],
   );
 
@@ -266,11 +135,8 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
   // was running the last time each one was open, or nothing.
   useEffect(() => {
     if (!open) return;
-    for (const project of projects) {
-      void refreshAgents(keyOf(project));
-      void refreshChats(keyOf(project));
-    }
-  }, [open, projects, refreshAgents, refreshChats]);
+    refreshAll(projects);
+  }, [open, projects, refreshAll]);
 
   // Saved by cloud id, so a project the service sent no id for holds them all.
   const canReorder =
@@ -341,27 +207,12 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
           />
         }
       >
-        <span className="relative shrink-0">
-          <ProjectTile
-            project={project}
-            className="size-4.5 rounded-[5px] text-[length:calc(9.5px*var(--lw-font-scale,1))]"
-          />
-          <RunningDot agents={runningIn(project)} />
-        </span>
-        <span className="truncate">{label}</span>
-        <RunningNote agents={runningIn(project)} />
-        {/* Pinned rows lead the list; the mark says why this one is up. */}
-        {pinned.has(project.slug) && (
-          <HugeiconsIcon
-            icon={PinIcon}
-            className="text-muted-foreground size-3 shrink-0"
-            strokeWidth={1.8}
-            aria-label="Pinned"
-          />
-        )}
-        {isLocalProject(project) && (
-          <LocalBadge className="ml-auto h-4.5 px-1.5" />
-        )}
+        <ProjectRowContent
+          project={project}
+          label={label}
+          agents={runningIn(project)}
+          pinned={pinned.has(project.slug)}
+        />
       </ContextMenuTrigger>
       {/* The two everyday edits from Settings → Projects,
           without leaving the switcher, and the way to the rest. Rename is addressed by
@@ -556,24 +407,9 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                 role="listbox"
                 aria-label="Projects"
                 className="flex flex-col gap-px"
-                onKeyDown={(event) => {
-                  // ↑ ↓ walk the rows; ↑ from the first returns to the search.
-                  if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
-                    return;
-                  const rows = [
-                    ...(list.current?.querySelectorAll<HTMLButtonElement>(
-                      "[role=option], [data-namespace]",
-                    ) ?? []),
-                  ];
-                  const at = rows.indexOf(
-                    document.activeElement as HTMLButtonElement,
-                  );
-                  if (at < 0) return;
-                  event.preventDefault();
-                  const next = at + (event.key === "ArrowDown" ? 1 : -1);
-                  if (next < 0) search.current?.focus();
-                  else rows[Math.min(next, rows.length - 1)]?.focus();
-                }}
+                onKeyDown={(event) =>
+                  handleProjectListKeyDown(event, list.current, search.current)
+                }
               >
                 {projects.length === 0 && (
                   <Empty className="px-2 py-4">
@@ -604,70 +440,17 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
                     (project) => project.slug === active?.slug,
                   );
                   return (
-                    <div
+                    <ProjectGroupSection
                       key={`ns:${entry.namespace}`}
-                      className="flex flex-col gap-px"
-                    >
-                      <button
-                        type="button"
-                        data-namespace={entry.namespace}
-                        aria-expanded={expanded}
-                        // While searching every group stays open. Not
-                        // `disabled`: ↑ ↓ would stop at a row it cannot focus.
-                        aria-disabled={needle !== "" || undefined}
-                        onClick={() => {
-                          if (!needle) setCollapsed(entry.namespace, expanded);
-                        }}
-                        onKeyDown={(event) => {
-                          // → opens a group and ← folds it, as in a tree.
-                          if (event.key === "ArrowRight" && !expanded)
-                            setCollapsed(entry.namespace, false);
-                          else if (event.key === "ArrowLeft" && expanded)
-                            setCollapsed(entry.namespace, true);
-                        }}
-                        // Folded over the open project, the header stands in for
-                        // its row and is lit the way that row would be.
-                        className={`${RAIL_ROW} relative focus-visible:bg-foreground/[0.08] flex h-6.5 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[length:calc(13px*var(--lw-font-scale,1))] focus:outline-none ${!expanded && holdsActive ? "bg-foreground/[0.08]" : ""}`}
-                      >
-                        <span className="relative grid size-4.5 shrink-0 place-items-center">
-                          <HugeiconsIcon
-                            icon={ArrowRight01Icon}
-                            className={`text-muted-foreground size-3.25 transition-transform duration-150 motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          />
-                          {/* Folded, its projects' agents still show on the
-                              chevron: work going on is not hidden by a fold. */}
-                          {!expanded && (
-                            <RunningDot
-                              agents={entry.projects.flatMap(runningIn)}
-                            />
-                          )}
-                        </span>
-                        <span className="truncate">{entry.namespace}</span>
-                        {!expanded && (
-                          <RunningNote
-                            agents={entry.projects.flatMap(runningIn)}
-                          />
-                        )}
-                      </button>
-                      {expanded && (
-                        // The guide line runs down from the chevron's middle
-                        // (6px padding + half its 18px), and a short indent
-                        // keeps the rows close to the edge.
-                        <fieldset
-                          aria-label={entry.namespace}
-                          className="border-foreground/10 ml-[14.5px] flex min-w-0 flex-col gap-px border-l pl-1"
-                        >
-                          {entry.projects.map((project) =>
-                            renderRow(
-                              project,
-                              project.name.slice(entry.namespace.length + 1),
-                            ),
-                          )}
-                        </fieldset>
-                      )}
-                    </div>
+                      namespace={entry.namespace}
+                      projects={entry.projects}
+                      expanded={expanded}
+                      searching={needle !== ""}
+                      holdsActive={holdsActive}
+                      runningIn={runningIn}
+                      onToggle={(next) => setCollapsed(entry.namespace, next)}
+                      renderProject={renderRow}
+                    />
                   );
                 })}
               </div>

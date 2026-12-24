@@ -229,9 +229,9 @@ test("the rail remembers a project across relaunch, and never falls back silentl
     await expect(
       page.getByRole("heading", { name: "Choose a project" }),
     ).toBeVisible();
-    await expect(page.getByRole("list", { name: "Projects" })).toBeVisible();
+    await expect(page.getByRole("listbox", { name: "Projects" })).toBeVisible();
     await expect(
-      page.getByText("cloud-project", { exact: true }),
+      page.getByRole("option", { name: /Cloud project/ }),
     ).toBeVisible();
     expect(plane.calls).toContain("GET /v1/sync/state");
     // Every read carries the machine's credential. Not just one read: the
@@ -248,7 +248,7 @@ test("the rail remembers a project across relaunch, and never falls back silentl
       style: "html { background: var(--background) !important; }",
     });
 
-    await page.getByRole("link", { name: /Cloud project/ }).click();
+    await page.getByRole("option", { name: /Cloud project/ }).click();
     await expect(
       page.getByRole("button", {
         name: "Switch project — currently Cloud project",
@@ -315,7 +315,7 @@ test("the switcher draws a project's GitHub icon, keeps it on disk, and letters 
   let app = await electron.launch({ args: [process.cwd()], env });
   try {
     let page = await app.firstWindow();
-    await page.getByRole("link", { name: /Lanework/ }).click();
+    await page.getByRole("option", { name: /Lanework/ }).click();
     const trigger = page.getByRole("button", {
       name: "Switch project — currently Lanework",
     });
@@ -395,8 +395,8 @@ test("a service error is told apart from an empty account, and a bad selection k
 
     plane.setProjects(projects);
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("list", { name: "Projects" })).toBeVisible();
-    await page.getByRole("link", { name: /Lanework/ }).click();
+    await expect(page.getByRole("listbox", { name: "Projects" })).toBeVisible();
+    await page.getByRole("option", { name: /Lanework/ }).click();
     await expect(
       page.getByRole("button", { name: "Switch project — currently Lanework" }),
     ).toBeVisible();
@@ -2309,7 +2309,11 @@ test("a project can be created from the app, and opens straight away", async () 
     await page.getByRole("button", { name: /^Switch project/ }).click();
     // ⚠️ The field is behind a row now: a menu people open to SWITCH should
     // not lead with a text input.
-    await page.getByRole("button", { name: "New project" }).click();
+    // The menu's own: Choose a project behind it has a New project too.
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "New project" })
+      .click();
     await page.getByLabel("New project name").fill("Dự án của tôi");
     await chooseCloudDestination(page);
     await page.getByRole("button", { name: "Create project" }).click();
@@ -2368,7 +2372,11 @@ test("a project is created from the folders a person picked, primary first", asy
     page.on("pageerror", (error) => errors.push(error.message));
 
     await page.getByRole("button", { name: /^Switch project/ }).click();
-    await page.getByRole("button", { name: "New project" }).click();
+    // The menu's own: Choose a project behind it has a New project too.
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "New project" })
+      .click();
     await page.getByLabel("New project name").fill("Repo Project");
     await page.getByRole("button", { name: /^Add folders/ }).click();
 
@@ -2753,7 +2761,11 @@ test("a taken key and an old service are told apart, and the name is kept", asyn
 
     // A name that slugifies onto a project the account already has.
     await page.getByRole("button", { name: /^Switch project/ }).click();
-    await page.getByRole("button", { name: "New project" }).click();
+    // The menu's own: Choose a project behind it has a New project too.
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "New project" })
+      .click();
     await page.getByLabel("New project name").fill("Cloud Project");
     await chooseCloudDestination(page);
     await page.getByRole("button", { name: "Create project" }).click();
@@ -2961,7 +2973,7 @@ test("a project URL whose list will not load asks once and stays put", async () 
   });
   try {
     const page = await app.firstWindow();
-    await expect(page.getByRole("list", { name: "Projects" })).toBeVisible();
+    await expect(page.getByRole("listbox", { name: "Projects" })).toBeVisible();
 
     const reads = () =>
       plane.calls.filter((call) => call === "GET /v1/sync/state").length;

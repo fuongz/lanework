@@ -174,7 +174,7 @@ test("a card's streams render as a work breakdown, wave by wave", async () => {
     const page = await app.firstWindow();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.getByRole("link", { name: /Cloud project/ }).click();
+    await page.getByRole("option", { name: /Cloud project/ }).click();
     await expect(
       page.getByRole("button", {
         name: "Switch project — currently Cloud project",
