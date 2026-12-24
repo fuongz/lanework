@@ -20,7 +20,9 @@
 //   (FE-234) are the desktop's own, served to the project's Assistant only.
 // - memory_append and memory_write take an optional `about: "you"`: the
 //   project's Assistant keeps its profile of the user with them (FE-218).
-// - memory_write takes `notesUpdatedAt` (BE-62): the version memory_read gave.
+// - memory_write's `notesUpdatedAt` (BE-62) is the contract's since
+//   `@lanework/contracts` 0.13.0, required there; only the Assistant's
+//   profile wording ("With \"you\"", ABOUT_YOU) is the app's own.
 //
 // NOTE: Literals only: every description sits in the agent's cached prompt
 // prefix. `scripts/mcp-parity.mjs` checks the server against this list, so
@@ -91,20 +93,6 @@ const ABOUT_YOU: ToolParam = {
   enum: ["you"],
   description:
     'The project\'s Assistant only: "you" for what it remembers about the user (every project), left out for its notes on this project. With "you", notesUpdatedAt is the profile.profileUpdatedAt memory_read gave you',
-};
-
-// BE-62. NOTE: Only this property goes away when `@lanework/contracts` 0.13.0
-// is bumped, since it carries the same one. The "With \"you\"" clause in
-// ABOUT_YOU and memory_write's describe stay: they are the app's own wording
-// for the Assistant's profile. It is not listed under `required`:
-// the app answers a write without it with its own message ("memory_write needs
-// notesUpdatedAt: call memory_read, merge, and write again with it."), where
-// the generic check would only say the field is required.
-const NOTES_UPDATED_AT: ToolParam = {
-  type: "integer",
-  minimum: 0,
-  description:
-    "The notesUpdatedAt memory_read gave you, 0 when you have no notes yet. Refused when your notes changed since: read again, merge, then write.",
 };
 
 /**
@@ -205,7 +193,7 @@ const OVERLAY: Record<
       'The project\'s Assistant only: with about "you", add one fact about the user to what it remembers of them in every project instead.',
   },
   memory_write: {
-    properties: { about: ABOUT_YOU, notesUpdatedAt: NOTES_UPDATED_AT },
+    properties: { about: ABOUT_YOU },
     describe:
       "Call memory_read first and pass its notesUpdatedAt: a write without it, or after your notes changed, is refused. The project's Assistant only: with about \"you\", rewrite the whole of what it remembers about the user instead, as short ## sections in the user's language; the version is then memory_read's profile.profileUpdatedAt.",
   },
