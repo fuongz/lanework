@@ -51,6 +51,10 @@ jobs:
     environment: release
     # Signing timestamps every file, and notarization runs twice (app, DMG).
     timeout-minutes: 90
+    env:
+      # The dictation helper needs the macOS 26 SDK; the image's default Xcode
+      # is 16. Keep in step with gate.yml.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     permissions:
       contents: write
     steps:
@@ -163,6 +167,18 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$dir/Lanework.app"
           spctl -a -t exec -vv "$dir/Lanework.app"
           xcrun stapler validate "$dir/Lanework.app"
+          # The app hides a feature whose helper is missing, so a build without
+          # one looks fine: each must be in the app, and start.
+          bin="$dir/Lanework.app/Contents/Resources/app.asar.unpacked/dist/electron/bin"
+          for helper in lanework-dictation rg-arm64 rg-x64 lwk-arm64 lwk-x64; do
+            [ -x "$bin/$helper" ] || { echo "::error::$helper is not in the app"; exit 1; }
+          done
+          "$bin/rg-arm64" --version > /dev/null
+          "$bin/lwk-arm64" --version > /dev/null
+          # An unknown argument is refused before the microphone is touched.
+          said="$("$bin/lanework-dictation" --check || true)"
+          grep -q '"usage"' <<< "$said" \
+            || { echo "::error::lanework-dictation does not start: $said"; exit 1; }
 
       - name: Draft the GitHub Release
         working-directory: apps/desktop/release

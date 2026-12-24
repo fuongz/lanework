@@ -189,20 +189,31 @@ final class Dictation: @unchecked Sendable {
   }
 }
 
-guard #available(macOS 26.0, *) else { fail("unsupported", "Dictation needs macOS 26 or later.") }
-let dictation = Dictation()
+// NOTE: In a function, called from inside `if #available`: the app still runs
+// on macOS 13, and a `guard #available` at the top level of a script covers
+// neither the globals nor the calls after it.
+@available(macOS 26.0, *)
+func start() -> Never {
+  let dictation = Dictation()
 
-// Commands arrive on stdin; EOF means main is gone, so nothing is left to hear.
-Thread.detachNewThread {
-  while let line = readLine() {
-    switch line.trimmingCharacters(in: .whitespaces) {
-    case "stop": Task { await dictation.stop() }
-    case "cancel": exit(0)
-    default: continue
+  // Commands arrive on stdin; EOF means main is gone, so nothing is left to hear.
+  Thread.detachNewThread {
+    while let line = readLine() {
+      switch line.trimmingCharacters(in: .whitespaces) {
+      case "stop": Task { await dictation.stop() }
+      case "cancel": exit(0)
+      default: continue
+      }
     }
+    exit(0)
   }
-  exit(0)
+
+  Task { await dictation.run() }
+  dispatchMain()
 }
 
-Task { await dictation.run() }
-dispatchMain()
+if #available(macOS 26.0, *) {
+  start()
+} else {
+  fail("unsupported", "Dictation needs macOS 26 or later.")
+}

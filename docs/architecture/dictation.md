@@ -87,7 +87,11 @@ corrections table makes up for the terms.
 
 `scripts/build-dictation.mjs` compiles the helper with `xcrun swiftc` during
 `bun run build` and `bun run dev`, only when `main.swift` changed. Without
-`swiftc` or off macOS it warns and skips: the app runs without the mic.
+`swiftc` or off macOS it warns and skips: the app runs without the mic. In CI
+a helper that does not compile fails the build, and the release workflow checks
+that every helper is in the packaged app and starts. It needs the macOS 26 SDK
+(`DEVELOPER_DIR` in both workflows) and always targets the oldest macOS the app
+runs on, so a Mac on a newer system reports the same errors as CI.
 `electron-builder.yml` unpacks `dist/electron/bin/**` and adds the microphone
 and speech-recognition usage strings.
 
