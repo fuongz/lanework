@@ -11,6 +11,7 @@
 // NOTE: Nothing here imports Electron: `conversation/suggest.ts` uses it.
 import type { WebContents } from "electron";
 import type { FileHit, FileMatch, MatchLine } from "../../shared/fs-search";
+import { readsAllowed } from "./git/trust-gate";
 import { callLwk, LwkServeError, type LwkToolMethod } from "./lwk-serve";
 
 /** ⌘P's and `@`'s file finding, `find_files` with git signals. */
@@ -116,7 +117,9 @@ function callIn(
 
 /**
  * The files of `root` whose paths fuzzily match `query`, best first, ranked
- * with git signals (uncommitted and recently committed files first).
+ * with git signals (uncommitted and recently committed files first). A folder
+ * not trusted for automatic reads is ranked by name alone: lwk's `git status`
+ * would run its clean filters.
  *
  * @returns null when lwk could not answer (the caller falls back); an empty
  *   list when the call was cancelled.
@@ -131,7 +134,7 @@ export async function findFilesIn(
     const { result } = await callIn(
       "find_files",
       root,
-      { query, git: true, limit: run.limit },
+      { query, git: await readsAllowed(root), limit: run.limit },
       run.signal,
     );
     return listOf(result, "files")

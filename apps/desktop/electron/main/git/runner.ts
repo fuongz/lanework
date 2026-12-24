@@ -17,7 +17,8 @@ import { withLoginPath } from "./login-path";
  * - {@link gitRead}, for everything the app does on its own (status, diff,
  *   log, show, ls-files, rev-parse, remote, cat-file, for-each-ref…). No
  *   hooks, no fsmonitor, no signature check, and `--no-optional-locks`, so a
- *   read never rewrites the index and never takes its lock.
+ *   read never rewrites the index and never takes its lock. {@link READ_ENV}
+ *   keeps it off the network.
  * - {@link gitWrite}, for what the user asked for by name: commit, push,
  *   pull, switch, stage, unstage, discard. The user's own hooks run, as they
  *   would in a terminal. Still no fsmonitor and no signature check.
@@ -90,6 +91,52 @@ export const READ_FLAGS: readonly string[] = [
  * The user's hooks (pre-commit, pre-push, merge hooks) run, as in a terminal.
  */
 export const WRITE_FLAGS: readonly string[] = BASE_FLAGS;
+
+/**
+ * The environment of every call the app makes on its own (BE-58): a file the
+ * repository does not have is an error, never a download git starts by
+ * itself. A user's own fetch, pull and push do not carry it.
+ */
+export const READ_ENV: Readonly<Record<string, string>> = {
+  GIT_NO_LAZY_FETCH: "1",
+};
+
+/**
+ * `base` with the config of {@link READ_FLAGS} in git's env, for a program
+ * that runs `git` itself (`gh`, `lwk`) and takes no flags of ours.
+ *
+ * Appended after any `GIT_CONFIG_COUNT` entries `base` already has. Env
+ * config outranks every config file, the repository's included.
+ */
+export function withReadConfig<T extends Record<string, string | undefined>>(
+  base: T,
+): T & Record<string, string> {
+  const given = Number.parseInt(base.GIT_CONFIG_COUNT ?? "", 10);
+  const count = Number.isInteger(given) && given >= 0 ? given : 0;
+  const forced: [string, string][] = [
+    ["core.fsmonitor", "false"],
+    ["core.hooksPath", "/dev/null"],
+    ["log.showSignature", "false"],
+  ];
+  const added: Record<string, string> = {
+    GIT_CONFIG_COUNT: String(count + forced.length),
+    GIT_OPTIONAL_LOCKS: "0",
+  };
+  forced.forEach(([key, value], index) => {
+    added[`GIT_CONFIG_KEY_${count + index}`] = key;
+    added[`GIT_CONFIG_VALUE_${count + index}`] = value;
+  });
+  return { ...base, ...added };
+}
+
+/** What a read says when the repository does not hold every file. */
+export const PARTIAL_CLONE_MESSAGE =
+  "This is a partial clone: some files are not downloaded. Fetch them in a terminal to see this.";
+
+/** Whether git stopped because an object was never downloaded. */
+export function missesObjects(stderr: string): boolean {
+  return /lazy fetching disabled|from promisor remote/i.test(stderr);
+}
 
 /** `git` is not on PATH. */
 export class GitMissingError extends Error {}
@@ -179,6 +226,8 @@ async function exec(
           options.encoding === "base64"
             ? Buffer.from(stderr, "base64").toString("utf8")
             : stderr || stdout;
+        if (missesObjects(message))
+          return reject(new Error(PARTIAL_CLONE_MESSAGE));
         const said = message.trim() || silentFailure(args, error, options);
         reject(new Error(said.split("\n").slice(-6).join("\n").slice(0, 800)));
       },
@@ -197,7 +246,8 @@ export function gitRead(
   args: string[],
   options: GitOptions = {},
 ): Promise<GitResult> {
-  return exec(READ_FLAGS, cwd, args, options);
+  const env = { ...(options.env ?? process.env), ...READ_ENV };
+  return exec(READ_FLAGS, cwd, args, { ...options, env });
 }
 
 /** Export a blob directly to a private file, without buffering large images. */
@@ -208,7 +258,7 @@ export async function gitReadToFile(
 ): Promise<void> {
   const child = spawn("git", [...READ_FLAGS, ...args], {
     cwd,
-    env: await withLoginPath(process.env),
+    env: await withLoginPath({ ...process.env, ...READ_ENV }),
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT),

@@ -24,6 +24,21 @@ words. Prompts: `apps/desktop/electron/main/orchestration/prompts.ts`,
 - `list` shows each choice's quota: percent used per window and a near-limit
   flag. Pick from it and avoid a near-limit model for heavy tasks (Jev does).
 
+## Work that was not merged
+
+- `review` merges every file in the task's write scope, git-ignored ones
+  included (a report under `.agents/research/`). Install and build output
+  (`node_modules`, `dist`, `target`...) is never merged or saved. An ignored
+  file the checkout already has with other content is not written over: it is
+  kept aside, and the answer's `notMerged` says so.
+- Before `finish` or a stop removes a checkout, work that never reached the
+  main checkout (a cancelled task, one adopted by hand) is saved to
+  `refs/lanework/saved/<run>/<task>`. Read a file with
+  `git show <ref>:<path>`. When files cannot go in a ref (too many, or named
+  like secrets), the checkout itself stays.
+- The task (`savedWork`) and the run's summary name what was kept. It stays
+  until the user removes it with **Clean up leftovers**.
+
 ## Credential lifetime
 
 The control credential lasts until the run finishes, across turns and app

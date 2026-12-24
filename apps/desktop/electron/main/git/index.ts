@@ -48,7 +48,11 @@ import {
   submitReview,
 } from "./client";
 import { GitHubError, gh, ghBlocked, ghJson, relocateGh } from "./gh";
-import type { RepoTrustScan, TrustAnswer, TrustFinding } from "./repo-trust";
+import {
+  findingText,
+  type RepoTrustScan,
+  type TrustAnswer,
+} from "./repo-trust";
 import { gitReadOut } from "./runner";
 import { removeLegacyStore } from "./store";
 import { readsAllowed, setTrustAsker } from "./trust-gate";
@@ -540,16 +544,6 @@ const SIDES = new Set<RepoSide>(["self", "parent"]);
 /** The most findings the trust prompt lists; the rest are counted. */
 const MAX_LISTED_FINDINGS = 12;
 
-/** One finding as the trust prompt lists it. */
-function findingLine(finding: TrustFinding): string {
-  if (finding.kind === "hook") return `• Hook: ${finding.name}`;
-  const value =
-    finding.value.length > 120
-      ? `${finding.value.slice(0, 117)}...`
-      : finding.value;
-  return `• ${finding.key} = ${value}`;
-}
-
 /**
  * Ask the user once whether a risky folder's git settings may run (FE-77,
  * D6).
@@ -566,7 +560,9 @@ async function askTrust(
 ): Promise<TrustAnswer> {
   if (!app.isPackaged && process.env.LANEWORK_TEST_USER_DATA)
     return "restricted";
-  const listed = scan.findings.slice(0, MAX_LISTED_FINDINGS).map(findingLine);
+  const listed = scan.findings
+    .slice(0, MAX_LISTED_FINDINGS)
+    .map((finding) => `• ${findingText(finding)}`);
   const more = scan.findings.length - listed.length;
   if (more > 0) listed.push(`• and ${more} more`);
   const options: MessageBoxOptions = {

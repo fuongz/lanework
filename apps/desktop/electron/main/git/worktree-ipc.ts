@@ -37,7 +37,7 @@ import { knownProject } from "../projects";
 import { readFolders } from "../projects/store";
 import { onQuit } from "../quit";
 import { routineFolderOf } from "../routines";
-import type { TrustFinding } from "./repo-trust";
+import { findingText } from "./repo-trust";
 import { askAgain, restrictTrust, trustState } from "./trust-gate";
 import {
   assertReadable,
@@ -96,16 +96,6 @@ function handle<T>(
       throw error;
     }
   });
-}
-
-/** One finding as the trust prompt lists it. */
-function findingText(finding: TrustFinding): string {
-  if (finding.kind === "hook") return `Hook: ${finding.name}`;
-  const value =
-    finding.value.length > 120
-      ? `${finding.value.slice(0, 117)}...`
-      : finding.value;
-  return `${finding.key} = ${value}`;
 }
 
 /** Where the repository's git settings stand, read without asking. */

@@ -1,5 +1,6 @@
 import {
   Alert02Icon,
+  ArchiveIcon,
   CheckmarkCircle02Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons";
@@ -14,7 +15,7 @@ import { TONE_TEXT } from "#/lib/orchestration-status";
 import { cn } from "#/lib/utils";
 
 type Group = {
-  key: "done" | "failed" | "needsYou";
+  key: "done" | "failed" | "needsYou" | "saved";
   label: string;
   icon: typeof CheckmarkCircle02Icon;
   tone: string;
@@ -23,7 +24,7 @@ type Group = {
 
 /**
  * The top of a finished or stopped run (FE-136/D4): what is Done, what
- * Failed, what Needs you. A task's name jumps to its row below. Groups with
+ * Failed, what Needs you, and whose unmerged work was kept. A task's name jumps to its row below. Groups with
  * no task are left out. Showing it marks the report seen, once.
  */
 export function RunReportSummary({
@@ -72,6 +73,14 @@ export function RunReportSummary({
       icon: UserIcon,
       tone: TONE_TEXT.amber,
       ids: report.needsYou,
+    },
+    {
+      // Work that was not merged, kept for the user (BE-60).
+      key: "saved",
+      label: "Unmerged work kept",
+      icon: ArchiveIcon,
+      tone: TONE_TEXT.amber,
+      ids: report.saved ?? [],
     },
   ];
   const shown = groups

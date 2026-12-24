@@ -29,6 +29,7 @@ import { randomUUID } from "node:crypto";
 import {
   chmod,
   copyFile,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -48,8 +49,8 @@ import type {
   RogueCommitList,
 } from "../../../shared/orchestration";
 import { withLoginPath } from "../git/login-path";
-import { MAX_OUTPUT, READ_FLAGS } from "../git/runner";
-import { resolvedPath, within } from "./scopes";
+import { MAX_OUTPUT, READ_ENV, READ_FLAGS } from "../git/runner";
+import { mayWrite, resolvedPath, within } from "./scopes";
 
 /** Flags for the app's own commits on a worker branch. */
 const COMMIT_FLAGS = [
@@ -75,7 +76,11 @@ interface Run {
  * `process.env`.
  */
 function gitEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...READ_ENV,
+    GIT_TERMINAL_PROMPT: "0",
+  };
   for (const name of [
     "GIT_DIR",
     "GIT_WORK_TREE",
@@ -314,7 +319,10 @@ export interface WorkerCheckout extends WorkerTree {
 const baselineRef = (branch: string) =>
   `refs/lanework/baseline/${branch.replace(/^lanework\//, "")}`;
 
-/** Where a worker's work is kept while it moves onto new files (D4). */
+/**
+ * Where a worker's work is kept: while it moves onto new files (D4), and for
+ * good when its checkout goes before the work was merged (BE-60).
+ */
 export const savedRef = (branch: string) =>
   `refs/lanework/saved/${branch.replace(/^lanework\//, "")}`;
 
@@ -692,7 +700,8 @@ export class MoveFailed extends Error {
  * and branch are made again at the same path (a CLI files its transcript
  * under the folder), and its changes since `baseline` are applied three ways.
  * A file both sides changed keeps conflict markers for the worker to resolve.
- * Nothing is staged: everything after the new baseline is the worker's.
+ * Nothing is staged: everything after the new baseline is the worker's. The
+ * git-ignored files in its write scope are carried over as they are (BE-60).
  *
  * Anything that fails once the worktree is removed, making it again
  * included, puts it back as it was: its saved state, on its old baseline
@@ -706,7 +715,10 @@ export async function moveWorktree(
   tree: WorkerTree,
   branch: string,
   baseline: string,
+  scopes: readonly string[],
 ): Promise<MovedCheckout> {
+  const ignored = await ignoredInScope(tree, scopes);
+  if (ignored.tooMany) throw new Error(TOO_MANY_IGNORED);
   await treeText(tree, ["add", "-A"]);
   await treeText(tree, [
     ...COMMIT_FLAGS,
@@ -733,6 +745,15 @@ export async function moveWorktree(
     ])
   ).stdout;
   const dir = await mkdtemp(join(tmpdir(), "lanework-move-"));
+  const aside = join(dir, "ignored");
+  let keepAside = false;
+  try {
+    await copyFiles(tree.path, aside, ignored.files);
+  } catch (error) {
+    // Nothing was removed yet: the worktree still holds everything.
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
   try {
     await removeWorktree(root, tree.path, branch);
     const fresh = await createWorktree(root, tree.path, branch);
@@ -761,6 +782,7 @@ export async function moveWorktree(
         throw new Error("its changes do not apply to the current files");
       await treeText(fresh, ["reset", "-q"]);
     }
+    await copyFiles(aside, fresh.path, ignored.files);
     await gitText(root, ["update-ref", "-d", keep]);
     return { ...fresh, conflicts };
   } catch (error) {
@@ -779,13 +801,34 @@ export async function moveWorktree(
         saved,
       ]);
       await gitText(root, ["update-ref", baselineRef(branch), baseline]);
+      await copyFiles(aside, tree.path, ignored.files);
     } catch {
-      throw new MoveFailed(why, false, keep, saved);
+      keepAside = ignored.files.length > 0;
+      throw new MoveFailed(
+        keepAside ? `${why}; its git-ignored files are in ${aside}` : why,
+        false,
+        keep,
+        saved,
+      );
     }
     await gitText(root, ["update-ref", "-d", keep]).catch(() => "");
     throw new MoveFailed(why, true, keep, saved);
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    if (!keepAside)
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Copy `files` (relative) from one folder to another, links as links. */
+async function copyFiles(
+  from: string,
+  to: string,
+  files: readonly string[],
+): Promise<void> {
+  for (const file of files) {
+    const target = join(to, file);
+    await mkdir(dirname(target), { recursive: true });
+    await cp(join(from, file), target, { verbatimSymlinks: true });
   }
 }
 
@@ -821,6 +864,207 @@ export async function workerChanges(
       path: parts[at + 1] as string,
     });
   return changes;
+}
+
+/**
+ * Folders and files that are made again by a build or an install: never
+ * merged, moved or saved (BE-60), whatever the scope.
+ */
+const REBUILT = new Set([
+  ".git",
+  "node_modules",
+  "bower_components",
+  "dist",
+  "build",
+  "out",
+  "target",
+  "coverage",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".svelte-kit",
+  ".turbo",
+  ".vite",
+  ".wrangler",
+  ".cache",
+  ".parcel-cache",
+  ".gradle",
+  "deriveddata",
+  "pods",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+  "test-results",
+  "playwright-report",
+  ".ds_store",
+]);
+
+const rebuilt = (path: string) =>
+  path.split("/").some((part) => REBUILT.has(part.toLowerCase())) ||
+  /\.(?:tsbuildinfo|pyc)$/i.test(path);
+
+/** Past either, ignored files are a cache no list names: left where they are. */
+const IGNORED_FILES_MAX = 2_000;
+const IGNORED_BYTES_MAX = 64 * 1024 * 1024;
+
+const TOO_MANY_IGNORED =
+  "it holds too many git-ignored files in its write scope to carry over";
+
+/** The git-ignored files a worker left inside its write scope (BE-60). */
+export interface IgnoredFiles {
+  /** Project-relative, sorted; empty when there are too many. */
+  files: string[];
+  /** More than the app copies: the checkout itself must be kept. */
+  tooMany: boolean;
+}
+
+/** `items` in runs short enough for one command line. */
+function* chunks<T>(items: readonly T[], size = 200): Generator<T[]> {
+  for (let at = 0; at < items.length; at += size)
+    yield items.slice(at, at + size);
+}
+
+/**
+ * The untracked, git-ignored files inside `scopes` (BE-60), which
+ * {@link workerChanges} does not see. What a build or an install makes again
+ * is left out, and never walked into.
+ */
+export async function ignoredInScope(
+  tree: WorkerTree,
+  scopes: readonly string[],
+): Promise<IgnoredFiles> {
+  if (!scopes.length) return { files: [], tooMany: false };
+  const list = [
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+  ];
+  // `--directory` names an ignored folder once, so node_modules costs nothing.
+  const top = zList(
+    await treeText(tree, [...list, "--directory", "--", ...scopes]),
+  );
+  const near = (path: string) =>
+    scopes.some((scope) => {
+      const rel = scope.replace(/\/+$/, "");
+      return rel === "." || rel.startsWith(`${path}/`);
+    }) || mayWrite(scopes, path);
+  const found = new Set<string>();
+  const queue = top.map((path) => path.replace(/\/+$/, ""));
+  while (queue.length) {
+    const path = queue.pop() as string;
+    if (rebuilt(path) || !near(path)) continue;
+    const info = await lstat(join(tree.path, path)).catch(() => null);
+    if (info?.isDirectory()) {
+      for (const name of await readdir(join(tree.path, path)))
+        queue.push(`${path}/${name}`);
+    } else if (info && mayWrite(scopes, path)) found.add(path);
+    if (found.size > IGNORED_FILES_MAX) return { files: [], tooMany: true };
+  }
+  // A folder git named whole may hold a file that is not ignored: ask again.
+  const files: string[] = [];
+  let bytes = 0;
+  for (const some of chunks([...found]))
+    for (const path of zList(await treeText(tree, [...list, "--", ...some]))) {
+      if (!found.has(path)) continue;
+      files.push(path);
+      bytes +=
+        (await lstat(join(tree.path, path)).catch(() => null))?.size ?? 0;
+    }
+  if (bytes > IGNORED_BYTES_MAX) return { files: [], tooMany: true };
+  return { files: files.sort(), tooMany: false };
+}
+
+/**
+ * Those of `changes` the main checkout does not already hold as the worker
+ * left them.
+ */
+export async function notInCheckout(
+  root: string,
+  tree: WorkerTree,
+  changes: readonly WorkerChange[],
+): Promise<WorkerChange[]> {
+  const missing: WorkerChange[] = [];
+  for (const change of changes) {
+    const [ours, theirs] = await Promise.all([
+      readRegular(join(root, change.path)),
+      change.status === "D" ? null : readRegular(join(tree.path, change.path)),
+    ]);
+    if (
+      ours === "special" ||
+      theirs === "special" ||
+      !same(ours?.bytes ?? null, theirs?.bytes ?? null)
+    )
+      missing.push(change);
+  }
+  return missing;
+}
+
+/** A ref for `branch`'s saved work that nothing uses yet. */
+async function freeSavedRef(root: string, branch: string): Promise<string> {
+  const first = savedRef(branch);
+  let ref = first;
+  for (let n = 2; await commitOf(root, ref); n++) ref = `${first}-${n}`;
+  return ref;
+}
+
+/**
+ * Keep a worker's files in a ref before its worktree goes (BE-60): one commit
+ * on its baseline, which no branch shows and nothing pushes.
+ *
+ * @param ignored Git-ignored files to keep too.
+ * @param only Keep `ignored` alone: the rest was merged.
+ * @returns The ref.
+ */
+export async function saveWork(
+  root: string,
+  tree: WorkerTree,
+  branch: string,
+  baseline: string,
+  ignored: readonly string[],
+  only = false,
+): Promise<string> {
+  await treeText(tree, only ? ["read-tree", baseline] : ["add", "-A"]);
+  for (const some of chunks(ignored))
+    await treeText(tree, ["add", "-f", "--", ...some]);
+  const files = (await treeText(tree, ["write-tree"])).trim();
+  const commit = (
+    await treeText(tree, [
+      ...COMMIT_FLAGS,
+      "commit-tree",
+      files,
+      "-p",
+      baseline,
+      "-m",
+      "lanework: unmerged work of a removed checkout",
+    ])
+  ).trim();
+  const ref = await freeSavedRef(root, branch);
+  await gitText(root, ["update-ref", ref, commit]);
+  return ref;
+}
+
+/**
+ * Keep what a worker branch holds past its baseline, when its worktree folder
+ * is already gone (BE-60).
+ *
+ * @returns The ref; null when the branch holds nothing more.
+ */
+export async function saveBranch(
+  root: string,
+  branch: string,
+  baseline: string,
+): Promise<string | null> {
+  const tip = await commitOf(root, `refs/heads/${branch}`);
+  if (!tip || tip === baseline || (await isAncestor(root, tip, baseline)))
+    return null;
+  const ref = await freeSavedRef(root, branch);
+  await gitText(root, ["update-ref", ref, tip]);
+  return ref;
 }
 
 /** A file's bytes at `baseline`, or null when it did not exist there. */
@@ -1097,6 +1341,40 @@ export async function mergeWorker(
   return { applied, conflicts: [] };
 }
 
+/**
+ * Merge a worker's git-ignored `files` into the main checkout (BE-60/D1).
+ *
+ * Unlike {@link mergeWorker}'s, one that cannot merge never holds up the
+ * others or the review: git has no baseline for it to compare with.
+ *
+ * @returns What was written, and the files the checkout has otherwise.
+ */
+export async function mergeIgnored(
+  root: string,
+  tree: WorkerTree,
+  baseline: string,
+  files: readonly string[],
+): Promise<{ applied: string[]; aside: string[] }> {
+  const aside: string[] = [];
+  let rest = [...files];
+  while (rest.length) {
+    const merged = await mergeWorker(
+      root,
+      tree,
+      baseline,
+      rest.map((path) => ({ status: "A", path })),
+    );
+    if (!merged.conflicts.length) return { applied: merged.applied, aside };
+    const refused = new Set(merged.conflicts.map((conflict) => conflict.path));
+    aside.push(...refused);
+    const left = rest.filter((path) => !refused.has(path));
+    // A conflict on no file of ours would never end the loop.
+    if (left.length === rest.length) return { applied: [], aside: rest };
+    rest = left;
+  }
+  return { applied: [], aside };
+}
+
 /** Whether the worker changed anything since its baseline. */
 export async function hasChanges(
   tree: WorkerTree,
@@ -1135,6 +1413,8 @@ export interface GitLeftovers {
   branches: string[];
   /** Full ref names under `refs/lanework/baseline/` and `.../saved/`. */
   refs: string[];
+  /** When each saved ref's commit was made, epoch ms, by ref name (BE-60). */
+  savedAt?: Record<string, number>;
 }
 
 /** The refs under each `prefix` (whole path segments), by full name. */
@@ -1195,7 +1475,18 @@ export async function runLeftovers(
     `refs/lanework/saved/${runId}`,
     `refs/lanework/rogue/${runId}`,
   ]);
-  return { worktrees: [...found].sort(), branches, refs };
+  const savedAt: Record<string, number> = {};
+  for (const line of (
+    await gitText(root, [
+      "for-each-ref",
+      "--format=%(refname) %(committerdate:unix)",
+      `refs/lanework/saved/${runId}`,
+    ])
+  ).split("\n")) {
+    const [ref, seconds] = line.split(" ");
+    if (ref && Number(seconds)) savedAt[ref] = Number(seconds) * 1000;
+  }
+  return { worktrees: [...found].sort(), branches, refs, savedAt };
 }
 
 /**

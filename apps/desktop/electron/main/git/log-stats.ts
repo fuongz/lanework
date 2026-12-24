@@ -11,6 +11,7 @@ import {
   reportDay,
 } from "../../../shared/reports";
 import { gitRead } from "./runner";
+import { readsAllowed } from "./trust-gate";
 
 const RECORD = "\x01";
 const FIELD = "\x02";
@@ -98,14 +99,15 @@ function remember(key: string, value: Map<ReportDay, DayStats>): void {
 /**
  * One folder's lines per day for `from`..`to` (inclusive, local days).
  *
- * @returns Days with at least one commit; [] when the folder is not a git
- *   repository or has no commits.
+ * @returns Days with at least one commit; empty when the folder is not a git
+ *   repository, has no commits, or is one the user has not trusted (BE-58).
  */
 export async function folderDayStats(
   folder: string,
   from: ReportDay,
   to: ReportDay,
 ): Promise<Map<ReportDay, DayStats>> {
+  if (!(await readsAllowed(folder))) return new Map();
   let head: string;
   try {
     head = (

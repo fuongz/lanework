@@ -71,6 +71,7 @@ import {
   checkRunReport,
   DEFAULT_TIERS,
   type DelegateInput,
+  holdsSavedWork,
   type JevMainHandlers,
   type JudgeMode,
   type JudgePoint,
@@ -88,6 +89,7 @@ import {
   type RunInstance,
   type RunLeftovers,
   type RunReport,
+  SAVED_FILES_MAX,
   SETTLED_STATUSES,
   TASKS_MAX,
   type TeamLead,
@@ -98,6 +100,7 @@ import {
   type WorkerChoice,
   workerModels,
 } from "../../../shared/orchestration";
+import { isSecretFile } from "../../../shared/secret-files";
 import { redact } from "../../hook/redact";
 import type { Outgoing } from "../conversation/queue";
 import { type LimitStop, onLimitStop } from "../conversation/usage-limits";
@@ -119,13 +122,18 @@ import {
   checkPointer,
   createWorktree,
   dropRogue,
+  ignoredInScope,
   MoveFailed,
+  mergeIgnored,
   mergeWorker,
   moveWorktree,
+  notInCheckout,
   removeLeftovers,
   removeWorktree,
   rogueCommits,
   runLeftovers,
+  saveBranch,
+  saveWork,
   type WorkerTree,
   WorktreePointerError,
   workerChanges,
@@ -359,6 +367,8 @@ interface TaskPrivate {
    * checkout's current files first (FE-90/D4).
    */
   move?: boolean;
+  /** Its review merged its files: its worktree holds nothing more (BE-60). */
+  merged?: boolean;
   /** Approvals and questions waiting on the lead, oldest first. */
   inputs: { needs: NeedsInput; logId: string | null }[];
 }
@@ -641,6 +651,8 @@ export function runReport(run: OrchestrationRun, now = Date.now()): RunReport {
     )
       report.failed.push(task.id);
   }
+  const saved = run.tasks.filter((task) => task.savedWork);
+  if (saved.length) report.saved = saved.map((task) => task.id);
   return report;
 }
 
@@ -2100,6 +2112,7 @@ export class Orchestrator {
         tree,
         task.branch,
         own.baseline,
+        task.files,
       );
     } catch (error) {
       // Made again or not, its admin dir is found again next time. Its move
@@ -3346,9 +3359,17 @@ export class Orchestrator {
    */
   async leftovers(project: string, runId: string): Promise<RunLeftovers> {
     const record = await this.recordIn(project, runId);
-    if (record.run.status !== "stopped")
-      throw new Error("Only a stopped run can be cleaned up.");
+    this.refuseCleanUp(record.run);
     return this.serial(runId, () => this.leftoversOf(record));
+  }
+
+  /** Only a run that ended with something left can be cleaned up. */
+  private refuseCleanUp(run: OrchestrationRun): void {
+    if (run.status === "stopped") return;
+    if (run.status === "finished" && holdsSavedWork(run)) return;
+    throw new Error(
+      "Only a stopped run, or a finished one that kept unmerged work, can be cleaned up.",
+    );
   }
 
   private async leftoversOf(record: RunRecord): Promise<RunLeftovers> {
@@ -3372,7 +3393,12 @@ export class Orchestrator {
         title: task?.title ?? null,
       });
     }
-    return { worktrees, branches: found.branches, refs: found.refs };
+    return {
+      worktrees,
+      branches: found.branches,
+      refs: found.refs,
+      savedAt: found.savedAt,
+    };
   }
 
   /**
@@ -3439,8 +3465,7 @@ export class Orchestrator {
     this.refuseFollower();
     await this.serial(runId, async () => {
       const { run } = record;
-      if (run.status !== "stopped")
-        throw new Error("Only a stopped run can be cleaned up.");
+      this.refuseCleanUp(run);
       const found = await this.leftoversOf(record);
       const failed = await removeLeftovers(record.folder, {
         worktrees: found.worktrees.map((tree) => tree.path),
@@ -3464,6 +3489,8 @@ export class Orchestrator {
         own.baseline = null;
         own.move = false;
         task.branch = null;
+        if (task.savedWork && !failed.length)
+          task.savedWork = { ...task.savedWork, removedAt: Date.now() };
       }
       for (const [folder, worker] of this.workers)
         if (worker.record === record) this.workers.delete(folder);
@@ -3636,7 +3663,90 @@ export class Orchestrator {
   }
 
   /**
-   * Remove worktrees and scratch folders.
+   * Keep what a worker made and the main checkout does not have, before its
+   * worktree goes (BE-60/D3): in a ref, named on the task.
+   *
+   * @param all As {@link cleanup}'s.
+   * @returns Whether the worktree must stay: a stopped run's unreviewed work,
+   *   or files that could not go in a ref (too many, or named like secrets).
+   */
+  private async keepWork(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+    all: boolean,
+  ): Promise<boolean> {
+    const { worktree, baseline } = own;
+    if (!worktree) return false;
+    if (own.merged) return Boolean(task.savedWork?.folder);
+    const note = (ref: string | null, folder: string | null, files: string[]) =>
+      this.noteSaved(task, ref, folder, files);
+    try {
+      if (!(await exists(worktree))) {
+        const ref =
+          task.branch && baseline
+            ? await saveBranch(record.folder, task.branch, baseline)
+            : null;
+        if (ref) note(ref, null, []);
+        return false;
+      }
+      const tree = await this.treeOf(record, own);
+      if (!tree || !baseline || !task.branch) {
+        note(null, worktree, []);
+        return true;
+      }
+      const changes = await workerChanges(tree, baseline);
+      const ignored = await ignoredInScope(tree, task.files);
+      if (!all && !task.accepted)
+        return changes.length + ignored.files.length > 0 || ignored.tooMany;
+      const paths = (
+        await notInCheckout(record.folder, tree, [
+          ...changes,
+          ...ignored.files.map((path) => ({ status: "A", path })),
+        ])
+      ).map((change) => change.path);
+      if (!paths.length && !ignored.tooMany) return false;
+      const unmerged = new Set(paths);
+      const kept = ignored.files.filter((path) => unmerged.has(path));
+      const secret = kept.filter(isSecretFile);
+      const ref =
+        paths.length > secret.length
+          ? await saveWork(
+              record.folder,
+              tree,
+              task.branch,
+              baseline,
+              kept.filter((path) => !isSecretFile(path)),
+            )
+          : null;
+      const stays = ignored.tooMany || secret.length > 0;
+      note(ref, stays ? worktree : null, paths);
+      return stays;
+    } catch (error) {
+      console.error("Unable to save a worker's unmerged work", error);
+      note(null, worktree, []);
+      return true;
+    }
+  }
+
+  private noteSaved(
+    task: OrchestrationTask,
+    ref: string | null,
+    folder: string | null,
+    files: readonly string[],
+  ): void {
+    task.savedWork = {
+      ref,
+      folder,
+      files: files.slice(0, SAVED_FILES_MAX),
+      total: files.length,
+      at: Date.now(),
+    };
+  }
+
+  /**
+   * Remove worktrees and scratch folders. What was never merged is kept
+   * first ({@link keepWork}).
    *
    * @param all Every one. Otherwise a worktree whose work was neither
    *   accepted nor empty is kept, with its branch, for a person to look at.
@@ -3654,14 +3764,7 @@ export class Orchestrator {
         own.scratch = null;
       }
       if (!own.worktree) continue;
-      let keep = false;
-      const baseline = own.baseline;
-      if (!all && !task.accepted && baseline)
-        keep = await this.treeOf(record, own)
-          .then((tree) => (tree ? workerChanges(tree, baseline) : []))
-          .then((changes) => changes.length > 0)
-          .catch(() => true);
-      if (keep) continue;
+      if (await this.keepWork(record, task, own, all)) continue;
       await removeWorktree(record.folder, own.worktree, task.branch).catch(
         () => {},
       );
@@ -4256,6 +4359,60 @@ export class Orchestrator {
     }, 10_000);
   }
 
+  /**
+   * Merge the git-ignored files of a reviewed worker (BE-60/D1), and keep
+   * those that could not be.
+   *
+   * @returns What was written, and whether every file is now merged or kept:
+   *   if not, its worktree is looked at again before it goes.
+   */
+  private async takeIgnored(
+    record: RunRecord,
+    task: OrchestrationTask,
+    own: TaskPrivate,
+    tree: WorkerTree,
+  ): Promise<{ applied: string[]; complete: boolean }> {
+    let applied: string[] = [];
+    try {
+      const ignored = await ignoredInScope(tree, task.files);
+      if (ignored.tooMany) {
+        this.noteSaved(task, null, tree.path, []);
+        return { applied, complete: true };
+      }
+      const baseline = own.baseline as string;
+      const taken = await mergeIgnored(
+        record.folder,
+        tree,
+        baseline,
+        ignored.files,
+      );
+      applied = taken.applied;
+      if (!taken.aside.length) return { applied, complete: true };
+      const plain = taken.aside.filter((path) => !isSecretFile(path));
+      const ref =
+        plain.length && task.branch
+          ? await saveWork(
+              record.folder,
+              tree,
+              task.branch,
+              baseline,
+              plain,
+              true,
+            )
+          : null;
+      this.noteSaved(
+        task,
+        ref,
+        plain.length < taken.aside.length ? tree.path : null,
+        taken.aside,
+      );
+      return { applied, complete: true };
+    } catch (error) {
+      console.error("Unable to merge a worker's git-ignored files", error);
+      return { applied, complete: false };
+    }
+  }
+
   private async review(
     record: RunRecord,
     task: OrchestrationTask,
@@ -4319,16 +4476,27 @@ export class Orchestrator {
       });
       return { task: this.taskView(record, task, false) };
     }
+    // Git-ignored files in its scope come along (BE-60/D1). One the checkout
+    // has with other content is kept in a ref instead, never written over.
+    const extra = await this.takeIgnored(record, task, own, tree);
+    const applied = [...merged.applied, ...extra.applied];
     // Agent config it was allowed to write runs code the next time someone
     // opens the project: said to the lead and on the run's panel (D7).
-    const config = merged.applied.filter(isAgentConfig);
+    const config = applied.filter(isAgentConfig);
     const warning = config.length
       ? `Merged agent or tool config into the checkout: ${config.slice(0, 20).join(", ")}. Look at it before you run anything there.`
       : null;
+    own.merged = extra.complete;
     this.patch(record, task, { accepted: true, error: warning });
     return {
       task: this.taskView(record, task, false),
-      merged: merged.applied,
+      merged: applied,
+      ...(extra.applied.length ? { mergedIgnored: extra.applied } : {}),
+      ...(task.savedWork
+        ? {
+            notMerged: `Some git-ignored files were not merged: the checkout has them with other content, or there are too many. They are kept${task.savedWork.ref ? ` in git at ${task.savedWork.ref}` : ""}${task.savedWork.folder ? ` in ${task.savedWork.folder}` : ""}. Tell the user.`,
+          }
+        : {}),
       ...(config.length ? { agentConfig: config, warning } : {}),
     };
   }

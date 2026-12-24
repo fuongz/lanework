@@ -71,7 +71,8 @@ import {
   stripUserinfo,
   TOKEN_PREFIXES,
 } from "@lanework/contracts";
-import { READ_FLAGS } from "../main/git/runner";
+import { isSecretFile } from "../../shared/secret-files";
+import { READ_ENV, READ_FLAGS } from "../main/git/runner";
 import { readsAllowed } from "../main/git/trust-gate";
 import {
   config,
@@ -247,7 +248,7 @@ function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): string {
       : args;
   return execFileSync("git", [...READ_FLAGS, ...safe], {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...env, ...READ_ENV },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout: PUSH_TIMEOUT_MS,
@@ -1102,30 +1103,6 @@ async function boardFor(
 // ── Git: where the code is (BE-17/D1) ───────────────────────────────────────
 
 /**
- * File names that hold secrets by convention: never in a WIP snapshot.
- *
- * Matched against the base name, case-insensitively. `.env.example` and its
- * kin are templates, not secrets.
- */
-const SECRET_FILES = [
-  /^\.env(?!\.(?:example|sample|template|dist|defaults)$)(?:\..*)?$/,
-  /\.(?:pem|key|p12|pfx|jks|keystore|kdbx|ppk|asc|gpg)$/,
-  /^id_(?:rsa|dsa|ecdsa|ed25519)(?:[._-].*)?$/,
-  /\.tfstate(?:\..*)?$/,
-  /\.tfvars(?:\.json)?$/,
-  /^service[-_]?account.*\.json$/,
-  /^credentials.*\.json$/,
-  /^client_secret.*\.json$/,
-  /^(?:\.envrc|\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.htpasswd|\.pgpass|\.dockercfg|\.s3cfg|\.boto)$/,
-];
-
-/** Whether `path` (repo-relative) names a file that holds secrets. */
-export function isSecretFile(path: string): boolean {
-  const name = basename(path).toLowerCase();
-  return SECRET_FILES.some((pattern) => pattern.test(name));
-}
-
-/**
  * Why the snapshot in `index` must not leave the machine, or null.
  *
  * It looks at every path that differs from `HEAD` and at every line the
@@ -1159,7 +1136,7 @@ function refusal(root: string, env: NodeJS.ProcessEnv): string | null {
     ],
     {
       cwd: root,
-      env: { ...process.env, ...env },
+      env: { ...process.env, ...env, ...READ_ENV },
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
       timeout: PUSH_TIMEOUT_MS,

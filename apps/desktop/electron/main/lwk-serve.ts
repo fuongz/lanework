@@ -40,6 +40,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import lwkLock from "../../lwk.lock.json";
 import { LWK_MODES, type LwkMode } from "../../shared/conversation";
 import { devLwk, lwkBinaryPath } from "./agent-setup/lwk-install";
+import { READ_ENV, withReadConfig } from "./git/runner";
 
 export { LWK_MODES, type LwkMode };
 
@@ -401,6 +402,7 @@ export function createLwkServe(options: LwkServeOptions = {}): LwkServe {
       ? ["serve", "--idle-exit", String(idleExitSecs)]
       : ["serve"];
     const child = spawn(binary, args, {
+      env: engineEnv(),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -800,6 +802,14 @@ function cliError(stderr: string): LwkServeError {
   return new LwkServeError(code, text);
 }
 
+/**
+ * What every `lwk` the app starts runs with: it asks git for a file's status
+ * and history by itself, so it gets the flags the app's own reads carry.
+ */
+function engineEnv(): NodeJS.ProcessEnv {
+  return { ...withReadConfig(process.env), ...READ_ENV };
+}
+
 /** One `lwk <command> … --json`, nothing left running after it. */
 async function runOnce(
   binary: string,
@@ -816,7 +826,7 @@ async function runOnce(
       cwd,
       // lwk ≥ 0.3.0: run the engine here, never ask kit.sock, which is this
       // app and would hand the call straight back (BE-06).
-      env: { ...process.env, LWK_NO_SOCKET: "1" },
+      env: { ...engineEnv(), LWK_NO_SOCKET: "1" },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });

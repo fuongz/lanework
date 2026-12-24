@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -23,6 +24,7 @@ import {
   TrustStore,
   trustFingerprint,
 } from "./repo-trust";
+import { gitRead, PARTIAL_CLONE_MESSAGE } from "./runner";
 
 let base: string;
 let repo: string;
@@ -209,5 +211,95 @@ describe("TrustStore, answers kept by folder before FE-182", () => {
     store.set(repo, "trusted", first.scan);
     const again = new TrustStore(store.toJSON());
     assert.equal((await again.decide(join(repo, "videos", "one"))).kind, "run");
+  });
+});
+
+describe("a partial clone that names its own fetch program (BE-58)", () => {
+  test("no read starts it, and the scan reports it", async () => {
+    const source = join(base, "source");
+    mkdirSync(source);
+    git(source, "init", "-q", "-b", "main");
+    for (const [name, value] of [
+      ["user.email", "t@example.com"],
+      ["user.name", "T"],
+      ["commit.gpgsign", "false"],
+      ["uploadpack.allowFilter", "true"],
+    ] as const)
+      git(source, "config", name, value);
+    for (const text of ["one\n", "two\n"]) {
+      writeFileSync(join(source, "a.txt"), text);
+      git(source, "add", "-A");
+      git(source, "commit", "-q", "-m", text.trim());
+    }
+    const clone = join(base, "partial");
+    git(base, "clone", "-q", "--filter=blob:none", `file://${source}`, clone);
+    // A partial clone is ordinary: only the program it names is not.
+    assert.equal((await scanRepoTrust(clone)).risky, false);
+    const marker = join(base, "marker");
+    git(
+      clone,
+      "config",
+      "remote.origin.uploadpack",
+      `touch '${marker}'; git-upload-pack`,
+    );
+    for (const args of [
+      ["diff", "HEAD~1", "HEAD"],
+      ["log", "--numstat"],
+    ])
+      await assert.rejects(gitRead(clone, args), {
+        message: PARTIAL_CLONE_MESSAGE,
+      });
+    await gitRead(clone, ["status", "--porcelain"]);
+    assert.ok(!existsSync(marker));
+    const scan = await scanRepoTrust(clone);
+    assert.ok(
+      scan.findings.some(
+        (found) =>
+          found.kind === "config" && found.key === "remote.origin.uploadpack",
+      ),
+    );
+  });
+
+  test("a submodule's own config is reported, nested ones too", async () => {
+    const make = (name: string) => {
+      const dir = join(base, name);
+      mkdirSync(dir);
+      git(dir, "init", "-q", "-b", "main");
+      git(dir, "config", "user.email", "t@example.com");
+      git(dir, "config", "user.name", "T");
+      git(dir, "config", "commit.gpgsign", "false");
+      writeFileSync(join(dir, "a.txt"), "one\n");
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "one");
+      return dir;
+    };
+    const parent = make("parent");
+    // Embedded repositories: in the index, in no `.gitmodules`.
+    const outer = make("parent/outer");
+    const inner = make("parent/outer/inner");
+    git(outer, "add", "inner");
+    git(outer, "commit", "-q", "-m", "inner");
+    git(parent, "add", "outer");
+    git(parent, "commit", "-q", "-m", "outer");
+    assert.equal((await scanRepoTrust(parent)).risky, false);
+    git(inner, "config", "filter.x.clean", "cat");
+    assert.deepEqual((await scanRepoTrust(parent)).findings, [
+      {
+        kind: "config",
+        key: "filter.x.clean",
+        value: "cat",
+        submodule: "outer/inner",
+      },
+    ]);
+  });
+
+  test("an ordinary address rewrite is not risky, one to ext:: is", async () => {
+    const dir = join(base, "rewrites");
+    mkdirSync(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "url.git@example.com:.insteadOf", "https://a.example/");
+    assert.equal((await scanRepoTrust(dir)).risky, false);
+    git(dir, "config", "url.ext::sh -c x.insteadOf", "https://b.example/");
+    assert.equal((await scanRepoTrust(dir)).risky, true);
   });
 });

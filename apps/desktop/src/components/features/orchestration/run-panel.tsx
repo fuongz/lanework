@@ -33,12 +33,14 @@ import type {
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
+import { holdsSavedWork } from "#/../shared/orchestration";
 import {
   committedTip,
   ParkedCommits,
 } from "#/components/features/orchestration/parked-commits";
 import { StepGlyph } from "#/components/features/orchestration/run-steps";
 import { taskWaves } from "#/components/features/orchestration/run-steps.utils";
+import { SavedWorkRow } from "#/components/features/orchestration/saved-work";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { durationText } from "#/components/shared/agents/facts.utils";
 import { FileBadge } from "#/components/shared/common/markdown-body";
@@ -97,6 +99,7 @@ import {
   taskLabel,
   usageHint,
 } from "#/lib/orchestration-status";
+import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
 import { useProposalEdits } from "./orchestration-panel.store";
 import { RunReportSummary } from "./run-report-summary";
@@ -250,7 +253,7 @@ function WorkerError({ id, error }: { id: string; error: string }) {
   );
 }
 
-/** What a stopped run left behind, as the cleanup dialog lists it. */
+/** What a run left behind, as the cleanup dialog lists it. */
 function LeftoverList({ left }: { left: RunLeftovers }) {
   const empty =
     !left.worktrees.length && !left.branches.length && !left.refs.length;
@@ -260,7 +263,10 @@ function LeftoverList({ left }: { left: RunLeftovers }) {
         Nothing is left in git: no checkout, branch or ref.
       </p>
     );
-  const groups: { label: string; items: { key: string; text: string }[] }[] = [
+  const groups: {
+    label: string;
+    items: { key: string; text: string; note?: string }[];
+  }[] = [
     {
       label: "Checkouts",
       items: left.worktrees.map((tree) => ({
@@ -274,7 +280,16 @@ function LeftoverList({ left }: { left: RunLeftovers }) {
     },
     {
       label: "Lanework refs",
-      items: left.refs.map((ref) => ({ key: ref, text: ref })),
+      items: left.refs.map((ref) => {
+        const at = left.savedAt?.[ref];
+        return {
+          key: ref,
+          text: ref,
+          note: at
+            ? `Unmerged work, saved ${relativeTime(new Date(at).toISOString(), Date.now())}`
+            : undefined,
+        };
+      }),
     },
   ];
   return (
@@ -295,6 +310,11 @@ function LeftoverList({ left }: { left: RunLeftovers }) {
                   className="text-muted-foreground font-mono text-[length:calc(11px*var(--lw-font-scale,1))] break-all select-text"
                 >
                   {item.text}
+                  {item.note && (
+                    <span className="block font-sans break-normal">
+                      {item.note}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -557,6 +577,7 @@ function WorkerRow({
       retry ||
       onAdopt ||
       onCancel ||
+      task.savedWork ||
       task.committedAgainstRules,
   );
   const open = hasBody && (chosen ?? attention);
@@ -717,6 +738,7 @@ function WorkerRow({
             onDiscard={parked.onDiscard}
           />
         )}
+        {task.savedWork && <SavedWorkRow saved={task.savedWork} />}
         {task.limited && (
           <p className="text-tone-amber text-[length:calc(11px*var(--lw-font-scale,1))]">
             {task.resumeAt
@@ -936,8 +958,12 @@ export function RunPanel({
   ).length;
   const queued = run.tasks.filter((task) => task.status === "queued").length;
   const live = run.status === "active" || run.status === "paused";
-  // A stopped run keeps unreviewed checkouts; the user removes them here.
-  const cleanable = run.status === "stopped" && !run.cleanedAt;
+  // A stopped run keeps unreviewed checkouts, a finished one only what could
+  // not be merged (BE-60); the user removes them here.
+  const cleanable =
+    !run.cleanedAt &&
+    (run.status === "stopped" ||
+      (run.status === "finished" && holdsSavedWork(run)));
   // Read when the Stop dialog closes, after the stop's answer has landed;
   // written once the render commits.
   const liveRef = useRef(live);
@@ -1450,9 +1476,9 @@ export function RunPanel({
             <AlertDialogHeader>
               <AlertDialogTitle>Clean up this run?</AlertDialogTitle>
               <AlertDialogDescription>
-                This removes what the stopped run left in the project's git.
-                Work in these checkouts that was never reviewed is lost. The
-                workers' conversations stay readable.
+                This removes what the run left in the project's git. Work in
+                these checkouts and saved refs that was never merged is lost.
+                The workers' conversations stay readable.
               </AlertDialogDescription>
             </AlertDialogHeader>
             {leftError ? (

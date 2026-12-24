@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { app } from "electron";
 import { commandPath } from "../harness/rules";
 import { runInLoginShell } from "../harness/shell";
+import { withReadConfig } from "./runner";
 
 /** What went wrong, in the terms a caller branches on. */
 export type GitHubErrorKind =
@@ -141,20 +142,8 @@ function env(path: string | null): NodeJS.ProcessEnv {
   // NOTE: `gh` runs `git` itself (`gh repo view` in a folder reads its
   // remotes). Those runs get the read flags `runner.ts` gives the app's own
   // reads (FE-77, D1): no fsmonitor, no hook, no signature check, no index
-  // write. Appended after any the user's environment already sets.
-  const base = Number.parseInt(out.GIT_CONFIG_COUNT ?? "0", 10) || 0;
-  const forced: [string, string][] = [
-    ["core.fsmonitor", "false"],
-    ["core.hooksPath", "/dev/null"],
-    ["log.showSignature", "false"],
-  ];
-  forced.forEach(([key, value], index) => {
-    out[`GIT_CONFIG_KEY_${base + index}`] = key;
-    out[`GIT_CONFIG_VALUE_${base + index}`] = value;
-  });
-  out.GIT_CONFIG_COUNT = String(base + forced.length);
-  out.GIT_OPTIONAL_LOCKS = "0";
-  return out;
+  // write.
+  return withReadConfig(out);
 }
 
 /**

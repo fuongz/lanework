@@ -250,6 +250,29 @@ export type NeedsInput =
       }[];
     };
 
+/** Where a worker's unmerged files are, once its run let go of it (BE-60). */
+export interface SavedWork {
+  /** The ref that holds them; null when only `folder` does. */
+  ref: string | null;
+  /** Its worktree, kept because not all of it could go in a ref. */
+  folder: string | null;
+  /** The files, project-relative, at most {@link SAVED_FILES_MAX}. */
+  files: string[];
+  /** How many there are; more than `files` when the list is cut. */
+  total: number;
+  at: number;
+  /** The user removed them with the run's leftovers. */
+  removedAt?: number;
+}
+
+/** The most file names a {@link SavedWork} lists. */
+export const SAVED_FILES_MAX = 50;
+
+/** Whether a run still holds work that was never merged (BE-60). */
+export function holdsSavedWork(run: Pick<OrchestrationRun, "tasks">): boolean {
+  return run.tasks.some((task) => task.savedWork && !task.savedWork.removedAt);
+}
+
 export interface OrchestrationTask {
   id: string;
   title: string;
@@ -346,6 +369,11 @@ export interface OrchestrationTask {
     /** The user discarded the parked commits (FE-233): the fact stays. */
     discardedAt?: number;
   } | null;
+  /**
+   * Work of its worker that never reached the main checkout, kept when its
+   * worktree went (BE-60). Absent when there was none.
+   */
+  savedWork?: SavedWork | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -421,6 +449,8 @@ export interface RunReport {
   done: string[];
   failed: string[];
   needsYou: string[];
+  /** Tasks whose unmerged work was kept (BE-60). Absent when there is none. */
+  saved?: string[];
   finishedAt: number;
   /** The user opened the run after it finished; clears its attention dot. */
   seen: boolean;
@@ -445,7 +475,9 @@ function reportIds(value: unknown): string[] {
 export function checkRunReport(value: unknown): RunReport | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
+  const saved = reportIds(raw.saved);
   return {
+    ...(saved.length ? { saved } : {}),
     done: reportIds(raw.done),
     failed: reportIds(raw.failed),
     needsYou: reportIds(raw.needsYou),
@@ -493,7 +525,8 @@ export interface RogueCommitList {
 }
 
 /**
- * What a stopped run left in the project's git (FE-100/O2): the worktrees
+ * What a stopped run, or a finished one that kept unmerged work (BE-60),
+ * left in the project's git (FE-100/O2): the worktrees
  * kept with unreviewed work, their `lanework/<run>/<task>` branches, and the
  * app's own refs under `refs/lanework/baseline/` and `refs/lanework/saved/`.
  */
@@ -506,6 +539,8 @@ export interface RunLeftovers {
   }[];
   branches: string[];
   refs: string[];
+  /** When each saved ref was made, epoch ms, by ref name (BE-60). */
+  savedAt?: Record<string, number>;
 }
 
 // ─── Proposal ───────────────────────────────────────────────────────────────

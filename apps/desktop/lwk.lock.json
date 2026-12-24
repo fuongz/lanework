@@ -1,24 +1,24 @@
 {
-  "lwk": "0.5.0",
+  "lwk": "0.5.1",
   "contract": "2.1.0",
   "repo": "lanework-dev/kit",
-  "tag": "v0.5.0",
+  "tag": "v0.5.1",
   "targets": {
     "aarch64-apple-darwin": {
       "asset": "lanework-kit-aarch64-apple-darwin.tar.xz",
-      "sha256": "9dc0ef18a8564a572d5a1c6a7142d76acf267725448c815ccfd5aa1b097098fa"
+      "sha256": "4d8fe2bf279dd5760f9ccb0e2edc42609a114aeeadc03b208d68c49967e2891b"
     },
     "x86_64-apple-darwin": {
       "asset": "lanework-kit-x86_64-apple-darwin.tar.xz",
-      "sha256": "74a839caeef4111cdcc87cad1e9914d127483ab9636b139d1c98fabe5d304638"
+      "sha256": "03c975369c1fad6062d4c0e49300cb67c8355ba1b6f058fca3f8ff339a08ecbc"
     },
     "aarch64-unknown-linux-musl": {
       "asset": "lanework-kit-aarch64-unknown-linux-musl.tar.xz",
-      "sha256": "53ce6a571e4671956a0be40b72e5003573ab993babe7e5f752cb2c8470dd729b"
+      "sha256": "a9ff1f41d2c98bb8a25cc1ad1a85766d20eda61d8987f099f4a3f1530fd29b71"
     },
     "x86_64-unknown-linux-musl": {
       "asset": "lanework-kit-x86_64-unknown-linux-musl.tar.xz",
-      "sha256": "ded75e170f42f90e4c7cb0ee4abf0f07f5be7182d5a7fe114f51ce9919d8d590"
+      "sha256": "c0c4968efd63f7cc67a16fac36cd04b9f46ce8980b3bd11623e11e2a07dec3f3"
     }
   }
 }

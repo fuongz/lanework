@@ -26,10 +26,20 @@ import { gitReadOut } from "./runner";
  * including any file a local `include.path` pulls in. The user's global
  * `filter.lfs` or `gpg.ssh.program` is the user's choice, not the
  * repository's, and must not make every folder look risky.
+ *
+ * A submodule is a repository of its own: `status` and `diff` in the parent
+ * run git inside it, with its config. So the config of every submodule that
+ * is checked out counts too, at any depth.
  */
 
 export type TrustFinding =
-  | { kind: "config"; key: string; value: string }
+  | {
+      kind: "config";
+      key: string;
+      value: string;
+      /** The submodule's path from the repository's top, for one of its own. */
+      submodule?: string;
+    }
   | { kind: "hook"; name: string };
 
 export interface RepoTrustScan {
@@ -46,6 +56,32 @@ export interface RepoTrustScan {
 /** Values of `core.fsmonitor` that mean "off". */
 const OFF = new Set(["false", "no", "off", "0", ""]);
 
+/** What a fetch runs or reaches, by its whole name (BE-58). */
+const REMOTE_KEYS = new Set(["core.gitproxy", "core.alternaterefscommand"]);
+
+/**
+ * `remote.<name>.<this>`: a program a fetch starts. `promisor` is left out:
+ * it marks every partial clone, and names no program.
+ */
+const REMOTE_VARIABLES = [".uploadpack", ".receivepack", ".vcs"] as const;
+
+/** Whether a local config key names a program or transport a fetch uses. */
+function riskyRemote(lower: string, value: string): boolean {
+  if (REMOTE_KEYS.has(lower) || lower.startsWith("protocol.")) return true;
+  if (lower.startsWith("remote."))
+    return (
+      REMOTE_VARIABLES.some((name) => lower.endsWith(name)) ||
+      (lower.endsWith("url") && runsHelper(value))
+    );
+  if (lower.startsWith("credential.")) return lower.endsWith("helper");
+  // `url.<base>.insteadOf` rewrites an address to `<base>`.
+  if (lower.startsWith("url.")) return runsHelper(lower.slice("url.".length));
+  return false;
+}
+
+/** Whether an address is `ext::<command>`, which git runs. */
+const runsHelper = (address: string) => /^\s*ext::/i.test(address);
+
 /**
  * Whether a local config key names a program git may run during a read.
  *
@@ -61,6 +97,9 @@ const OFF = new Set(["false", "no", "off", "0", ""]);
  * - `diff.external`, `diff.<driver>.command`, `diff.<driver>.textconv`: run
  *   when a diff is drawn. `textconv` is beyond the card's list; it runs on
  *   the same diff reads, so it is listed with the others.
+ * - {@link riskyRemote} (BE-58): what a fetch runs or reaches. The app's
+ *   reads never fetch; this is the second layer, for a git too old to be
+ *   told so.
  */
 function risky(key: string, value: string): boolean {
   const lower = key.toLowerCase();
@@ -75,7 +114,7 @@ function risky(key: string, value: string): boolean {
     (lower.endsWith(".command") || lower.endsWith(".textconv"))
   )
     return true;
-  return false;
+  return riskyRemote(lower, value);
 }
 
 /**
@@ -128,6 +167,69 @@ async function configFindings(folder: string): Promise<TrustFinding[]> {
   return found;
 }
 
+/** How many submodules are read at once. */
+const SUBMODULES_AT_ONCE = 8;
+
+/**
+ * {@link configFindings} of every checked-out submodule under `folder`'s
+ * repository, nested ones included.
+ *
+ * Read from the index, not `.gitmodules`: git enters a submodule the index
+ * lists, declared there or not. `ls-files` runs no program.
+ *
+ * @throws {Error} When the index cannot be read: nobody then knows what a
+ *   read would run.
+ */
+async function submoduleFindings(
+  folder: string,
+  prefix = "",
+): Promise<TrustFinding[]> {
+  const top = await gitReadOut(folder, ["rev-parse", "--show-toplevel"], {
+    timeout: 5_000,
+  }).then(
+    (out) => out.replace(/\r?\n$/, ""),
+    // A bare repository: no work tree, so no submodule to enter.
+    () => null,
+  );
+  if (!top) return [];
+  const index = await gitReadOut(top, ["ls-files", "--stage", "-z"], {
+    timeout: 15_000,
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const paths = new Set<string>();
+  // `<mode> <object> <stage>\t<path>`; a submodule's mode is 160000.
+  for (const entry of index.split("\0"))
+    if (entry.startsWith("160000 "))
+      paths.add(entry.slice(entry.indexOf("\t") + 1));
+  const waiting = [...paths];
+  const found: TrustFinding[] = [];
+  const work = async () => {
+    for (let path = waiting.pop(); path; path = waiting.pop()) {
+      const dir = join(top, path);
+      // Not checked out: git does not enter it either.
+      if (!(await stat(join(dir, ".git")).catch(() => null))) continue;
+      const submodule = `${prefix}${path}`;
+      const own = await configFindings(dir).catch(() => [] as TrustFinding[]);
+      for (const finding of own)
+        if (finding.kind === "config") found.push({ ...finding, submodule });
+      found.push(...(await submoduleFindings(dir, `${submodule}/`)));
+    }
+  };
+  await Promise.all(Array.from({ length: SUBMODULES_AT_ONCE }, work));
+  return found;
+}
+
+/** One finding on one line, as the trust prompt and Settings show it. */
+export function findingText(finding: TrustFinding): string {
+  if (finding.kind === "hook") return `Hook: ${finding.name}`;
+  const value =
+    finding.value.length > 120
+      ? `${finding.value.slice(0, 117)}...`
+      : finding.value;
+  const where = finding.submodule ? `Submodule ${finding.submodule}: ` : "";
+  return `${where}${finding.key} = ${value}`;
+}
+
 /**
  * Hooks git would run: files in `<common dir>/hooks` that are executable.
  *
@@ -155,16 +257,18 @@ async function hookFindings(dir: string): Promise<TrustFinding[]> {
  *
  * A folder that is not a repository is not risky: git will not read it.
  *
- * @throws {GitMissingError} Never; a missing git reads as "not a repository".
+ * @throws {Error} When the index cannot be read, so its submodules are not
+ *   known. Never for a missing git, which reads as "not a repository".
  */
 export async function scanRepoTrust(folder: string): Promise<RepoTrustScan> {
   const dir = await commonDir(folder);
   if (!dir) return { risky: false, findings: [], gitDir: null };
-  const [config, hooks] = await Promise.all([
+  const [config, submodules, hooks] = await Promise.all([
     configFindings(folder).catch(() => [] as TrustFinding[]),
+    submoduleFindings(folder),
     hookFindings(dir),
   ]);
-  const findings = [...config, ...hooks];
+  const findings = [...config, ...submodules, ...hooks];
   return { risky: findings.length > 0, findings, gitDir: dir };
 }
 
@@ -177,7 +281,9 @@ export async function scanRepoTrust(folder: string): Promise<RepoTrustScan> {
 export function trustFingerprint(findings: TrustFinding[]): string {
   return findings
     .map((f) =>
-      f.kind === "hook" ? `hook:${f.name}` : `config:${f.key}=${f.value}`,
+      f.kind === "hook"
+        ? `hook:${f.name}`
+        : `config:${f.submodule ? `${f.submodule}:` : ""}${f.key}=${f.value}`,
     )
     .sort()
     .join("\n");
