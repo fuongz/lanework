@@ -25,7 +25,8 @@
 //
 // On Claude Code it also runs on `PreCompact` (a checkpoint marked
 // pre-compact) and on `SessionStart` with source `compact` (one reminder to
-// the model to state its next step), FE-117: see `compaction.ts`.
+// the model to state its next step), FE-117: see `compaction.ts`. PreCompact
+// also prints one fixed text for the summary to keep (BE-65).
 //
 // OpenCode has no Stop hook: the app writes a plugin into its config folder
 // that runs this hook with `--agent opencode` on `session.idle`, handing it
@@ -89,7 +90,9 @@ import {
   compactReminder,
   isRemindableTaskId,
   markCompaction,
+  noteCompactionBoard,
   noteCompactionCard,
+  PRECOMPACT_INSTRUCTION,
   sessionStartOutput,
   takeCompactionMarker,
 } from "./compaction";
@@ -1710,6 +1713,22 @@ async function checkpointTo(
     }
     if (!boardId && !offline) return;
   }
+  // BE-65: the SessionStart after this compaction names the board. Taken from
+  // what is already at hand: no call just for it, so a cloud board has an id
+  // only, and none at all when the lookup was offline.
+  if (options.compaction && input.session_id) {
+    const board = local
+      ? {
+          id: local.projectId,
+          name: local.store
+            .findProjectsByRepo(remote)
+            .find((project) => project.id === local.projectId)?.name,
+        }
+      : boardId
+        ? { id: boardId }
+        : null;
+    if (board) noteCompactionBoard(STATE_DIR, input.session_id, board);
+  }
 
   // Push only when opted in (FE-28/D3), and only when the tree moved since
   // the last push that landed; otherwise the remote ref already holds it.
@@ -1840,7 +1859,9 @@ function remindAfterCompaction(input: HookInput): void {
     log(`after compaction: ${clip(taskId, 40)} is not a task id; no reminder`);
     return;
   }
-  process.stdout.write(sessionStartOutput(compactReminder(taskId)));
+  process.stdout.write(
+    sessionStartOutput(compactReminder(taskId, marker.board)),
+  );
   log(`after compaction: reminded the agent to checkpoint ${taskId}`);
 }
 
@@ -1970,6 +1991,11 @@ async function main(): Promise<void> {
     // pace; the worker adds the card to it.
     if (input.hook_event_name === "PreCompact" && input.session_id)
       markCompaction(STATE_DIR, input.session_id);
+    // BE-65/D1: the same text for every Claude session with the hook, card or
+    // not; Claude Code appends a PreCompact hook's stdout to the compaction
+    // instructions. Not for Codex: nothing says what it does with it.
+    if (input.hook_event_name === "PreCompact" && AGENT === "claude-code")
+      process.stdout.write(`${PRECOMPACT_INSTRUCTION}\n`);
     mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
     const file = join(STATE_DIR, `input-${process.pid}-${Date.now()}.json`);
     writeFileSync(file, stdin, { mode: 0o600 });

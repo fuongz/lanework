@@ -39,16 +39,45 @@ prints nothing, instead of failing on every turn (BE-59/D5).
 | --- | --- | --- |
 | `Stop` | none | A checkpoint from the transcript, in a detached worker. Skipped when nothing changed within a minute. |
 | `StopFailure` | none | The same checkpoint, never skipped, its summary starting `[turn failed: <error>]` and naming the error (`rate_limit`, …). `Stop` does not run on that turn. |
-| `PreCompact` | none | The same checkpoint, never skipped, its summary starting `[pre-compact, manual]` or `[pre-compact, auto]`. Leaves a marker for the next `SessionStart`. |
-| `SessionStart`, source `compact` | one reminder, or none | Takes the marker; if the session is bound to a card, asks the model to record its next step. |
+| `PreCompact` | one fixed text (Claude Code), card or not | The same checkpoint, never skipped, its summary starting `[pre-compact, manual]` or `[pre-compact, auto]`. Leaves a marker for the next `SessionStart`. Prints the text below (BE-65). |
+| `SessionStart`, source `compact` | one reminder, or none | Takes the marker; if the session is bound to a card, asks the model to record its next step and to re-run a check before reporting it. |
 
 `nextStep` comes only from the model, through the MCP `checkpoint` tool. The
 riskiest moment to lose it is compaction, so after one the hook adds this to
 the model's context, through `hookSpecificOutput.additionalContext`:
 
-> Lanework: the context was just compacted while you were working FE-117.
-> Before continuing, call the lanework `checkpoint` tool for card FE-117 with
-> `next_step` (and a `summary` of where the work stands).
+> Lanework: the context was just compacted while you were working FE-117 on
+> board Lanework (b6a40239-…). Before continuing, call the lanework
+> `checkpoint` tool for card FE-117 with `next_step` (and a `summary` of where
+> the work stands). Re-run a check before you report its result: any result
+> from before the compaction may be out of date.
+
+The board part (BE-65) comes from what the `PreCompact` worker already had at
+hand, through the marker: the id, and the name for a local board. A cloud board
+shows its id only, and a worker that was offline or had not finished names no
+board. No call is made just for it. The board id and name are checked against a
+plain-character pattern before they are printed.
+
+### What PreCompact prints (BE-65)
+
+Claude Code appends a `PreCompact` hook's stdout to the compaction
+instructions (read from the installed 2.1.358; see below). So for **every**
+Claude Code session with the hook, bound to a card or not (D1), the hook
+prints this one text:
+
+> When you write the summary, keep: the user's exact words and titles as they
+> typed them; every standing "do not" rule; every open question; and the last
+> tool result, saying whether it finished. Mark each check result (a build,
+> typecheck, lint or test run) as "before compaction", so it is not taken as
+> current.
+
+It is a constant (`PRECOMPACT_INSTRUCTION` in `compaction.ts`): no id, no
+variable, the same bytes in every session, so the prompt cache is not touched.
+Codex gets nothing (what it does with `PreCompact` output is not established).
+
+This **changes FE-117's rule** that `PreCompact` prints nothing (D3). It is
+an experiment (D4): **remove it again if 10 or more compactions show no
+improvement** in what the summaries keep.
 
 - **Bound to a card** means what it means on Stop (BE-59/D1): the last card a
   lanework WRITE tool (`create_review`, `checkpoint`, `toggle_item`,
@@ -62,9 +91,10 @@ the model's context, through `hookSpecificOutput.additionalContext`:
   `PreCompact` seen, another run took it, or older than 15 minutes) means
   silence.
 - **Prompt cache** (INF-07): the reminder is a fixed template, only the task
-  id varies, and the id must look like one (`FE-117`). Compaction rebuilds the
-  context anyway. Nothing is ever printed on `Stop` or `PreCompact`; Claude
-  Code would append `PreCompact` stdout to the compaction instructions.
+  id and the board vary, and each must look like one (`FE-117`). Compaction
+  rebuilds the context anyway. Nothing is printed on `Stop`. `PreCompact`
+  prints only the constant text above, which Claude Code appends to the
+  compaction instructions.
 
 Failures, the pre-compact checkpoints and the reminders are logged to
 `~/.cache/lanework/checkpoint/hook.log`, never to the session.
