@@ -6,7 +6,7 @@
 
 <h1 align="center">Lanework</h1>
 
-<p align="center">Run Claude Code and Codex side by side. Hand a task from one to the other mid-way without losing context, on the subscriptions you already have.</p>
+<p align="center">Orchestrate the coding agents you already pay for: approve the plan before they code, check the proof before you merge.</p>
 
 <p align="center">
   <a href="https://github.com/lanework-dev/lanework/releases/latest"><strong>Download</strong></a>
@@ -18,7 +18,16 @@
 
 <!-- demo: docs/media/demo.gif (a short clip: a card started in Claude Code, handed to Codex, finished) -->
 
-Lanework runs the coding agents already on your machine in one app: Claude Code and Codex, plus OpenCode and Google's Antigravity CLI. Their work lives on a board. Every task is a card: decisions you approve, then checks that prove the work. Agents pick cards up and leave a checkpoint after each turn, so another agent can carry on where the last one stopped.
+What is the agent about to do, and has it proved it? Lanework keeps both answers on a card: the decisions you approve before any code, then the checks that show the work is done.
+
+It runs the coding agents already on your machine in one app: Claude Code and Codex, plus OpenCode and Google's Antigravity CLI. Agents pick cards up, and Claude Code, Codex and OpenCode leave a checkpoint after each turn, so another agent can carry on where the last one stopped.
+
+## What it looks like
+
+- **Approve first.** You ask for a feature. The agent writes a card with the choices that matter, its own pick marked. You choose, and then it starts to code.
+- **Claude Code runs out of quota.** Pick a Codex model in the same chat and send. Codex gets the recent conversation and carries on, in the same folder.
+- **One task, three workers.** A conductor splits the task. Each worker edits its own checkout, and the conductor reviews each result before it merges it into yours.
+- **Check the proof.** Each check an agent ticks can carry the command it ran and whether it passed. You read that, then move the card to Done.
 
 ## What you get
 
@@ -58,6 +67,24 @@ The app ships `lwk`. To use it on its own, from [lanework-dev/kit](https://githu
 ```bash
 brew install lanework-dev/tap/lanework-kit
 ```
+
+## Questions and limits
+
+**Which systems does it run on?** macOS 13 or later on Apple Silicon. There is no Windows or Linux build: the installer, updates and some native helpers are macOS only today.
+
+**What happens when I quit the app?** Running agents and terminals stop, and routines do not run while the app is closed. If a terminal is still running, Lanework asks first. Cards, checkpoints and chats stay, and the next launch offers to reopen the agent tabs it can resume.
+
+**Does approval lock the agent out of my code?** No. Agents are told to wait for your decisions, and that is an instruction, not a lock. What an agent may edit or run is set by the permission mode you give it.
+
+**Does Lanework check the proof itself?** No. The agent reports the command and its result, and Lanework does not run it again. A cloud board refuses to move a card to Review or Done while a check an agent ticked has no passing result. A local board does not have that rule yet.
+
+**Does a handoff carry everything over?** No. The next agent gets the turns that matter most, about 16 KB at most, and one line for each tool call without its output. It reads your files again for the rest.
+
+**Do I need an account?** No. Without one, your boards stay on this machine. Sign in to use a cloud board from more than one machine.
+
+**What goes to the cloud board?** Your cards and their checkpoints: your last request, the agent's last message, file names, commands, the branch and the machine's name. Secrets the hook recognizes are removed first. Your code is not sent unless you turn on pushing unfinished work, and that goes to your own git remote.
+
+**What is open source?** The desktop app, the Claude Code plugin and [`@lanework/contracts`](https://github.com/lanework-dev/contracts), all MIT licensed. The cloud API and its MCP server are not.
 
 ## Documentation
 
