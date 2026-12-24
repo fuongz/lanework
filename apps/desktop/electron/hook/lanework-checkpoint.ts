@@ -106,7 +106,7 @@ import {
   localBoardFor,
   writeLocalCheckpoint,
 } from "./local-board";
-import { redact } from "./redact";
+import { redact, redactSecrets } from "./redact";
 
 // `main/agent-setup/read.ts` and the tests import it from here.
 export { redact };
@@ -1233,8 +1233,9 @@ async function boardFor(
  * Why the snapshot in `index` must not leave the machine, or null.
  *
  * It looks at every path that differs from `HEAD` and at every line the
- * snapshot adds: a secret-looking file name, or a line `redact()` would
- * change, keeps the whole snapshot home (FE-78/D9).
+ * snapshot adds: a secret-looking file name, or a line the credential rules
+ * (`redactSecrets()`, not `<private>`) would change, keeps the whole snapshot
+ * home (FE-78/D9).
  */
 function refusal(root: string, env: NodeJS.ProcessEnv): string | null {
   const changed = git(
@@ -1273,7 +1274,7 @@ function refusal(root: string, env: NodeJS.ProcessEnv): string | null {
   for (const line of patch.split("\n")) {
     if (line.startsWith("+++ ")) {
       current = line.slice(4).replace(/^b\//, "");
-    } else if (line.startsWith("+") && redact(line) !== line) {
+    } else if (line.startsWith("+") && redactSecrets(line) !== line) {
       return `an added line in ${current} looks like a secret`;
     }
   }

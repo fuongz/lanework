@@ -149,6 +149,46 @@ under its own Node, so no bun is needed. The hook costs no model quota, redacts
 secrets on the machine, and uses the app's machine credential from the Keychain
 (revoking the machine revokes the hook).
 
+### What `redact()` removes (BE-61)
+
+`electron/hook/redact.ts` cleans every checkpoint before it leaves the machine:
+the last reply (its last 5,000 characters), the request (2,000) and each command. It also
+decides whether a WIP snapshot may be pushed: an added line `redact()` would
+change keeps the snapshot home. The rules come from `@lanework/contracts`
+(`src/redact/patterns.ts`), the one copy the cloud and this app share. The
+bundlers inline them, so the hook and the renderer load no package at run time.
+
+- **Vendor prefixes:** GitHub, GitLab, Stripe, Anthropic, OpenAI, AWS, Google,
+  Slack, SendGrid, Vercel, Supabase, Cloudflare, Linear, Notion, Groq, Docker,
+  DigitalOcean, Shopify, Sentry, Postman, New Relic, Databricks, Twilio, Mailgun,
+  Atlassian, Telegram bot tokens, Discord webhook URLs and `Cookie:` headers.
+  Add a new vendor in the contracts repo: one line there plus a row in its
+  `src/redact/samples.ts`, then bump the pin here.
+- **`KEY=value`:** three shapes, and when unsure it redacts.
+  - A quoted literal of 4 or more characters after any secret-looking name.
+  - Env style: an `UPPER_SNAKE` name before `=` or `:` (`DB_PASS` counts,
+    `BYPASS` does not), or any secret name after `export`. Any unquoted value
+    is redacted except a whole reference: `$UPPER_NAME`, `${NAME}` or
+    `$(...)`. `${NAME:-default}` is redacted, since the default can be the
+    secret, and `$ecret99pass` is not upper case, so it reads as a password.
+    With `:` or a spaced `=` (docker-compose, YAML, TypeScript), a primitive
+    type, a call or a member chain without digits also stays.
+  - Code style (any other secret name before `:` or `=`, value on the same
+    line): a value that mixes letters and digits is redacted unless it is a
+    call, a generic or a typed-array name (`Uint8Array`). Otherwise it is
+    redacted unless it is recognisably code: a primitive type or keyword, a
+    capitalised type, a member access, a camelCase identifier, a `$`
+    reference, or a number. A bare number counts as code after a token name
+    (`maxTokens: 200000`) but not after a password-like name (`password`,
+    `pwd`, `pass`, `passphrase`, `secret`).
+- **`<private>…</private>`:** blocks are removed from the request, the reply and
+  the commands, and from every other text that goes through `redact()` (mobile
+  wire, board view, permission summaries). An unclosed `<private>` hides
+  everything after it.
+- **Samples:** `REDACT_SAMPLES` from `@lanework/contracts` is one table of texts that must and
+  must not change; `electron/hook/redact.test.ts` runs every row bare and inside
+  a sentence.
+
 Codex runs a new hook only after you approve it in Codex, once (`/hooks`); the
 app never approves it for you. Hooks are on by default in current Codex — only
 `[features] hooks = false` in `~/.codex/config.toml` turns them off.

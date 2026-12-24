@@ -2,7 +2,7 @@
 // when screen-sharing or recording. Pure, deterministic, zero Node/Electron
 // imports so it runs in the renderer without touching disk or agent payloads.
 
-import { buildSecretRules } from "./redact-patterns";
+import { buildSecretRules } from "@lanework/contracts";
 
 export const broadcastChannels = {
   getState: "broadcast:get-state",
