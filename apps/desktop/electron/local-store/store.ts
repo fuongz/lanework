@@ -20,6 +20,7 @@ import {
   DEFAULT_COLUMNS,
   TAG_MAX,
 } from "../main/projects/review-defaults";
+import { explainOpenError } from "./backup";
 import {
   CHECKLIST_TEXT_MAX,
   checkCategory,
@@ -1120,7 +1121,7 @@ export function openLocalStore(options: OpenOptions = {}): LocalStore {
     migrate(db);
   } catch (error) {
     db.close();
-    throw error;
+    throw explainOpenError(path, error);
   }
   return new LocalStore(db, path);
 }

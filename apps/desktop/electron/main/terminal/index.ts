@@ -76,6 +76,7 @@ import {
 } from "../accounts/instances";
 import { readAntigravityConversation } from "../conversation/antigravity-log";
 import { sharedContextUsageStore } from "../conversation/context-usage-store";
+import { reportDatabaseError } from "../database-error";
 import { worktreeDirectory } from "../git/worktree-ipc";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
 import type { KitChat, KitChatsMoved } from "../kit-socket";
@@ -342,7 +343,13 @@ let storeClosed = false;
 export function sessionStore(): SessionStore {
   if (store) return store;
   if (storeClosed) throw new Error("Lanework is quitting.");
-  const opened = openSessionStore({ path: sessionStorePath() });
+  let opened: SessionStore;
+  try {
+    opened = openSessionStore({ path: sessionStorePath() });
+  } catch (error) {
+    reportDatabaseError(error);
+    throw error;
+  }
   importLegacyMarksOnce(opened, legacyMarksFile());
   store = opened;
   // Rows left counting a background task their transcript never ended.

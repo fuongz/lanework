@@ -2839,12 +2839,22 @@ export interface DesktopLeadsApi {
   /**
    * Replace its notes for `project`, trimmed, at most `MEMORY_NOTES_MAX`
    * characters; "" clears them. The ledger is main's and stays.
+   *
+   * `guard` is `expectedNotesUpdatedAt`, the `notesUpdatedAt` the page loaded:
+   * refused, with the current one, when the notes changed since (BE-62).
+   * `startOver` replaces a memory file that cannot be read, after copying it
+   * aside; refused on a file that reads fine.
    */
   saveMemoryNotes: (
     project: string,
     id: string,
     notes: string,
-  ) => Promise<{ notesLength: number; updatedAt: number }>;
+    guard: { expectedNotesUpdatedAt: number } | { startOver: true },
+  ) => Promise<{
+    notesLength: number;
+    updatedAt: number;
+    notesUpdatedAt: number;
+  }>;
   /** What the Assistant remembers of the user, in every project (FE-218). */
   profile: () => Promise<AssistantProfile>;
   /** Replace it, trimmed, at most `PROFILE_MAX` characters; "" clears it. */

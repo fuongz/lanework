@@ -350,16 +350,35 @@ function registerLeads(
     return conductorMemory.read(ipcSlug(args[0]), leadRef(args[1]));
   });
   handle(leadsChannels.saveMemoryNotes, devUrl, (args) => {
-    arity(args, 3);
+    arity(args, 4);
     const notes = args[2];
     if (typeof notes !== "string" || notes.length > MEMORY_NOTES_MAX)
       throw new Error(
         `notes must be a string of at most ${MEMORY_NOTES_MAX} characters`,
       );
+    // BE-62: the page passes the version it loaded, so its save never
+    // overwrites notes a conductor changed since; or "start over" on a
+    // memory file that cannot be read (copied aside first).
+    const guard = args[3] as {
+      expectedNotesUpdatedAt?: unknown;
+      startOver?: unknown;
+    } | null;
+    const checked =
+      guard?.startOver === true
+        ? ({ startOver: true } as const)
+        : typeof guard?.expectedNotesUpdatedAt === "number" &&
+            Number.isInteger(guard.expectedNotesUpdatedAt)
+          ? { expectedNotesUpdatedAt: guard.expectedNotesUpdatedAt }
+          : null;
+    if (!checked)
+      throw new Error(
+        "Saving notes needs the notesUpdatedAt you loaded, or startOver: reload the memory first.",
+      );
     return conductorMemory.writeNotes(
       ipcSlug(args[0]),
       leadRef(args[1]),
       notes,
+      checked,
     );
   });
   // The Assistant's profile of the user (FE-218): through the store its own
@@ -375,7 +394,8 @@ function registerLeads(
       throw new Error(
         `text must be a string of at most ${PROFILE_MAX} characters`,
       );
-    return assistantProfile.write(text);
+    // The user's own rewrite: a broken file is copied aside, then replaced.
+    return assistantProfile.write(text, { byUser: true });
   });
   handle(leadsChannels.setProfileEnabled, devUrl, (args) => {
     arity(args, 1);

@@ -142,10 +142,37 @@ export function ConductorMemory({
     setBusy(true);
     setError(null);
     try {
-      await surface.saveMemoryNotes(project, conductor, kept.join("\n"));
+      // The version this page loaded: refused when a conductor changed the
+      // notes since, rather than overwriting them (BE-62).
+      await surface.saveMemoryNotes(project, conductor, kept.join("\n"), {
+        expectedNotesUpdatedAt: memory.notesUpdatedAt,
+      });
       setMemory(await surface.memory(project, conductor));
     } catch (failure) {
       setError(ipcMessage(failure, "Could not change its memory."));
+      // Show what is there now, so the next try starts from it.
+      await surface
+        .memory(project, conductor)
+        .then(setMemory)
+        .catch(() => {});
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The memory file cannot be read: it is copied aside, and a fresh one starts.
+  const startOver = async () => {
+    const surface = window.desktop?.leads;
+    if (!surface || !conductor) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await surface.saveMemoryNotes(project, conductor, "", {
+        startOver: true,
+      });
+      setMemory(await surface.memory(project, conductor));
+    } catch (failure) {
+      setError(ipcMessage(failure, "Could not start its memory over."));
     } finally {
       setBusy(false);
     }
@@ -188,6 +215,16 @@ export function ConductorMemory({
                     rows={3}
                     className="px-0"
                   />
+                ) : memory === null ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    disabled={busy}
+                    onClick={() => void startOver()}
+                  >
+                    Start over with empty notes
+                  </Button>
                 ) : remembered.length === 0 ? (
                   <None
                     title="Nothing yet"

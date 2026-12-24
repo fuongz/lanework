@@ -17,6 +17,7 @@ import {
   isSessionAgent,
   type SessionLauncher,
 } from "../../shared/terminal";
+import { explainOpenError } from "../local-store/backup";
 import { SqlStore } from "../local-store/db";
 import { openDatabase } from "../local-store/driver";
 import { sessionStorePath } from "../main/paths";
@@ -1270,7 +1271,7 @@ export function openSessionStore(options: OpenOptions = {}): SessionStore {
     migrate(db);
   } catch (error) {
     db.close();
-    throw error;
+    throw explainOpenError(path, error);
   }
   return new SessionStore(db, path);
 }

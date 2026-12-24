@@ -328,7 +328,15 @@ export interface SessionInputs {
    * Replaces the notes wholesale: what is not sent is gone. An empty string
    * clears them. Never touches the ledger, which main keeps.
    */
-  "memory.write": { notes: string; about?: typeof PROFILE_ABOUT };
+  "memory.write": {
+    notes: string;
+    /**
+     * The `notesUpdatedAt` (or, with `about`, the `profile.profileUpdatedAt`)
+     * `memory.read` gave: a write is refused when the notes changed since.
+     */
+    notesUpdatedAt: number;
+    about?: typeof PROFILE_ABOUT;
+  };
   /** The catalog a proposal may name, narrowed by agent or id text. */
   "models.list": { agent?: HarnessAgent; query?: string };
   /** Turns of the caller's own thread (BE-03); see {@link ThreadReadInput}. */
@@ -586,11 +594,17 @@ export interface ConductorMemory {
   notes: string;
   /** When either part last changed, epoch ms; 0 for a memory never written. */
   updatedAt: number;
+  /**
+   * When the notes last changed, epoch ms; 0 when they never were written.
+   * Changes only with the notes (never with a ledger or run write): it is
+   * the version `memory.write` must carry (BE-62).
+   */
+  notesUpdatedAt: number;
 }
 
 /** A memory nothing was written to yet. */
 export function emptyConductorMemory(): ConductorMemory {
-  return { ledger: [], runs: [], notes: "", updatedAt: 0 };
+  return { ledger: [], runs: [], notes: "", updatedAt: 0, notesUpdatedAt: 0 };
 }
 
 /** `sessions.start`'s answer when the session started. */
@@ -648,15 +662,30 @@ export interface SessionResults {
     requestId: string;
     allow: boolean;
   };
-  /** The whole memory: ledger, runs and notes. */
-  "memory.read": ConductorMemory;
+  /**
+   * The whole memory: ledger, runs and notes. The project's Assistant also
+   * gets `profile`: what it remembers about the user, read fresh, with the
+   * version `memory.write` with `about: "you"` must carry.
+   */
+  "memory.read": ConductorMemory & {
+    profile?: { text: string; profileUpdatedAt: number };
+  };
   /**
    * Not the memory back: only what was kept, so the notes the conductor
    * just sent are not echoed. `memory.read` returns the rest.
    */
-  "memory.write": { notesLength: number; updatedAt: number };
+  "memory.write": {
+    notesLength: number;
+    updatedAt: number;
+    /** The version of what was just kept: pass it on the next write. */
+    notesUpdatedAt: number;
+  };
   /** As `memory.write`: the notes' new length, not the notes. */
-  "memory.append": { notesLength: number; updatedAt: number };
+  "memory.append": {
+    notesLength: number;
+    updatedAt: number;
+    notesUpdatedAt: number;
+  };
   "models.list": ModelsListing;
   "thread.read": ThreadReadResult;
   "conversations.list": {
@@ -935,6 +964,19 @@ function sessionModel(value: unknown, agent: HarnessAgent | undefined): string {
 type Parsers = {
   [A in SessionAction]: (input: Record<string, unknown>) => SessionInputs[A];
 };
+
+/** What a `memory.write` without its version is told (BE-62). */
+export const MEMORY_WRITE_NEEDS_VERSION =
+  "memory_write needs notesUpdatedAt: call memory_read, merge, and write again with it.";
+
+/**
+ * What a `memory.write` whose version is old is told (BE-62): `current` is the
+ * version now, `what` names where it is read (the notes' own, or the
+ * profile's for the Assistant's `about: "you"`).
+ */
+export function staleNotesMessage(current: number, what = "notesUpdatedAt") {
+  return `Your notes changed since you read them (now ${what} ${current}): read them again, merge, and write.`;
+}
 
 /**
  * A `memory.*` call's `about` (FE-218): `"you"` reaches the Assistant's
@@ -1228,15 +1270,33 @@ const SCHEMAS: {
     },
   },
   "memory.write": {
-    fields: ["notes", "about"],
+    fields: ["notes", "notesUpdatedAt", "about"],
     parse: (input) => {
+      if (
+        input.notesUpdatedAt === undefined ||
+        input.notesUpdatedAt === null ||
+        input.notesUpdatedAt === ""
+      )
+        fail(MEMORY_WRITE_NEEDS_VERSION);
+      if (
+        typeof input.notesUpdatedAt !== "number" ||
+        !Number.isInteger(input.notesUpdatedAt) ||
+        input.notesUpdatedAt < 0
+      )
+        fail(
+          "notesUpdatedAt must be the integer memory_read gave you (0 when you have no notes yet)",
+        );
       if (typeof input.notes !== "string")
         fail('Provide notes as a string; "" clears them');
       if (input.notes.length > MEMORY_NOTES_MAX)
         fail(
           `notes is longer than ${MEMORY_NOTES_MAX} characters: keep what matters, they replace the old ones`,
         );
-      return { notes: input.notes.trim(), ...aboutOf(input.about) };
+      return {
+        notes: input.notes.trim(),
+        notesUpdatedAt: input.notesUpdatedAt,
+        ...aboutOf(input.about),
+      };
     },
   },
   "conductors.create": {
@@ -1594,6 +1654,14 @@ export function normalizeConductorMemory(value: unknown): ConductorMemory {
     })
     .slice(0, MEMORY_RUNS_MAX);
   const seen = new Set<string>();
+  const notes =
+    typeof memory.notes === "string"
+      ? memory.notes.slice(0, MEMORY_NOTES_MAX)
+      : "";
+  const updatedAt =
+    typeof memory.updatedAt === "number" && Number.isFinite(memory.updatedAt)
+      ? memory.updatedAt
+      : 0;
   return {
     runs,
     ledger: ledger
@@ -1603,14 +1671,17 @@ export function normalizeConductorMemory(value: unknown): ConductorMemory {
         return true;
       })
       .slice(0, MEMORY_LEDGER_MAX),
-    notes:
-      typeof memory.notes === "string"
-        ? memory.notes.slice(0, MEMORY_NOTES_MAX)
-        : "",
-    updatedAt:
-      typeof memory.updatedAt === "number" && Number.isFinite(memory.updatedAt)
-        ? memory.updatedAt
-        : 0,
+    notes,
+    updatedAt,
+    // A file from before BE-62 has no notes version: the notes were last
+    // written no later than the memory was, and an empty one never was.
+    notesUpdatedAt:
+      typeof memory.notesUpdatedAt === "number" &&
+      Number.isFinite(memory.notesUpdatedAt)
+        ? memory.notesUpdatedAt
+        : notes
+          ? updatedAt
+          : 0,
   };
 }
 
@@ -1749,8 +1820,10 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             characters), newest first, the last ${MEMORY_RUNS_MAX} orchestration
             runs you led (title, status, and per worker its agent, model,
             tier and outcome: accepted, cancelled, failed, blocked,
-            interrupted or unreviewed), and your notes. Read it before you
-            plan.`,
+            interrupted or unreviewed), and your notes with their
+            "notesUpdatedAt" version (0 when you have none yet). Read it
+            before you plan. The project's Assistant also gets "profile":
+            {"text","profileUpdatedAt"}, what it remembers about the user.`,
   "memory.append": `  memory.append {"text":"One new decision or fact"}
             Conductors only. Add the text to your notes for this project on
             a new line; the rest stays. Refused when the notes would grow
@@ -1811,12 +1884,17 @@ export const SESSION_HELP: Record<SessionAction, string> = {
             is scheduled after this one until the user turns it on again.
             Call it when the work it watches is done or can no longer move.`,
   ...CHAIN_HELP,
-  "memory.write": `  memory.write {"notes":"Decisions, open threads, what to check next"}
+  "memory.write": `  memory.write {"notes":"Decisions, open threads, what to check next","notesUpdatedAt":1767225600000}
             Conductors only. Replace your notes for this project, at most
             ${MEMORY_NOTES_MAX} characters: send everything worth keeping, the
             old notes are gone. "" clears them. Lanework keeps the ledger.
+            "notesUpdatedAt" is required: the one memory.read gave you (0
+            when you have no notes yet). The write is refused, with the
+            current one, when your notes changed since: read again, merge,
+            then write.
             The project's Assistant only: with "about":"you", rewrite what
-            it remembers about the user instead, in sections (FE-218).`,
+            it remembers about the user instead, in sections (FE-218); then
+            "notesUpdatedAt" is memory.read's profile.profileUpdatedAt.`,
   "conductors.create": `  conductors.create {"name":"Release captain","instructions":"## Role\\n...",
                   "icon":"Robot02Icon","agent":"${CONDUCTOR_AGENTS.join('"|"')}",
                   "model":"<model id>","effort":"${EFFORTS.join("|")}",

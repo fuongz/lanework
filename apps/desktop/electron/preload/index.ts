@@ -799,8 +799,14 @@ const leads: DesktopLeadsApi = {
   // A conductor's memory (FE-128).
   memory: (project, id) =>
     ipcRenderer.invoke(leadsChannels.memory, project, id),
-  saveMemoryNotes: (project, id, notes) =>
-    ipcRenderer.invoke(leadsChannels.saveMemoryNotes, project, id, notes),
+  saveMemoryNotes: (project, id, notes, guard) =>
+    ipcRenderer.invoke(
+      leadsChannels.saveMemoryNotes,
+      project,
+      id,
+      notes,
+      guard,
+    ),
   // The Assistant's profile of the user (FE-218).
   profile: () => ipcRenderer.invoke(leadsChannels.profile),
   saveProfile: (text) => ipcRenderer.invoke(leadsChannels.saveProfile, text),

@@ -1,3 +1,4 @@
+import { guardMigration } from "./backup";
 import type { SqlDatabase } from "./driver";
 
 /**
@@ -159,6 +160,9 @@ export function userVersion(db: SqlDatabase): number {
 export function migrate(db: SqlDatabase): number {
   if (userVersion(db) === SCHEMA_VERSION && hasColumns(db))
     return SCHEMA_VERSION;
+  // BE-62: a check and a copy beside the file, only when a step will run.
+  const before = userVersion(db);
+  if (before > 0 && before < SCHEMA_VERSION) guardMigration(db, before);
   db.exec("BEGIN IMMEDIATE");
   try {
     const from = userVersion(db);
