@@ -3,12 +3,13 @@ import {
   GithubIcon,
   Loading03Icon,
   RefreshIcon,
+  Settings01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
+import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import { FindOnThisMacButton } from "#/components/shared/projects/relink-dialog";
-import { Button, buttonVariants } from "#/components/ui/button";
+import { Button } from "#/components/ui/button";
 import {
   Empty,
   EmptyContent,
@@ -103,18 +104,26 @@ export function RepoEmpty({
   state: Exclude<WorktreeState, { kind: "ready" }>;
   init?: RepoInitAction;
 }) {
+  const slug = useBoard((entry) => entry.active?.slug);
   const { title, description, settings } = copy(state);
   const canInit = init && state.kind === "not-repo";
   const openSettings = settings && (
     <div className="flex flex-wrap items-center justify-center gap-2">
       {/* FE-109: no folder at all may only mean it is not linked on this Mac. */}
       {state.kind === "none" && <FindHere />}
-      <Link
-        to="/settings/projects"
-        className={buttonVariants({ variant: "outline", size: "sm" })}
-      >
-        Open Settings
-      </Link>
+      {slug ? (
+        <EmptyActionLink
+          to="/settings/projects/$slug"
+          params={{ slug }}
+          icon={Settings01Icon}
+        >
+          Open Settings
+        </EmptyActionLink>
+      ) : (
+        <EmptyActionLink to="/settings/projects" icon={Settings01Icon}>
+          Open Settings
+        </EmptyActionLink>
+      )}
     </div>
   );
   if (!canInit)

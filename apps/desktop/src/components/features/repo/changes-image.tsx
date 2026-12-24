@@ -1,3 +1,5 @@
+import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import { DocumentSkeleton } from "#/components/shared/loading/skeletons";
 import { RepoMessage } from "#/components/shared/repo/repo-empty";
@@ -89,6 +91,12 @@ function ImageSide({
                   }
                 }}
               >
+                <HugeiconsIcon
+                  icon={ArrowUpRight01Icon}
+                  strokeWidth={1.8}
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
                 {opening ? "Opening…" : "Open in Preview"}
               </Button>
               {openError && (

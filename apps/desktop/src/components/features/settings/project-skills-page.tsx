@@ -2,15 +2,16 @@ import {
   Alert02Icon,
   FolderOpenIcon,
   MagicWand01Icon,
+  Settings01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import type { SetupDoc, SetupFile } from "#/../shared/agent-setup";
 import type { Project } from "#/../shared/projects";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { EditorTabs } from "#/components/shared/editor/editor-tabs";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
+import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import {
   FileBrowserLayout,
   FileBrowserPath,
@@ -20,7 +21,7 @@ import { treePath } from "#/components/shared/settings/file-browser.utils";
 import { SettingsHeader } from "#/components/shared/settings/settings-header";
 import { useAgentSetup } from "#/components/shared/settings/use-agent-setup";
 import { Alert, AlertDescription } from "#/components/ui/alert";
-import { Button, buttonVariants } from "#/components/ui/button";
+import { Button } from "#/components/ui/button";
 import {
   Empty,
   EmptyContent,
@@ -194,13 +195,13 @@ function Skills({ project, scope }: { project: Project; scope: ReactNode }) {
         title="This project has no folder on this machine"
         description="Link a folder to see its skills."
       >
-        <Link
+        <EmptyActionLink
           to="/settings/projects/$slug"
           params={{ slug: project.slug }}
-          className={buttonVariants({ variant: "secondary", size: "sm" })}
+          icon={Settings01Icon}
         >
           Open project settings
-        </Link>
+        </EmptyActionLink>
       </Placeholder>
     );
   else if (setup && skills.length === 0)

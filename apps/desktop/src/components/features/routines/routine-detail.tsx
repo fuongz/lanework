@@ -1,4 +1,5 @@
 import {
+  ArrowLeft01Icon,
   ArrowUpRight01Icon,
   Clock01Icon,
   Copy01Icon,
@@ -803,6 +804,12 @@ export function RoutineDetail() {
                   void navigate({ to: "/w/$slug/routines", params: { slug } })
                 }
               >
+                <HugeiconsIcon
+                  icon={ArrowLeft01Icon}
+                  strokeWidth={1.8}
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
                 Back to routines
               </Button>
             </EmptyContent>

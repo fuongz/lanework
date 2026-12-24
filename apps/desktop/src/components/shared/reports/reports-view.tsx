@@ -1,4 +1,5 @@
 import {
+  Calendar03Icon,
   ChartHistogramIcon,
   Loading03Icon,
   Refresh01Icon,
@@ -462,14 +463,27 @@ function ReportsBody({
         <EmptyContent className="flex-row justify-center gap-2">
           {onWiden && (
             <Button size="sm" variant="outline" onClick={onWiden}>
+              <HugeiconsIcon
+                icon={Calendar03Icon}
+                strokeWidth={1.8}
+                data-icon="inline-start"
+                aria-hidden="true"
+              />
               Show 30 days
             </Button>
           )}
           <Button
             size="sm"
+            variant="outline"
             disabled={reports.scanning}
             onClick={() => void reports.scan()}
           >
+            <HugeiconsIcon
+              icon={Refresh01Icon}
+              strokeWidth={1.8}
+              data-icon="inline-start"
+              aria-hidden="true"
+            />
             {reports.scanning ? "Scanning…" : "Scan again"}
           </Button>
         </EmptyContent>

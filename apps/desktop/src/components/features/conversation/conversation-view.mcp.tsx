@@ -155,7 +155,7 @@ function Body({ read }: { read: Read }) {
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <HugeiconsIcon icon={Plug01Icon} strokeWidth={2} />
+            <HugeiconsIcon icon={Plug01Icon} strokeWidth={1.8} />
           </EmptyMedia>
           <EmptyTitle>Could not read the MCP servers</EmptyTitle>
           <EmptyDescription>{read.message}</EmptyDescription>
@@ -168,7 +168,7 @@ function Body({ read }: { read: Read }) {
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <HugeiconsIcon icon={Plug01Icon} strokeWidth={2} />
+            <HugeiconsIcon icon={Plug01Icon} strokeWidth={1.8} />
           </EmptyMedia>
           <EmptyTitle>
             {started ? "No MCP servers" : "No session running yet"}
