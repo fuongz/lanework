@@ -1,7 +1,6 @@
 import {
   Alert02Icon,
   AlertCircleIcon,
-  CheckmarkCircle02Icon,
   InformationCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -16,9 +15,8 @@ import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 
 function StatusIcon({ check }: { check: ReadinessCheck }) {
-  const [icon, tone, label] = check.ok
-    ? [CheckmarkCircle02Icon, "text-tone-emerald", "Ready"]
-    : check.level === "blocker"
+  const [icon, tone, label] =
+    check.level === "blocker"
       ? [AlertCircleIcon, "text-destructive", "Blocker"]
       : check.level === "warning"
         ? [Alert02Icon, "text-tone-amber", "Warning"]
@@ -40,15 +38,15 @@ const FIX_FILE: Record<ReadinessFix, string> = {
   "mcp-json": ".mcp.json",
 };
 
-/** Failed blockers first, then warnings, then notes, then what passed. */
+/** Blockers first, then warnings, then notes. */
 const ORDER = { blocker: 0, warning: 1, info: 2 } as const;
-const rank = (check: ReadinessCheck) => (check.ok ? 3 : ORDER[check.level]);
 
 /**
- * A project's readiness checks, each with the one thing to do about it.
+ * A project's readiness checks still to do, each with the one thing to do
+ * about it.
  *
  * That is a Fix that previews its change, or the settings page that fixes it.
- * Passed checks follow the ones still to do.
+ * Passed checks are left out.
  *
  * NOTE: The Fix dialog belongs to the caller, through `onFix`, so it outlives
  * a fix that changes this list.
@@ -65,9 +63,9 @@ export function ReadinessList({
   className?: string;
 }) {
   const navigate = useNavigate();
-  const checks = [...report.checks]
+  const checks = report.checks
     .filter((check) => !check.ok)
-    .sort((a, b) => rank(a) - rank(b));
+    .sort((a, b) => ORDER[a.level] - ORDER[b.level]);
 
   function go(action: "project-settings" | "agent-settings") {
     // The project's own page, not the list: the check is about this one.
@@ -88,13 +86,11 @@ export function ReadinessList({
             <span className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
               {check.title}
             </span>
-            {!check.ok && (
-              <span className="text-muted-foreground text-xs leading-relaxed break-words">
-                {check.detail}
-              </span>
-            )}
+            <span className="text-muted-foreground text-xs leading-relaxed break-words">
+              {check.detail}
+            </span>
           </div>
-          {!check.ok && check.fix && (
+          {check.fix && (
             <Button
               size="lg"
               className={SETTINGS_BUTTON}
@@ -105,7 +101,7 @@ export function ReadinessList({
               Fix {FIX_FILE[check.fix]}
             </Button>
           )}
-          {!check.ok && !check.fix && check.action && (
+          {!check.fix && check.action && (
             <Button
               size="lg"
               className={SETTINGS_BUTTON}

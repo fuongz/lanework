@@ -376,13 +376,17 @@ export function FileView({
   slug,
   changes,
   floating = false,
+  pinned,
 }: {
   slug: string;
   changes: WorktreeFile[];
   /** Alone in the side panel: its path and size float over its foot. */
   floating?: boolean;
+  /** Shown instead of the store's active file. */
+  pinned?: string;
 }) {
-  const active = useFiles((state) => state.active);
+  const storeActive = useFiles((state) => state.active);
+  const active = pinned ?? storeActive;
   const view = useFiles((state) => (active ? state.views[active] : undefined));
   const failed = useFiles((state) =>
     active ? state.viewErrors[active] : undefined,
@@ -454,8 +458,19 @@ export function FileView({
     );
   else if (bufferText === undefined)
     body = <DocumentSkeleton label="Reading the file" code />;
+  else if (pinned && pinned === storeActive)
+    // Two editors on one buffer would each save over what the other typed.
+    body = (
+      <RepoMessage
+        title="Open on the Files page"
+        description="Edit it there. It comes back here when that page shows another file."
+      />
+    );
   else {
-    const editKey = `${slugNow ?? slug}#${folder}:${active}`;
+    // NOTE: The side panel's editor has a key of its own. Pierre throws when
+    // two editors hold one key, and the panel's and the Files page's can
+    // overlap for a moment while the route changes.
+    const editKey = `${floating ? "pane:" : ""}${slugNow ?? slug}#${folder}:${active}`;
     body = (
       <Suspense fallback={<DocumentSkeleton label="Opening the editor" code />}>
         <FileEditor

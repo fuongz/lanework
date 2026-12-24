@@ -1,3 +1,4 @@
+import { useMatchRoute, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect } from "react";
 import { FilesLayout } from "#/components/shared/repo/embedded-repo";
 import { useFiles } from "#/stores/files";
@@ -11,16 +12,34 @@ function holds(tab: SidePaneFileTab): boolean {
 
 /**
  * One file alone, without the tree. The Files store shows one file at a time:
- * the tab on screen puts its own there.
+ * the tab on screen puts its own there. Beside the project's Files page, which
+ * picks that one file, the tab keeps to its own instead.
  */
 export function SidePaneFile({ tab }: { tab: SidePaneFileTab }) {
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only another tab puts its file on screen; the store's own changes are `useFileTabs`'.
+  const matchRoute = useMatchRoute();
+  const beside = Boolean(
+    matchRoute({ to: "/w/$slug/files", params: { slug: tab.slug } }),
+  );
+  const held = useFiles(
+    (state) =>
+      state.slug === tab.slug &&
+      state.folder === (tab.folder?.index ?? 0) &&
+      state.tabs.some((item) => item.path === tab.path),
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only another tab, or the Files page leaving, puts its file on screen; the store's own changes are `useFileTabs`'.
   useLayoutEffect(() => {
     const files = useFiles.getState();
     if (holds(tab) && files.active === tab.path) return;
+    if (beside && held) return;
     files.reveal(tab.slug, tab.path, { folder: tab.folder });
-  }, [tab.key]);
-  return <FilesLayout slug={tab.slug} tree={false} />;
+  }, [tab.key, beside]);
+  return (
+    <FilesLayout
+      slug={tab.slug}
+      tree={false}
+      pinned={beside && held ? tab.path : undefined}
+    />
+  );
 }
 
 /** Closes a file's tab, asking first when it has unsaved edits. */
@@ -42,9 +61,11 @@ export function closeFileTab(tab: SidePaneFileTab) {
 /**
  * Keeps the file tabs with the Files store: a file closed or deleted there
  * takes its tab with it, a renamed one keeps it, and one opened from a file
- * tab (a Markdown link, ⌘P, a ⌘⇧F result) gets its own.
+ * tab (a Markdown link, ⌘P, a ⌘⇧F result) gets its own. Not while the
+ * project's Files page is on screen: that one shows it.
  */
 export function useFileTabs() {
+  const router = useRouter();
   useEffect(
     () =>
       useFiles.subscribe((now, before) => {
@@ -70,10 +91,14 @@ export function useFileTabs() {
           holds(shown) &&
           open.has(shown.path) &&
           now.active &&
-          now.active !== before.active
+          now.active !== before.active &&
+          !router.matchRoute({
+            to: "/w/$slug/files",
+            params: { slug: shown.slug },
+          })
         )
           pane.openFile(shown.slug, now.active, shown.folder);
       }),
-    [],
+    [router],
   );
 }

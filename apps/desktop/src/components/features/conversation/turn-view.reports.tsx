@@ -22,8 +22,7 @@ import { PeerAvatar, PeerTurnView, usePeerSender } from "./turn-view.peer";
  * the peer turn Claude's transcript gives one; null for anything else.
  */
 function peerOfUserTurn(turn: Turn): PeerTurn | null {
-  if (turn.role !== "user" || !turn.text.includes("<cross-session-message"))
-    return null;
+  if (turn.role !== "user") return null;
   const read = readCrossSession(turn.text);
   if (!read) return null;
   return {
@@ -157,11 +156,11 @@ export function ReportsView({
 }) {
   const project = useProjectKey(slug);
   return (
-    // Its file badges open as the chat's do, from the sender's own folder.
+    // Its file badges open as the chat's do, from the project's folders.
     <FileOpenerProvider
       slug={slug}
       project={project}
-      conversation={turns[0]?.sender?.conversation ?? ""}
+      conversation={turns[0]?.sender?.conversation ?? null}
     >
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex min-w-0 flex-col gap-4 p-4">

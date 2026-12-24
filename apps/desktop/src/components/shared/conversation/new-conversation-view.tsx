@@ -83,7 +83,6 @@ export function NewConversationPage({
   conductor: own = null,
   embedded = false,
   draftKey,
-  preferredModel,
   notice,
   onStarted,
 }: {
@@ -91,7 +90,6 @@ export function NewConversationPage({
   conductor?: TeamLead | null;
   embedded?: boolean;
   draftKey?: string;
-  preferredModel?: string;
   notice?: string | null;
   onStarted?: (conversationId: string, title?: string) => void;
 }) {
@@ -159,7 +157,7 @@ export function NewConversationPage({
   const [error, setError] = useState<string | null>(null);
 
   // Keep harness defaults synced into shared/conversation.ts and read live
-  // availability for newChatSettings(project) (FE-256).
+  // availability for newChatSettings (FE-256).
   useNewChatDefaults();
   useHarnessWatch();
   const harnessList = useHarness((state) => state.list);
@@ -199,11 +197,7 @@ export function NewConversationPage({
           if (gone) return;
           setSettings((current) => {
             if (current) return current;
-            const base = conductorSettings(last, conductor);
-            const initial =
-              preferredModel && !conductor
-                ? { ...base, model: preferredModel }
-                : base;
+            const initial = conductorSettings(last, conductor);
             const draftPatch = readDraftSettings(effectiveDraftKey);
             if (!draftPatch) return initial;
             const draftModelOk =
@@ -251,18 +245,14 @@ export function NewConversationPage({
     return () => {
       gone = true;
     };
-  }, [
-    conductor,
-    preferredModel,
-    project,
-    effectiveDraftKey,
-    enabledHarnesses,
-    models,
-  ]);
+  }, [conductor, project, effectiveDraftKey, enabledHarnesses, models]);
 
+  // NOTE: Only whether there are settings, never the object: this effect sets
+  // a new one each time, and would run again for its own answer, forever.
+  const hasSettings = settings !== null;
   useEffect(() => {
     if (conductor || !project || !newChatConfig) return;
-    if (userPickedSettings && settings) return;
+    if (userPickedSettings && hasSettings) return;
     const availability = {
       models,
       hiddenModels,
@@ -271,10 +261,8 @@ export function NewConversationPage({
       installedHarnesses,
       accounts,
     };
-    const resolved = newChatSettings(project, newChatConfig, availability);
-    const base = preferredModel
-      ? { ...resolved.settings, model: preferredModel }
-      : resolved.settings;
+    const resolved = newChatSettings(newChatConfig, availability);
+    const base = resolved.settings;
     const draftPatch = readDraftSettings(effectiveDraftKey);
     if (!draftPatch) {
       setSettings(base);
@@ -311,7 +299,7 @@ export function NewConversationPage({
     project,
     newChatConfig,
     userPickedSettings,
-    settings,
+    hasSettings,
     effectiveDraftKey,
     models,
     hiddenModels,
@@ -319,7 +307,6 @@ export function NewConversationPage({
     enabledHarnesses,
     installedHarnesses,
     accounts,
-    preferredModel,
   ]);
 
   const send = async (

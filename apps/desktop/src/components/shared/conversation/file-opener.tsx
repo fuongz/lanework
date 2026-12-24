@@ -66,7 +66,8 @@ export function FileOpenerProvider({
 }: {
   slug: string;
   project: string | null;
-  conversation: string;
+  /** Null for messages of no conversation: only the linked folders are read. */
+  conversation: string | null;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -106,7 +107,7 @@ export function FileOpenerProvider({
       const surface = window.desktop?.worktree;
       if (!surface) return { matches: [] as FileMatch[], byName: false };
       return surface
-        .find(slug, path, conversation)
+        .find(slug, path, conversation ?? undefined)
         .catch(() => ({ matches: [] as FileMatch[], byName: false }));
     },
     [slug, conversation],
@@ -119,7 +120,7 @@ export function FileOpenerProvider({
       setAsked(path);
       setPreview(null);
       setChoices(null);
-      if (!surface || !project || !IMAGE_FILE.test(path)) {
+      if (!surface || !project || !conversation || !IMAGE_FILE.test(path)) {
         setPreview({ found: false, path });
         return;
       }
@@ -142,13 +143,16 @@ export function FileOpenerProvider({
       if (match.path.endsWith("/")) {
         const dir = match.path.slice(0, -1);
         const shown =
-          match.folder === "session"
-            ? surface.sessionReveal(slug, conversation, dir)
-            : surface.reveal(slug, dir, match.folder);
-        return void shown.catch((error: unknown) => console.warn(error));
+          match.folder !== "session"
+            ? surface.reveal(slug, dir, match.folder)
+            : conversation && surface.sessionReveal(slug, conversation, dir);
+        if (shown) void shown.catch((error: unknown) => console.warn(error));
+        return;
       }
-      if (match.folder === "session")
-        return openSessionFile(slug, conversation, match.path, line);
+      if (match.folder === "session") {
+        if (conversation) openSessionFile(slug, conversation, match.path, line);
+        return;
+      }
       const linked = folders[match.folder];
       const folder =
         match.folder > 0 && linked
@@ -240,9 +244,10 @@ export function FileOpenerProvider({
       const surface = window.desktop?.worktree;
       const at = match.path.replace(/\/$/, "");
       if (!surface) return;
-      if (match.folder === "session")
+      if (match.folder !== "session")
+        await surface.reveal(slug, at, match.folder);
+      else if (conversation)
         await surface.sessionReveal(slug, conversation, at);
-      else await surface.reveal(slug, at, match.folder);
     };
     const revealPath = async (path: string) => {
       const match = await one(path);
@@ -286,7 +291,7 @@ export function FileOpenerProvider({
       cached: (path) => read.get(path),
       read: (path) => {
         const surface = window.desktop?.conversation;
-        if (!surface || !project || !IMAGE_FILE.test(path))
+        if (!surface || !project || !conversation || !IMAGE_FILE.test(path))
           return Promise.resolve({ found: false, path });
         let pending = asking.get(path);
         if (!pending) {
@@ -307,7 +312,7 @@ export function FileOpenerProvider({
 
   const openInApp = () => {
     const surface = window.desktop?.conversation;
-    if (!surface || !project || !asked || opening) return;
+    if (!surface || !project || !conversation || !asked || opening) return;
     setOpening(true);
     void surface
       .openImage(project, conversation, asked)

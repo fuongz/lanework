@@ -9,7 +9,6 @@ import {
 
 interface NewChatDefaultsState {
   defaults: NewChatDefaults;
-  loaded: boolean;
   refresh: () => Promise<void>;
   setProjectDefault: (
     project: string,
@@ -38,40 +37,39 @@ let started = false;
 
 export const useNewChatDefaultsStore = create<NewChatDefaultsState>((set) => ({
   defaults: EMPTY,
-  loaded: false,
   refresh: async () => {
     const api = window.desktop?.conversation;
     if (!api?.newChatDefaults) return;
     try {
       const next = await api.newChatDefaults();
-      set({ defaults: apply(next), loaded: true });
+      set({ defaults: apply(next) });
     } catch {
-      set({ loaded: true });
+      // The CLI's own defaults stand in.
     }
   },
   setProjectDefault: async (project, pick) => {
     const api = window.desktop?.conversation;
     if (!api?.setProjectDefault) return;
     const next = await api.setProjectDefault(project, pick);
-    set({ defaults: apply(next), loaded: true });
+    set({ defaults: apply(next) });
   },
   setHarnessDefault: async (agent, pick) => {
     const api = window.desktop?.conversation;
     if (!api?.setHarnessDefault) return;
     const next = await api.setHarnessDefault(agent, pick);
-    set({ defaults: apply(next), loaded: true });
+    set({ defaults: apply(next) });
   },
   clearModelDefaults: async (modelId) => {
     const api = window.desktop?.conversation;
     if (!api?.clearModelDefaults) return;
     const next = await api.clearModelDefaults(modelId);
-    set({ defaults: apply(next), loaded: true });
+    set({ defaults: apply(next) });
   },
   clearHarnessDefaults: async (agent) => {
     const api = window.desktop?.conversation;
     if (!api?.clearHarnessDefaults) return;
     const next = await api.clearHarnessDefaults(agent);
-    set({ defaults: apply(next), loaded: true });
+    set({ defaults: apply(next) });
   },
 }));
 

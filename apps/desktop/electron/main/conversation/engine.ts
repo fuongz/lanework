@@ -949,8 +949,11 @@ export class Engine implements ConversationEngine {
           const said = localStdout(content);
           if (said !== null) this.settleSoon(said);
           // FE-169/D3: a message another Claude session sent here.
+          const origin = line.origin as { kind?: unknown } | undefined;
           const peer =
-            typeof content === "string" ? readCrossSession(content) : null;
+            typeof content === "string"
+              ? readCrossSession(content, origin?.kind === "peer")
+              : null;
           if (peer)
             safely(() =>
               this.deps.peerMessage?.(this.project, this.conversation, {

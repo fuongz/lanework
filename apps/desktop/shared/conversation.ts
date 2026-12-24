@@ -369,13 +369,6 @@ export function setHarnessDefaults(
   harnessDefaults = next;
 }
 
-/** Read the user-configured harness default for `agent`, if any (FE-256). */
-export function getHarnessDefault(
-  agent: ConversationAgent,
-): ModelPick | undefined {
-  return harnessDefaults[agent];
-}
-
 function cliDefaultModel(agent: ConversationAgent): string {
   switch (agent) {
     case "claude":
@@ -908,11 +901,31 @@ export type Turn =
 const CROSS_SESSION =
   /<cross-session-message\b([^>]*)>\n?([\s\S]*?)\n?<\/cross-session-message>/;
 
+/** What comes before the tag: nothing, or the line Claude or Lanework adds. */
+const CROSS_SESSION_LEAD =
+  /^\s*(?:Another (?:Claude session|Lanework conversation) sent a message:\s*)?$/;
+
+/**
+ * `text` with no closing tag of its own, so a message that quotes one is not
+ * cut there. {@link readCrossSession} puts it back.
+ */
+export function escapeCrossSession(text: string): string {
+  return text.replace(/<(?=\/cross-session-message)/gi, "&lt;");
+}
+
 /**
  * A message from another Claude session out of a user line's text, or null
- * when the text holds none.
+ * when the text is not one.
+ *
+ * NOTE: The tag must open the text. One further in is quoted (pasted by the
+ * user, in a summary or a log), and names a sender that sent nothing.
+ *
+ * @param fromPeer The CLI itself says a peer sent it: the tag counts anywhere.
  */
-export function readCrossSession(text: string): {
+export function readCrossSession(
+  text: string,
+  fromPeer = false,
+): {
   from: string;
   name: string | null;
   mode: string | null;
@@ -920,6 +933,8 @@ export function readCrossSession(text: string): {
 } | null {
   const match = CROSS_SESSION.exec(text);
   if (!match) return null;
+  if (!fromPeer && !CROSS_SESSION_LEAD.test(text.slice(0, match.index)))
+    return null;
   const attrs = match[1] ?? "";
   const attr = (name: string) =>
     new RegExp(`\\b${name}="([^"]*)"`).exec(attrs)?.[1] ?? null;
@@ -927,7 +942,9 @@ export function readCrossSession(text: string): {
     from: attr("from") ?? "",
     name: attr("from-name"),
     mode: attr("from-mode"),
-    text: (match[2] ?? "").trim(),
+    text: (match[2] ?? "")
+      .replace(/&lt;(?=\/cross-session-message)/gi, "<")
+      .trim(),
   };
 }
 

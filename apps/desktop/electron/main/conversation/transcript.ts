@@ -245,8 +245,8 @@ function steered(line: Line): Line | null {
 
 /**
  * A message another Claude session sent into this one (FE-169), or null:
- * a user line whose origin is a peer, or whose text is Claude's
- * `<cross-session-message>` wrapper.
+ * a user line whose origin is a peer, or whose text is a
+ * `<cross-session-message>` wrapper from its start.
  */
 function peerOf(
   line: Line,
@@ -266,9 +266,7 @@ function peerOf(
             )
             .join("\n")
         : "";
-  if (origin.kind !== "peer" && !text.includes("<cross-session-message"))
-    return null;
-  const read = readCrossSession(text);
+  const read = readCrossSession(text, origin.kind === "peer");
   if (!read) return null;
   const pid = origin.verifiedPeerPid;
   const fromSocket = /\/(\d+)\.sock$/.exec(read.from)?.[1];

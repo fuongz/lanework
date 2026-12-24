@@ -1,4 +1,5 @@
 import {
+  AGENT_LABELS,
   type AgentModel,
   allModels,
   type ComposerSettings,
@@ -12,19 +13,8 @@ import {
 } from "../../shared/conversation";
 import type { HarnessAccount, HarnessAgent } from "../../shared/harness";
 
-const AGENT_ORDER: readonly ConversationAgent[] = [
-  "claude",
-  "codex",
-  "opencode",
-  "antigravity",
-];
-
-const AGENT_LABELS: Record<ConversationAgent, string> = {
-  claude: "Claude",
-  codex: "Codex",
-  opencode: "OpenCode",
-  antigravity: "Antigravity",
-};
+/** The order a new chat tries the harnesses in. */
+const AGENT_ORDER = Object.keys(AGENT_LABELS) as ConversationAgent[];
 
 export interface NewChatAvailability {
   models: readonly AgentModel[];
@@ -76,12 +66,12 @@ export function checkModelAvailability(
 }
 
 /**
- * Resolve starting settings for a plain new chat in `project` (FE-256):
- * last pick > project default > harness default > CLI default.
+ * Resolve starting settings for a plain new chat in one project (FE-256):
+ * last pick > project default > harness default > CLI default > any other
+ * model that harness offers, the last used first. Only then the next harness.
  * Fast mode and permission stay app-wide last used.
  */
 export function newChatSettings(
-  _project: string,
   config: NewChatConfig,
   availability: NewChatAvailability,
 ): ResolvedNewChatSettings {
@@ -119,12 +109,23 @@ export function newChatSettings(
     };
   }
 
-  // 3. CLI default: pick the first available enabled harness (or fall back to DEFAULT_SETTINGS)
+  // 3. The first harness with a model to offer (or fall back to
+  // DEFAULT_SETTINGS). Its default hidden leaves its other models.
   for (const agent of AGENT_ORDER) {
     const configured = config.harnesses[agent];
-    const model = configured?.model ?? defaultModel(agent);
-    if (!model) continue;
-    if (checkModelAvailability(agent, model, availability) === null) {
+    const listed = availability.models.filter((entry) => entry.agent === agent);
+    const model = [
+      configured?.model,
+      defaultModel(agent),
+      ...listed.filter((entry) => entry.preferred).map((entry) => entry.id),
+      ...listed
+        .filter((entry) => entry.id === config.last.model)
+        .map((entry) => entry.id),
+      ...listed.map((entry) => entry.id),
+    ].find(
+      (id) => id && checkModelAvailability(agent, id, availability) === null,
+    );
+    if (model) {
       const effort = configured?.effort ?? config.last.effort;
       return {
         settings: {

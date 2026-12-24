@@ -64,8 +64,8 @@ const AGENTS = Object.keys(AGENT_LABELS) as readonly ConversationAgent[];
 const NO_AGENTS: readonly ConversationAgent[] = [];
 
 /** Shared inner divider tokens for the model selector columns and rows. */
-export const MODEL_SELECTOR_DIVIDER_BORDER = "border-foreground/[0.06]";
-export const MODEL_SELECTOR_DIVIDER_BG = "bg-foreground/[0.06]";
+const MODEL_SELECTOR_DIVIDER_BORDER = "border-foreground/[0.06]";
+const MODEL_SELECTOR_DIVIDER_BG = "bg-foreground/[0.06]";
 
 type ColumnId = "rail" | "models" | "effort";
 
@@ -134,7 +134,7 @@ function handleSelectorKeyDown(
 }
 
 /** Shared popover shell for model pickers (uses Popover so search inputs never lose keys to menu typeahead). */
-export function ModelSelectorPopover({
+function ModelSelectorPopover({
   open,
   onOpenChange,
   trigger,
@@ -189,7 +189,7 @@ export function ModelSelectorPopover({
 }
 
 /** Shared left mini rail: favorites star, harness tabs, and optional settings gear. */
-export function ModelSelectorRail({
+function ModelSelectorRail({
   tabs,
   only,
   onSelect,
@@ -297,7 +297,7 @@ export function ModelSelectorRail({
 }
 
 /** Shared search bar + scrollable model list column. */
-export function ModelSelectorList({
+function ModelSelectorList({
   query,
   onQueryChange,
   models,
@@ -599,7 +599,7 @@ export function ModelSelectorList({
 }
 
 /** Shared right-hand Effort column. */
-export function ModelSelectorEffort({
+function ModelSelectorEffort({
   modelName: label,
   efforts,
   effort,
@@ -716,7 +716,7 @@ const SPEED_OPTIONS = [
 ] as const;
 
 /** Shared footer with Standard/Fast sliding SegmentedControl and optional account switcher. */
-export function ModelSelectorFooter({
+function ModelSelectorFooter({
   showFast,
   isFast,
   onFastChange,

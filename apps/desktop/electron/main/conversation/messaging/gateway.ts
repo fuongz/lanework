@@ -17,7 +17,10 @@
 // ahead of `lanework`; nothing else changes. Whatever carried it, the
 // message reads the same in the receiver's chat (FE-169's peer card).
 // Nothing here imports Electron.
-import type { ConversationAgent } from "../../../../shared/conversation";
+import {
+  type ConversationAgent,
+  escapeCrossSession,
+} from "../../../../shared/conversation";
 
 /** One end of a message: a conversation the app runs. */
 export interface Endpoint {
@@ -102,7 +105,7 @@ export function peerEnvelope(message: Outbound, text: string): string {
   return [
     "Another Lanework conversation sent a message:",
     `<cross-session-message from="lanework:${attr(message.from.head)}" from-name="${attr(message.from.name)}" from-mode="lanework">`,
-    text,
+    escapeCrossSession(text),
     "</cross-session-message>",
   ].join("\n");
 }

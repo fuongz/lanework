@@ -41,10 +41,16 @@ let findsOpened = 0;
 export function FilesLayout({
   slug: slugProp,
   tree = true,
+  pinned,
 }: {
   slug?: string;
   /** Off, the open file stands alone; ⌘⇧F still brings its search in. */
   tree?: boolean;
+  /**
+   * The file shown whatever the store has active: the side panel's, while the
+   * Files page beside it has its own. It takes only the keys pressed in it.
+   */
+  pinned?: string;
 } = {}) {
   const params = useParams({ strict: false }) as { slug?: string };
   const slug = slugProp ?? params.slug ?? "";
@@ -63,7 +69,8 @@ export function FilesLayout({
   const loaded = useFiles((state) => state.loaded);
   const error = useFiles((state) => state.error);
   const loading = useFiles((state) => state.loading);
-  const active = useFiles((state) => state.active);
+  const storeActive = useFiles((state) => state.active);
+  const active = pinned ?? storeActive;
   const requestClose = useFiles((state) => state.requestClose);
   const save = useFiles((state) => state.save);
   const saveAll = useFiles((state) => state.saveAll);
@@ -76,11 +83,11 @@ export function FilesLayout({
   const findRequest = useFiles((state) => state.findRequest);
   useEffect(() => {
     // Taken once: back on Files, a closed search stays closed.
-    if (!findRequest || findRequest.seq <= findsOpened) return;
+    if (pinned || !findRequest || findRequest.seq <= findsOpened) return;
     findsOpened = findRequest.seq;
     setSearching(true);
     setSearchFocus((was) => was + 1);
-  }, [findRequest]);
+  }, [findRequest, pinned]);
 
   const { defaultLayout, onLayoutChanged } = usePersistedLayout(
     "lanework:files",
@@ -163,6 +170,10 @@ export function FilesLayout({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey)) return;
+      const inPinned =
+        event.target instanceof Element &&
+        event.target.closest("[data-pinned-file]") !== null;
+      if (inPinned !== Boolean(pinned)) return;
       // By `code`: with ⌥ held, macOS reports `key` as "ß".
       if (event.code === "KeyS" && !event.shiftKey) {
         event.preventDefault();
@@ -187,7 +198,7 @@ export function FilesLayout({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [active, requestClose, save, saveAll]);
+  }, [active, pinned, requestClose, save, saveAll]);
 
   const refreshAll = () => {
     void refreshWorktree();
@@ -276,7 +287,10 @@ export function FilesLayout({
     );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      data-pinned-file={pinned ? "" : undefined}
+    >
       <div className="flex min-h-0 flex-1 flex-col">
         <ResizablePanelGroup
           id={tree ? "lanework:files" : "lanework:file"}
@@ -327,7 +341,12 @@ export function FilesLayout({
           )}
           <ResizablePanel id="file" minSize="40%">
             <div className="flex h-full min-h-0 flex-col">
-              <FileView slug={slug} changes={state.files} floating={!tree} />
+              <FileView
+                slug={slug}
+                changes={state.files}
+                floating={!tree}
+                pinned={pinned}
+              />
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
