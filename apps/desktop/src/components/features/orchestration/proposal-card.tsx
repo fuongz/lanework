@@ -469,7 +469,7 @@ function TaskRow({
             side="bottom"
             fast={false}
             disabled={!editable}
-            className="border-border text-muted-foreground bg-background h-7 shrink-0 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))]"
+            className="border-border text-muted-foreground bg-background h-7 max-w-28 shrink-0 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))] @[440px]:max-w-none"
             settings={{
               ...DEFAULT_SETTINGS,
               model: task.model ?? DEFAULT_SETTINGS.model,
@@ -915,7 +915,7 @@ export function ProposalCard({
       // The run panel's soft lift, so the card and the run it becomes match.
       // The muted shell shows only below the card: the footer sits on it as
       // an ear, the way a composer's agent strip sits on top of its field.
-      className="bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
+      className="@container bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
     >
       <div className="bg-card border-border -m-px overflow-hidden rounded-2xl border">
         <header className="flex min-w-0 items-start gap-3 px-4 pt-3.5 pb-2">

@@ -1,7 +1,6 @@
 import {
   ArrowDown01Icon,
   ArrowRight01Icon,
-  ArrowUpRight01Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
   Delete02Icon,
@@ -834,15 +833,19 @@ function WorkerRow({
       }
       trailing={
         <>
-          {/* Model and effort as one outlined pill, as the proposal card's. */}
+          {/* Model and effort as one outlined pill, as the proposal card's.
+              When the card is narrow, shrink to the agent mark only so the
+              title keeps room. */}
           <Tip
             label={`${modelName(task.model) ?? task.model}${task.effort ? `, ${EFFORT_LABELS[task.effort]} effort` : ""}${task.tier ? `, ${task.tier} tier` : ""}`}
           >
-            <span className="border-border bg-background text-muted-foreground hidden h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))] sm:flex">
+            <span className="border-border bg-background text-muted-foreground flex size-7 shrink-0 items-center justify-center gap-1.5 rounded-full border text-[length:calc(11.5px*var(--lw-font-scale,1))] @[440px]:w-auto @[440px]:px-2.5">
               <AgentMark kind={task.agent} className="size-3.5 shrink-0" />
-              <span>{modelName(task.model) ?? task.model}</span>
+              <span className="hidden @[440px]:inline">
+                {modelName(task.model) ?? task.model}
+              </span>
               {(task.effort || task.tier) && (
-                <span className="text-muted-foreground/70">
+                <span className="text-muted-foreground/70 hidden @[440px]:inline">
                   {task.effort ? EFFORT_LABELS[task.effort] : task.tier}
                 </span>
               )}
@@ -854,24 +857,6 @@ function WorkerRow({
             </span>
           )}
         </>
-      }
-      actions={
-        onOpen ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onOpen}
-            className="hover:bg-background h-7 rounded-full px-2.5 text-[length:calc(12px*var(--lw-font-scale,1))]"
-          >
-            <HugeiconsIcon
-              icon={ArrowUpRight01Icon}
-              strokeWidth={2}
-              data-icon="inline-start"
-              aria-hidden="true"
-            />
-            Open chat
-          </Button>
-        ) : undefined
       }
       onOpen={onOpen ?? undefined}
       open={open}
@@ -1358,18 +1343,17 @@ export function RunPanel({
       // A soft lift off the chat, as the reference card has (FE-137).
       // The proposal card's shape: a white card on a muted shell that shows
       // only below it, as an ear for the footer.
-      className="bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
+      className="@container bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
     >
       <div className="bg-card border-border -m-px overflow-hidden rounded-2xl border">
         {/* Said aloud, never drawn: what went wrong since the last read. */}
         <p role="status" aria-live="polite" className="sr-only">
           {announcement}
         </p>
-        <header className="flex min-w-0 items-center gap-3 px-4 pt-3 pb-2">
-          {/* One row (FE-137): the run's mark, its title, what is going on
-              now, then status and clock. How many are done is left to the
-              rows and their marks. */}
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+        <header className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2 px-4 pt-3 pb-2 @[560px]:flex-nowrap">
+          {/* Narrow: line 1 = icon, title, status pill; line 2 = counts left,
+              clock + action right. Wide: one row. */}
+          <div className="order-1 flex min-w-0 flex-1 items-center gap-2 @[560px]:flex-initial">
             <HugeiconsIcon
               icon={Target02Icon}
               strokeWidth={2}
@@ -1388,41 +1372,48 @@ export function RunPanel({
                 <span className="sr-only">, {RUN_LABELS[run.status]}</span>
               </h2>
             </Tip>
-            {(done > accepted || running > 0 || waiting > 0 || yours > 0) && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-x-2.5 text-[length:calc(12px*var(--lw-font-scale,1))] tabular-nums">
-                {done > accepted && <span>{done - accepted} in review</span>}
-                {running > 0 && <span>{running} working</span>}
-                {waiting > 0 && (
-                  <span className="text-tone-amber">
-                    {waiting} waiting for the lead
-                  </span>
-                )}
-                {yours > 0 && (
-                  <span className="text-tone-amber">
-                    {yours} waiting for you
-                  </span>
-                )}
-              </span>
-            )}
           </div>
+          {(done > accepted || running > 0 || waiting > 0 || yours > 0) && (
+            <span className="text-muted-foreground order-3 flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[length:calc(12px*var(--lw-font-scale,1))] tabular-nums @[560px]:order-2 @[560px]:flex-initial @[560px]:shrink-0">
+              {done > accepted && <span>{done - accepted} in review</span>}
+              {running > 0 && <span>{running} working</span>}
+              {waiting > 0 && (
+                <span className="text-tone-amber">
+                  {waiting} waiting for the lead
+                </span>
+              )}
+              {yours > 0 && (
+                <span className="text-tone-amber">{yours} waiting for you</span>
+              )}
+            </span>
+          )}
           {/* Status and clock, then the one action the run allows now:
             Run while it is paused, Stop while it runs (FE-137). */}
           {/* The run's one status, from its tasks; why it paused or
               stopped on hover (FE-137). */}
-          {run.reason ? (
-            <Tip label={run.reason}>
-              <span className="flex">
-                <StatusPill tone={TONE_TEXT[overall.tone]} live={overall.live}>
-                  {overall.label}
-                </StatusPill>
-              </span>
-            </Tip>
-          ) : (
-            <StatusPill tone={TONE_TEXT[overall.tone]} live={overall.live}>
-              {overall.label}
-            </StatusPill>
-          )}
-          <ButtonGroup className="shrink-0">
+          <span className="order-2 shrink-0 @[560px]:order-3 @[560px]:ml-auto">
+            {run.reason ? (
+              <Tip label={run.reason}>
+                <span className="flex">
+                  <StatusPill
+                    tone={TONE_TEXT[overall.tone]}
+                    live={overall.live}
+                  >
+                    {overall.label}
+                  </StatusPill>
+                </span>
+              </Tip>
+            ) : (
+              <StatusPill tone={TONE_TEXT[overall.tone]} live={overall.live}>
+                {overall.label}
+              </StatusPill>
+            )}
+          </span>
+          <span
+            aria-hidden="true"
+            className="order-2 h-0 basis-full @[560px]:hidden"
+          />
+          <ButtonGroup className="order-4 ml-auto shrink-0 @[560px]:ml-0">
             {total && (
               <ButtonGroupText
                 aria-hidden="true"
