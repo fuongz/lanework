@@ -170,13 +170,23 @@ function readWidth(): number {
   return DEFAULT_WIDTH;
 }
 
+interface SidePaneSnapshot {
+  open: boolean;
+  tabs: SidePaneTab[];
+  activeId: string | null;
+}
+
 interface SidePaneState {
+  slug: string | null;
+  byProject: Record<string, SidePaneSnapshot | undefined>;
   open: boolean;
   tabs: SidePaneTab[];
   activeId: string | null;
   width: number;
   /** Rendered pixel width of the side pane, for aligning titlebar tabs. */
   panelPx: number | null;
+  setProject: (slug: string | null) => void;
+  pruneTerminals: (slug: string, liveIds: ReadonlySet<string>) => void;
   setWidth: (width: number) => void;
   setPanelPx: (px: number | null) => void;
   togglePane: () => void;
@@ -218,11 +228,77 @@ interface SidePaneState {
 }
 
 export const useSidePane = create<SidePaneState>((set) => ({
+  slug: null,
+  byProject: {},
   open: false,
   tabs: [],
   activeId: null,
   width: readWidth(),
   panelPx: null,
+  setProject: (slug) =>
+    set((state) => {
+      if (state.slug === slug) return state;
+      const byProject = state.slug
+        ? {
+            ...state.byProject,
+            [state.slug]: {
+              open: state.open,
+              tabs: state.tabs,
+              activeId: state.activeId,
+            },
+          }
+        : state.byProject;
+      const next = slug ? byProject[slug] : undefined;
+      return {
+        slug,
+        byProject,
+        open: next?.open ?? false,
+        tabs: next?.tabs ?? [],
+        activeId: next?.activeId ?? null,
+        panelPx: next?.open ? state.panelPx : null,
+      };
+    }),
+  pruneTerminals: (slug, liveIds) =>
+    set((state) => {
+      const prune = (snapshot: SidePaneSnapshot): SidePaneSnapshot | null => {
+        const next = snapshot.tabs.filter(
+          (tab) => tab.kind !== "terminal" || liveIds.has(tab.sessionId),
+        );
+        if (next.length === snapshot.tabs.length) return null;
+        if (next.length === 0) {
+          return { open: false, tabs: [], activeId: null };
+        }
+        const activeStillThere = next.some(
+          (tab) => tab.key === snapshot.activeId,
+        );
+        return {
+          open: snapshot.open,
+          tabs: next,
+          activeId: activeStillThere
+            ? snapshot.activeId
+            : (next[0]?.key ?? null),
+        };
+      };
+      if (state.slug === slug) {
+        const updated = prune({
+          open: state.open,
+          tabs: state.tabs,
+          activeId: state.activeId,
+        });
+        if (!updated) return state;
+        return {
+          ...updated,
+          panelPx: updated.open ? state.panelPx : null,
+        };
+      }
+      const saved = state.byProject[slug];
+      if (!saved) return state;
+      const updated = prune(saved);
+      if (!updated) return state;
+      return {
+        byProject: { ...state.byProject, [slug]: updated },
+      };
+    }),
   setWidth: (width) => {
     const clamped = Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)));
     writeStored(WIDTH_KEY, String(clamped));
@@ -340,13 +416,33 @@ export const useSidePane = create<SidePaneState>((set) => ({
   openTerminal: (slug, sessionId, replaceKey) =>
     set((state) => {
       const key = terminalTabKey(slug, sessionId);
+      const nextTab: SidePaneTab = {
+        kind: "terminal",
+        slug,
+        sessionId,
+        title: "Terminal",
+        key,
+      };
+      if (state.slug !== null && state.slug !== slug) {
+        const saved = state.byProject[slug] ?? {
+          open: false,
+          tabs: [],
+          activeId: null,
+        };
+        return {
+          byProject: {
+            ...state.byProject,
+            [slug]: {
+              open: true,
+              tabs: upsertTab(saved.tabs, nextTab, replaceKey),
+              activeId: key,
+            },
+          },
+        };
+      }
       return {
         open: true,
-        tabs: upsertTab(
-          state.tabs,
-          { kind: "terminal", slug, sessionId, title: "Terminal", key },
-          replaceKey,
-        ),
+        tabs: upsertTab(state.tabs, nextTab, replaceKey),
         activeId: key,
       };
     }),

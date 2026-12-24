@@ -49,7 +49,7 @@ import { useClaudeAuthWatch } from "#/stores/claude-auth";
 import { useLayout } from "#/stores/layout";
 import { useMcpAuthWatch } from "#/stores/mcp-auth";
 import { isLocalProject } from "#/stores/session";
-import { useSidePane } from "#/stores/side-pane";
+import { type SidePaneTab, useSidePane } from "#/stores/side-pane";
 import { terminalShown, useTerminal } from "#/stores/terminal";
 import { AgentUsageStrip } from "./agent-usage-strip";
 import { AppSidebar } from "./app-sidebar";
@@ -250,23 +250,11 @@ export function AppShell() {
   // picker there is no project, so no terminal (neither the panel nor its
   // bar) rather than whichever project's was open last.
   const { slug } = useParams({ strict: false }) as { slug?: string };
-  const sidePaneOpen = useSidePane((state) => state.open);
-  const sidePaneTabs = useSidePane((state) => state.tabs);
-  const sidePaneActiveId = useSidePane((state) => state.activeId);
-  const closeAllSidePane = useSidePane((state) => state.closeAll);
-  const activeSideTab =
-    sidePaneTabs.find((tab) => tab.key === sidePaneActiveId) ??
-    sidePaneTabs[0] ??
-    null;
-  const terminalInSidePane = sidePaneOpen && activeSideTab?.kind === "terminal";
-  useEffect(() => {
-    if (
-      sidePaneTabs.length > 0 &&
-      sidePaneTabs.some((tab) => tab.slug !== slug)
-    ) {
-      closeAllSidePane();
-    }
-  }, [sidePaneTabs, slug, closeAllSidePane]);
+  const setSidePaneProject = useSidePane((state) => state.setProject);
+  const pruneSidePaneTerminals = useSidePane((state) => state.pruneTerminals);
+  useLayoutEffect(() => {
+    setSidePaneProject(slug ?? null);
+  }, [slug, setSidePaneProject]);
   useSidePaneKeys(slug);
   const [reportsOpen, setReportsOpen] = useState(false);
   const activeProject = useBoard((state) =>
@@ -286,20 +274,79 @@ export function AppShell() {
   const terminalShowing = useTerminal((state) =>
     terminalShown(state, projectKey),
   );
-  const bottomTerminalShowing = terminalShowing && !terminalInSidePane;
+  const terminalSessions = useTerminal((state) =>
+    projectKey ? state.sessions[projectKey] : undefined,
+  );
+  const terminalSpawning = useTerminal((state) => state.spawning);
+  useEffect(() => {
+    if (!slug || !terminalSessions || terminalSpawning) return;
+    pruneSidePaneTerminals(
+      slug,
+      new Set(terminalSessions.map((session) => session.id)),
+    );
+  }, [slug, terminalSessions, terminalSpawning, pruneSidePaneTerminals]);
+  const bottomTerminalShowing = terminalShowing;
   const setTerminalHeight = useTerminal((state) => state.setHeight);
   const setTerminalOpen = useTerminal((state) => state.setOpen);
   useTerminalSessions(projectKey);
 
-  // View › Open Terminal (⌘`, and ⌃`) opens a terminal tab in the right side
-  // pane; New Terminal (⌃⇧`) starts a new terminal.
+  // View › Open Terminal (⌘`, and ⌃`): shows and focuses an existing
+  // bottom-panel shell, or opens/restores a side-pane shell (or starts one
+  // there when none exists); New Terminal (⌃⇧`) starts one in the bottom panel.
   useEffect(
     () =>
       window.desktop?.terminal.onCommand((command) => {
         if (command === "toggle") {
-          if (slugRef.current && keyRef.current) {
-            openSidePaneTerminal(slugRef.current, keyRef.current);
+          const currentSlug = slugRef.current;
+          const project = keyRef.current;
+          if (!currentSlug || !project) return;
+          const terminal = useTerminal.getState();
+          const sessions = terminal.sessions[project] ?? [];
+          const panelShell = sessions.find(
+            (session) => terminal.locations[session.id] === "panel",
+          );
+          if (panelShell) {
+            if (!terminal.open[project]) terminal.setOpen(project, true);
+            focusTerminalIn('[data-testid="bottom-terminal-panel"]');
+            return;
           }
+          const pane = useSidePane.getState();
+          const activeTab =
+            pane.tabs.find((tab) => tab.key === pane.activeId) ?? pane.tabs[0];
+          const activeTerm =
+            activeTab?.kind === "terminal" && activeTab.slug === currentSlug
+              ? sessions.find((session) => session.id === activeTab.sessionId)
+              : undefined;
+          const tabbedTerm =
+            activeTerm ??
+            pane.tabs
+              .filter(
+                (tab): tab is Extract<SidePaneTab, { kind: "terminal" }> =>
+                  tab.kind === "terminal" && tab.slug === currentSlug,
+              )
+              .map((tab) =>
+                sessions.find((session) => session.id === tab.sessionId),
+              )
+              .find(
+                (session): session is NonNullable<typeof session> => !!session,
+              );
+          const paneShell =
+            tabbedTerm ??
+            sessions.find(
+              (session) => terminal.locations[session.id] === "pane",
+            ) ??
+            sessions.find(
+              (session) => terminal.locations[session.id] === undefined,
+            );
+          if (paneShell) {
+            terminal.setLocation(project, paneShell.id, "pane");
+            useSidePane.getState().openTerminal(currentSlug, paneShell.id);
+            focusTerminalIn('[data-testid="side-pane"]');
+            return;
+          }
+          openSidePaneTerminal(currentSlug, project, undefined, () =>
+            focusTerminalIn('[data-testid="side-pane"]'),
+          );
           return;
         }
         void useTerminal.getState().newTerminal(keyRef.current);
@@ -545,7 +592,12 @@ export function AppShell() {
                     collapsedSize="0px"
                   >
                     {bottomTerminalShowing && projectKey && (
-                      <TerminalPanel project={projectKey} />
+                      <div
+                        data-testid="bottom-terminal-panel"
+                        className="flex h-full min-h-0 flex-col"
+                      >
+                        <TerminalPanel project={projectKey} />
+                      </div>
                     )}
                   </ResizablePanel>
                 </ResizablePanelGroup>
@@ -669,6 +721,25 @@ export function AppShell() {
       <ReopenTabsPrompt />
     </div>
   );
+}
+
+function focusTerminalIn(selector: string) {
+  const focus = () => {
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      `${selector} .xterm-helper-textarea`,
+    );
+    if (!textarea) return false;
+    textarea.focus();
+    return document.activeElement === textarea;
+  };
+  if (focus()) return;
+  // A freshly opened panel/pane mounts xterm asynchronously after a frame.
+  let tries = 0;
+  const step = () => {
+    if (focus() || ++tries >= 20) return;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 /**

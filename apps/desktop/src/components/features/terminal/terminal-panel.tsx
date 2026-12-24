@@ -68,9 +68,13 @@ export function TerminalPanel({
   /** Override the hide button (e.g. when embedded in the side pane). */
   onHide?: () => void;
 }) {
-  const sessions = useTerminal(
+  const allSessions = useTerminal(
     (state) => state.sessions[project] ?? NO_SESSIONS,
   );
+  const locations = useTerminal((state) => state.locations);
+  const sessions = sessionId
+    ? allSessions
+    : allSessions.filter((session) => locations[session.id] !== "pane");
   const activeId = useTerminal((state) => state.active[project]);
   const error = useTerminal((state) => state.error);
   const spawning = useTerminal((state) => state.spawning);

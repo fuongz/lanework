@@ -264,6 +264,7 @@ async function menu(app: ElectronApplication, id: string) {
 }
 
 const panel = (page: Page) => page.getByRole("region", { name: "Terminal" });
+const bottomPanel = (page: Page) => page.getByTestId("bottom-terminal-panel");
 const screen = (page: Page) => panel(page).locator(".xterm-rows");
 const tabs = (page: Page) =>
   panel(page).getByRole("list", { name: "Terminals" }).getByRole("listitem");
@@ -287,16 +288,10 @@ const shells = (page: Page, project = "ws-alpha") =>
 
 /**
  * Bring the bottom panel up, with a tab for each terminal, when the project
- * has one already. ⌘` shows a shell as a tab of the side panel (69b6ea4d,
- * which also removed the bar a hidden panel folded into); closing the side
- * panel leaves the bottom one. With no shell yet, use View › New Terminal
- * (`terminal-new`): ⌘`'s first one lives in the side panel only.
+ * already has a bottom-panel shell (FE-266).
  */
 async function reopenTerminalPanel(app: ElectronApplication, page: Page) {
   await menu(app, "terminal-toggle");
-  await expect(sidePane(page).locator(".xterm")).toBeVisible();
-  await sidePane(page).getByRole("button", { name: "Close panel" }).click();
-  await expect(sidePane(page)).toHaveCount(0);
   await expect(tabs(page).first()).toBeVisible();
 }
 
@@ -379,28 +374,41 @@ test("⌘` opens a terminal in the project's folder, and closing or hiding it ke
     await expect(screen(page)).toContainText(repo);
     const pid = await shellPid(page, "before");
 
-    // The side panel closed: off the screen, the shell still running.
+    // The side panel closed: off the screen, the shell still running, no
+    // bottom panel.
     await sidePane(page).getByRole("button", { name: "Close panel" }).click();
-    await expect(panel(page)).toHaveCount(0);
+    await expect(sidePane(page)).toHaveCount(0);
+    await expect(bottomPanel(page)).toHaveCount(0);
     expect(await shells(page)).toHaveLength(1);
 
-    // ⌘` again shows that shell, not a new one; under it is the bottom panel.
-    await reopenTerminalPanel(app, page);
+    // ⌘` again brings the same shell back in the side pane, one shell only,
+    // no bottom panel.
+    await menu(app, "terminal-toggle");
+    await expect(sidePane(page).getByRole("tab")).toHaveText("sh");
+    await expect(bottomPanel(page)).toHaveCount(0);
+    await expect(screen(page)).toContainText("ok-42");
+    expect(await shellPid(page, "after")).toBe(pid);
+    expect(await shells(page)).toHaveLength(1);
+
+    // A shell started with ⌃⇧` lives in the bottom panel: hiding it keeps the
+    // shell, and ⌘` brings the bottom panel back with the same pid.
+    await sidePane(page).getByRole("button", { name: "Close panel" }).click();
+    await expect(sidePane(page)).toHaveCount(0);
+    await menu(app, "terminal-new");
     await expect(tabs(page)).toHaveCount(1);
     // The shell, then where it runs — a folder mark, no "·" (read out as
     // "in" to a screen reader).
     await expect(
       tabs(page).first().getByRole("button").first(),
     ).toHaveAccessibleName(`sh in ${basename(repo)}`);
-    await expect(screen(page)).toContainText("ok-42");
-    expect(await shellPid(page, "after")).toBe(pid);
-
-    // Hidden: gone from the screen, not closed.
-    await panel(page).getByRole("button", { name: "Hide terminal" }).click();
-    await expect(panel(page)).toHaveCount(0);
+    const panelPid = await shellPid(page, "panel");
+    await bottomPanel(page)
+      .getByRole("button", { name: "Hide terminal" })
+      .click();
+    await expect(bottomPanel(page)).toHaveCount(0);
     await reopenTerminalPanel(app, page);
     await expect(tabs(page)).toHaveCount(1);
-    expect(await shellPid(page, "hidden")).toBe(pid);
+    expect(await shellPid(page, "hidden")).toBe(panelPid);
   } finally {
     await app.close();
     await plane.close();
@@ -435,6 +443,135 @@ test("switching projects keeps a running shell running, and coming back shows it
     // Printed while nobody was watching, and drawn from the snapshot.
     await expect(screen(page)).toContainText("late-42");
     expect(await shellPid(page, "again")).toBe(pid);
+  } finally {
+    await app.close();
+    await plane.close();
+    await removeProfile(profile);
+  }
+});
+
+test("FE-266: a side-pane terminal stays in the side pane across a project switch, pane close, and tab switch", async () => {
+  const plane = await startStubPlane({ projects });
+  plane.setBoard("ws-alpha", board);
+  plane.setBoard("ws-beta", board);
+  const { profile, home } = await seedProfile(plane.origin);
+  const app = await boot(profile, home, plane.origin);
+  try {
+    const page = await app.firstWindow();
+    await switchTo(page, "Alpha");
+    await menu(app, "terminal-toggle");
+    await expect(sidePane(page).getByRole("tab")).toHaveText("sh");
+    await expect(bottomPanel(page)).toHaveCount(0);
+
+    const paneScreen = sidePane(page).locator(".xterm-rows");
+    await expect(paneScreen).toContainText("$");
+    await sidePane(page).locator(".xterm").click();
+    await page.keyboard.type("echo pane-alpha-$((6*7))");
+    await page.keyboard.press("Enter");
+    await expect(paneScreen).toContainText("pane-alpha-42");
+
+    // Switching to Beta hides Alpha's side pane and never drops its shell to
+    // the bottom panel.
+    await switchTo(page, "Beta");
+    await expect(sidePane(page)).toHaveCount(0);
+    await expect(bottomPanel(page)).toHaveCount(0);
+
+    // Coming back to Alpha restores the side pane on its terminal tab, with
+    // the bottom panel still closed.
+    await switchTo(page, "Alpha");
+    await expect(sidePane(page).getByRole("tab")).toHaveText("sh");
+    await expect(paneScreen).toContainText("pane-alpha-42");
+    await expect(bottomPanel(page)).toHaveCount(0);
+
+    // Picking another tab or closing the side pane keeps the bottom panel closed.
+    await sidePane(page).getByRole("button", { name: "New tab" }).click();
+    await expect(bottomPanel(page)).toHaveCount(0);
+    await sidePane(page).getByRole("button", { name: "Close panel" }).click();
+    await expect(sidePane(page)).toHaveCount(0);
+    await expect(bottomPanel(page)).toHaveCount(0);
+  } finally {
+    await app.close();
+    await plane.close();
+    await removeProfile(profile);
+  }
+});
+
+test("FE-266: ⌘` restores and focuses whichever terminal exists (side pane or bottom panel)", async () => {
+  const plane = await startStubPlane({ projects });
+  plane.setBoard("ws-alpha", board);
+  plane.setBoard("ws-beta", board);
+  const { profile, home } = await seedProfile(plane.origin);
+  const app = await boot(profile, home, plane.origin);
+  try {
+    const page = await app.firstWindow();
+    await switchTo(page, "Alpha");
+
+    // Side-pane shell: closing the pane and pressing ⌘` restores its tab and
+    // focuses it without spawning a second shell.
+    await menu(app, "terminal-toggle");
+    await expect(sidePane(page).getByRole("tab")).toHaveText("sh");
+    expect(await shells(page)).toHaveLength(1);
+    await sidePane(page).getByRole("button", { name: "Close panel" }).click();
+    await expect(sidePane(page)).toHaveCount(0);
+
+    await menu(app, "terminal-toggle");
+    await expect(sidePane(page).getByRole("tab")).toHaveText("sh");
+    await expect(
+      sidePane(page).locator(".xterm-helper-textarea"),
+    ).toBeFocused();
+    expect(await shells(page)).toHaveLength(1);
+    await expect(bottomPanel(page)).toHaveCount(0);
+
+    // Two shells in the side pane, second in front: ⌘` stays on the second
+    // and spawns no third shell.
+    await sidePane(page).getByRole("button", { name: "New tab" }).click();
+    await sidePane(page)
+      .getByRole("button", { name: /Terminal/ })
+      .click();
+    await expect(sidePane(page).getByRole("tab")).toHaveCount(2);
+    await expect(sidePane(page).getByRole("tab").nth(1)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await shells(page)).toHaveLength(2);
+    await page
+      .getByRole("button", { name: "Switch project — currently Alpha" })
+      .focus();
+    await menu(app, "terminal-toggle");
+    await expect(sidePane(page).getByRole("tab").nth(1)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(
+      sidePane(page).locator(".xterm-helper-textarea"),
+    ).toBeFocused();
+    expect(await shells(page)).toHaveLength(2);
+
+    // Bottom-panel shell: hiding it and pressing ⌘` shows and focuses the
+    // bottom panel; pressing ⌘` while already showing focuses it again.
+    await menu(app, "terminal-new");
+    await expect(bottomPanel(page)).toBeVisible();
+    await bottomPanel(page)
+      .getByRole("button", { name: "Hide terminal" })
+      .click();
+    await expect(bottomPanel(page)).toHaveCount(0);
+
+    await menu(app, "terminal-toggle");
+    await expect(bottomPanel(page)).toBeVisible();
+    await expect(
+      bottomPanel(page).locator(".xterm-helper-textarea"),
+    ).toBeFocused();
+
+    await page
+      .getByRole("button", { name: "Switch project — currently Alpha" })
+      .focus();
+    await expect(
+      bottomPanel(page).locator(".xterm-helper-textarea"),
+    ).not.toBeFocused();
+    await menu(app, "terminal-toggle");
+    await expect(
+      bottomPanel(page).locator(".xterm-helper-textarea"),
+    ).toBeFocused();
   } finally {
     await app.close();
     await plane.close();
