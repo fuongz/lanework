@@ -28,6 +28,13 @@ export async function readProjectRoots(
   }
 }
 
+const rootListeners = new Set<(project: string) => void>();
+
+/** Tells open {@link useProjectRoots} hooks to re-read `project`'s folders. */
+export function notifyProjectRootsChanged(project: string): void {
+  for (const listener of rootListeners) listener(project);
+}
+
 /**
  * The same, for drawing: null until the first read answers, then re-read when
  * the project changes. A send reads {@link readProjectRoots} itself, so what
@@ -43,11 +50,19 @@ export function useProjectRoots(
   useEffect(() => {
     if (!project) return;
     let gone = false;
-    void readProjectRoots(project).then((value) => {
-      if (!gone) setRoots({ project, value });
-    });
+    const read = () => {
+      void readProjectRoots(project).then((value) => {
+        if (!gone) setRoots({ project, value });
+      });
+    };
+    const onChanged = (changed: string) => {
+      if (changed === project) read();
+    };
+    rootListeners.add(onChanged);
+    read();
     return () => {
       gone = true;
+      rootListeners.delete(onChanged);
     };
   }, [project]);
   return roots && roots.project === project ? roots.value : null;

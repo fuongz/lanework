@@ -20,7 +20,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
+import { notifyProjectRootsChanged } from "#/hooks/use-project-folders";
 import { ipcMessage } from "#/lib/ipc-error";
+import { projectKeyOf } from "#/lib/project-key";
+import { useBoard } from "#/stores/board";
 
 const TH =
   "border-border text-muted-foreground h-8 border-b px-3 text-left text-[length:calc(11px*var(--lw-font-scale,1))] font-medium whitespace-nowrap first:pl-4 last:pr-4";
@@ -97,6 +100,12 @@ export function RelinkDialog({
         })),
       )
       .then((done) => {
+        const projects = useBoard.getState().projects;
+        for (const projectSlug of Object.keys(ticked)) {
+          notifyProjectRootsChanged(
+            projectKeyOf(projects, projectSlug) ?? projectSlug,
+          );
+        }
         setResult(done);
         onApplied();
       })
@@ -114,6 +123,10 @@ export function RelinkDialog({
       .pick(row.slug)
       .then((state) => {
         if (state.kind === "linked" || state.kind === "missing") {
+          const projects = useBoard.getState().projects;
+          notifyProjectRootsChanged(
+            projectKeyOf(projects, row.slug) ?? row.slug,
+          );
           setChosen((now) => ({
             ...now,
             [row.slug]: state.kind === "linked" ? "linked" : "missing",

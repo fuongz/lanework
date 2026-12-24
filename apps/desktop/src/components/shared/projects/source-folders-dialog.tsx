@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "#/components/ui/dialog";
+import { notifyProjectRootsChanged } from "#/hooks/use-project-folders";
 import { ipcMessage } from "#/lib/ipc-error";
 
 /**
@@ -80,6 +81,7 @@ export function SourceFoldersDialog({
         folders.map((folder) => folder.id),
       )
       .then(() => {
+        notifyProjectRootsChanged(project.id ?? project.slug);
         onSaved?.();
         onOpenChange(false);
       })

@@ -11,14 +11,18 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
+import type { Project } from "#/../shared/projects";
 import { ConductorsNav } from "#/components/features/conductors/conductors-nav";
 import { NotificationBell } from "#/components/features/inbox/notification-center";
 import { CommitDialog } from "#/components/features/repo/commit-dialog";
 import { GitRailLink } from "#/components/shared/navigation/git-rail-link";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
+import { FindOnThisMacButton } from "#/components/shared/projects/relink-dialog";
+import { SourceFoldersDialog } from "#/components/shared/projects/source-folders-dialog";
 import { BranchSwitcher } from "#/components/shared/repo/branch-switcher";
 import { commitPlan } from "#/components/shared/repo/commit-plan";
 import { Badge } from "#/components/ui/badge";
+import { Button } from "#/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -33,6 +37,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useProjectRoots } from "#/hooks/use-project-folders";
 import { useProjectKey } from "#/hooks/use-project-key";
 import { cn } from "#/lib/utils";
 import { useBoard } from "#/stores/board";
@@ -40,7 +45,7 @@ import { useCommandPalette } from "#/stores/command-palette";
 import { useGitHubIssues } from "#/stores/github-issues";
 import { usePulls } from "#/stores/pulls";
 import { useRoutines } from "#/stores/routines";
-import { useSession } from "#/stores/session";
+import { isLocalProject, useSession } from "#/stores/session";
 import { useWorktree } from "#/stores/worktree";
 import { AgentSessionsNav } from "./agent-sessions-nav";
 import { MiniRail } from "./mini-rail";
@@ -182,15 +187,26 @@ export function AppSidebar({
   // The terminal's key for this project (the cloud id, or the slug), which
   // the Agents group resumes into.
   const projectKey = useProjectKey(slug);
-  const hasFolder = useWorktree(
+  const [choosingFolder, setChoosingFolder] = useState(false);
+  const activeProject = useBoard((state) =>
+    slug ? (state.projects.find((entry) => entry.slug === slug) ?? null) : null,
+  );
+  const worktreeHasFolder = useWorktree(
     (state) =>
       state.slug === slug &&
       state.state !== null &&
       state.state.kind !== "none" &&
       state.state.kind !== "missing",
   );
+  const roots = useProjectRoots(projectKey);
+  const noFolder = roots !== null && roots.primary === null;
+  const hasFolder = roots ? roots.primary !== null : worktreeHasFolder;
   const navigate = useNavigate();
   const peek = useWorktree((state) => state.peek);
+  const onFolderLinked = () => {
+    if (slug) void peek(slug);
+    void useBoard.getState().hydrate();
+  };
   const openChanges = useWorktree((state) => state.open);
   const openHistory = useWorktree((state) => state.openHistory);
   const reloadBoard = useBoard((state) => state.reload);
@@ -280,6 +296,15 @@ export function AppSidebar({
   const commitDialog = slug ? (
     <CommitDialog slug={slug} open={committing} onOpenChange={setCommitting} />
   ) : null;
+  const folderDialog =
+    activeProject && choosingFolder ? (
+      <SourceFoldersDialog
+        project={activeProject}
+        open
+        onOpenChange={(next) => !next && setChoosingFolder(false)}
+        onSaved={onFolderLinked}
+      />
+    ) : null;
 
   if (mini)
     return (
@@ -304,6 +329,30 @@ export function AppSidebar({
           agents={
             projectKey && slug ? (
               <>
+                {noFolder && activeProject && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label="No folder on this Mac"
+                          onClick={() => setChoosingFolder(true)}
+                          className="text-muted-foreground hover:bg-rail-hover hover:text-foreground grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150"
+                        />
+                      }
+                    >
+                      <HugeiconsIcon
+                        icon={Folder02Icon}
+                        className="size-4"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent side="right">
+                      No folder on this Mac
+                    </TooltipContent>
+                  </Tooltip>
+                )}
                 <ConductorsNav
                   project={projectKey}
                   slug={slug}
@@ -327,6 +376,7 @@ export function AppSidebar({
           appear={swapped}
         />
         {commitDialog}
+        {folderDialog}
       </>
     );
 
@@ -596,6 +646,13 @@ export function AppSidebar({
             </RefreshMenu>
           </nav>
         )}
+        {noFolder && activeProject && (
+          <NoFolderNote
+            project={activeProject}
+            onChoose={() => setChoosingFolder(true)}
+            onFound={onFolderLinked}
+          />
+        )}
         {/* Conductors (FE-95/D2): under Project, above Pinned and
             Running. */}
         {projectKey && slug && (
@@ -639,6 +696,51 @@ export function AppSidebar({
         </Link>
       </div>
       {commitDialog}
+      {folderDialog}
     </aside>
+  );
+}
+
+function NoFolderNote({
+  project,
+  onChoose,
+  onFound,
+}: {
+  project: Project;
+  onChoose: () => void;
+  onFound: () => void;
+}) {
+  const isCloud = Boolean(project.id) && !isLocalProject(project);
+  return (
+    <div className="bg-background border-border mx-1 my-1.5 flex flex-col gap-3 rounded-xl border p-3 shadow-xs">
+      <div className="flex items-start gap-2">
+        <HugeiconsIcon
+          icon={Folder02Icon}
+          className="text-tone-amber mt-0.5 size-4 shrink-0"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-foreground text-[length:calc(13px*var(--lw-font-scale,1))] leading-snug font-medium">
+            No folder on this Mac
+          </p>
+          <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed text-pretty">
+            The Assistant, conductors and sessions run in a local folder.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Button size="sm" onClick={onChoose}>
+          Choose folder
+        </Button>
+        {isCloud && (
+          <FindOnThisMacButton
+            slug={project.slug}
+            label="Find on this Mac"
+            onApplied={onFound}
+          />
+        )}
+      </div>
+    </div>
   );
 }
