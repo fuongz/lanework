@@ -1166,6 +1166,14 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
         {status.last
           ? `Last checkpoint: ${status.last.taskId}, ${relativeTime(status.last.at, now)}.`
           : "No checkpoint yet."}
+        {status.lastFailure && (
+          <span className="text-destructive">
+            {" "}
+            Not delivered: {status.lastFailure.taskId},{" "}
+            {relativeTime(status.lastFailure.at, now)}.{" "}
+            {status.lastFailure.reason}
+          </span>
+        )}
         {!local && !status.credential && (
           <span className="text-destructive">
             {" "}

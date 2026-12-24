@@ -16,12 +16,15 @@
 // machine (loopback), or a short code typed on another one (device).
 import { spawn } from "node:child_process";
 import {
+  accessSync,
   appendFileSync,
+  constants,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -376,11 +379,91 @@ export function config(
   );
 }
 
+/** The words of a shell command line: single quotes, `\\x`, whitespace. */
+function shellWords(line: string): string[] {
+  const words: string[] = [];
+  let word: string | null = null;
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i] as string;
+    if (quoted) {
+      if (c === "'") quoted = false;
+      else word += c;
+    } else if (c === "'") {
+      quoted = true;
+      word ??= "";
+    } else if (c === "\\" && i + 1 < line.length) {
+      word = (word ?? "") + line[++i];
+    } else if (/\s/.test(c)) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else {
+      word = (word ?? "") + c;
+    }
+  }
+  if (word !== null) words.push(word);
+  return words;
+}
+
+const isRunnable = (path: string): boolean => {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
 /**
- * Whether the desktop app's hook is installed for Claude Code.
+ * Whether one hook command from `settings.json` can really run (BE-59/D5).
+ *
+ * The app's command names its shim; the shim names the app binary and the
+ * bundled hook. Deleting or moving the app leaves the entry in settings.json
+ * and a shim that does nothing, and the plugin must not stand down for that.
+ */
+function commandRuns(command: string): boolean {
+  const words = shellWords(command);
+  const program = words.find((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word));
+  if (!program || !isRunnable(program)) return false;
+  let text: string;
+  try {
+    text = readFileSync(program, "utf8");
+  } catch {
+    // A binary, not a script: a command from before the shim existed.
+    return true;
+  }
+  if (!text.startsWith("#!/bin/sh")) return true;
+  const exec = text.split("\n").find((line) => line.startsWith("exec "));
+  if (!exec) return true;
+  const [, bin, hook] = shellWords(exec);
+  return Boolean(bin && hook && isRunnable(bin) && existsSync(hook));
+}
+
+/** Every hook command in a settings file's `hooks`, whatever the event. */
+function hookCommands(settings: unknown): string[] {
+  const hooks = (settings as { hooks?: unknown } | null)?.hooks;
+  if (!hooks || typeof hooks !== "object") return [];
+  const commands: string[] = [];
+  for (const groups of Object.values(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) {
+      const entries = (group as { hooks?: unknown } | null)?.hooks;
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        const command = (entry as { command?: unknown } | null)?.command;
+        if (typeof command === "string") commands.push(command);
+      }
+    }
+  }
+  return commands;
+}
+
+/**
+ * Whether the desktop app's hook is installed for Claude Code AND can run.
  *
  * When it is, the plugin's own hook stands down, or every turn would be
- * checkpointed twice (INF-03/D8).
+ * checkpointed twice (INF-03/D8). An entry whose app is gone does not count:
+ * then the plugin's hook is the only one that works (BE-59/D5).
  */
 export function desktopHookInstalled(): boolean {
   const settings = join(
@@ -389,7 +472,9 @@ export function desktopHookInstalled(): boolean {
   );
   if (!existsSync(settings)) return false;
   try {
-    return readFileSync(settings, "utf8").includes("lanework-checkpoint");
+    return hookCommands(JSON.parse(readFileSync(settings, "utf8")))
+      .filter((command) => command.includes("lanework-checkpoint"))
+      .some(commandRuns);
   } catch {
     return false;
   }

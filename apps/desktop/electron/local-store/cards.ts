@@ -442,9 +442,16 @@ export function normalizeCheckpoint(
   return content;
 }
 
-/** Keep the first {@link CHECKPOINTS_KEPT} of a newest-first list. */
+/**
+ * Keep the first {@link CHECKPOINTS_KEPT} of a newest-first list, plus the
+ * newest one with a `nextStep` (at most one more), as the cloud does (BE-59):
+ * five Stop checkpoints must not push out the agent's own next step.
+ */
 export function keepCheckpoints(list: Checkpoint[]): Checkpoint[] {
-  return list.slice(0, CHECKPOINTS_KEPT);
+  const recent = list.slice(0, CHECKPOINTS_KEPT);
+  if (recent.some((entry) => entry.nextStep)) return recent;
+  const withStep = list.slice(CHECKPOINTS_KEPT).find((entry) => entry.nextStep);
+  return withStep ? [...recent, withStep] : recent;
 }
 
 /**

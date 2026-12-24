@@ -1016,7 +1016,9 @@ export class LocalStore extends SqlStore {
   // ── Checkpoints ───────────────────────────────────────────────────────────
 
   /**
-   * Add a checkpoint, keeping the newest `CHECKPOINTS_KEPT`.
+   * Add a checkpoint, keeping the newest `CHECKPOINTS_KEPT` and the newest
+   * one with a `nextStep` (BE-59). The insert and the prune are one UPDATE of
+   * the card row, inside one transaction.
    *
    * @throws {@link LocalStoreError} `conflict` on a card in a `done` or
    *   `archive` lane; `invalid` on a checkpoint it refuses.

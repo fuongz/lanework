@@ -10,25 +10,35 @@ installed and when it runs.
 
 | Install | File | Events |
 | --- | --- | --- |
-| Desktop app, Claude Code (Settings → Agents) | `~/.claude/settings.json` | `Stop`, `PreCompact`, `SessionStart` (matcher `compact`) |
+| Desktop app, Claude Code (Settings → Agents) | `~/.claude/settings.json` | `Stop`, `StopFailure`, `PreCompact`, `SessionStart` (matcher `compact`) |
 | Desktop app, Codex | `~/.codex/hooks.json` | `Stop` |
 | Desktop app, OpenCode | `~/.config/opencode/plugins/` | `session.idle` |
-| Plugin, Claude Code (INF-03) | `plugins/lanework/hooks/hooks.json` in lanework-dev/plugins | `Stop`, `PreCompact`, `SessionStart` (matcher `compact`) |
+| Plugin, Claude Code (INF-03) | `plugins/lanework/hooks/hooks.json` in lanework-dev/plugins | `Stop`, `PreCompact`, `SessionStart` (matcher `compact`); `StopFailure` must be added there by hand (BE-59) |
 
 Every app entry runs the same command, `'<app home>/hooks/lanework-checkpoint'
 --agent claude-code|codex`. The plugin's hook stands down whenever the app's
-is in `~/.claude/settings.json`, for every event, so one compaction is never
-checkpointed twice.
+is in `~/.claude/settings.json` **and can run** (BE-59/D5), for every event, so
+one compaction is never checkpointed twice. It can run when the shim exists,
+and the app binary and bundled hook the shim names exist. If the app was
+deleted or moved, the entry in `settings.json` stays but does nothing, so the
+plugin's hook takes over.
 
 An app install from before FE-117 (Stop only) gets the two compaction entries
-on the next launch, once. An entry you remove after that stays removed; turning
-the switch off and on again puts all three back.
+on the next launch, once. An install from before BE-59 gets `StopFailure` the
+same way, once, and only that entry (`stopFailureEvent` in the hooks'
+`config.json`). An entry you remove after that stays removed; turning the
+switch off and on again puts all four back.
+
+The shim (`~/.lanew/hooks/lanework-checkpoint`) starts with
+`[ -x <app> ] && [ -f <hook> ] || exit 0`: with the app gone it exits 0 and
+prints nothing, instead of failing on every turn (BE-59/D5).
 
 ## When it runs and what it does
 
 | Event | Output to the session | What it does |
 | --- | --- | --- |
 | `Stop` | none | A checkpoint from the transcript, in a detached worker. Skipped when nothing changed within a minute. |
+| `StopFailure` | none | The same checkpoint, never skipped, its summary starting `[turn failed: <error>]` and naming the error (`rate_limit`, …). `Stop` does not run on that turn. |
 | `PreCompact` | none | The same checkpoint, never skipped, its summary starting `[pre-compact, manual]` or `[pre-compact, auto]`. Leaves a marker for the next `SessionStart`. |
 | `SessionStart`, source `compact` | one reminder, or none | Takes the marker; if the session is bound to a card, asks the model to record its next step. |
 
@@ -40,9 +50,12 @@ the model's context, through `hookSpecificOutput.additionalContext`:
 > Before continuing, call the lanework `checkpoint` tool for card FE-117 with
 > `next_step` (and a `summary` of where the work stands).
 
-- **Bound to a card** means what it means on Stop: the last card a lanework
-  tool was called with in this session, or the id `create_review` returned,
-  else a task id the user typed. No card, no reminder.
+- **Bound to a card** means what it means on Stop (BE-59/D1): the last card a
+  lanework WRITE tool (`create_review`, `checkpoint`, `toggle_item`,
+  `set_status`, `update_review`, `review_card`) was called with and the server
+  accepted, or the id `create_review` returned, else a task id the user typed
+  (which is how `Work on BE-59.` at the session's start counts). A read
+  (`get_review`) and a refused write bind nothing. No card, no reminder.
 - **Once per compaction**: `PreCompact` writes
   `~/.cache/lanework/checkpoint/compact-<sha256(session)>.json`; the
   `SessionStart` that follows renames it away before reading it. No marker (no
@@ -55,6 +68,49 @@ the model's context, through `hookSpecificOutput.additionalContext`:
 
 Failures, the pre-compact checkpoints and the reminders are logged to
 `~/.cache/lanework/checkpoint/hook.log`, never to the session.
+
+## What a checkpoint keeps of a turn (BE-59)
+
+- **The tail** (D6): the last reply is the END of the turn's text: the last
+  message whole when it fits, then earlier text from the end back, 5,000
+  characters in all, an ellipsis where the front was cut. Claude's
+  `last_assistant_message` (sent on `Stop`) is used when the transcript has not
+  caught up; the CLI's own "API Error: …" line is never taken as a reply.
+- **A conductor's turns** (D2): a conductor's messages are wrapped in
+  `<lanework_conductor …>`; the request is the envelope's last `<user_request>`,
+  so each of its turns starts clean. A handoff block (`<lanework-handoff`)
+  yields the text after `User message:`. Any other `<lanework_…>` block, such
+  as a `<lanework_sessions>` note, is no typed text and no request, but it does
+  start a turn (the conductor answers it): the earlier replies stop piling up
+  and the request of the turn before stays. The CLI's own tags (`<command-name>`,
+  …) still start nothing.
+- **A turn ended by an API error** (D3, Claude Code): `StopFailure` carries
+  `error` (e.g. `rate_limit`) and `last_assistant_message` (the error text, not
+  a reply). The checkpoint says the turn ended on that error and keeps what the
+  session had written before it. Fixtures: `electron/hook/fixtures/`, captured
+  from Claude Code 2.1.358.
+- **Unsent checkpoints** (D4): a cloud send that fails on the network, a
+  timeout, a 408, 429 or 5xx is kept in
+  `~/.cache/lanework/checkpoint/pending-<sha256(session)>.json` (mode 0600,
+  already redacted, one per session, the newest wins) and sent, once, after the
+  next checkpoint that lands; stale after 7 days. Any other 4xx is dropped (it
+  would fail again). `failure.json` there holds the newest failure; Settings →
+  Agents shows "Not delivered: …" until a later checkpoint lands. Local boards
+  have no outbox: a failed local write is only shown.
+- **Local retention** matches the cloud's: the newest 5 plus the newest one
+  with a `nextStep`, at most 6 per card, written in the same transaction as the
+  insert (`keepCheckpoints`).
+
+### StopFailure on Codex and OpenCode
+
+Not built. **Codex** 0.180 lists `Stop`, `SubagentStop`, `SessionStart`,
+`SessionEnd`, `PreCompact`, `PostCompact`, `PreToolUse`, `PostToolUse`,
+`PermissionRequest`, `UserPromptSubmit` and `Notification`; there is no
+`StopFailure` (read from the installed binary's strings; the vendor's docs were
+not consulted). What a failed Codex turn runs, if any, is not established.
+**OpenCode** has `session.error` beside `session.idle` (the app's plugin
+listens to `session.idle` only), so an equivalent exists; whether `session.idle`
+also fires after an error is not established.
 
 ## Credentials, approval and the WIP ref
 
