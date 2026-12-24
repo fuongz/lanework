@@ -1,8 +1,10 @@
 // INF-10 (docs/releasing.md): `mise run release:bump <patch|minor|major>`.
-// Moves apps/desktop/package.json to the next release version, commits only
-// that file as `chore(release): vX.Y.Z` and tags it `vX.Y.Z`. It never
-// pushes: `git push origin main vX.Y.Z` is what starts the release workflow,
-// and that stays a person's call.
+// Moves apps/desktop/package.json to the next release version and commits only
+// that file as `chore(release): vX.Y.Z`, on a `release/vX.Y.Z` branch (made
+// from the current one when you are on main: main is protected, INF-18).
+// It never tags and never pushes. The tag goes on the commit that lands on
+// origin/main, which a squash or rebase merge makes with a new SHA, so
+// `mise run release:tag` (release-tag.mjs) makes it after the merge.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -54,6 +56,11 @@ const next = `${major}.${minor}.${patch}`;
 const tag = `v${next}`;
 
 if (git("tag", "--list", tag)) fail(`Tag ${tag} already exists.`);
+const branch = git("branch", "--show-current");
+if (!branch) fail("HEAD is detached: switch to a branch first.");
+
+// main takes no direct push: the bump travels in its own branch and PR.
+if (branch === "main") git("switch", "-c", `release/${tag}`);
 
 // Replace the one field in place so the file keeps its formatting.
 const updated = text.replace(/("version"\s*:\s*")[^"]+(")/, `$1${next}$2`);
@@ -61,7 +68,12 @@ writeFileSync(pkgPath, updated);
 
 git("add", "--", pkgRel);
 git("commit", "-m", `chore(release): ${tag}`);
-git("tag", "-a", tag, "-m", tag);
 
-console.log(`${pkg.version} -> ${next}: committed and tagged ${tag}.`);
-console.log(`Release it with: git push origin HEAD ${tag}`);
+const head = git("branch", "--show-current");
+console.log(`${pkg.version} -> ${next}: committed on ${head}. Not tagged yet.`);
+console.log(`Next:
+  git push -u origin ${head}
+  gh pr create --title "chore(release): ${tag}" --body "Release ${tag}."
+  # when gate, secrets and audit are green: merge it on GitHub (rebase or squash), then
+  mise run release:tag      # tags the merged commit on origin/main
+  git push origin ${tag}    # the tag alone starts the release workflow`);

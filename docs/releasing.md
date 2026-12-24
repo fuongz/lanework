@@ -20,11 +20,30 @@ running from the version alone.
   puts that file on the draft release, and GitHub's generated list only when
   there is none.
 - **Only `mise run release:bump <patch|minor|major>` changes it.** It writes
-  the new version, commits that file alone as `chore(release): vX.Y.Z` and
-  tags `vX.Y.Z`. It does not push; `git push origin HEAD vX.Y.Z` starts the
-  release workflow.
+  the new version and commits that file alone as `chore(release): vX.Y.Z`, on
+  a `release/vX.Y.Z` branch (made from your branch when you are on main). It
+  neither tags nor pushes.
   - `patch`: fixes only. `minor`: new features. `major`: breaking changes
     (data or settings that an older build can no longer read).
+- **main is protected (INF-18)**: nothing is pushed to it, and the "Protect
+  main" ruleset needs `gate`, `secrets` and `audit` green on a pull request.
+  Releasing is therefore a PR, then a tag on the merged commit:
+
+  ```sh
+  mise run release:bump patch        # commit on release/vX.Y.Z, no tag
+  git push -u origin release/vX.Y.Z
+  gh pr create --title "chore(release): vX.Y.Z" --body "Release vX.Y.Z."
+  # gate, secrets and audit green: merge the PR on GitHub, then
+  git switch main && git pull --ff-only   # only if main has no local-only commits
+  mise run release:tag               # tags the commit on origin/main, no push
+  git push origin vX.Y.Z             # the tag alone starts the release workflow
+  ```
+
+  A squash or rebase merge gives the commit a new SHA, so the tag is never
+  made on the local bump commit: `release:tag` finds the `chore(release):
+  vX.Y.Z` commit on `origin/main`, checks that gate, secrets and audit passed
+  on it, and tags that. Never push the bump commit and the tag together.
+  The tag ruleset (`v*`: admins only create, none move or delete) is separate.
 - **A dev build never writes package.json.** `scripts/electron-builder.mjs
   --dev` stamps the version into the bundle at build time
   (`extraMetadata.version` → `app.getVersion()` and

@@ -27,7 +27,7 @@ What only this repo adds:
 - **Checkpoint hook:** Claude Code and Codex checkpoint after every turn
   through the Stop hook the app installs (**Settings → Agents**) or the Claude
   Code plugin, which lives in [lanework-dev/plugins](https://github.com/lanework-dev/plugins)
-  and bundles `apps/desktop/electron/hook/`. Each push to main runs
+  and bundles `apps/desktop/electron/hook/`. Each green gate on a push to main runs
   `.github/workflows/plugin-sync.yml`, which opens a PR there when the bundle
   changes; `bun run build:plugin` does the same by hand into a clone
   (`--out`, `LANEWORK_PLUGINS_DIR`, or `../lanework-dev/plugins`). This repo carries no copy of
@@ -97,7 +97,8 @@ recur.
 ## Version names (INF-10)
 
 Release `X.Y.Z` lives in `apps/desktop/package.json` and only
-`mise run release:bump <patch|minor|major>` changes it. `app:package` and
+`mise run release:bump <patch|minor|major>` changes it (on a branch, through
+a PR; then `mise run release:tag`). `app:package` and
 `app:install` stamp `X.Y.Z-preview-YYYYMMDDHHmm` into the bundle and never
 write package.json. Details: [docs/releasing.md](docs/releasing.md).
 
@@ -106,6 +107,10 @@ write package.json. Details: [docs/releasing.md](docs/releasing.md).
 - **Commit only when the user asks** (e.g. "commit"). Finishing and verifying
   a task is not a request to commit: leave the changes uncommitted and say so
   plainly in the handoff. Do not push unless the user asks for that too.
+- **main is protected** (INF-18): never push to it. Work on a branch, push the
+  branch when asked, and open a PR; it merges once `gate`, `secrets` and
+  `audit` are green. A tag goes on the merged commit on origin/main and is
+  pushed alone ([releasing](docs/releasing.md)).
 - Once asked, put the session's related changes in one commit; amend your own
   unpushed commit rather than adding small follow-ups.
 - Use **Conventional Commits**: `<type>(<scope>): <short imperative summary>`.
