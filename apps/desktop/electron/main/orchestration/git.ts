@@ -43,6 +43,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import type {
+  RogueCommit,
+  RogueCommitList,
+} from "../../../shared/orchestration";
 import { withLoginPath } from "../git/login-path";
 import { MAX_OUTPUT, READ_FLAGS } from "../git/runner";
 import { resolvedPath, within } from "./scopes";
@@ -326,7 +330,15 @@ export const rogueRef = (runId: string, stream: string) =>
 export interface RogueCommits {
   /** The ref that keeps the worker's commits. */
   ref: string;
-  /** How many commits it made on top of its baseline. */
+  /**
+   * Every ref the audit made: `ref`, then its `-head` twin when HEAD had left
+   * the branch and kept commits of its own.
+   */
+  refs: string[];
+  /**
+   * How many commits it made on top of its baseline, a commit both refs
+   * reach counted once.
+   */
   count: number;
 }
 
@@ -366,23 +378,149 @@ export async function auditWorkerHead(
     await treeText(tree, ["symbolic-ref", "HEAD", full]);
     return null;
   }
-  let ref = rogueRef(runId, stream);
-  for (let n = 2; await commitOf(root, ref); n++)
-    ref = `${rogueRef(runId, stream)}-${n}`;
-  await gitText(root, ["update-ref", ref, kept]);
-  // A worker that left its branch kept more on HEAD: keep that one too.
-  if (head !== baseline && head !== kept)
-    await gitText(root, ["update-ref", `${ref}-head`, head]);
-  const count = Number.parseInt(
-    (
-      await gitText(root, ["rev-list", "--count", kept, "--not", baseline])
-    ).trim(),
-    10,
-  );
+  // What each side made on top of the baseline; a worker that moved its
+  // branch back behind it made none, and nothing is parked for it.
+  const count = await countAhead(root, kept, [baseline]);
+  const headOnly =
+    head !== baseline && head !== kept
+      ? await countAhead(root, head, [baseline, kept])
+      : 0;
+  let found: RogueCommits | null = null;
+  if (count + headOnly > 0) {
+    let ref = rogueRef(runId, stream);
+    // Its `-head` twin counts too: an earlier audit may have made only that.
+    for (
+      let n = 2;
+      (await commitOf(root, ref)) || (await commitOf(root, `${ref}-head`));
+      n++
+    )
+      ref = `${rogueRef(runId, stream)}-${n}`;
+    const refs = [ref];
+    // A worker that left its branch kept more on HEAD: keep that one too.
+    if (count > 0) await gitText(root, ["update-ref", ref, kept]);
+    else refs.length = 0;
+    if (headOnly > 0) {
+      const twin = `${ref}-head`;
+      await gitText(root, ["update-ref", twin, head]);
+      refs.push(twin);
+    }
+    found = { ref: refs[0] ?? ref, refs, count: count + headOnly };
+  }
   await treeText(tree, ["symbolic-ref", "HEAD", full]);
   await gitText(root, ["update-ref", full, baseline]);
   await treeText(tree, ["reset", "--mixed", "-q", baseline]);
-  return { ref, count: Number.isFinite(count) ? count : 0 };
+  return found;
+}
+
+/** How many commits `tip` reaches that none of `not` does. */
+async function countAhead(
+  root: string,
+  tip: string,
+  not: string[],
+): Promise<number> {
+  const out = await gitText(root, [
+    "rev-list",
+    "--count",
+    tip,
+    "--not",
+    ...not,
+  ]);
+  const count = Number.parseInt(out.trim(), 10);
+  return Number.isFinite(count) ? count : 0;
+}
+
+/** The most commits {@link rogueCommits} lists. */
+export const ROGUE_LIST_MAX = 20;
+
+/**
+ * Whether `ref` is a ref {@link auditWorkerHead} could have made for run
+ * `runId`: `refs/lanework/rogue/<run>/<stream>`, with the `-2` and `-head`
+ * suffixes. Anything else, another run's included, is refused.
+ */
+export function isRogueRef(runId: string, ref: unknown): ref is string {
+  if (typeof ref !== "string" || !/^[\w.-]+$/.test(runId)) return false;
+  const prefix = `refs/lanework/rogue/${runId}/`;
+  return (
+    ref.startsWith(prefix) &&
+    /^[\w.-]+$/.test(ref.slice(prefix.length)) &&
+    !ref.includes("..") &&
+    !ref.endsWith(".lock")
+  );
+}
+
+/**
+ * The commits parked in `refs` (newest first, at most {@link ROGUE_LIST_MAX}),
+ * a commit two refs reach listed once. With the `baseline` still there,
+ * nothing it reaches is listed: only what the worker made. Without it, the
+ * newest `count` are taken. A ref that is gone is skipped.
+ *
+ * @throws When a ref is not one of run `runId`'s rogue refs.
+ */
+export async function rogueCommits(
+  root: string,
+  runId: string,
+  refs: readonly string[],
+  baseline: string | null,
+  count: number,
+): Promise<RogueCommitList> {
+  for (const ref of refs)
+    if (!isRogueRef(runId, ref)) throw new Error("Not a parked commits ref.");
+  const alive: string[] = [];
+  for (const ref of refs) if (await commitOf(root, ref)) alive.push(ref);
+  const gone = alive.length === 0;
+  const base = baseline && (await commitOf(root, baseline));
+  const limit = base ? ROGUE_LIST_MAX : Math.min(count, ROGUE_LIST_MAX);
+  if (gone || limit <= 0)
+    return { commits: [], total: count, gone, refs: [...refs] };
+  const out = await gitText(root, [
+    "log",
+    `--max-count=${limit}`,
+    "--format=%x01%h%x00%s",
+    "--name-only",
+    ...alive,
+    ...(base ? ["--not", base] : []),
+    "--",
+  ]);
+  const commits: RogueCommit[] = [];
+  for (const block of out.split("\x01")) {
+    if (!block.trim()) continue;
+    const [head = "", ...rest] = block.split("\n");
+    const [sha = "", subject = ""] = head.split("\0");
+    commits.push({
+      sha,
+      subject,
+      files: rest.filter((line) => line.trim()).length,
+    });
+  }
+  return {
+    commits,
+    total: Math.max(count, commits.length),
+    gone: false,
+    refs: [...refs],
+  };
+}
+
+/**
+ * Delete the parked refs `refs`, exactly those: none is found by its name's
+ * shape, as a task whose id ends in `-2` would match another's.
+ *
+ * @returns How many refs went; 0 when all were already gone.
+ * @throws When a ref is not one of run `runId`'s rogue refs; none is deleted.
+ */
+export async function dropRogue(
+  root: string,
+  runId: string,
+  refs: readonly string[],
+): Promise<number> {
+  for (const ref of refs)
+    if (!isRogueRef(runId, ref)) throw new Error("Not a parked commits ref.");
+  let dropped = 0;
+  for (const name of refs) {
+    if (!(await commitOf(root, name))) continue;
+    await gitText(root, ["update-ref", "-d", name]);
+    dropped++;
+  }
+  return dropped;
 }
 
 /** The commit `rev` names in `root`, or null when it names none. */
@@ -1016,7 +1154,7 @@ async function refsUnder(
 /**
  * Everything run `runId` left in `root`'s git: the worktrees on its branches
  * or under `worktrees` (the run's own folder of worktrees), its branches,
- * and its baseline and saved refs.
+ * and its baseline, saved and rogue refs.
  */
 export async function runLeftovers(
   root: string,
@@ -1055,6 +1193,7 @@ export async function runLeftovers(
   const refs = await refsUnder(root, [
     `refs/lanework/baseline/${runId}`,
     `refs/lanework/saved/${runId}`,
+    `refs/lanework/rogue/${runId}`,
   ]);
   return { worktrees: [...found].sort(), branches, refs };
 }

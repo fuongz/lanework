@@ -119,7 +119,13 @@ export function updateTurn(
         : task.error
           ? ` — ${task.error.slice(0, 300)}`
           : "";
-      return `- ${task.id} "${task.title}": ${task.status}${extra}`;
+      // FE-233: the page shows it as a badge, no longer inside `error`, so the
+      // lead is told here.
+      const made = task.committedAgainstRules?.commits;
+      const committed = made
+        ? ` (its worker made ${made} commit${made === 1 ? "" : "s"} against the rules: undone, the changes stay uncommitted in its files for your review)`
+        : "";
+      return `- ${task.id} "${task.title}": ${task.status}${extra}${committed}`;
     });
   const others = run.tasks
     .filter((task) => !changed.includes(task.id))

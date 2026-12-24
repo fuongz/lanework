@@ -83,6 +83,8 @@ import {
   type OrchestrationRun,
   type OrchestrationTask,
   type ProposedTask,
+  parkedRefs,
+  type RogueCommitList,
   type RunInstance,
   type RunLeftovers,
   type RunReport,
@@ -116,11 +118,13 @@ import {
   checkoutTop,
   checkPointer,
   createWorktree,
+  dropRogue,
   MoveFailed,
   mergeWorker,
   moveWorktree,
   removeLeftovers,
   removeWorktree,
+  rogueCommits,
   runLeftovers,
   type WorkerTree,
   WorktreePointerError,
@@ -2145,7 +2149,7 @@ export class Orchestrator {
     const result = own.lastText;
     // BE-35/D7: whatever way the turn ended, its branch must still be at the
     // baseline the run gave it.
-    const rogue = await this.auditGit(record, task, own);
+    await this.auditGit(record, task, own);
     // A Claude turn that ended on an error leaves its engine idle (D3).
     const failed = error ?? own.turnError ?? null;
     own.turnError = null;
@@ -2211,7 +2215,7 @@ export class Orchestrator {
         this.patch(record, task, {
           status,
           result,
-          error: [rogue, note].filter(Boolean).join(" ") || null,
+          error: note,
           needsInput: null,
         });
       }
@@ -2226,17 +2230,18 @@ export class Orchestrator {
    * back and the changes stay uncommitted (`auditWorkerHead`), the task is
    * marked `committedAgainstRules`, and the lead's merge goes on as usual.
    *
-   * @returns The words for the task's note; null when nothing moved or the
-   *   audit could not run (a changed `.git` file is `outsideScope`'s to report).
+   * @returns Whether it moved; false when nothing did or the audit could not
+   *   run (a changed `.git` file is `outsideScope`'s to report). The task
+   *   carries it in `committedAgainstRules`, never in its `error` (FE-233).
    */
   private async auditGit(
     record: RunRecord,
     task: OrchestrationTask,
     own: TaskPrivate,
-  ): Promise<string | null> {
+  ): Promise<boolean> {
     try {
       const tree = await this.treeOf(record, own);
-      if (!tree || !own.baseline || !task.branch) return null;
+      if (!tree || !own.baseline || !task.branch) return false;
       const found = await auditWorkerHead(
         record.folder,
         tree,
@@ -2245,19 +2250,23 @@ export class Orchestrator {
         record.run.id,
         task.id,
       );
-      if (!found) return null;
+      if (!found) return false;
+      // A repeat offence adds to the mark; after a Discard it starts a new one.
+      const before = task.committedAgainstRules;
+      const earlier = before && !before.discardedAt ? before : null;
       this.patch(record, task, {
         committedAgainstRules: {
           ref: found.ref,
-          commits: found.count,
+          refs: [...(earlier ? parkedRefs(earlier) : []), ...found.refs],
+          commits: (earlier?.commits ?? 0) + found.count,
           at: Date.now(),
         },
       });
       void this.save(record).catch(() => {});
-      return `Committed against the rules: ${found.count} commit${found.count === 1 ? "" : "s"} kept in ${found.ref}; the branch was put back and its changes are left uncommitted.`;
+      return true;
     } catch (error) {
       console.error("Worker git audit failed", error);
-      return null;
+      return false;
     }
   }
 
@@ -3364,6 +3373,58 @@ export class Orchestrator {
       });
     }
     return { worktrees, branches: found.branches, refs: found.refs };
+  }
+
+  /**
+   * The commits a task's worker parked against the rules (FE-233). The ref
+   * is the saved task's, never the caller's.
+   */
+  async rogueCommits(
+    project: string,
+    runId: string,
+    taskId: string,
+  ): Promise<RogueCommitList> {
+    const record = await this.recordIn(project, runId);
+    const task = this.task(record, taskId);
+    const mark = task.committedAgainstRules;
+    if (!mark) throw new Error("This task made no commits against the rules.");
+    const refs = parkedRefs(mark);
+    if (mark.discardedAt)
+      return { commits: [], total: mark.commits, gone: true, refs };
+    return rogueCommits(
+      record.folder,
+      runId,
+      refs,
+      this.own(record, task).baseline,
+      mark.commits,
+    );
+  }
+
+  /**
+   * Delete a task's parked commits (FE-233). The task keeps its mark, with
+   * `discardedAt`: that it committed is still true. A ref already gone is
+   * fine.
+   */
+  async dropRogue(
+    project: string,
+    runId: string,
+    taskId: string,
+  ): Promise<OrchestrationRun> {
+    const record = await this.recordIn(project, runId);
+    this.refuseFollower();
+    await this.serial(runId, async () => {
+      const task = this.task(record, taskId);
+      const mark = task.committedAgainstRules;
+      if (!mark)
+        throw new Error("This task made no commits against the rules.");
+      if (mark.discardedAt) return;
+      await dropRogue(record.folder, runId, parkedRefs(mark));
+      this.patch(record, task, {
+        committedAgainstRules: { ...mark, discardedAt: Date.now() },
+      });
+      void this.save(record).catch(() => {});
+    });
+    return this.shown(record);
   }
 
   /**

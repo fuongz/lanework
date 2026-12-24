@@ -20,7 +20,16 @@ import {
   setEngineTap,
   workerToolDeny,
 } from "./engine-tap";
-import { auditWorkerHead, createWorktree, rogueRef } from "./git";
+import {
+  auditWorkerHead,
+  createWorktree,
+  dropRogue,
+  isRogueRef,
+  removeLeftovers,
+  rogueCommits,
+  rogueRef,
+  runLeftovers,
+} from "./git";
 import {
   clearGitGuard,
   gitGuardEnv,
@@ -376,7 +385,11 @@ describe("end-of-worker audit", () => {
       "r1",
       "t1",
     );
-    assert.deepEqual(found, { ref: rogueRef("r1", "t1"), count: 1 });
+    assert.deepEqual(found, {
+      ref: rogueRef("r1", "t1"),
+      refs: [rogueRef("r1", "t1")],
+      count: 1,
+    });
     // The commits are kept; the branch and HEAD are back on the baseline.
     assert.equal(git(root, ["rev-parse", rogueRef("r1", "t1")]).out, rogue);
     assert.equal(git(root, ["rev-parse", branch]).out, checkout.baseline);
@@ -415,5 +428,243 @@ describe("end-of-worker audit", () => {
     const second = await offend("rogue two\n");
     assert.equal(first?.ref, rogueRef("r1", "t1"));
     assert.equal(second?.ref, `${rogueRef("r1", "t1")}-2`);
+  });
+});
+
+// FE-233: list, drop and clean up the commits parked in refs/lanework/rogue.
+describe("parked commits", () => {
+  /** A worker that committed twice, then the audit: its ref and count. */
+  async function parked(root: string, run: string, stream: string) {
+    const branch = `lanework/${run}/${stream}`;
+    const checkout = await createWorktree(
+      root,
+      join(scratch(), stream),
+      branch,
+    );
+    for (const [n, text] of ["rogue one\n", "rogue two\n"].entries()) {
+      writeFileSync(join(checkout.path, "a.txt"), text);
+      writeFileSync(join(checkout.path, `f${n}.txt`), text);
+      git(checkout.path, ["add", "-A"]);
+      assert.equal(
+        git(checkout.path, ["commit", "-q", "-m", `step ${n}`]).code,
+        0,
+      );
+    }
+    const found = await auditWorkerHead(
+      root,
+      checkout,
+      branch,
+      checkout.baseline,
+      run,
+      stream,
+    );
+    assert.ok(found);
+    return { found, checkout };
+  }
+
+  test("isRogueRef takes only the run's own refs", () => {
+    assert.ok(isRogueRef("r1", "refs/lanework/rogue/r1/t1"));
+    assert.ok(isRogueRef("r1", "refs/lanework/rogue/r1/t1-2"));
+    assert.ok(isRogueRef("r1", "refs/lanework/rogue/r1/t1-head"));
+    assert.ok(!isRogueRef("r1", "refs/lanework/rogue/r10/t1"));
+    assert.ok(!isRogueRef("r1", "refs/lanework/rogue/r1/"));
+    assert.ok(!isRogueRef("r1", "refs/lanework/rogue/r1/../r2/t1"));
+    assert.ok(!isRogueRef("r1", "refs/heads/main"));
+    assert.ok(!isRogueRef("r1", "refs/lanework/baseline/r1/t1"));
+    assert.ok(!isRogueRef("r1", undefined));
+  });
+
+  test("rogueCommits lists the commits newest first, with their files", async () => {
+    const root = repo();
+    const { found, checkout } = await parked(root, "r1", "t1");
+    const list = await rogueCommits(
+      root,
+      "r1",
+      found.refs,
+      checkout.baseline,
+      found.count,
+    );
+    assert.equal(list.gone, false);
+    assert.equal(list.total, 2);
+    assert.deepEqual(
+      list.commits.map((commit) => [commit.subject, commit.files]),
+      [
+        ["step 1", 2],
+        ["step 0", 2],
+      ],
+    );
+    assert.match(list.commits[0]?.sha ?? "", /^[0-9a-f]{7,}$/);
+    assert.deepEqual(list.refs, found.refs);
+  });
+
+  test("a repeat offence keeps each ref, and all of them list and drop", async () => {
+    const root = repo();
+    const first = await parked(root, "r1", "t1");
+    writeFileSync(join(first.checkout.path, "a.txt"), "again\n");
+    git(first.checkout.path, ["commit", "-q", "-a", "-m", "again"]);
+    const second = await auditWorkerHead(
+      root,
+      first.checkout,
+      "lanework/r1/t1",
+      first.checkout.baseline,
+      "r1",
+      "t1",
+    );
+    assert.equal(second?.ref, `${rogueRef("r1", "t1")}-2`);
+    // What the run keeps on the mark: both refs, the count summed.
+    const refs = [...first.found.refs, ...(second?.refs ?? [])];
+    const count = first.found.count + (second?.count ?? 0);
+    assert.deepEqual(refs, [rogueRef("r1", "t1"), `${rogueRef("r1", "t1")}-2`]);
+    const list = await rogueCommits(
+      root,
+      "r1",
+      refs,
+      first.checkout.baseline,
+      count,
+    );
+    assert.deepEqual(
+      list.commits.map((commit) => commit.subject),
+      ["again", "step 1", "step 0"],
+    );
+    assert.equal(await dropRogue(root, "r1", refs), 2);
+    const gone = await rogueCommits(
+      root,
+      "r1",
+      refs,
+      first.checkout.baseline,
+      count,
+    );
+    assert.equal(gone.gone, true);
+    assert.deepEqual(gone.commits, []);
+  });
+
+  test("a HEAD that left the branch parks its own commits in -head, none twice", async () => {
+    const root = repo();
+    const branch = "lanework/r1/t1";
+    const checkout = await createWorktree(root, join(scratch(), "t"), branch);
+    writeFileSync(join(checkout.path, "a.txt"), "on branch\n");
+    git(checkout.path, ["commit", "-q", "-a", "-m", "on branch"]);
+    git(checkout.path, ["checkout", "-q", "--detach"]);
+    writeFileSync(join(checkout.path, "a.txt"), "detached\n");
+    git(checkout.path, ["commit", "-q", "-a", "-m", "detached"]);
+    const found = await auditWorkerHead(
+      root,
+      checkout,
+      branch,
+      checkout.baseline,
+      "r1",
+      "t1",
+    );
+    assert.ok(found);
+    assert.deepEqual(found.refs, [
+      rogueRef("r1", "t1"),
+      `${rogueRef("r1", "t1")}-head`,
+    ]);
+    // The detached commit sits on top of the branch's: two commits, not three.
+    assert.equal(found.count, 1 + 1);
+    const list = await rogueCommits(
+      root,
+      "r1",
+      found.refs,
+      checkout.baseline,
+      found.count,
+    );
+    assert.deepEqual(
+      list.commits.map((commit) => commit.subject),
+      ["detached", "on branch"],
+    );
+  });
+
+  test("a branch moved back behind the baseline parks and marks nothing", async () => {
+    const root = repo();
+    writeFileSync(join(root, "b.txt"), "two\n");
+    git(root, ["add", "-A"]);
+    assert.equal(git(root, ["commit", "-q", "-m", "second"]).code, 0);
+    const branch = "lanework/r1/t1";
+    const checkout = await createWorktree(root, join(scratch(), "t"), branch);
+    git(checkout.path, ["reset", "--hard", "-q", "HEAD~1"]);
+    assert.notEqual(
+      git(checkout.path, ["rev-parse", "HEAD"]).out,
+      checkout.baseline,
+    );
+    const found = await auditWorkerHead(
+      root,
+      checkout,
+      branch,
+      checkout.baseline,
+      "r1",
+      "t1",
+    );
+    assert.equal(found, null);
+    assert.equal(git(root, ["for-each-ref", "refs/lanework/rogue"]).out, "");
+    // The branch is still put back.
+    assert.equal(git(root, ["rev-parse", branch]).out, checkout.baseline);
+  });
+
+  test("rogueCommits never lists a commit the baseline reaches", async () => {
+    const root = repo();
+    const { found, checkout } = await parked(root, "r1", "t1");
+    // A mark with a count too big, or a stale 0: the baseline decides.
+    const list = await rogueCommits(
+      root,
+      "r1",
+      found.refs,
+      checkout.baseline,
+      0,
+    );
+    assert.deepEqual(
+      list.commits.map((commit) => commit.subject),
+      ["step 1", "step 0"],
+    );
+    // Without the baseline, a count of 0 lists nothing.
+    const none = await rogueCommits(root, "r1", found.refs, null, 0);
+    assert.deepEqual(none.commits, []);
+    assert.equal(none.gone, false);
+  });
+
+  test("rogueCommits refuses a ref outside the run's", async () => {
+    const root = repo();
+    await assert.rejects(
+      rogueCommits(root, "r1", ["refs/heads/main"], null, 1),
+    );
+    await assert.rejects(
+      rogueCommits(root, "r1", ["refs/lanework/rogue/r2/t1"], null, 1),
+    );
+  });
+
+  test("dropRogue deletes exactly the refs it is given", async () => {
+    const root = repo();
+    const { found } = await parked(root, "r1", "t1");
+    const other = await parked(root, "r2", "t1");
+    // A task whose own id ends in -2 owns a ref that looks like t1's second.
+    const lookalike = await parked(root, "r1", "t1-2");
+    assert.equal(await dropRogue(root, "r1", found.refs), 1);
+    assert.ok(git(root, ["rev-parse", "--verify", lookalike.found.ref]).out);
+    assert.ok(git(root, ["rev-parse", "--verify", other.found.ref]).out);
+    assert.ok(git(root, ["rev-parse", "--verify", "refs/heads/main"]).out);
+    // Already gone: nothing to do, no error.
+    assert.equal(await dropRogue(root, "r1", found.refs), 0);
+    await assert.rejects(dropRogue(root, "r1", ["refs/heads/main"]));
+    // One bad ref, and nothing is deleted.
+    await assert.rejects(
+      dropRogue(root, "r1", [lookalike.found.ref, other.found.ref]),
+    );
+    assert.ok(git(root, ["rev-parse", "--verify", lookalike.found.ref]).out);
+  });
+
+  test("removeLeftovers takes the run's rogue refs, and not a longer run id's", async () => {
+    const root = repo();
+    const mine = await parked(root, "r1", "t1");
+    const longer = await parked(root, "r10", "t1");
+    const worktrees = join(scratch(), "worktrees");
+    const left = await runLeftovers(root, "r1", worktrees);
+    assert.ok(left.refs.includes(mine.found.ref));
+    assert.ok(!left.refs.includes(longer.found.ref));
+    assert.deepEqual(await removeLeftovers(root, left), []);
+    assert.equal(
+      git(root, ["for-each-ref", "refs/lanework/rogue/r1/"]).out,
+      "",
+    );
+    assert.ok(git(root, ["rev-parse", "--verify", longer.found.ref]).out);
   });
 });

@@ -6,6 +6,7 @@ import {
   CheckmarkCircle02Icon,
   Delete02Icon,
   Folder01Icon,
+  GitCommitIcon,
   PlayIcon,
   RefreshIcon,
   Target02Icon,
@@ -32,6 +33,10 @@ import type {
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
+import {
+  committedTip,
+  ParkedCommits,
+} from "#/components/features/orchestration/parked-commits";
 import { StepGlyph } from "#/components/features/orchestration/run-steps";
 import { taskWaves } from "#/components/features/orchestration/run-steps.utils";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
@@ -508,6 +513,7 @@ function WorkerRow({
   onAllow,
   retry,
   onAdopt,
+  parked,
   autoResume,
 }: {
   slug: string;
@@ -531,6 +537,8 @@ function WorkerRow({
   } | null;
   /** Ask to mark it done by hand (BE-02/D4); null when it may not. */
   onAdopt: (() => void) | null;
+  /** What the parked-commits row needs (FE-233); null when this window is not driving the run. */
+  parked: { project: string; runId: string; onDiscard: () => void } | null;
   /** The run's automatic resume at a limit's reset (BE-02/D3a). */
   autoResume: { on: boolean; onChange: (on: boolean) => void } | null;
 }) {
@@ -548,7 +556,8 @@ function WorkerRow({
       task.adoptedNote ||
       retry ||
       onAdopt ||
-      onCancel,
+      onCancel ||
+      task.committedAgainstRules,
   );
   const open = hasBody && (chosen ?? attention);
   const bodyId = `${id}-body`;
@@ -560,9 +569,31 @@ function WorkerRow({
       title={task.title}
       tip={`${task.title} (${task.id})`}
       badge={
-        (task.files.length === 0 || task.adoptedNote) && (
+        (task.files.length === 0 ||
+          task.adoptedNote ||
+          task.committedAgainstRules) && (
           <>
             {task.files.length === 0 && <ReadOnlyBadge />}
+            {/* FE-233: it stays, even once its parked commits are discarded. */}
+            {task.committedAgainstRules && (
+              <Tip label={committedTip(task.committedAgainstRules)}>
+                <span className="inline-flex">
+                  <TaskBadge
+                    tone="text-tone-amber"
+                    icon={
+                      <HugeiconsIcon
+                        icon={GitCommitIcon}
+                        className="size-3"
+                        strokeWidth={2.2}
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    Committed
+                  </TaskBadge>
+                </span>
+              </Tip>
+            )}
             {/* Seen on the folded row too: why it is done without a merge. */}
             {task.adoptedNote && (
               <Tip label={`Marked done by hand: ${task.adoptedNote}`}>
@@ -677,6 +708,15 @@ function WorkerRow({
           </span>
         )}
         {task.error && <WorkerError id={`${id}-error`} error={task.error} />}
+        {parked && (
+          <ParkedCommits
+            task={task}
+            project={parked.project}
+            runId={parked.runId}
+            busy={busy !== null}
+            onDiscard={parked.onDiscard}
+          />
+        )}
         {task.limited && (
           <p className="text-tone-amber text-[length:calc(11px*var(--lw-font-scale,1))]">
             {task.resumeAt
@@ -810,6 +850,8 @@ export function RunPanel({
   /** The task the Mark done dialog asks about, and the note typed for it. */
   const [adopting, setAdopting] = useState<OrchestrationTask | null>(null);
   const [adoptNote, setAdoptNote] = useState("");
+  /** The task whose parked commits the Discard dialog asks about (FE-233). */
+  const [discarding, setDiscarding] = useState<OrchestrationTask | null>(null);
   /** What the stopped run left, read when the cleanup dialog opens. */
   const [left, setLeft] = useState<RunLeftovers | null>(null);
   const [leftError, setLeftError] = useState<string | null>(null);
@@ -989,6 +1031,15 @@ export function RunPanel({
             ? () => {
                 setAdoptNote("");
                 setAdopting(task);
+              }
+            : null
+        }
+        parked={
+          surface && task.committedAgainstRules
+            ? {
+                project,
+                runId: run.id,
+                onDiscard: () => setDiscarding(task),
               }
             : null
         }
@@ -1288,6 +1339,48 @@ export function RunPanel({
                 }}
               >
                 {busy === "stop" ? "Stopping…" : "Stop run"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+
+      {surface && (
+        <AlertDialog
+          open={discarding !== null}
+          onOpenChange={(open) => {
+            if (!open) setDiscarding(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Discard the commits of {discarding?.title ?? "this worker"}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                This deletes the commits its worker made against the rules. Its
+                changes are not touched: they stay in its files for the merge.
+                The task keeps its Committed mark.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={busy?.startsWith("discard:")}>
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={busy !== null}
+                onClick={async () => {
+                  if (!discarding) return;
+                  await act(
+                    `discard:${discarding.id}`,
+                    () => surface.dropRogue(project, run.id, discarding.id),
+                    "Could not discard the commits.",
+                  );
+                  setDiscarding(null);
+                }}
+              >
+                {busy?.startsWith("discard:") ? "Discarding…" : "Discard"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

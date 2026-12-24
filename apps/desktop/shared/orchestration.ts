@@ -313,7 +313,20 @@ export interface OrchestrationTask {
    * branch was put back and the changes left uncommitted in its worktree.
    * Absent when it never did.
    */
-  committedAgainstRules?: { ref: string; commits: number; at: number } | null;
+  committedAgainstRules?: {
+    /** The newest ref. */
+    ref: string;
+    /**
+     * Every ref its commits were parked in, oldest first, a `-head` twin
+     * included (FE-233). Absent on a mark saved before that: `ref` alone.
+     */
+    refs?: string[];
+    /** All the commits it made, over every offence. */
+    commits: number;
+    at: number;
+    /** The user discarded the parked commits (FE-233): the fact stays. */
+    discardedAt?: number;
+  } | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -432,6 +445,32 @@ export function checkLeadGuardEvent(value: unknown): LeadGuardEvent | null {
     at: typeof raw.at === "number" ? raw.at : 0,
     paused: raw.paused !== false,
   };
+}
+
+/** The refs a task's parked commits are in (FE-233), old marks included. */
+export function parkedRefs(
+  mark: NonNullable<OrchestrationTask["committedAgainstRules"]>,
+): string[] {
+  return mark.refs?.length ? mark.refs : [mark.ref];
+}
+
+/** One commit a worker made against the rules (FE-233). */
+export interface RogueCommit {
+  sha: string;
+  subject: string;
+  /** How many files it changed. */
+  files: number;
+}
+
+/** The commits parked for one task (FE-233), newest first, at most 20. */
+export interface RogueCommitList {
+  commits: RogueCommit[];
+  /** How many the worker made; more than `commits` when the list is cut. */
+  total: number;
+  /** The ref is gone: discarded, or the run was cleaned up. */
+  gone: boolean;
+  /** Every parked ref's name, for the copy action. */
+  refs: string[];
 }
 
 /**
@@ -2547,6 +2586,10 @@ export const orchestrationChannels = {
   leftovers: "orchestration:leftovers",
   /** Remove what a stopped run left behind, after the user confirmed. */
   cleanUp: "orchestration:clean-up",
+  /** The commits a task's worker parked against the rules (FE-233). */
+  rogueCommits: "orchestration:rogue-commits",
+  /** Delete those parked commits, after the user confirmed (FE-233). */
+  dropRogue: "orchestration:drop-rogue",
   /** Main → renderer: a run changed. */
   changed: "orchestration:changed",
 } as const;
@@ -2666,6 +2709,18 @@ export interface DesktopOrchestrationApi {
   ) => Promise<OrchestrationRun>;
   leftovers: (project: string, runId: string) => Promise<RunLeftovers>;
   cleanUp: (project: string, runId: string) => Promise<OrchestrationRun>;
+  /** The commits a task's worker parked against the rules (FE-233). */
+  rogueCommits: (
+    project: string,
+    runId: string,
+    taskId: string,
+  ) => Promise<RogueCommitList>;
+  /** Delete a task's parked commits; the task keeps its "Committed" mark. */
+  dropRogue: (
+    project: string,
+    runId: string,
+    taskId: string,
+  ) => Promise<OrchestrationRun>;
   onChange: (listener: (event: OrchestrationEvent) => void) => () => void;
 }
 
@@ -2786,6 +2841,18 @@ export interface OrchestrationMainHandlers {
    * the run cleaned; throws naming what could not be removed.
    */
   cleanUp: (project: string, runId: string) => Promise<OrchestrationRun>;
+  /** The commits a task's worker parked (FE-233); the ref comes from the task. */
+  rogueCommits: (
+    project: string,
+    runId: string,
+    taskId: string,
+  ) => Promise<RogueCommitList>;
+  /** Delete them; a ref already gone is not an error. */
+  dropRogue: (
+    project: string,
+    runId: string,
+    taskId: string,
+  ) => Promise<OrchestrationRun>;
   /**
    * One control call from a lead, already authenticated: `runId` is the run
    * its token belongs to.

@@ -204,6 +204,24 @@ function registerOrchestration(
     arity(args, 2);
     return runs.leftovers(ipcSlug(args[0]), ipcId(args[1], "runId"));
   });
+  // FE-233: a worker's parked commits. The ref is never sent: main takes it
+  // from the saved task.
+  handle(orchestrationChannels.rogueCommits, devUrl, (args) => {
+    arity(args, 3);
+    return runs.rogueCommits(
+      ipcSlug(args[0]),
+      ipcId(args[1], "runId"),
+      ipcId(args[2], "taskId"),
+    );
+  });
+  handle(orchestrationChannels.dropRogue, devUrl, (args) => {
+    arity(args, 3);
+    return runs.dropRogue(
+      ipcSlug(args[0]),
+      ipcId(args[1], "runId"),
+      ipcId(args[2], "taskId"),
+    );
+  });
   handle(orchestrationChannels.cancelTask, devUrl, (args) => {
     arity(args, 3);
     return runs.cancelTask(

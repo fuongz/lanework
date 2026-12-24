@@ -219,6 +219,10 @@ export const orchestrationMain: OrchestrationMainHandlers & {
     orchestrator().approveScope(project, runId, taskId),
   leftovers: (project, runId) => orchestrator().leftovers(project, runId),
   cleanUp: (project, runId) => orchestrator().cleanUp(project, runId),
+  rogueCommits: (project, runId, taskId) =>
+    orchestrator().rogueCommits(project, runId, taskId),
+  dropRogue: (project, runId, taskId) =>
+    orchestrator().dropRogue(project, runId, taskId),
   control: (runId, call, requestId) =>
     orchestrator().control(runId, call, requestId),
   markReportSeen: (runId) => orchestrator().markReportSeen(runId),

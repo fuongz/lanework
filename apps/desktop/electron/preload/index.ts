@@ -753,6 +753,15 @@ const orchestration: DesktopOrchestrationApi = {
     ipcRenderer.invoke(orchestrationChannels.leftovers, project, runId),
   cleanUp: (project, runId) =>
     ipcRenderer.invoke(orchestrationChannels.cleanUp, project, runId),
+  rogueCommits: (project, runId, taskId) =>
+    ipcRenderer.invoke(
+      orchestrationChannels.rogueCommits,
+      project,
+      runId,
+      taskId,
+    ),
+  dropRogue: (project, runId, taskId) =>
+    ipcRenderer.invoke(orchestrationChannels.dropRogue, project, runId, taskId),
   onChange: (listener) =>
     subscribe<OrchestrationEvent>(orchestrationChannels.changed, listener),
 };
