@@ -27,6 +27,7 @@ import { after, before, describe, test } from "node:test";
 import { openLocalStore } from "../local-store/index";
 import { buildShim } from "../main/handoff/claude-settings";
 import { desktopHookInstalled } from "./cli";
+import { markerFile } from "./compaction";
 import { buildBody, clipTail, digest } from "./lanework-checkpoint";
 
 const SOURCE = join(import.meta.dirname, "lanework-checkpoint.ts");
@@ -442,7 +443,7 @@ describe("StopFailure (V7)", () => {
         hi,
         JSON.stringify(
           use("w1", "mcp__lanework__checkpoint", {
-            board_id: "b",
+            board_id: project.id,
             card: "FE-01",
           }),
         ),
@@ -600,5 +601,327 @@ describe("an unsent checkpoint (V5)", () => {
     assert.equal(sent.filter((s) => s.includes("SAVED WHILE DOWN")).length, 0);
     assert.equal(sent.filter((s) => s.includes("SENT WHEN UP")).length, 1);
     assert.ok(posts.every((p) => p.path.endsWith("/items/FE-01/checkpoints")));
+  });
+});
+
+// ── BE-70: the bound card's own board ───────────────────────────────────────
+
+describe("the bound card's own board (BE-70)", () => {
+  const write = (id: string, board: string, card: string) =>
+    use(id, "mcp__lanework__checkpoint", { board_id: board, card });
+
+  test("the write's board_id is bound with its card; a typed id has none", () => {
+    const bound = digest(
+      jsonl([user("go"), write("w1", "b2", "BE-38"), result("w1", "{}")]),
+      "/repo",
+    );
+    assert.equal(bound.taskId, "BE-38");
+    assert.equal(bound.boardId, "b2");
+
+    const typed = digest(jsonl([user("Work on BE-59."), say("ok")]), "/repo");
+    assert.equal(typed.taskId, "BE-59");
+    assert.equal(typed.boardId, null);
+
+    const refused = digest(
+      jsonl([
+        user("go"),
+        write("w1", "b1", "BE-01"),
+        result("w1", "{}"),
+        write("w2", "b2", "BE-02"),
+        result("w2", "card BE-02 not found on this board", true),
+      ]),
+      "/repo",
+    );
+    assert.equal(refused.boardId, "b1");
+
+    const minted = digest(
+      jsonl([
+        user("x"),
+        use("c1", "mcp__lanework__create_review", { board_id: "b3" }),
+        result("c1", '{"taskId": "FE-09"}'),
+      ]),
+      "/repo",
+    );
+    assert.deepEqual([minted.taskId, minted.boardId], ["FE-09", "b3"]);
+
+    const unsafe = digest(
+      jsonl([user("go"), write("w1", "../x", "BE-01"), result("w1", "{}")]),
+      "/repo",
+    );
+    assert.equal(unsafe.boardId, null);
+  });
+
+  /** A repo with one commit, so a checkpoint on its own board has a head. */
+  function committed(name: string): string {
+    const root = repo(name, REMOTE);
+    const run = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    run("add", "a.txt");
+    run(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-qm",
+      "one",
+    );
+    return root;
+  }
+
+  /** Two local boards with a card each: this repo's, and another repo's. */
+  function twoBoards(home: string) {
+    const store = openLocalStore({ path: join(home, ".lanew", "data.sqlite") });
+    const mine = store.createProject({
+      name: "acme/widgets",
+      repo: "git@example.com:acme/widgets",
+    });
+    const other = store.createProject({
+      name: "acme/gadgets",
+      repo: "git@example.com:acme/gadgets",
+    });
+    const card = store.createWorkItem(mine.id, {
+      title: "Q",
+      categoryKey: "frontend",
+    }).taskId as string;
+    const otherCard = store.createWorkItem(other.id, {
+      title: "Q",
+      categoryKey: "frontend",
+    }).taskId as string;
+    store.close();
+    assert.equal(card, otherCard, "the same task id on both boards");
+    return { mine: mine.id, other: other.id, card };
+  }
+
+  function checkpointsOn(home: string, project: string, card: string) {
+    const store = openLocalStore({ path: join(home, ".lanew", "data.sqlite") });
+    try {
+      return store.listCheckpoints(card, { project }).checkpoints;
+    } finally {
+      store.close();
+    }
+  }
+
+  test("a write on another board's card lands there, text only (V1, V4)", async () => {
+    const home = mkdtempSync(join(dir, "home-other-board-"));
+    const root = committed("repo-other-board");
+    const { mine, other, card } = twoBoards(home);
+    const transcript = join(home, "t.jsonl");
+    writeFileSync(
+      transcript,
+      jsonl([
+        user("go"),
+        write("w1", other, card),
+        result("w1", '{"id":"c0"}'),
+        say("DONE ON THE OTHER BOARD"),
+      ]),
+    );
+    const { status, log } = await runWorker({
+      home,
+      root,
+      transcript,
+      payload: { session_id: "s-other", hook_event_name: "Stop" },
+      api: "http://127.0.0.1:9",
+    });
+    assert.equal(status, 0);
+    const there = checkpointsOn(home, other, card);
+    assert.equal(there.length, 1, log);
+    assert.match(there[0]?.summary ?? "", /DONE ON THE OTHER BOARD/);
+    assert.equal(there[0]?.git?.head ?? null, null, "no git part (D2)");
+    assert.equal(there[0]?.git?.wipRef ?? null, null, "no WIP snapshot (D2)");
+    assert.equal(checkpointsOn(home, mine, card).length, 0, "mine untouched");
+  });
+
+  test("a typed task id still posts to the repo's board, git included (V2, V4)", async () => {
+    const home = mkdtempSync(join(dir, "home-typed-"));
+    const root = committed("repo-typed");
+    const { mine, other, card } = twoBoards(home);
+    const transcript = join(home, "t.jsonl");
+    writeFileSync(transcript, jsonl([user(`Work on ${card}.`), say("TYPED")]));
+    const { status, log } = await runWorker({
+      home,
+      root,
+      transcript,
+      payload: { session_id: "s-typed", hook_event_name: "Stop" },
+      api: "http://127.0.0.1:9",
+    });
+    assert.equal(status, 0);
+    const here = checkpointsOn(home, mine, card);
+    assert.equal(here.length, 1, log);
+    assert.ok(here[0]?.git?.head, "this repo's board keeps the git part");
+    assert.equal(checkpointsOn(home, other, card).length, 0);
+  });
+
+  test("the compaction marker names the bound card's board, not the repo's", async () => {
+    const home = mkdtempSync(join(dir, "home-compact-board-"));
+    const root = committed("repo-compact-board");
+    const { other, card } = twoBoards(home);
+    const state = join(home, ".cache", "lanework", "checkpoint");
+    mkdirSync(state, { recursive: true });
+    const marker = markerFile(state, "s-compact");
+    writeFileSync(marker, JSON.stringify({ at: Date.now() }));
+    const transcript = join(home, "t.jsonl");
+    writeFileSync(
+      transcript,
+      jsonl([user("go"), write("w1", other, card), result("w1", "{}")]),
+    );
+    const { status, log } = await runWorker({
+      home,
+      root,
+      transcript,
+      payload: {
+        session_id: "s-compact",
+        hook_event_name: "PreCompact",
+        trigger: "manual",
+      },
+      api: "http://127.0.0.1:9",
+    });
+    assert.equal(status, 0);
+    const noted = JSON.parse(readFileSync(marker, "utf8")) as {
+      board?: { id: string; name?: string };
+    };
+    assert.equal(noted.board?.id, other, log);
+    assert.equal(noted.board?.name, "acme/gadgets");
+  });
+
+  describe("on the cloud", () => {
+    const posts: { path: string; head: string | null }[] = [];
+    let server: Server | null = null;
+
+    function serve(port: number): Promise<number> {
+      const created = createServer((req, res) => {
+        let text = "";
+        req.on("data", (chunk) => {
+          text += chunk;
+        });
+        req.on("end", () => {
+          res.setHeader("content-type", "application/json");
+          if (req.method === "GET") {
+            // This repo's board is b1.
+            res.end(JSON.stringify({ boards: [{ workspaceId: "b1" }] }));
+            return;
+          }
+          const body = JSON.parse(text) as { git?: { head?: string | null } };
+          posts.push({ path: req.url ?? "", head: body.git?.head ?? null });
+          res.end("{}");
+        });
+      });
+      server = created;
+      return new Promise((resolve) =>
+        created.listen(port, "127.0.0.1", () =>
+          resolve((created.address() as AddressInfo).port),
+        ),
+      );
+    }
+    const stop = () =>
+      new Promise<void>((resolve) =>
+        server ? server.close(() => resolve()) : resolve(),
+      );
+
+    test("another board's card posts there, and a saved one is resent there (V1, V3)", async () => {
+      const home = mkdtempSync(join(dir, "home-cloud-board-"));
+      const root = committed("repo-cloud-board");
+      const state = join(home, ".cache", "lanework", "checkpoint");
+      const run = (session: string, lines: Line[], api: string) => {
+        const transcript = join(home, `${session}.jsonl`);
+        writeFileSync(transcript, jsonl(lines));
+        return runWorker({
+          home,
+          root,
+          transcript,
+          payload: { session_id: session, hook_event_name: "Stop" },
+          api,
+        });
+      };
+      const onOther = [
+        user("go"),
+        write("w1", "b2", "BE-38"),
+        result("w1", "{}"),
+        say("ON B2"),
+      ];
+
+      const port = await serve(0);
+      await stop();
+      const api = `http://127.0.0.1:${port}`;
+
+      // Down: kept, with the board it was meant for.
+      const down = await run("s-cloud-a", onOther, api);
+      assert.equal(down.status, 0);
+      const pending = readdirSync(state).filter((n) =>
+        n.startsWith("pending-"),
+      );
+      assert.equal(pending.length, 1, down.log);
+      const saved = JSON.parse(
+        readFileSync(join(state, pending[0] as string), "utf8"),
+      ) as { boardId?: string };
+      assert.equal(saved.boardId, "b2");
+
+      await serve(port);
+      try {
+        // A typed-id turn lands on this repo's board; the saved one rides
+        // after it, to b2.
+        const up = await run(
+          "s-cloud-b",
+          [user("Work on BE-01."), say("TYPED")],
+          api,
+        );
+        assert.equal(up.status, 0, up.log);
+      } finally {
+        await stop();
+      }
+      const mine = posts.filter((p) => p.path.includes("/boards/b1/"));
+      const other = posts.filter((p) => p.path.includes("/boards/b2/"));
+      assert.equal(mine.length, 1);
+      assert.ok(mine[0]?.path.endsWith("/items/BE-01/checkpoints"));
+      assert.ok(mine[0]?.head, "this repo's board keeps the git part");
+      assert.equal(other.length, 1);
+      assert.ok(other[0]?.path.endsWith("/items/BE-38/checkpoints"));
+      assert.equal(other[0]?.head, null, "no git part on another board (D2)");
+    });
+
+    test("a card bound on a local board since moved to the cloud posts to the cloud copy", async () => {
+      const home = mkdtempSync(join(dir, "home-moved-board-"));
+      const root = committed("repo-moved-board");
+      const store = openLocalStore({
+        path: join(home, ".lanew", "data.sqlite"),
+      });
+      const moved = store.createProject({
+        name: "acme/gizmos",
+        repo: "git@example.com:acme/gizmos",
+      });
+      store.updateProject(moved.id, { cloudId: "b9" });
+      store.close();
+      const transcript = join(home, "t.jsonl");
+      writeFileSync(
+        transcript,
+        jsonl([
+          user("go"),
+          write("w1", moved.id, "BE-40"),
+          result("w1", "{}"),
+          say("BOUND BEFORE THE MOVE"),
+        ]),
+      );
+      const port = await serve(0);
+      try {
+        const { status, log } = await runWorker({
+          home,
+          root,
+          transcript,
+          payload: { session_id: "s-moved", hook_event_name: "Stop" },
+          api: `http://127.0.0.1:${port}`,
+        });
+        assert.equal(status, 0, log);
+      } finally {
+        await stop();
+      }
+      const toCloud = posts.filter((p) => p.path.includes("/boards/b9/"));
+      assert.equal(toCloud.length, 1);
+      assert.ok(toCloud[0]?.path.endsWith("/items/BE-40/checkpoints"));
+      assert.equal(
+        posts.filter((p) => p.path.includes(`/boards/${moved.id}/`)).length,
+        0,
+        "never the old local id",
+      );
+    });
   });
 });

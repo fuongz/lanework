@@ -103,7 +103,11 @@ import {
 } from "./credential";
 import {
   type LocalBoard,
+  localBoardById,
   localBoardFor,
+  localBoardName,
+  localBoardOnRepo,
+  movedBoardId,
   writeLocalCheckpoint,
 } from "./local-board";
 import { redact, redactSecrets } from "./redact";
@@ -338,6 +342,12 @@ type Line = {
 
 export type Digest = {
   taskId: string | null;
+  /**
+   * The board of the write that bound `taskId` (BE-70/D1): its `board_id`.
+   * Null when the card came from a typed task id, or the write named no
+   * usable board; the repo's remote decides then.
+   */
+  boardId: string | null;
   request: string | null;
   lastReply: string | null;
   /** `lastReply` is the previous turn's: this one had not replied yet. */
@@ -440,6 +450,13 @@ const CARD_WRITE_TOOLS = new Set([
   "review_card",
 ]);
 
+/** A board id as the hook will put it in a URL path: a uuid, a slug. */
+const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A write's `board_id` argument, or null when it is not a usable id. */
+export const boardIdOf = (value: unknown): string | null =>
+  typeof value === "string" && BOARD_ID.test(value) ? value : null;
+
 /** Whether a tool name (any agent's spelling) is a Lanework card write. */
 export const isCardWrite = (tool: string): boolean =>
   CARD_WRITE_TOOLS.has(tool.replace(/^(?:mcp__)?lanework_{1,2}/, ""));
@@ -476,6 +493,7 @@ export function digest(
   }
 
   let mcpTaskId: string | null = null;
+  let mcpBoardId: string | null = null;
   let typedTaskId: string | null = null;
   let request: string | null = null;
   let replies: string[] = [];
@@ -485,8 +503,8 @@ export function digest(
     { name: string; input: Record<string, unknown> }
   >();
   const failed = new Map<string, boolean>();
-  /** A card write's card, bound once its result says it was accepted. */
-  const writes = new Map<string, string>();
+  /** A card write's card and board, bound once its result says it was accepted. */
+  const writes = new Map<string, { card: string; board: string | null }>();
   const files: string[] = [];
   const commandIds: string[] = [];
 
@@ -517,9 +535,13 @@ export function digest(
             const minted = /"taskId":\s*"([^"]+)"/.exec(resultText(b.content));
             if (minted?.[1] && use.name.endsWith("create_review")) {
               mcpTaskId = minted[1];
+              mcpBoardId = boardIdOf(use.input.board_id);
             }
-            const card = writes.get(b.tool_use_id);
-            if (card) mcpTaskId = card;
+            const write = writes.get(b.tool_use_id);
+            if (write) {
+              mcpTaskId = write.card;
+              mcpBoardId = write.board;
+            }
           }
         }
       }
@@ -537,7 +559,10 @@ export function digest(
           isCardWrite(b.name) &&
           typeof input.card === "string"
         ) {
-          writes.set(b.id, input.card);
+          writes.set(b.id, {
+            card: input.card,
+            board: boardIdOf(input.board_id),
+          });
         }
         if (["Edit", "Write", "NotebookEdit"].includes(b.name)) {
           const path = input.file_path ?? input.notebook_path;
@@ -573,6 +598,7 @@ export function digest(
 
   return {
     taskId: mcpTaskId ?? typedTaskId,
+    boardId: mcpTaskId ? mcpBoardId : null,
     request,
     lastReply:
       (replies.length ? replies : previousReplies).join("\n\n") || null,
@@ -589,6 +615,17 @@ const JS_STRING = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/
   .source;
 /** `card: "BE-17"` in code-mode JS, or `"card":"BE-17"` in JSON arguments. */
 const CARD_ARG = new RegExp(/["']?\bcard["']?\s*:\s*/.source + JS_STRING, "g");
+/** `board_id: "…"` beside it, in either spelling (BE-70). */
+const BOARD_ARG = new RegExp(
+  /["']?\bboard_id["']?\s*:\s*/.source + JS_STRING,
+  "g",
+);
+/** The last `board_id` a code-mode call names, or null. */
+function scriptBoard(blob: string): string | null {
+  let board: string | null = null;
+  for (const m of blob.matchAll(BOARD_ARG)) board = unquote(m[1] ?? "");
+  return boardIdOf(board);
+}
 const EXEC_CMD = new RegExp(
   /exec_command\(\s*\{\s*["']?cmd["']?\s*:\s*/.source + JS_STRING,
   "g",
@@ -693,6 +730,7 @@ export function digestCodex(
   lastMessage: string | null,
 ): Digest {
   let mcpTaskId: string | null = null;
+  let mcpBoardId: string | null = null;
   let typedTaskId: string | null = null;
   let request: string | null = null;
   let replies: string[] = [];
@@ -702,6 +740,7 @@ export function digestCodex(
   const commands: { command: string; ok: boolean | null }[] = [];
   // The code-mode fallback, used only when no structured item was seen.
   let scriptTaskId: string | null = null;
+  let scriptBoardId: string | null = null;
   const scriptFiles: string[] = [];
   const scriptCommands: { command: string; ok: boolean | null }[] = [];
   const calls = new Map<string, string>();
@@ -753,20 +792,28 @@ export function digestCodex(
         typeof item.server === "string" &&
         item.server.includes("lanework")
       ) {
-        const args = (item.arguments ?? {}) as { card?: unknown };
+        const args = (item.arguments ?? {}) as {
+          card?: unknown;
+          board_id?: unknown;
+        };
         const accepted = !item.error && item.status !== "failed";
         if (
           accepted &&
           typeof args.card === "string" &&
           typeof item.tool === "string" &&
           isCardWrite(item.tool)
-        )
+        ) {
           mcpTaskId = args.card;
+          mcpBoardId = boardIdOf(args.board_id);
+        }
         if (accepted && item.tool === "create_review") {
           const minted = /\\?"taskId\\?"\s*:\s*\\?"([^"\\]+)/.exec(
             JSON.stringify(item.result ?? ""),
           );
-          if (minted?.[1]) mcpTaskId = minted[1];
+          if (minted?.[1]) {
+            mcpTaskId = minted[1];
+            mcpBoardId = boardIdOf(args.board_id);
+          }
         }
       }
       continue;
@@ -785,8 +832,10 @@ export function digestCodex(
       const blob = `${p.name ?? ""}\n${source}`;
       if (p.call_id) calls.set(p.call_id, blob);
       if (LANEWORK_CALL.test(blob))
-        for (const m of blob.matchAll(CARD_ARG))
+        for (const m of blob.matchAll(CARD_ARG)) {
           scriptTaskId = unquote(m[1] ?? "");
+          scriptBoardId = scriptBoard(blob);
+        }
       for (const m of blob.matchAll(PATCH_FILE)) touch(scriptFiles, m[1] ?? "");
       for (const m of blob.matchAll(EXEC_CMD))
         scriptCommands.push({
@@ -804,14 +853,19 @@ export function digestCodex(
           ? p.output
           : JSON.stringify(p.output ?? "");
       const minted = /\\?"taskId\\?"\s*:\s*\\?"([^"\\]+)/.exec(out);
-      if (minted?.[1]) scriptTaskId = minted[1];
+      if (minted?.[1]) {
+        scriptTaskId = minted[1];
+        scriptBoardId = scriptBoard(call);
+      }
     }
   }
 
   const fromStdin = lastMessage?.trim() || null;
   const turn = replies.length ? replies : previousReplies;
+  const boundTask = structured ? mcpTaskId : scriptTaskId;
   return {
-    taskId: (structured ? mcpTaskId : scriptTaskId) ?? typedTaskId,
+    taskId: boundTask ?? typedTaskId,
+    boardId: boundTask ? (structured ? mcpBoardId : scriptBoardId) : null,
     request,
     lastReply: fromStdin ?? (turn.join("\n\n") || null),
     replyIsPrevious:
@@ -1062,6 +1116,7 @@ export function digestOpencode(
   root: string,
 ): Digest {
   let mcpTaskId: string | null = null;
+  let mcpBoardId: string | null = null;
   let typedTaskId: string | null = null;
   let request: string | null = null;
   let replies: string[] = [];
@@ -1099,11 +1154,16 @@ export function digestOpencode(
           tool.status !== "error" &&
           isCardWrite(name) &&
           typeof input.card === "string"
-        )
+        ) {
           mcpTaskId = input.card;
+          mcpBoardId = boardIdOf(input.board_id);
+        }
         if (tool.status !== "error" && name.endsWith("create_review")) {
           const minted = /\\?"taskId\\?"\s*:\s*\\?"([^"\\]+)/.exec(tool.output);
-          if (minted?.[1]) mcpTaskId = minted[1];
+          if (minted?.[1]) {
+            mcpTaskId = minted[1];
+            mcpBoardId = boardIdOf(input.board_id);
+          }
         }
       }
       if (OPENCODE_FILE_TOOLS.has(name)) {
@@ -1130,6 +1190,7 @@ export function digestOpencode(
 
   return {
     taskId: mcpTaskId ?? typedTaskId,
+    boardId: mcpTaskId ? mcpBoardId : null,
     request,
     lastReply:
       (replies.length ? replies : previousReplies).join("\n\n") || null,
@@ -1488,22 +1549,48 @@ async function work(inputFile: string): Promise<void> {
     return;
   }
 
-  // A repo whose board is on this machine's local board writes there and
-  // needs no credential (FE-52/D9). Any trouble opening it falls back to the
-  // cloud.
-  let local: LocalBoard | null = null;
+  const bound = { ...d, taskId: d.taskId, boardId: liveBoardId(d.boardId) };
+  const local = openLocal(bound, remote);
   try {
-    local = localBoardFor(remote);
-  } catch (error) {
-    log(`local board unavailable: ${String(error)}`);
-  }
-  try {
-    await checkpointTo(local, { ...d, taskId: d.taskId }, input, root, remote, {
+    await checkpointTo(local, bound, input, root, remote, {
       compaction,
       failure,
     });
   } finally {
     local?.store.close();
+  }
+}
+
+/**
+ * `boardId` as the checkpoint must use it: a local board moved to the cloud
+ * (FE-122) answers with its cloud id, since the local copy takes no writes and
+ * the cloud has never heard of the local id. Any other id as it is.
+ */
+function liveBoardId(boardId: string | null): string | null {
+  if (!boardId) return null;
+  try {
+    return boardIdOf(movedBoardId(boardId)) ?? boardId;
+  } catch (error) {
+    log(`local board unavailable: ${String(error)}`);
+    return boardId;
+  }
+}
+
+/**
+ * The local board this checkpoint goes to, or null for the cloud.
+ *
+ * A card bound by a write goes to that write's board (BE-70/D1): a live
+ * local board with its id, else the cloud board with it. Only a card with no
+ * board (a typed task id) lets the repo decide: its one local board, if any
+ * (FE-52/D9). Any trouble opening it falls back to the cloud. Close its
+ * `store` when done.
+ */
+function openLocal(d: Digest, remote: string): LocalBoard | null {
+  try {
+    return d.boardId ? localBoardById(d.boardId) : localBoardFor(remote);
+  } catch (error) {
+    log(`local board unavailable: ${String(error)}`);
+    return null;
   }
 }
 
@@ -1527,14 +1614,10 @@ async function workOpencode(input: HookInput): Promise<void> {
     log(`session ${input.session_id}: no card in the transcript; nothing sent`);
     return;
   }
-  let local: LocalBoard | null = null;
+  const bound = { ...d, taskId: d.taskId, boardId: liveBoardId(d.boardId) };
+  const local = openLocal(bound, remote);
   try {
-    local = localBoardFor(remote);
-  } catch (error) {
-    log(`local board unavailable: ${String(error)}`);
-  }
-  try {
-    await checkpointTo(local, { ...d, taskId: d.taskId }, input, root, remote);
+    await checkpointTo(local, bound, input, root, remote);
   } finally {
     local?.store.close();
   }
@@ -1547,6 +1630,8 @@ type Pending = {
   at: number;
   api: string;
   remote: string;
+  /** The bound card's board (BE-70); absent when the remote decided. */
+  boardId?: string | null;
   taskId: string;
   body: CheckpointRequest;
 };
@@ -1624,7 +1709,11 @@ async function sendPending(secret: string): Promise<void> {
       continue;
     }
     try {
-      const boardId = await boardFor(pending.remote, secret);
+      // The board it was meant for (BE-70/V3); the remote only for one
+      // saved without, or before BE-70.
+      const boardId =
+        liveBoardId(boardIdOf(pending.boardId)) ??
+        (await boardFor(pending.remote, secret));
       if (!boardId) {
         rmSync(file, { force: true });
         continue;
@@ -1683,7 +1772,9 @@ async function checkpointTo(
   const head = tryGit(root, ["rev-parse", "HEAD"]);
   const status = tryGit(root, ["status", "--porcelain"]) ?? "";
   const diff = tryGit(root, ["diff", "HEAD"]) ?? "";
-  const code = sha256([d.taskId, head, status, sha256(diff)].join("\0"));
+  const code = sha256(
+    [d.boardId ?? "", d.taskId, head, status, sha256(diff)].join("\0"),
+  );
   const stateFile = join(
     STATE_DIR,
     `session-${sha256(input.session_id ?? "")}.json`,
@@ -1704,9 +1795,24 @@ async function checkpointTo(
 
   // NOTE: A lookup that cannot reach the API is not "no board": the
   // checkpoint is kept and sent on the next run (BE-59/D4).
+  // BE-70/D1: a card bound by a write goes to that write's board; the remote
+  // decides only for one bound by a typed task id. `onRepo` says whether that
+  // board is this repo's: when it is not, or that cannot be told, the git
+  // part and the WIP snapshot stay home (BE-70/D2), since whoever resumes the
+  // card in the other repo could not use them.
   let boardId: string | null = null;
   let offline: string | null = null;
-  if (!local) {
+  let onRepo = true;
+  if (local) {
+    onRepo = !d.boardId || localBoardOnRepo(local, remote);
+  } else if (d.boardId) {
+    boardId = d.boardId;
+    try {
+      onRepo = (await boardFor(remote, secret as string)) === d.boardId;
+    } catch {
+      onRepo = false;
+    }
+  } else {
     try {
       boardId = await boardFor(remote, secret as string);
     } catch (error) {
@@ -1714,17 +1820,13 @@ async function checkpointTo(
     }
     if (!boardId && !offline) return;
   }
-  // BE-65: the SessionStart after this compaction names the board. Taken from
-  // what is already at hand: no call just for it, so a cloud board has an id
-  // only, and none at all when the lookup was offline.
+  // BE-65: the SessionStart after this compaction names the board: the bound
+  // card's own (BE-70), so a card on another board is never reminded with
+  // this repo's. Taken from what is already at hand: no call just for it, so
+  // a cloud board has an id only, and none at all when the lookup was offline.
   if (options.compaction && input.session_id) {
     const board = local
-      ? {
-          id: local.projectId,
-          name: local.store
-            .findProjectsByRepo(remote)
-            .find((project) => project.id === local.projectId)?.name,
-        }
+      ? { id: local.projectId, name: localBoardName(local) }
       : boardId
         ? { id: boardId }
         : null;
@@ -1735,20 +1837,22 @@ async function checkpointTo(
   // the last push that landed; otherwise the remote ref already holds it.
   const pushed = last?.pushedCode === code ? last.wip : null;
   const wip: Wip =
-    PUSH_WIP && !offline
+    PUSH_WIP && !offline && onRepo
       ? (pushed ?? snapshot(root, d.taskId))
       : { wipRef: null, wipSha: null };
   const body = buildBody(d, {
     host: hostname(),
     session: input.session_id ?? null,
-    git: {
-      branch: tryGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
-      head,
-      wipRef: wip.wipRef,
-      wipSha: wip.wipSha,
-      diffStat:
-        clip(tryGit(root, ["diff", "HEAD", "--stat"]) ?? "", 3000) || null,
-    },
+    git: onRepo
+      ? {
+          branch: tryGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+          head,
+          wipRef: wip.wipRef,
+          wipSha: wip.wipSha,
+          diffStat:
+            clip(tryGit(root, ["diff", "HEAD", "--stat"]) ?? "", 3000) || null,
+        }
+      : {},
     compaction: options.compaction ?? null,
     failure: options.failure ?? null,
   });
@@ -1766,6 +1870,7 @@ async function checkpointTo(
         at: Date.now(),
         api: API,
         remote,
+        boardId: d.boardId,
         taskId: d.taskId,
         body,
       });
@@ -1782,9 +1887,10 @@ async function checkpointTo(
       }
     }
     if (!res?.ok) {
-      if (res && [403, 404, 409].includes(res.status)) {
+      if (res && !d.boardId && [403, 404, 409].includes(res.status)) {
         // The board found for this repo is gone, or no longer this machine's:
-        // look it up again next turn (FE-78/D5).
+        // look it up again next turn (FE-78/D5). A bound card's board was
+        // not found through the remote, so there is nothing to forget.
         evictBoard(remote, secret as string);
       }
       const reason = res

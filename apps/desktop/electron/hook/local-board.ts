@@ -54,6 +54,66 @@ export function localBoardFor(
 }
 
 /**
+ * Open the board a session's card is on, named by its id (BE-70): the
+ * `board_id` of the write that bound the card. The offline MCP server's
+ * `board_id` is the local project id; its slug is taken too, as that server
+ * takes it (`boardOf`).
+ *
+ * @returns The opened board, or null when no live local board has that id
+ *   (a cloud board, or one already moved to the cloud). Close its `store`.
+ */
+export function localBoardById(
+  boardId: string,
+  path: string = localStorePath(),
+): LocalBoard | null {
+  if (!existsSync(path)) return null;
+  const store = openLocalStore({ path });
+  try {
+    const project = store.getProject(boardId);
+    if (!project || project.cloudId) {
+      store.close();
+      return null;
+    }
+    return { store, projectId: project.id };
+  } catch (error) {
+    store.close();
+    throw error;
+  }
+}
+
+/**
+ * The cloud board a local board was moved to (FE-122), or null.
+ *
+ * A session bound while its card was on the local board still names the
+ * LOCAL id; once the board moved, its checkpoints belong to the cloud copy.
+ */
+export function movedBoardId(
+  boardId: string,
+  path: string = localStorePath(),
+): string | null {
+  if (!existsSync(path)) return null;
+  const store = openLocalStore({ path });
+  try {
+    const project = store.getProject(boardId);
+    return project?.cloudId ?? null;
+  } finally {
+    store.close();
+  }
+}
+
+/** Whether `board` is linked to the repo at `remote` (BE-70/D2). */
+export function localBoardOnRepo(board: LocalBoard, remote: string): boolean {
+  return board.store
+    .findProjectsByRepo(remote)
+    .some((project) => project.id === board.projectId);
+}
+
+/** The board's name, for the compaction reminder (BE-65). */
+export function localBoardName(board: LocalBoard): string | undefined {
+  return board.store.getProject(board.projectId)?.name;
+}
+
+/**
  * Write the checkpoint on the card `taskId` names.
  *
  * @returns The new checkpoint's id.

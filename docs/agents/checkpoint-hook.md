@@ -53,7 +53,8 @@ the model's context, through `hookSpecificOutput.additionalContext`:
 > from before the compaction may be out of date.
 
 The board part (BE-65) comes from what the `PreCompact` worker already had at
-hand, through the marker: the id, and the name for a local board. A cloud board
+hand, through the marker: the bound card's own board (BE-70), with its id, and
+the name for a local board. A cloud board
 shows its id only, and a worker that was offline or had not finished names no
 board. No call is made just for it. The board id and name are checked against a
 plain-character pattern before they are printed.
@@ -130,6 +131,29 @@ Failures, the pre-compact checkpoints and the reminders are logged to
 - **Local retention** matches the cloud's: the newest 5 plus the newest one
   with a `nextStep`, at most 6 per card, written in the same transaction as the
   insert (`keepCheckpoints`).
+
+## Which board a checkpoint goes to (BE-70)
+
+- **The bound card's own board** (D1): a session is bound to the card of its
+  last accepted write together with that write's `board_id` (and
+  `create_review`'s `board_id` for the card it minted). Claude Code, Codex
+  (structured items and the code-mode fallback) and OpenCode all read it from
+  the call's arguments. The checkpoint goes to that board: a live local board
+  with that id (the offline server's `board_id` is the local project id), else
+  the cloud board with it. A local board since moved to the cloud (FE-122)
+  answers with its cloud id, here and in the outbox. A `board_id` that is not
+  a plain id (`[A-Za-z0-9_-]{1,64}`) counts as none.
+- **No board, the remote decides**: a card bound by a task id the user typed
+  has no board, and goes to the repo's board as before (the one local board
+  linked to `origin`, else the cloud board linked to it).
+- **Another repo's board** (D2): when the bound board is not this repo's (or
+  that cannot be told, e.g. the lookup failed), the checkpoint keeps its text,
+  files and commands but leaves out the git part and the WIP snapshot: whoever
+  resumes the card in the other repo could not use them.
+- **The outbox** keeps the board with the checkpoint, so a resent one goes to
+  the same board; one saved before BE-70 has none and the remote decides.
+- A 403/404/409 on a bound board does not forget the repo's cached board: that
+  board was never looked up through the remote.
 
 ### StopFailure on Codex and OpenCode
 
