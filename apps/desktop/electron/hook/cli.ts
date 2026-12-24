@@ -30,6 +30,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type MachineCredential, paths } from "@lanework/contracts";
+import { DASH_MACHINES_URL } from "../../shared/dash";
 import {
   machineFacts,
   redeem,
@@ -279,7 +280,7 @@ export async function logout(api: string): Promise<void> {
   console.log(
     revoked
       ? "Signed out and revoked this machine."
-      : `Signed out here. The control plane could not be reached — revoke this machine at ${api}/setup.`,
+      : `Signed out here. The control plane could not be reached — revoke this machine at ${DASH_MACHINES_URL}.`,
   );
 }
 

@@ -73,6 +73,7 @@ import {
   stripUserinfo,
   TOKEN_PREFIXES,
 } from "@lanework/contracts";
+import { DASH_MACHINES_URL } from "../../shared/dash";
 import { isSecretFile } from "../../shared/secret-files";
 import { READ_ENV, READ_FLAGS } from "../main/git/runner";
 import { readsAllowed } from "../main/git/trust-gate";
@@ -1984,7 +1985,7 @@ async function setup(token: string | undefined): Promise<void> {
   if (!token?.startsWith(TOKEN_PREFIXES.registration)) {
     console.error(
       `usage: bun apps/desktop/electron/hook/lanework-checkpoint.ts setup <lw_reg_…>\n` +
-        `Mint the token at ${API}/setup ("Create registration token").`,
+        `Simpler: run \`lanework login\`, or sign in from the desktop app. A script can mint the token with POST ${API}/v1/tokens/registration while signed in.`,
     );
     process.exit(1);
   }
@@ -2015,7 +2016,7 @@ async function setup(token: string | undefined): Promise<void> {
     process.exit(1);
   }
   console.log(
-    `enrolled as machine ${machineId}; credential saved to ${credentialLocation(API)}. Revoke it at ${API}/setup.`,
+    `enrolled as machine ${machineId}; credential saved to ${credentialLocation(API)}. Revoke it at ${DASH_MACHINES_URL}.`,
   );
 }
 
