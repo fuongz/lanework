@@ -164,7 +164,10 @@ intentional.
 ## Verification and distribution
 
 `bun run gate` runs on every pull request (`.github/workflows/gate.yml`), with
-a gitleaks scan and a `bun audit` of shipped packages. CI runs no tests.
+a gitleaks scan and a `bun audit` of shipped packages. All of it runs on Linux:
+GitHub's macOS runners are scarce, and a job that gets none is cancelled. The
+Swift dictation helper has its own macOS workflow (`dictation.yml`), run when it
+changes. CI runs no tests.
 Electron-free units are colocated `*.test.ts` files (`bun run test:unit`);
 Playwright specs in `apps/desktop/tests/` boot the built app
 (`bun run test`, after `bun run build`). Test artifacts are stored in
@@ -175,6 +178,8 @@ notarized, with explicit entitlements (`build/entitlements.mac*.plist`); each
 DMG gets a `.sha256` next to it. Local packaging is intended for development,
 not a signed public release. Releases are built by
 `.github/workflows/release.yml`, signed with the Developer ID and notarized.
+When no macOS runner takes a release, `release-retry.yml` runs it again, at most
+3 times; the re-run may need approving again. Any other failure is yours to look at.
 
 ### How updates reach users (INF-11)
 

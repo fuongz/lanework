@@ -1,10 +1,14 @@
 # INF-06: what a maintainer used to run by hand before merging.
 #
 #   gate     `bun run gate:public`: build, Biome (warnings fail), the layout,
-#            loading and HTML-sink audits and typecheck. Branch protection on main requires this job.
+#            loading and HTML-sink audits and typecheck.
 #   secrets  gitleaks over the full history, with .gitleaks.toml.
 #   audit    `bun audit` as a report; fails only on a critical or high
 #            advisory in a package the app ships (.github/scripts/audit-shipped.mjs).
+#
+# All on Linux (INF-17): hosted macOS runners are scarce, and a job that gets
+# none is cancelled. The Swift dictation helper, which only a Mac compiles, has
+# dictation.yml.
 #
 # CI runs no tests. Playwright and the node:test units run when a maintainer
 # asks for them (`bun run test`, `bun run test:unit`).
@@ -26,14 +30,8 @@ concurrency:
 jobs:
   gate:
     name: gate
-    # macOS: the app is built for it, and the build compiles the Swift
-    # dictation helper.
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # The helper needs the macOS 26 SDK; the image's default Xcode is 16.
-      # Keep in step with release.yml.
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -72,8 +70,8 @@ jobs:
 
   audit:
     name: audit
-    # Linux, so it never waits for a macOS runner; the install below still
-    # takes the darwin/arm64 optional packages, the tree that ships.
+    # The install below takes the darwin/arm64 optional packages, the tree
+    # that ships.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

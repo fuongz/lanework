@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 90
     env:
       # The dictation helper needs the macOS 26 SDK; the image's default Xcode
-      # is 16. Keep in step with gate.yml.
+      # is 16. Keep in step with dictation.yml.
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     permissions:
       contents: write

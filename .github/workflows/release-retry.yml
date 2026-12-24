@@ -1,0 +1,41 @@
+# INF-17: GitHub is short of hosted macOS runners
+# (https://github.com/actions/runner-images/issues/15291). A release no runner
+# takes within about 15 minutes is cancelled before its first step. This runs
+# it again, at most 3 times; .github/scripts/retry-no-runner.mjs decides, and
+# leaves every other failure alone.
+#
+# A re-run may wait for the `release` environment's approval again.
+name: release-retry
+
+on:
+  # Runs main's copy of this file and the script, never the tag's, and takes
+  # nothing from the finished run but its id and attempt.
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: release-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: retry
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # re-run the jobs
+      checks: read # why a job was cancelled
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node .github/scripts/retry-no-runner.mjs "$RUN_ID" "$ATTEMPT"
