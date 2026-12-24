@@ -6,6 +6,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import type {
+  ReadinessAction,
   ReadinessCheck,
   ReadinessFix,
   ReadinessReport,
@@ -38,6 +39,14 @@ const FIX_FILE: Record<ReadinessFix, string> = {
   "mcp-json": ".mcp.json",
 };
 
+/** What each action's button does, said on the button. */
+const ACTION_LABEL: Record<ReadinessAction, string> = {
+  "link-folder": "Link folder",
+  "import-cards": "Import cards",
+  "link-board": "Link here",
+  "agent-settings": "Open Harness",
+};
+
 /** Blockers first, then warnings, then notes. */
 const ORDER = { blocker: 0, warning: 1, info: 2 } as const;
 
@@ -45,21 +54,26 @@ const ORDER = { blocker: 0, warning: 1, info: 2 } as const;
  * A project's readiness checks still to do, each with the one thing to do
  * about it.
  *
- * That is a Fix that previews its change, or the settings page that fixes it.
+ * That is a Fix that previews its change, a dialog of the project's own page
+ * (link a folder, import cards), or the Harness page.
  * Passed checks are left out.
  *
- * NOTE: The Fix dialog belongs to the caller, through `onFix`, so it outlives
- * a fix that changes this list.
+ * NOTE: The dialogs belong to the caller, so they outlive a fix that changes
+ * this list.
  */
 export function ReadinessList({
   report,
   onFix,
   onLink,
+  onFolder,
+  onImport,
   className,
 }: {
   report: ReadinessReport;
   onFix: (fix: ReadinessFix) => void;
   onLink: (check: ReadinessCheck) => void;
+  onFolder: () => void;
+  onImport: () => void;
   className?: string;
 }) {
   const navigate = useNavigate();
@@ -67,14 +81,11 @@ export function ReadinessList({
     .filter((check) => !check.ok)
     .sort((a, b) => ORDER[a.level] - ORDER[b.level]);
 
-  function go(action: "project-settings" | "agent-settings") {
-    // The project's own page, not the list: the check is about this one.
-    if (action === "agent-settings") void navigate({ to: "/settings/harness" });
-    else
-      void navigate({
-        to: "/settings/projects/$slug",
-        params: { slug: report.slug },
-      });
+  function act(check: ReadinessCheck) {
+    if (check.action === "link-board") onLink(check);
+    else if (check.action === "link-folder") onFolder();
+    else if (check.action === "import-cards") onImport();
+    else void navigate({ to: "/settings/harness" });
   }
 
   return (
@@ -106,13 +117,9 @@ export function ReadinessList({
               size="lg"
               className={SETTINGS_BUTTON}
               variant="outline"
-              onClick={() =>
-                check.action === "link-board"
-                  ? onLink(check)
-                  : check.action && go(check.action)
-              }
+              onClick={() => act(check)}
             >
-              {check.action === "link-board" ? "Link here" : "Open settings"}
+              {ACTION_LABEL[check.action]}
             </Button>
           )}
         </li>

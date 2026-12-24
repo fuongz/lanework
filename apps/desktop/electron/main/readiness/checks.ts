@@ -221,11 +221,11 @@ export function buildReport(facts: ReadinessFacts): ReadinessReport {
         level: "blocker",
         ok: folder.kind === "linked",
         title: "Folder on this machine",
-        action: "project-settings",
+        action: "link-folder",
       },
       folder.kind === "missing"
-        ? `The linked folder is gone: ${folder.path}. Link it again in Settings › Project › General.`
-        : "No folder is linked to this project on this machine. Link one in Settings › Project › General.",
+        ? `The linked folder is gone: ${folder.path}. Link it again to run agents here.`
+        : "No folder is linked to this project on this machine. Link one to run agents here.",
     ),
   );
 
@@ -376,9 +376,9 @@ export function buildReport(facts: ReadinessFacts): ReadinessReport {
           level: "info",
           ok: false,
           title: "Old .agents/reviews cards",
-          action: "project-settings",
+          action: "import-cards",
         },
-        "This folder still has cards in .agents/reviews from before they moved to the board. Import them from Settings › Project › General.",
+        "This folder still has cards in .agents/reviews from before they moved to the board. Import them onto the board.",
       ),
     );
 

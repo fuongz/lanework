@@ -31,9 +31,10 @@ export function isReadinessFix(value: unknown): value is ReadinessFix {
   return READINESS_FIXES.includes(value as ReadinessFix);
 }
 
-/** What a check that writes no file offers instead: a settings page. */
+/** What a check that writes no file offers instead: a dialog or a page. */
 export type ReadinessAction =
-  | "project-settings"
+  | "link-folder"
+  | "import-cards"
   | "agent-settings"
   | "link-board";
 

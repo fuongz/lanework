@@ -119,9 +119,13 @@ export function Row({
 function ReadinessSection({
   slug,
   folders,
+  onFolder,
+  onImport,
 }: {
   slug: string;
   folders: string[];
+  onFolder: () => void;
+  onImport: () => void;
 }) {
   const report = useReadiness((state) => state.reports[slug]);
   const error = useReadiness((state) => state.errors[slug]);
@@ -147,6 +151,8 @@ function ReadinessSection({
                 report={report}
                 onFix={setFix}
                 onLink={setLink}
+                onFolder={onFolder}
+                onImport={onImport}
                 className="divide-border divide-y"
               />
             ) : (
@@ -607,6 +613,8 @@ export function SelectedProjectSection({
         key={project.slug}
         slug={project.slug}
         folders={folders}
+        onFolder={() => onFolders(project)}
+        onImport={() => onImport(project)}
       />
 
       <TrustSection slug={project.slug} />
