@@ -321,6 +321,9 @@ interface RoutineRow {
   conductor: string | null;
   allow_writes: number;
   allow_commands: string | null;
+  failures: number;
+  skip_notified: number;
+  moved_to: string | null;
 }
 
 interface RoutineRunRow {
@@ -365,6 +368,9 @@ function toRoutine(row: RoutineRow): Routine {
     ...(row.conductor ? { conductor: row.conductor } : {}),
     ...(row.allow_writes ? { allowWrites: true } : {}),
     ...allowCommandsOf(row.allow_commands),
+    ...(row.failures ? { failures: Number(row.failures) } : {}),
+    ...(row.skip_notified ? { skipNotified: true } : {}),
+    ...(row.moved_to ? { movedTo: row.moved_to } : {}),
   };
 }
 
@@ -1011,8 +1017,8 @@ export class SessionStore extends SqlStore {
         `INSERT INTO routine (id, project, name, prompt, agent, settings,
            workspace, schedule, timezone, grace_minutes, timeout_minutes,
            enabled, next_run_at, created_at, updated_at, conductor,
-           allow_writes, allow_commands)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           allow_writes, allow_commands, failures, skip_notified, moved_to)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            project = excluded.project, name = excluded.name,
            prompt = excluded.prompt, agent = excluded.agent,
@@ -1023,7 +1029,10 @@ export class SessionStore extends SqlStore {
            enabled = excluded.enabled, next_run_at = excluded.next_run_at,
            updated_at = excluded.updated_at, conductor = excluded.conductor,
            allow_writes = excluded.allow_writes,
-           allow_commands = excluded.allow_commands`,
+           allow_commands = excluded.allow_commands,
+           failures = excluded.failures,
+           skip_notified = excluded.skip_notified,
+           moved_to = excluded.moved_to`,
         routine.id,
         routine.project,
         routine.name,
@@ -1044,6 +1053,9 @@ export class SessionStore extends SqlStore {
         routine.allowCommands?.length
           ? JSON.stringify(routine.allowCommands)
           : null,
+        routine.failures ?? 0,
+        routine.skipNotified ? 1 : 0,
+        routine.movedTo ?? null,
       );
     });
   }

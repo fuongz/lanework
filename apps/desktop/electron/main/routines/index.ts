@@ -20,9 +20,11 @@
 //   run's end sets `nextRunAt` from what the agent asked, else the loop's
 //   default, or turns the routine off on a stop.
 // - Guardrails (FE-234): caps on save, and when a run is planned Pause all,
-//   the weekly quota pause, the run window and the hourly cap skip it with a
+//   the agent's quota pause, the run window and the hourly cap skip it with a
 //   `skipReason`, never retried. An unattended run is read-only unless its
 //   routine allows writes, and Sonnet at most.
+// - BE-68: the first skip outside the window is notified, and 3 failures in a
+//   row turn the routine off.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -35,6 +37,7 @@ import type {
 } from "../../../shared/conductor-sessions";
 import type {
   ComposerSettings,
+  ConversationAgent,
   ConversationEvent,
   EngineState,
   Permission,
@@ -43,16 +46,24 @@ import type {
 } from "../../../shared/conversation";
 import {
   type AllowedCommand,
+  afterRoutineRun,
   checkRoutineInput,
   NOTHING_TO_REPORT,
   parseAllowCommand,
+  quotaPauseOf,
+  quotaPauseText,
   ROUTINE_APPROVAL_EXPIRY_MINUTES,
   ROUTINE_CAPS,
   ROUTINE_ERROR_CODES,
+  ROUTINE_FAILURE_PAUSE_TEXT,
   ROUTINE_MAX_CONCURRENT,
+  ROUTINE_QUOTA_AGENTS,
+  ROUTINE_QUOTA_WINDOWS,
   ROUTINE_RUNS_KEPT,
   type Routine,
+  type RoutineAgent,
   type RoutineInput,
+  type RoutineQuotaPause,
   type RoutineRun,
   type RoutineRunStatus,
   type RoutineSkipReason,
@@ -61,8 +72,11 @@ import {
   type RoutineTokens,
   type RoutineTrigger,
   routineError,
+  routinePausedReason,
+  routineRunAgent,
   routineRunPrompt,
   routinesChannels,
+  tellsSkip,
 } from "../../../shared/routines";
 import { AGENT_NAME_MAX } from "../../../shared/terminal";
 import type { SessionStore } from "../../session-store";
@@ -84,6 +98,7 @@ import {
 import { NEAR_LIMIT_PERCENT } from "../orchestration/quota";
 import { knownProject, terminalFolder } from "../projects";
 import {
+  conductorConversationsIn,
   nameConversation,
   registerAgentSession,
   sessionStore,
@@ -93,7 +108,9 @@ import { runCodex, usageWindowsOf } from "../terminal/usage";
 import { agentHomeDir } from "../test-seams";
 import { alwaysAsks, isAllowedAsk, isReadOnlyAsk } from "./read-only";
 import {
+  deferredOnce,
   inRunWindow,
+  keptMove,
   minGapMinutes,
   nextSlot,
   nextSlotInWindow,
@@ -323,6 +340,7 @@ export function rescheduleRoutine(
   const routine = scheduled(
     {
       ...input,
+      ...bookkeepingOf(before, input.enabled, input.schedule),
       id,
       project,
       nextRunAt: null,
@@ -388,16 +406,19 @@ async function notifyEnd(
   run: Live,
   status: RoutineRunStatus,
   detail: string,
+  paused = false,
 ): Promise<void> {
   const owner = run.builtin ? ownerOf(run.routine) : null;
   const conversation = owner?.noticeTarget
     ? await owner.noticeTarget(run.routine).catch(() => null)
     : run.conversation;
-  if (!conversation) return;
+  // A pause is told even when the run never got a conversation.
+  if (!conversation && !paused) return;
   const { project: found } = await knownProject(run.routine.project);
   const name = run.routine.name;
-  const title =
-    status === "succeeded"
+  const title = paused
+    ? `Routine paused: ${name}`
+    : status === "succeeded"
       ? `Routine: ${name}`
       : status === "timed_out"
         ? `Routine timed out: ${name}`
@@ -405,11 +426,13 @@ async function notifyEnd(
   await notify({
     kind: "routines",
     title,
-    body: oneLine(detail) || "Finished.",
+    body: paused
+      ? `${ROUTINE_FAILURE_PAUSE_TEXT}. Turn it on to try again.`
+      : oneLine(detail) || "Finished.",
     target: {
       kind: "session",
       slug: found.slug,
-      conversation,
+      conversation: conversation ?? "",
     },
   });
 }
@@ -506,14 +529,61 @@ async function finish(run: Live, error: string | null): Promise<void> {
       approvalExpiresAt: null,
     });
     reschedule(run, endedAt);
+    const notice = countRun(run.routine.id, status, endedAt);
     changed(project, run.routine.id);
-    if (status !== "nothing_to_report") {
+    if (notice !== "none") {
       const owner = run.builtin ? ownerOf(run.routine) : null;
       const said = owner?.notice ? owner.notice(run.routine, answer) : answer;
-      void notifyEnd(run, status, error ?? said).catch(() => {});
+      void notifyEnd(run, status, error ?? said, notice === "paused").catch(
+        () => {},
+      );
     }
   }
   pump();
+}
+
+/**
+ * Count a finished run of routine `id` and turn it off on the third failure
+ * in a row (BE-68/D9). Returns what to notify.
+ */
+function countRun(
+  id: string,
+  status: RoutineRunStatus,
+  endedAt: Date,
+): "end" | "paused" | "none" {
+  const current = store().getRoutine(id);
+  if (!current) return "none";
+  const { failures, pause, notice } = afterRoutineRun(current, status);
+  if (pause || failures !== (current.failures ?? 0))
+    store().saveRoutine({
+      ...current,
+      failures,
+      ...(pause
+        ? {
+            enabled: false,
+            nextRunAt: null,
+            updatedAt: endedAt.toISOString(),
+          }
+        : {}),
+    });
+  return notice;
+}
+
+/**
+ * What an edit keeps of `before`'s bookkeeping (BE-68): turning it on starts
+ * its failure count over, and a one-off keeps its moved time while its set
+ * time stays as it was.
+ */
+function bookkeepingOf(
+  before: Routine,
+  enabled: boolean,
+  schedule: Routine["schedule"],
+): Pick<Routine, "failures" | "skipNotified" | "movedTo"> {
+  return {
+    failures: enabled && !before.enabled ? 0 : (before.failures ?? 0),
+    skipNotified: before.skipNotified ?? false,
+    movedTo: keptMove(before, schedule),
+  };
 }
 
 /**
@@ -810,7 +880,7 @@ function pump(): void {
       store().updateRoutineRun(run.id, {
         status: "skipped",
         endedAt: new Date().toISOString(),
-        error: SKIP_TEXT[paused],
+        error: skipText(routine, paused),
         skipReason: paused,
       });
       changed(routine.project, routine.id);
@@ -861,9 +931,6 @@ function newRun(
 /** The model an unattended run uses when its routine picked an Opus one. */
 const ROUTINE_MODEL = "claude-sonnet-5-5";
 
-/** Claude's weekly window, in `usageWindowsOf`'s minutes. */
-const WEEK_MINUTES = 10080;
-
 /** The quota is read at most this often, however many ticks ask. */
 const QUOTA_READ_MS = 60_000;
 
@@ -873,19 +940,59 @@ const HOUR_MS = 60 * 60_000;
 const SKIP_TEXT: Record<RoutineSkipReason, string> = {
   missed: "Missed.",
   paused_all: "Pause all was on.",
-  quota_paused: "Paused near the weekly limit.",
+  quota_paused: "Paused near a usage limit.",
   outside_hours: "Outside Monday to Friday, 08:00 to 19:00.",
   hourly_cap: `${ROUTINE_CAPS.runsPerHour} runs already started in the last hour.`,
 };
 
-/** The quota pause, held in memory: a restart reads the quota again. */
-let quotaPause: RoutinesPauseState["quota"] = null;
-let quotaReadAt = 0;
+/** The quota pauses, held in memory: a restart reads the quota again. */
+const quotaPauses = new Map<RoutineAgent, RoutineQuotaPause>();
+const quotaReadAt = new Map<RoutineAgent, number>();
+
+/**
+ * A conductor's routine → its chat's agent, as last resolved; null while the
+ * conductor has no chat. Read before a run is planned.
+ */
+const chatAgents = new Map<string, ConversationAgent | null>();
+
+/** Resolve the agent a conductor's routine runs on (BE-68/D1). */
+async function resolveRunAgent(routine: Routine): Promise<void> {
+  if (typeof routine.conductor !== "string") return;
+  try {
+    const { project: found } = await knownProject(routine.project);
+    chatAgents.set(
+      routine.id,
+      routineRunAgent(
+        routine,
+        conductorConversationsIn(found.id ?? found.slug),
+      ),
+    );
+  } catch {
+    chatAgents.set(routine.id, null);
+  }
+}
+
+/** The agent `routine`'s run is on; null for a conductor with no chat. */
+function runAgentOf(routine: Routine): ConversationAgent | null {
+  return typeof routine.conductor === "string"
+    ? (chatAgents.get(routine.id) ?? null)
+    : routine.agent;
+}
+
+/** A skipped run's line in the history: a quota skip names agent and window. */
+function skipText(routine: Routine, reason: RoutineSkipReason): string {
+  const agent = runAgentOf(routine);
+  const quota =
+    reason === "quota_paused"
+      ? [...quotaPauses.values()].find((pause) => pause.agent === agent)
+      : undefined;
+  return quota ? `${quotaPauseText(quota)}.` : SKIP_TEXT[reason];
+}
 
 function pauseState(now = new Date()): RoutinesPauseState {
   return {
     pausedAll: store().routinesPausedAll(),
-    quota: quotaPause,
+    quota: [...quotaPauses.values()],
     runsLastHour: store().countRoutineRunsStartedSince(
       new Date(now.getTime() - HOUR_MS).toISOString(),
     ),
@@ -917,14 +1024,14 @@ function startedLastHour(now: Date): number {
 /**
  * `paused_all` or `quota_paused` while `routine` may not start, else null.
  *
- * NOTE: The quota pause reads Claude's weekly window, so an Antigravity
- * routine runs through it (BE-56/D5); Pause all, the run window and the
- * hourly cap still hold for it.
+ * NOTE: The quota pause is of the agent the run is on (BE-68/D1), a
+ * conductor's chat's for its routine; Antigravity is never read for it
+ * (BE-56/D5).
  */
 function pausedReason(routine: Routine): "paused_all" | "quota_paused" | null {
-  if (store().routinesPausedAll()) return "paused_all";
-  if (routine.agent === "antigravity") return null;
-  return quotaPause ? "quota_paused" : null;
+  return routinePausedReason(runAgentOf(routine), store().routinesPausedAll(), [
+    ...quotaPauses.values(),
+  ]);
 }
 
 /** Whether `at` is in the run window of `routine`'s zone; a bad zone is not. */
@@ -956,54 +1063,69 @@ function blockedBy(
   return null;
 }
 
+const isQuotaAgent = (agent: ConversationAgent | null): agent is RoutineAgent =>
+  (ROUTINE_QUOTA_AGENTS as readonly (string | null)[]).includes(agent);
+
 /**
- * Keep the weekly quota pause current (FE-234/D5a): on at
- * `NEAR_LIMIT_PERCENT` of Claude's weekly window, off at its reset or when
- * the reading drops below. No reading changes nothing. Notified once, when
- * it begins.
+ * Keep the quota pauses current (FE-234/D5a, BE-68/D1) for `agents` and the
+ * ones paused: on at `NEAR_LIMIT_PERCENT` of the agent's 5-hour or weekly
+ * window, off at its reset or when the reading drops below. No reading
+ * changes nothing. Notified once per agent, when its pause begins.
  *
  * @param project The routine's project, which the notification opens.
  */
-async function refreshQuota(now: Date, project: string | null): Promise<void> {
-  if (
-    quotaPause?.resumesAt &&
-    Date.parse(quotaPause.resumesAt) <= now.getTime()
-  ) {
-    quotaPause = null;
-    quotaReadAt = 0;
+async function refreshQuota(
+  now: Date,
+  agents: readonly (ConversationAgent | null)[],
+  project: string | null,
+): Promise<void> {
+  for (const [agent, pause] of quotaPauses) {
+    if (!pause.resumesAt || Date.parse(pause.resumesAt) > now.getTime())
+      continue;
+    quotaPauses.delete(agent);
+    quotaReadAt.delete(agent);
     pauseChanged();
   }
-  if (now.getTime() - quotaReadAt < QUOTA_READ_MS) return;
-  quotaReadAt = now.getTime();
-  if (!isHarnessEnabled("claude")) return;
-  let week: Awaited<ReturnType<typeof usageWindowsOf>>[number] | undefined;
-  try {
-    week = (await usageWindowsOf("claude")).find(
-      (window) => window.windowMinutes === WEEK_MINUTES,
+  const wanted = new Set([...agents, ...quotaPauses.keys()]);
+  for (const agent of wanted) {
+    if (!isQuotaAgent(agent)) continue;
+    if (now.getTime() - (quotaReadAt.get(agent) ?? 0) < QUOTA_READ_MS) continue;
+    quotaReadAt.set(agent, now.getTime());
+    if (!isHarnessEnabled(agent)) continue;
+    let windows: Awaited<ReturnType<typeof usageWindowsOf>>;
+    try {
+      windows = await usageWindowsOf(agent);
+    } catch {
+      continue;
+    }
+    if (closed) return;
+    const before = quotaPauses.get(agent);
+    // A reading without the window it paused on says nothing of it.
+    const needed = before ? [ROUTINE_QUOTA_WINDOWS[before.window]] : [];
+    const next = quotaPauseOf(
+      agent,
+      windows,
+      now.getTime(),
+      NEAR_LIMIT_PERCENT,
     );
-  } catch {
-    return;
-  }
-  if (!week || closed) return;
-  // A reading whose window reset since says nothing of this one.
-  const live = week.resetsAt === null || week.resetsAt > now.getTime();
-  if (live && week.usedPercent >= NEAR_LIMIT_PERCENT) {
-    if (quotaPause) return;
-    quotaPause = {
-      usedPercent: Math.round(week.usedPercent),
-      resumesAt:
-        week.resetsAt === null ? null : new Date(week.resetsAt).toISOString(),
-    };
-    pauseChanged();
-    void notifyQuota(quotaPause, project).catch(() => {});
-  } else if (quotaPause) {
-    quotaPause = null;
-    pauseChanged();
+    if (next) {
+      quotaPauses.set(agent, next);
+      if (before?.window !== next.window) pauseChanged();
+      if (!before) void notifyQuota(next, project).catch(() => {});
+    } else if (
+      before &&
+      needed.every((minutes) =>
+        windows.some((window) => window.windowMinutes === minutes),
+      )
+    ) {
+      quotaPauses.delete(agent);
+      pauseChanged();
+    }
   }
 }
 
 async function notifyQuota(
-  pause: NonNullable<RoutinesPauseState["quota"]>,
+  pause: RoutineQuotaPause,
   project: string | null,
 ): Promise<void> {
   if (!project) return;
@@ -1014,10 +1136,26 @@ async function notifyQuota(
   await notify({
     kind: "routines",
     title: "Routines paused",
-    body: `Claude's weekly limit is at ${pause.usedPercent}%.${resumes}`,
+    body: `${quotaPauseText(pause)} (${pause.usedPercent}%).${resumes}`,
     // NOTE: No run to open: an empty conversation lands on the chat list.
     target: { kind: "session", slug: found.slug, conversation: "" },
   });
+}
+
+/** Tell the first skip outside the window (BE-68/D7); later ones only add rows. */
+function tellSkip(routine: Routine, reason: RoutineSkipReason): void {
+  const current = store().getRoutine(routine.id);
+  if (!current || !tellsSkip(current, reason)) return;
+  store().saveRoutine({ ...current, skipNotified: true });
+  void (async () => {
+    const { project: found } = await knownProject(current.project);
+    await notify({
+      kind: "routines",
+      title: `Routine skipped: ${current.name}`,
+      body: `${SKIP_TEXT[reason]} Later skips only show in its history.`,
+      target: { kind: "session", slug: found.slug, conversation: "" },
+    });
+  })().catch(() => {});
 }
 
 /**
@@ -1277,10 +1415,16 @@ async function tick(now = new Date()): Promise<void> {
           const due = Date.parse(routine.nextRunAt);
           return !Number.isNaN(due) && due <= now.getTime();
         });
-    // FE-234/D5a: the weekly reading is taken before a run is planned, and
+    // FE-234/D5a: the usage reading is taken before a run is planned, and
     // while paused so the pause lifts at the reset.
-    const first = dueNow()[0];
-    if (first || quotaPause) await refreshQuota(now, first?.project ?? null);
+    const waiting = dueNow();
+    for (const routine of waiting) await resolveRunAgent(routine);
+    if (waiting.length || quotaPauses.size)
+      await refreshQuota(
+        now,
+        waiting.map(runAgentOf),
+        waiting[0]?.project ?? null,
+      );
     if (closed) return;
     for (const routine of dueNow()) {
       const due = Date.parse(routine.nextRunAt as string);
@@ -1313,17 +1457,27 @@ async function tick(now = new Date()): Promise<void> {
           now,
           plan.run.trigger === "catch_up",
         );
-        if (blocked) {
+        // BE-68/D4: a one-off picked up after the window closed has no later
+        // slot, so it waits for the next opening instead of being skipped.
+        const moved =
+          blocked === "outside_hours" ? deferredOnce(routine, now) : null;
+        if (moved) {
+          next = moved;
+          // Kept apart from `nextRunAt`, which Off clears: Off/On and an
+          // edit that keeps the time still wait for this opening.
+          store().saveRoutine({ ...routine, movedTo: moved });
+        } else if (blocked) {
           store().addRoutineRun(
             newRun(
               routine,
               plan.run.trigger,
               plan.run.slot,
               "skipped",
-              SKIP_TEXT[blocked],
+              skipText(routine, blocked),
               blocked,
             ),
           );
+          tellSkip(routine, blocked);
           // NOTE: One row for the night or the weekend, not one per slot:
           // the history keeps 100, and a half-hourly cron would fill it.
           if (blocked === "outside_hours")
@@ -1375,10 +1529,11 @@ function tickLoop(routine: Routine, now: Date): void {
           "schedule",
           now.toISOString(),
           "skipped",
-          SKIP_TEXT[blocked],
+          skipText(routine, blocked),
           blocked,
         ),
       );
+      tellSkip(routine, blocked);
       if (blocked === "outside_hours")
         next = nextSlotInWindow(routine, now) ?? next;
     } else
@@ -1441,13 +1596,17 @@ function scheduled(routine: Routine, now: Date): Routine {
 /**
  * Refuse a one-off whose time has passed: it would never run.
  *
- * @throws When an enabled `once` is at or before `now`.
+ * @throws When an enabled `once` has no time to run after `now`.
  */
-function assertFuture(input: RoutineInput, now: Date): void {
+function assertFuture(
+  input: RoutineInput & Pick<Routine, "movedTo">,
+  now: Date,
+): void {
   if (
     input.enabled &&
     input.schedule.kind === "once" &&
-    Date.parse(input.schedule.at) <= now.getTime()
+    // Outside the window it runs at the next opening (BE-68/D4).
+    nextSlot(input, now) === null
   )
     throw new Error("That time has passed.");
 }
@@ -1541,11 +1700,14 @@ function updateRoutine(idArgValue: unknown, value: unknown): Routine {
   const before = existing(idArg(idArgValue));
   const input = inputArg(value);
   const now = new Date();
-  assertFuture(input, now);
+  const kept = bookkeepingOf(before, input.enabled, input.schedule);
+  // A one-off still waiting for the window counts its moved time (BE-68/D4).
+  assertFuture({ ...input, movedTo: kept.movedTo }, now);
   assertInterval(input, now);
   const routine = scheduled(
     {
       ...input,
+      ...kept,
       // Writes stay as they were unless the edit says.
       allowWrites: input.allowWrites ?? before.allowWrites ?? false,
       // BE-53: so are the allowed commands; [] clears them.
@@ -1572,7 +1734,12 @@ function switchRoutine(idArgValue: unknown, enabled: boolean): Routine {
   const before = existing(idArg(idArgValue));
   const now = new Date();
   const routine = scheduled(
-    { ...before, enabled, updatedAt: now.toISOString() },
+    {
+      ...before,
+      ...bookkeepingOf(before, enabled, before.schedule),
+      enabled,
+      updatedAt: now.toISOString(),
+    },
     now,
   );
   store().saveRoutine(routine);
@@ -1662,14 +1829,16 @@ export function registerRoutines(devUrl?: string): void {
       throw new Error("A run of this routine is already going.");
     // NOTE: A Test ignores the run window, not the pauses or the cap.
     const now = new Date();
-    await refreshQuota(now, routine.project);
-    if (pausedReason(routine))
+    await resolveRunAgent(routine);
+    await refreshQuota(now, [runAgentOf(routine)], routine.project);
+    const paused = pausedReason(routine);
+    if (paused)
       throw new Error(
         routineError(
           ROUTINE_ERROR_CODES.paused,
-          store().routinesPausedAll()
+          paused === "paused_all"
             ? "Pause all is on."
-            : "Routines are paused near the weekly limit.",
+            : skipText(routine, paused),
         ),
       );
     if (startedLastHour(now) >= ROUTINE_CAPS.runsPerHour)

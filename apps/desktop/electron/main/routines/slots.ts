@@ -6,18 +6,24 @@
 
 import { Cron } from "croner";
 import {
-  ROUTINE_RUN_WINDOW,
+  inRunWindow,
   ROUTINE_RUNS_KEPT,
   type Routine,
   type RoutineTrigger,
   scheduleCron,
+  windowStart,
 } from "../../../shared/routines";
 
-/** What the slots depend on. */
+export { inRunWindow };
+
+/**
+ * What the slots depend on; `movedTo` (or a later `nextRunAt`) is where a
+ * one-off picked up late was moved to (BE-68).
+ */
 export type SlotRoutine = Pick<
   Routine,
   "schedule" | "timezone" | "graceMinutes"
->;
+> & { nextRunAt?: string | null; movedTo?: string | null };
 
 /**
  * How late a slot may start and still count as on time (`schedule`), not
@@ -66,6 +72,60 @@ export function scheduleError(routine: SlotRoutine): string | null {
 }
 
 /**
+ * When a one-off set for `at` runs: then, or when the run window next opens
+ * (BE-68/D4).
+ */
+function onceSlot(at: string, timezone: string): Date | null {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? null : windowStart(new Date(time), timezone);
+}
+
+/**
+ * A one-off's slot: {@link onceSlot} of its time, or of the later time it
+ * was moved to by {@link deferredOnce} (`movedTo`, or a later `nextRunAt`).
+ */
+function dueOnce(routine: SlotRoutine, at: string): Date | null {
+  const set = onceSlot(at, routine.timezone);
+  const moved = Math.max(
+    ...[routine.movedTo, routine.nextRunAt].map((time) =>
+      time ? Date.parse(time) : Number.NEGATIVE_INFINITY,
+    ),
+  );
+  return set && moved > set.getTime()
+    ? windowStart(new Date(moved), routine.timezone)
+    : set;
+}
+
+/**
+ * What an edit or Off/On keeps of `before`'s moved time (BE-68/D4): all of
+ * it while the one-off's set time stays as it was, nothing once the edit
+ * sets another time. The form writes the time in its own way, so the moments
+ * are compared, not the text.
+ */
+export function keptMove(
+  before: Pick<Routine, "schedule" | "movedTo">,
+  schedule: Routine["schedule"],
+): string | null {
+  return before.movedTo &&
+    before.schedule.kind === "once" &&
+    schedule.kind === "once" &&
+    Date.parse(schedule.at) === Date.parse(before.schedule.at)
+    ? before.movedTo
+    : null;
+}
+
+/**
+ * Where a one-off due inside the window but picked up at `now`, outside it,
+ * moves to: the next opening (BE-68/D4), as it has no later slot. Null for a
+ * recurring schedule. Past its grace it is never asked: {@link planSlots}
+ * skips it as missed.
+ */
+export function deferredOnce(routine: SlotRoutine, now: Date): string | null {
+  if (routine.schedule.kind !== "once") return null;
+  return windowStart(now, routine.timezone)?.toISOString() ?? null;
+}
+
+/**
  * The first slot strictly after `now`, ISO, or null. A `loop` has no slots:
  * its default minutes after `now`.
  */
@@ -77,8 +137,9 @@ export function nextSlot(routine: SlotRoutine, now: Date): string | null {
       now.getTime() + routine.schedule.minutes * 60_000,
     ).toISOString();
   if (routine.schedule.kind === "once") {
-    const at = Date.parse(routine.schedule.at);
-    return at > now.getTime() ? new Date(at).toISOString() : null;
+    // A moved one-off counts its moved time, not its stored next run.
+    const slot = dueOnce({ ...routine, nextRunAt: null }, routine.schedule.at);
+    return slot && slot.getTime() > now.getTime() ? slot.toISOString() : null;
   }
   return cronOf(routine)?.nextRun(now)?.toISOString() ?? null;
 }
@@ -97,8 +158,12 @@ function dueSlots(
   max: number,
 ): Date[] {
   if (routine.schedule.kind === "once") {
-    const at = Date.parse(routine.schedule.at);
-    return at > since.getTime() && at <= now.getTime() ? [new Date(at)] : [];
+    const slot = dueOnce(routine, routine.schedule.at);
+    return slot &&
+      slot.getTime() > since.getTime() &&
+      slot.getTime() <= now.getTime()
+      ? [slot]
+      : [];
   }
   const cron = cronOf(routine);
   if (!cron) return [];
@@ -150,31 +215,6 @@ export function planSlots(
 }
 
 /**
- * Whether `at` is inside {@link ROUTINE_RUN_WINDOW} (Mon to Fri, 08:00 up to
- * 19:00) read in `timezone` (FE-234/D2a).
- *
- * @throws When the zone is not one the runtime knows.
- */
-export function inRunWindow(at: Date, timezone: string): boolean {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    weekday: "short",
-    hour: "numeric",
-    hourCycle: "h23",
-  }).formatToParts(at);
-  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
-  const hour = Number(parts.find((part) => part.type === "hour")?.value);
-  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
-    weekday,
-  );
-  return (
-    (ROUTINE_RUN_WINDOW.weekdays as readonly number[]).includes(day) &&
-    hour >= ROUTINE_RUN_WINDOW.startHour &&
-    hour < ROUTINE_RUN_WINDOW.endHour
-  );
-}
-
-/**
  * The first slot after `now` that is inside the run window, ISO, or null.
  * Lets a slot skipped for `outside_hours` move `nextRunAt` past the whole
  * night or weekend instead of recording every slot in it (the history keeps
@@ -186,7 +226,8 @@ export function nextSlotInWindow(
   routine: SlotRoutine,
   now: Date,
 ): string | null {
-  if (routine.schedule.kind === "once") return null;
+  // A one-off's slot is already moved inside the window (BE-68/D4).
+  if (routine.schedule.kind === "once") return nextSlot(routine, now);
   if (routine.schedule.kind === "loop") {
     let at = now.getTime();
     for (let step = 0; step < 7 * 96; step += 1) {

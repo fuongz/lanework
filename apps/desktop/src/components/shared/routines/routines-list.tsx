@@ -4,7 +4,12 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { modelName } from "#/../shared/conversation";
 import type { TeamLead } from "#/../shared/orchestration";
-import { ROUTINE_CAPS, type Routine } from "#/../shared/routines";
+import {
+  pausedForFailures,
+  ROUTINE_CAPS,
+  ROUTINE_FAILURE_PAUSE_TEXT,
+  type Routine,
+} from "#/../shared/routines";
 import { ErrorState } from "#/components/shared/common/error-state";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
@@ -89,7 +94,9 @@ export function EnabledSwitch({
         {error ??
           (routine.enabled
             ? "On. It runs on its schedule."
-            : "Off. Scheduled runs skip it.")}
+            : pausedForFailures(routine)
+              ? `${ROUTINE_FAILURE_PAUSE_TEXT}. Turn it on to try again.`
+              : "Off. Scheduled runs skip it.")}
       </TooltipContent>
     </Tooltip>
   );
@@ -178,6 +185,11 @@ function Row({
             whole, as the Issues rows do, rather than cutting mid-word. */}
         <span className="text-muted-foreground flex h-4 min-w-0 flex-wrap content-start items-center gap-x-2 overflow-hidden text-[length:calc(11.5px*var(--lw-font-scale,1))] leading-4">
           <RoutineStateMark state={state} />
+          {pausedForFailures(routine) && (
+            <span className="text-tone-rose shrink-0">
+              {ROUTINE_FAILURE_PAUSE_TEXT}
+            </span>
+          )}
           {/* Whose chat it runs in; a project's runs in a new one. */}
           {owner && <RoutineOwner lead={owner} className="shrink-0" />}
           <span className="min-w-0 truncate">

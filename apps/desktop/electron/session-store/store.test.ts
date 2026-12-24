@@ -92,6 +92,7 @@ describe("open + migrate", () => {
       "agent_session",
       "agent_subagent",
       "routine",
+      "routine_meta",
       "routine_run",
     ]);
     const mode = store.db.prepare("PRAGMA journal_mode").get();
@@ -134,11 +135,13 @@ describe("open + migrate", () => {
     });
     // As a file migrated to 3 before 4 existed: every launch locked. What
     // later migrations made goes too, or running them again would find it
-    // there: the tables of 5 (automations, renamed to routines in 8) and the
-    // columns of 9 (former conductor), with the rail index as 3 left it.
+    // there: the tables of 5 (automations, renamed to routines in 8) and 12
+    // (routine_meta), the columns of 9 (former conductor), with the rail
+    // index as 3 left it.
     store.db.exec(`
       DROP TABLE routine_run;
       DROP TABLE routine;
+      DROP TABLE routine_meta;
       DROP INDEX agent_session_rail;
       ALTER TABLE agent_session DROP COLUMN former_conductor_id;
       ALTER TABLE agent_session DROP COLUMN former_conductor_project;
@@ -225,7 +228,20 @@ describe("open + migrate", () => {
       routine("assistant-brief:proj-c", "proj-c", { conductor: "lead" }),
     );
     const userBefore = store.getRoutine("user-routine");
-    store.db.exec("PRAGMA user_version = 10");
+    // As a file at 10: what 12, 13 and 15 add goes too, or running them again
+    // would find it there. 14 only rebuilds `routine`, so it adds nothing.
+    store.db.exec(`
+      DROP TABLE routine_meta;
+      DROP INDEX routine_run_started;
+      ALTER TABLE routine_run DROP COLUMN skip_reason;
+      ALTER TABLE routine_run DROP COLUMN approval_expires_at;
+      ALTER TABLE routine DROP COLUMN allow_writes;
+      ALTER TABLE routine DROP COLUMN allow_commands;
+      ALTER TABLE routine DROP COLUMN failures;
+      ALTER TABLE routine DROP COLUMN skip_notified;
+      ALTER TABLE routine DROP COLUMN moved_to;
+      PRAGMA user_version = 10;
+    `);
     assert.equal(migrate(store.db), SCHEMA_VERSION);
     for (const [id] of builtins) {
       assert.equal(store.getRoutine(id)?.enabled, false, id);

@@ -55,6 +55,7 @@ import {
   PRESET_LABELS,
   timeZones,
   WEEKDAY_LABELS,
+  windowWarning,
   zonedToIso,
 } from "#/components/shared/routines/routine-format";
 import {
@@ -482,6 +483,10 @@ function ScheduleEditor({
   const schedule = readSchedule(draft);
   const scheduleInvalid = invalid("schedule") || undefined;
   const zoneKnown = isTimeZone(draft.timezone);
+  const warning =
+    "problem" in schedule || !zoneKnown
+      ? null
+      : windowWarning(schedule, draft.timezone, new Date());
   // A loop counts minutes, not clock times, so its zone means nothing;
   // but a zone that is wrong stays, so the footer's problem points somewhere.
   const showZone = draft.kind !== "loop" || !zoneKnown;
@@ -642,6 +647,11 @@ function ScheduleEditor({
           </span>
         )}
       </p>
+      {warning && (
+        <p role="status" className="text-tone-amber -mt-2 text-xs">
+          {warning}
+        </p>
+      )}
     </div>
   );
 }

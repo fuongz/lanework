@@ -1,7 +1,9 @@
 // Words and conversions for routines: a schedule as a sentence, a time
 // to come, a run's length, and a wall-clock time in another zone.
 
+import { Cron } from "croner";
 import {
+  inRunWindow,
   ROUTINE_APPROVAL_EXPIRY_MINUTES,
   ROUTINE_CAPS,
   ROUTINE_RUN_WINDOW,
@@ -12,6 +14,8 @@ import {
   type RoutineSkipReason,
   type RoutineTrigger,
   routineErrorCode,
+  scheduleCron,
+  windowStart,
 } from "#/../shared/routines";
 
 export const PRESET_LABELS: Record<RoutinePreset, string> = {
@@ -258,9 +262,61 @@ export const SKIP_REASON_LABELS: Record<RoutineSkipReason, string> = {
   missed: "Missed, too late to catch up",
   hourly_cap: `Over the hourly cap of ${ROUTINE_CAPS.runsPerHour} runs`,
   outside_hours: `Outside ${RUN_WINDOW_TEXT}`,
-  quota_paused: "Paused near the weekly quota",
+  quota_paused: "Paused near a usage limit",
   paused_all: "Paused by Pause all",
 };
+
+/** How many coming slots {@link windowWarning} looks at. */
+const WARNING_SLOTS = 400;
+
+/**
+ * The form's warning when a schedule's slots fall outside the run window
+ * (BE-68/D3), and when a one-off outside it will run instead (D4); null when
+ * all are inside. A loop has no slots, so it says nothing.
+ */
+export function windowWarning(
+  schedule: RoutineSchedule,
+  timezone: string,
+  now: Date,
+): string | null {
+  try {
+    if (schedule.kind === "once") {
+      const at = new Date(schedule.at);
+      const start = windowStart(at, timezone);
+      if (!start || start.getTime() === at.getTime()) return null;
+      const when = start.toLocaleString(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: timezone,
+      });
+      return `That time is outside ${RUN_WINDOW_TEXT}, so it runs ${when} instead.`;
+    }
+    const expr = scheduleCron(schedule);
+    if (expr === null) return null;
+    const cron = new Cron(expr, { timezone, paused: true });
+    let from = now;
+    let inside = false;
+    let outside = false;
+    for (let step = 0; step < WARNING_SLOTS; step += 1) {
+      const slot = cron.nextRun(from);
+      if (!slot) break;
+      if (inRunWindow(slot, timezone)) inside = true;
+      else outside = true;
+      if (inside && outside) break;
+      from = slot;
+    }
+    if (!outside) return null;
+    return inside
+      ? `Some of these times are outside ${RUN_WINDOW_TEXT}. Those are skipped.`
+      : `Every one of these times is outside ${RUN_WINDOW_TEXT}, so it never runs on schedule.`;
+  } catch {
+    // A schedule croner refuses is main's to report.
+    return null;
+  }
+}
 
 /** `error` without main's machine prefix (`paused: `), for the screen. */
 export function errorText(message: string): string {
@@ -287,6 +343,12 @@ export function runDetail(
     "status" | "skipReason" | "error" | "approvalExpiresAt"
   >,
 ): { text: string; tone: "error" | "muted" } | null {
+  // A quota skip's own line names the agent and the window (BE-68).
+  if (run.status === "skipped" && run.skipReason === "quota_paused")
+    return {
+      text: run.error ?? SKIP_REASON_LABELS.quota_paused,
+      tone: "muted",
+    };
   if (run.status === "skipped" && run.skipReason)
     return { text: SKIP_REASON_LABELS[run.skipReason], tone: "muted" };
   if (run.error)

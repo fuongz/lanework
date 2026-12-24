@@ -303,6 +303,15 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX routine_run_started ON routine_run(started_at)
     WHERE started_at IS NOT NULL;
   `,
+  // 15: a routine's failures in a row, whether its first skip outside the
+  // run window was told, and where a one-off picked up after the window
+  // closed was moved to (BE-68). Additive: every routine starts at 0, not
+  // told and not moved.
+  `
+  ALTER TABLE routine ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE routine ADD COLUMN skip_notified INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE routine ADD COLUMN moved_to TEXT;
+  `,
 ];
 
 /** The version a fully migrated database reports. */

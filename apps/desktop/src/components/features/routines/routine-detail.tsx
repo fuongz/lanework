@@ -29,7 +29,13 @@ import {
   PERMISSION_COPY,
 } from "#/../shared/conversation";
 import type { TeamLead } from "#/../shared/orchestration";
-import type { Routine, RoutineRun } from "#/../shared/routines";
+import {
+  pausedForFailures,
+  ROUTINE_FAILURE_PAUSE_TEXT,
+  type Routine,
+  type RoutineRun,
+  routineRunAgent,
+} from "#/../shared/routines";
 import { costText, tokenText } from "#/components/shared/agents/facts.utils";
 import {
   ModelFace,
@@ -111,8 +117,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { useProjectKey } from "#/hooks/use-project-key";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
+import { useAgentSessions } from "#/stores/agent-sessions";
 import { useRoutines } from "#/stores/routines";
 
 /** What a cost is (FE-177/D3): the CLI's price, not a bill. */
@@ -735,7 +743,15 @@ export function RoutineDetail() {
       (run) => run.status === "running" || run.status === "queued",
     ),
   );
-  const paused = pauseReason(useRoutines((state) => state.pause));
+  // BE-68: the pause that holds this routine is its run's agent's.
+  const projectKey = useProjectKey(slug);
+  const sessions = useAgentSessions((state) =>
+    projectKey ? state.byProject[projectKey] : undefined,
+  );
+  const paused = pauseReason(
+    useRoutines((state) => state.pause),
+    routine ? routineRunAgent(routine, sessions ?? []) : null,
+  );
   const [starting, setStarting] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -892,6 +908,11 @@ export function RoutineDetail() {
           {paused && (
             <p role="status" className="text-tone-amber text-xs/relaxed">
               {paused}. Scheduled runs wait, and Test is off.
+            </p>
+          )}
+          {pausedForFailures(routine) && (
+            <p role="status" className="text-tone-rose text-xs/relaxed">
+              {ROUTINE_FAILURE_PAUSE_TEXT}. Turn it on to try again.
             </p>
           )}
           {/* First: it explains why runs may hang. */}

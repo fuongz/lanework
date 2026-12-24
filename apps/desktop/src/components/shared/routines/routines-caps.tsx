@@ -2,7 +2,12 @@ import { Alert02Icon, PauseIcon, PlayIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import { assistantRoutineKind } from "#/../shared/assistant";
-import { ROUTINE_CAPS, type Routine } from "#/../shared/routines";
+import type { ConversationAgent } from "#/../shared/conversation";
+import {
+  quotaPauseText,
+  ROUTINE_CAPS,
+  type Routine,
+} from "#/../shared/routines";
 import { Button } from "#/components/ui/button";
 import {
   Tooltip,
@@ -19,18 +24,28 @@ export function capCount(routines: readonly Routine[] | null): number {
   ).length;
 }
 
-/** Why routines are paused, in words; null when they are not (FE-234). */
+/**
+ * Why routines are paused, in words; null when they are not (FE-234). With
+ * `agent`, only what holds a routine running on it (BE-68); null is one with
+ * no agent yet.
+ */
 export function pauseReason(
   pause: ReturnType<typeof useRoutines.getState>["pause"],
+  agent?: ConversationAgent | null,
 ): string | null {
   if (pause?.pausedAll) return "Paused by you in every project";
-  if (pause?.quota) {
-    const base = `Paused: weekly quota at ${Math.round(pause.quota.usedPercent)}%`;
-    return pause.quota.resumesAt
-      ? `${base}, resumes ${fullTime(pause.quota.resumesAt)}`
-      : base;
-  }
-  return null;
+  const held = (pause?.quota ?? []).filter(
+    (quota) => agent === undefined || quota.agent === agent,
+  );
+  if (!held.length) return null;
+  return held
+    .map((quota) => {
+      const base = `Paused: ${quotaPauseText(quota)} (${quota.usedPercent}%)`;
+      return quota.resumesAt
+        ? `${base}, resumes ${fullTime(quota.resumesAt)}.`
+        : `${base}.`;
+    })
+    .join(" ");
 }
 
 /** From this many routines the count is worth a warning (FE-234). */
