@@ -584,16 +584,13 @@ export type ChatSegment =
 
 /**
  * Splits parsed markdown blocks into the runs that stay inside a chat bubble
- * and the blocks that are a card of their own beside it: a table, and code
- * that is not a mermaid diagram.
+ * and the blocks that stand on their own beside it: a table, code, and a
+ * mermaid diagram.
  */
 export function splitChatBlocks(blocks: Block[]): ChatSegment[] {
   const segments: ChatSegment[] = [];
   for (const block of blocks) {
-    if (
-      block.kind === "table" ||
-      (block.kind === "code" && block.lang !== "mermaid")
-    ) {
+    if (block.kind === "table" || block.kind === "code") {
       segments.push({ kind: "card", block });
       continue;
     }
@@ -897,12 +894,28 @@ let queue: Promise<unknown> = Promise.resolve();
 type Drawn = { svg: SVGSVGElement } | { error: string };
 
 /**
+ * Where mermaid lays a diagram out to measure it: as wide as the window but
+ * hidden and out of the page's flow. Left to itself mermaid uses the end of
+ * `body`, which makes the page taller than the window for that moment, so the
+ * window's scrollbar comes and goes and shifts everything once per diagram.
+ */
+function addScratch(): HTMLDivElement {
+  const scratch = document.createElement("div");
+  scratch.setAttribute("aria-hidden", "true");
+  scratch.className =
+    "pointer-events-none invisible fixed inset-0 -z-10 overflow-hidden";
+  document.body.append(scratch);
+  return scratch;
+}
+
+/**
  * Draw `source` as an SVG. The package is its own chunk, fetched here the
  * first time a diagram is on screen.
  */
 function draw(source: string, dark: boolean): Promise<Drawn> {
   const run = async (): Promise<Drawn> => {
     const id = `lw-mermaid-${++counter}`;
+    const scratch = addScratch();
     try {
       const { default: mermaid } = await import("mermaid");
       mermaid.initialize({
@@ -911,7 +924,7 @@ function draw(source: string, dark: boolean): Promise<Drawn> {
         theme: dark ? "dark" : "default",
         suppressErrorRendering: true,
       });
-      const { svg } = await mermaid.render(id, source);
+      const { svg } = await mermaid.render(id, source, scratch);
       // Parsed, never written as markup: the output is already sanitized by
       // mermaid's strict level, and a node is adopted rather than injected.
       const parsed = new DOMParser().parseFromString(svg, "text/html");
@@ -927,9 +940,7 @@ function draw(source: string, dark: boolean): Promise<Drawn> {
       const last = lines.length > 1 ? (lines[lines.length - 1] ?? "") : "";
       return { error: `${first} ${last}`.trim() || "Invalid diagram" };
     } finally {
-      // A failed render can leave its scratch node in the body.
-      document.getElementById(id)?.remove();
-      document.getElementById(`d${id}`)?.remove();
+      scratch.remove();
     }
   };
   const next = queue.then(run, run);
@@ -982,6 +993,7 @@ export function MermaidBlock({
   fallback: ReactNode;
 }) {
   const dark = useDark();
+  const chat = useContext(VariantContext) === "chat";
   const [state, setState] = useState<
     "loading" | { svg: SVGSVGElement } | { error: string }
   >("loading");
@@ -1017,6 +1029,7 @@ export function MermaidBlock({
       {typeof state === "object" && (
         <MermaidView
           svg={state.svg}
+          bare={chat}
           onExpand={() =>
             setExpanded(state.svg.cloneNode(true) as SVGSVGElement)
           }
