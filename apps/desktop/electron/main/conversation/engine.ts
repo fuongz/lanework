@@ -80,6 +80,7 @@ import { cardRunMayUse } from "./card-runs";
 import type { ClaudeCli } from "./claude-cli";
 import { claudeJsonFor, isClaudeTrusted } from "./claude-trust";
 import { CodexEngine } from "./codex-engine";
+import { applyCompactWindow, type CompactWindowOf } from "./compact-window";
 import type { ConversationEngine } from "./conversation-engine";
 import { engineArgs } from "./engine-args";
 import {
@@ -249,6 +250,11 @@ interface EngineDeps {
     agent: ConversationAgent,
     conversation: string,
   ) => Promise<string | null>;
+  /**
+   * Where a conductor's process compacts (FE-258): its own limit, else the
+   * app's. Absent, 200k (PD-12).
+   */
+  compactWindow?: CompactWindowOf;
 }
 
 /** `AskUserQuestion`'s questions, or null when its input is not that shape. */
@@ -448,6 +454,11 @@ export class Engine implements ConversationEngine {
    * record for the folder (FE-77/D3). Set again at every start.
    */
   untrusted = false;
+  /**
+   * Where the running process compacts, in tokens, as it started with
+   * (FE-258/D10); undefined for a session's or when the CLI decides.
+   */
+  compactAt: number | undefined = undefined;
   /** Started as a conductor's own conversation. */
   conductor = false;
   /**
@@ -510,6 +521,8 @@ export class Engine implements ConversationEngine {
   state(): EngineState {
     const held: EngineQueue = this.held.state();
     if (this.untrusted && this.child) held.untrusted = true;
+    if (this.compactAt !== undefined && this.child)
+      held.compactAt = this.compactAt;
     if (this.error && !this.busy)
       return { state: "error", message: this.error, ...held };
     if (this.busy && this.starting) return { state: "starting", ...held };
@@ -673,8 +686,8 @@ export class Engine implements ConversationEngine {
     // its sessions' or workers'.
     // FE-206: the Assistant's policy, its own process only.
     // PD-12: a conductor's own process, the Assistant's too (2026-12-08),
-    // compacts at CONDUCTOR_COMPACT_WINDOW; sessions and workers keep the
-    // CLI's window.
+    // compacts early (FE-258: its own limit, else the app's, else 200k);
+    // sessions and workers keep the CLI's window.
     const early = compactsEarly(target, asConductor);
     const [connectors, denied, asks] = await Promise.all([
       connectorPlan(target, "claude", {
@@ -693,8 +706,13 @@ export class Engine implements ConversationEngine {
     const role = controlRoleOf(asConductor, asRoutine, asAssistant);
     if (role) env[CONTROL_ROLE_ENV] = role;
     // A value the user's env sets, even empty, is theirs.
-    if (early && !Object.hasOwn(env, COMPACT_WINDOW_ENV))
-      env[COMPACT_WINDOW_ENV] = CONDUCTOR_COMPACT_WINDOW;
+    this.compactAt = await applyCompactWindow(
+      env,
+      "claude",
+      early,
+      target,
+      this.deps.compactWindow,
+    );
     // FE-227/D3: a session a conductor started writes 5-minute cache; the
     // user's own value, even empty, still wins.
     const ttl = await sessionCacheTtl(target, asConductor);
@@ -1674,19 +1692,6 @@ const MCP_WAIT_ENV = "MCP_CONNECTION_NONBLOCKING";
  */
 const CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 
-/** The CLI's auto-compact window, in tokens; it compacts 33k below it. */
-const COMPACT_WINDOW_ENV = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
-
-/**
- * A conductor's auto-compact window (PD-12), the project Assistant's too
- * (2026-12-08): every call re-reads the whole history, so a smaller one caps
- * what each costs. Left at the CLI's window the Assistant compacted at about
- * 367k and cost about $56/day at list rates; named-lead conductors at 200k cut
- * mean context by 44% (.agents/research/2026-12-08-cache-efficiency.md). Its
- * memory, ledger and the board carry what a compaction drops.
- */
-const CONDUCTOR_COMPACT_WINDOW = "200k";
-
 /**
  * How many idle CLIs may stay warm at once, unless Settings → Power saver
  * says otherwise; past it the least recently used one's process ends, as an
@@ -1856,6 +1861,7 @@ export function createEngines(input: EngineDeps) {
     outcome: deps.outcome,
     ownConductor: deps.ownConductor,
     models: deps.antigravityModels,
+    compactWindow: deps.compactWindow,
   });
   const keyOf = (project: string, conversation: string) =>
     `${project}\0${conversation}`;

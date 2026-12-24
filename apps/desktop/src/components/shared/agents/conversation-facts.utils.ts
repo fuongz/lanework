@@ -272,6 +272,51 @@ export function contextFigure(
 }
 
 /**
+ * A window kept smaller than the model's own: the CLI answers the size it
+ * compacts within as its window, which reads as all the model can hold.
+ */
+export interface ContextLimit {
+  /** Whose limit it is, as the card names it. */
+  label: string;
+  hint: string;
+  /** The window in use, in tokens: the share is of this. */
+  window: number;
+  /** The model's own window, in tokens. */
+  maximum: number;
+}
+
+/**
+ * The limit the conversation runs within, or null when it has the model's
+ * whole window, or when that one is not known: only Claude 5 and later are
+ * sure to hold 1M.
+ *
+ * It is Lanework's when the running process compacts where Lanework set it
+ * (`compactAt`), or for a conductor whose process has ended, which cannot
+ * say; else the CLI's own.
+ */
+export function contextLimit(
+  facts: AgentFacts,
+  snapshot: UsageSnapshot | null,
+  { compactAt, conductor }: { compactAt?: number; conductor: boolean },
+): ContextLimit | null {
+  const figure = contextFigure(facts, snapshot);
+  if (!snapshot || !figure?.window || figure.source === "model") return null;
+  if (!/^claude-[a-z]+-([5-9]|\d{2})\b/.test(facts.model ?? "")) return null;
+  const maximum = claudeWindow(facts.model, figure.used);
+  if (maximum === null || figure.window >= maximum) return null;
+  const lanework =
+    compactAt !== undefined || (conductor && !snapshot.usage.live);
+  return {
+    label: lanework ? "Lanework limit" : "Claude Code limit",
+    hint: lanework
+      ? "Lanework compacts this chat early, so each reply re-reads less. Change it in Settings, Power saver."
+      : "Claude Code compacts this chat before the model's window is full.",
+    window: figure.window,
+    maximum,
+  };
+}
+
+/**
  * What a long conversation costs (FE-178), one short paragraph: each reply
  * re-reads about `tokens`; a fresh one starts near `fresh`, and a long pause
  * makes the next reply write the whole cache again.

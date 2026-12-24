@@ -4,6 +4,7 @@
 // engines' idle sweep reads it on every pass, so a change applies within a
 // minute; the lwk mode is handed to `../lwk-serve.ts` when it is saved.
 import {
+  type CompactWindow,
   checkPowerSettings,
   type LwkMode,
   type PowerSettings,
@@ -34,6 +35,14 @@ export function warmCap(): number {
 /** How the app runs `lwk` (FE-158), as saved; for the main process's start. */
 export async function savedLwkMode(): Promise<LwkMode> {
   return powerSettings().lwkMode;
+}
+
+/**
+ * Where a conductor compacts by the app's setting (FE-258), read when its
+ * process starts.
+ */
+export function appCompactWindow(): CompactWindow {
+  return powerSettings().compactWindow;
 }
 
 /** Save `value`, checked, and answer what is now held. */

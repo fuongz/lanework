@@ -2414,6 +2414,12 @@ function ConversationPage({
                     corner={
                       <ContextButton
                         facts={facts}
+                        compactAt={
+                          engine.state !== "terminal"
+                            ? engine.compactAt
+                            : undefined
+                        }
+                        conductor={conductorId !== null}
                         costNote={contextNote}
                         project={project}
                         conversation={id}

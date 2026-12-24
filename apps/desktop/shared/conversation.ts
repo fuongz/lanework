@@ -1412,6 +1412,11 @@ export interface EngineQueue {
    * off until the user trusts it in a Claude tab (FE-77/D3).
    */
   untrusted?: true;
+  /**
+   * About where the running conductor process compacts, in tokens, as it started
+   * with (FE-258/D10); absent with no process, or when its CLI decides.
+   */
+  compactAt?: number;
 }
 
 /**
@@ -1972,6 +1977,104 @@ export interface PowerSettings {
   warmCap: number;
   /** How the app runs `lwk` for its searches (FE-158). */
   lwkMode: LwkMode;
+  /**
+   * Where a conductor's conversation compacts (FE-258): Claude and
+   * Antigravity conductors only, read when the process starts. A conductor's
+   * own `TeamLead.compactWindow` wins over it.
+   */
+  compactWindow: CompactWindow;
+  /**
+   * What the app's environment sets for each CLI's compact variable, as main
+   * read it (FE-258/D6): it wins over both settings. Answered by main only,
+   * never saved: {@link checkPowerSettings} drops it.
+   */
+  compactEnv?: CompactEnv;
+}
+
+/**
+ * The compact limits a conductor may run with (FE-258/D3): 200k (PD-12's,
+ * the default), 400k, or the CLI's own, which sets no variable.
+ */
+export const COMPACT_WINDOWS = ["200k", "400k", "cli"] as const;
+export type CompactWindow = (typeof COMPACT_WINDOWS)[number];
+
+export const COMPACT_WINDOW_LABELS: Record<CompactWindow, string> = {
+  "200k": "200k",
+  "400k": "400k",
+  cli: "CLI's own limit",
+};
+
+export function isCompactWindow(value: unknown): value is CompactWindow {
+  return COMPACT_WINDOWS.includes(value as CompactWindow);
+}
+
+/** The agents whose conductors take a compact limit (FE-258/D11). */
+export type CompactAgent = "claude" | "antigravity";
+
+export function compactsAt(agent: unknown): agent is CompactAgent {
+  return agent === "claude" || agent === "antigravity";
+}
+
+/** Each CLI's own variable for where it compacts. */
+export const COMPACT_ENV: Record<CompactAgent, string> = {
+  claude: "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+  antigravity: "AGY_CLI_AUTO_COMPACT_OVERRIDE",
+};
+
+/** The app environment's value of each variable; null when it is unset. */
+export type CompactEnv = Record<CompactAgent, string | null>;
+
+/** Tokens a limit stands for; null for the CLI's own. */
+export function compactWindowTokens(window: CompactWindow): number | null {
+  return window === "200k" ? 200_000 : window === "400k" ? 400_000 : null;
+}
+
+/** What `agent`'s variable is set to for `window`; null sets none. */
+export function compactEnvValue(
+  agent: CompactAgent,
+  window: CompactWindow,
+): string | null {
+  if (window === "cli") return null;
+  // agy writes its own sizes upper case (`200K`, BE-30).
+  return agent === "antigravity" ? window.toUpperCase() : window;
+}
+
+/**
+ * Tokens a variable's value names (`200k`, `400K`, `1.5m`, `250000`); null
+ * for anything else, an empty value included.
+ */
+export function compactTokensOf(value: string): number | null {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*$/.exec(value);
+  if (!match) return null;
+  const scale =
+    match[2] === "" ? 1 : match[2].toLowerCase() === "k" ? 1_000 : 1_000_000;
+  const tokens = Math.round(Number(match[1]) * scale);
+  return tokens > 0 ? tokens : null;
+}
+
+/**
+ * Where a conductor's process compacts (FE-258/D2), read once at its start:
+ * the environment's variable when it is set (even empty), else the
+ * conductor's own limit, else the app's, else 200k.
+ *
+ * @returns `env` when the variable wins (Lanework sets nothing), else the
+ *   value to set (null for the CLI's own limit); `tokens` is where it
+ *   compacts as far as can be told, null when the CLI decides.
+ */
+export function resolveCompactWindow(
+  agent: CompactAgent,
+  env: string | undefined,
+  conductor: CompactWindow | undefined,
+  app: CompactWindow | undefined,
+): { env: boolean; value: string | null; tokens: number | null } {
+  if (env !== undefined)
+    return { env: true, value: null, tokens: compactTokensOf(env) };
+  const window = conductor ?? app ?? "200k";
+  return {
+    env: false,
+    value: compactEnvValue(agent, window),
+    tokens: compactWindowTokens(window),
+  };
 }
 
 /**
@@ -1995,6 +2098,7 @@ const DEFAULT_POWER_SETTINGS: PowerSettings = {
   minutes: 30,
   warmCap: 3,
   lwkMode: "always",
+  compactWindow: "200k",
 };
 
 /** Whatever was on disk or sent, with anything unknown at its default. */
@@ -2020,6 +2124,9 @@ export function checkPowerSettings(value: unknown): PowerSettings {
     lwkMode: LWK_MODES.includes(saved.lwkMode as LwkMode)
       ? (saved.lwkMode as LwkMode)
       : DEFAULT_POWER_SETTINGS.lwkMode,
+    compactWindow: isCompactWindow(saved.compactWindow)
+      ? saved.compactWindow
+      : DEFAULT_POWER_SETTINGS.compactWindow,
   };
 }
 

@@ -124,6 +124,7 @@ import {
 } from "./antigravity-protocol";
 import { assistantCommandAsks } from "./assistant-gate";
 import type { ClaudeCli } from "./claude-cli";
+import { applyCompactWindow, type CompactWindowOf } from "./compact-window";
 import type { ConversationEngine } from "./conversation-engine";
 import {
   acpControlAllowed,
@@ -174,6 +175,8 @@ export interface AntigravityEngineDeps {
     agent: "antigravity",
     conversation: string,
   ) => Promise<string | null>;
+  /** See `EngineDeps.compactWindow` (FE-258). */
+  compactWindow?: CompactWindowOf;
   /** Told each session's config options: the model list is in them. */
   models?: (options: ConfigOption[]) => void;
   /** How long Stop waits for agy to end the turn before ending agy. */
@@ -196,15 +199,6 @@ const NO_BROWSER = /^No browser is available here/;
 
 /** Lanework's own MCP servers, for reading agy's tool titles. */
 const OWN_SERVERS = ["lanework", CONTROL_SERVER, KIT_SERVER];
-
-/**
- * Where agy compacts its context (BE-30): agy's own setting, read at start.
- * `200K` is PD-12's conductor window, the one a conductor's Claude process
- * keeps; left unset, agy uses the server's default, which on a 1M window is
- * so high that a chat reached 612k without compacting once.
- */
-const COMPACT_OVERRIDE_ENV = "AGY_CLI_AUTO_COMPACT_OVERRIDE";
-const CONDUCTOR_COMPACT_WINDOW = "200K";
 
 /** The words for a sign-in agy refused. */
 const SIGN_IN =
@@ -516,6 +510,8 @@ export class AntigravityEngine implements ConversationEngine {
   permissions = new Map<string, PermissionRequest>();
   /** Started as a conductor's own conversation. */
   conductor = false;
+  /** See `Engine.compactAt` (FE-258/D10). */
+  compactAt: number | undefined = undefined;
   /** Resolves with the id once agy names a new conversation. */
   readonly named: Promise<string>;
   /** The last state sent, so an unchanged one is not sent again. */
@@ -600,6 +596,8 @@ export class AntigravityEngine implements ConversationEngine {
 
   state(): EngineState {
     const held = this.held.state();
+    if (this.compactAt !== undefined && this.alive())
+      held.compactAt = this.compactAt;
     if (this.error && !this.busy)
       return { state: "error", message: this.error, ...held };
     if (this.busy && this.starting) return { state: "starting", ...held };
@@ -682,11 +680,18 @@ export class AntigravityEngine implements ConversationEngine {
     const asAssistant = asConductor && this.asks !== null;
     const role = controlRoleOf(asConductor, asRoutine, asAssistant);
     if (role) env[CONTROL_ROLE_ENV] = role;
-    // BE-30: an agy conductor, the Assistant's own chat included, compacts at
-    // the same 200k a Claude one does; a session, a worker or a routine keeps
-    // agy's own default (PD-12). The user's own value, even empty, wins.
-    if (asConductor && !Object.hasOwn(env, COMPACT_OVERRIDE_ENV))
-      env[COMPACT_OVERRIDE_ENV] = CONDUCTOR_COMPACT_WINDOW;
+    // BE-30: an agy conductor, the Assistant's own chat included, compacts
+    // where a Claude one does (FE-258: its own limit, else the app's, else
+    // 200K); a session, a worker or a routine keeps agy's own default. Left
+    // unset, agy's default on a 1M window is so high that a chat reached
+    // 612k without compacting once. The user's own value, even empty, wins.
+    this.compactAt = await applyCompactWindow(
+      env,
+      "antigravity",
+      asConductor,
+      target,
+      this.deps.compactWindow,
+    );
     this.controlAllowed = control
       ? acpControlAllowed(
           asConductor,

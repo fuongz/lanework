@@ -255,6 +255,7 @@ import {
   latestCodexProposal,
   readCodexConversation,
 } from "./codex-transcript";
+import { compactEnv } from "./compact-window";
 import {
   CONTINUE_REQUEST,
   conductorRunsOf,
@@ -320,6 +321,7 @@ import { contentOf, isMessageId, sendRequest } from "./outgoing";
 import { reportOf } from "./peer-report";
 import { createPhoneTurns, isEnvelope } from "./phone-turn";
 import {
+  appCompactWindow,
   idleLimitMs,
   readPowerSettings,
   warmCap,
@@ -2661,6 +2663,16 @@ export function registerConversation(
       launcherOfConversation(conversation)
         ? Promise.resolve(null)
         : conductorOfThread(project, agent, conversation),
+    // FE-258/D2: the conductor's own limit, else the app's; read at each
+    // start, so a change applies from its next process on (D8). A lead that
+    // cannot be read takes the app's.
+    compactWindow: async (target, agent) => {
+      const id = await ownConductorOf(target, agent).catch(() => null);
+      const lead = id
+        ? await teamLeadOf(target.project, id).catch(() => null)
+        : null;
+      return lead?.compactWindow ?? appCompactWindow();
+    },
   });
   // FE-197/D3: a chat moved to another harness instance. Conductor,
   // session, chain-step and worker turns all run on these engines: the
@@ -6266,7 +6278,11 @@ export function registerConversation(
   handle(
     conversationChannels.powerGet,
     devUrl,
-    async (): Promise<PowerSettings> => readPowerSettings(),
+    // FE-258/D6: with what the environment sets, which is never saved.
+    async (): Promise<PowerSettings> => ({
+      ...(await readPowerSettings()),
+      compactEnv: compactEnv(),
+    }),
   );
 
   handle(
@@ -6277,7 +6293,7 @@ export function registerConversation(
       const saved = await writePowerSettings(args[0]);
       // FE-158: the search engine's mode applies at once, no restart.
       setLwkMode(saved.lwkMode);
-      return saved;
+      return { ...saved, compactEnv: compactEnv() };
     },
   );
 

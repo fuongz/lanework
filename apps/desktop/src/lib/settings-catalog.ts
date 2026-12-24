@@ -95,7 +95,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         label: "Power saver",
         icon: BatteryEcoChargingIcon,
         keywords:
-          "power saver battery energy idle end stop chat agent engine keep running heat cpu memory lwk search engine find grep serve on demand always per search",
+          "power saver battery energy idle end stop chat agent engine keep running heat cpu memory lwk search engine find grep serve on demand always per search compact compaction context window limit 200k 400k conductor",
       },
       {
         to: "/settings/usage",

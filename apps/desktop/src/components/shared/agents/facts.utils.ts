@@ -1,9 +1,9 @@
 /**
  * A Claude model's context window, guessed.
  *
- * Claude Code writes none down (FE-38/D2). Haiku's is 200k; any other model's
- * is taken to be 1M, and a context already past 200k can only be in a 1M
- * window.
+ * Claude Code writes none down (FE-38/D2). Haiku's was 200k before Haiku 5;
+ * any other model's is taken to be 1M, and a context already past 200k can
+ * only be in a 1M window.
  *
  * @returns null for a model that is not Claude's.
  */
@@ -13,7 +13,7 @@ export function claudeWindow(
 ): number | null {
   if (!model?.startsWith("claude-")) return null;
   if (tokens > 200_000) return 1_000_000;
-  return /^claude-haiku-/.test(model) ? 200_000 : 1_000_000;
+  return /^claude-haiku-[1-4]\b/.test(model) ? 200_000 : 1_000_000;
 }
 
 /** `claude-haiku-4-5-20251001` → `Haiku 4.5`; any other model as named. */

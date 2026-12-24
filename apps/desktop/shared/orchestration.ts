@@ -35,9 +35,11 @@ import { type ConductorAvatar, parseConductorAvatar } from "./conductor-avatar";
 import type { ConductorMemory } from "./conductor-sessions";
 import {
   ANTIGRAVITY_MODEL_ID,
+  type CompactWindow,
   type ConversationAgent,
   EFFORTS,
   type Effort,
+  isCompactWindow,
   OPENCODE_MODEL_ID,
   PERMISSIONS,
   type Permission,
@@ -1926,6 +1928,12 @@ export interface TeamLead {
   /** Tools denied to the conductor's own process (FE-179). Absent denies none. */
   toolPolicy?: LeadToolPolicy;
   /**
+   * Where this conductor's conversation compacts (FE-258/D2), over the app's
+   * Settings → Power saver limit. Absent uses the app's. Claude and
+   * Antigravity conductors only; read when its process starts.
+   */
+  compactWindow?: CompactWindow;
+  /**
    * The project's Assistant (FE-206): the one conductor the user talks to
    * every day, which directs the others under an autonomy policy
    * (`shared/assistant.ts`). Exactly one per project, provisioned by the
@@ -2463,6 +2471,7 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
       "permission",
       "connectors",
       "toolPolicy",
+      "compactWindow",
       "assistant",
       "voice",
       "appearance",
@@ -2570,6 +2579,12 @@ export function parseTeamLead(value: unknown, source: LeadSource): TeamLead {
         : oneOf(input.permission, PERMISSIONS, "permission"),
     ...(connectors ? { connectors } : {}),
     ...(toolPolicy ? { toolPolicy } : {}),
+    // NOTE: never throws (FE-258): a lead that fails to parse is dropped,
+    // and the next save deletes it. A value this build does not know reads
+    // as absent, the app's limit.
+    ...(isCompactWindow(input.compactWindow)
+      ? { compactWindow: input.compactWindow }
+      : {}),
     ...(input.assistant === true ? { assistant: true } : {}),
     ...(input.voice != null
       ? { voice: oneOf(input.voice, ASSISTANT_VOICES, "voice") }

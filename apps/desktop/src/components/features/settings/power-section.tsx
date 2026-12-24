@@ -7,6 +7,12 @@ import {
   type PowerMinutes,
   type PowerSettings,
 } from "#/../shared/conversation";
+import {
+  COMPACT_WINDOW_DESCRIPTION,
+  COMPACT_WINDOW_KEYWORDS,
+  CompactEnvLine,
+  CompactWindowSelect,
+} from "#/components/shared/settings/compact-window";
 import { PoweredBy } from "#/components/shared/settings/powered-by";
 import { SettingsPage } from "#/components/shared/settings/settings-page";
 import {
@@ -40,6 +46,9 @@ const LWK_MODE_DESCRIPTIONS: Record<LwkMode, string> = {
   "on-demand": "lwk starts on the first search and stops after 5 idle minutes.",
   "per-call": "lwk starts for each search; nothing is kept in memory.",
 };
+
+/** The agents whose conductors take a compact limit (FE-258/D11). */
+const COMPACT_AGENTS = ["claude", "antigravity"] as const;
 
 /**
  * Settings → Power saver (FE-126).
@@ -155,6 +164,35 @@ export function PowerSection() {
                     ))}
                   </SelectContent>
                 </Select>
+              ),
+            },
+          ],
+        },
+        {
+          title: "Conductors",
+          rows: [
+            {
+              label: "Compact at",
+              byline: "Claude and Antigravity conductors",
+              description: COMPACT_WINDOW_DESCRIPTION,
+              keywords: COMPACT_WINDOW_KEYWORDS,
+              control: (
+                <CompactWindowSelect
+                  label="Compact at"
+                  value={settings?.compactWindow}
+                  disabled={settings === null}
+                  env={settings?.compactEnv ?? null}
+                  agents={COMPACT_AGENTS}
+                  onChange={(compactWindow) =>
+                    change({ compactWindow: compactWindow ?? "200k" })
+                  }
+                />
+              ),
+              preview: (
+                <CompactEnvLine
+                  env={settings?.compactEnv ?? null}
+                  agents={COMPACT_AGENTS}
+                />
               ),
             },
           ],

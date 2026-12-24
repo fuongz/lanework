@@ -19,6 +19,7 @@ import type { ReactNode } from "react";
 import {
   type AgentModel,
   agentOfModel,
+  compactsAt,
   DEFAULT_SETTINGS,
   modelName,
 } from "#/../shared/conversation";
@@ -39,6 +40,13 @@ import {
   ModelMenu,
   PermissionMenu,
 } from "#/components/shared/conversation/composer.menus";
+import {
+  COMPACT_WINDOW_DESCRIPTION,
+  COMPACT_WINDOW_KEYWORDS,
+  CompactEnvLine,
+  CompactWindowSelect,
+  useCompactEnv,
+} from "#/components/shared/settings/compact-window";
 import type { SettingsSectionSpec } from "#/components/shared/settings/settings-page";
 import {
   Select,
@@ -262,6 +270,37 @@ function LeadModelMenu({
 }
 
 /**
+ * A conductor's own compact limit (FE-258/D2), over the app's; with its
+ * environment line under it when its CLI's variable is set (D6).
+ */
+function ConductorCompactSelect({
+  agent,
+  value,
+  onChange,
+}: {
+  agent: "claude" | "antigravity";
+  value: TeamLeadInput["compactWindow"];
+  onChange: (value: TeamLeadInput["compactWindow"]) => void;
+}) {
+  const env = useCompactEnv();
+  return (
+    <CompactWindowSelect
+      label="Compact at"
+      inherit
+      value={value}
+      onChange={onChange}
+      env={env}
+      agents={[agent]}
+    />
+  );
+}
+
+function ConductorCompactEnv({ agent }: { agent: "claude" | "antigravity" }) {
+  const env = useCompactEnv();
+  return <CompactEnvLine env={env} agents={[agent]} />;
+}
+
+/**
  * A conductor draft's editor, as sections the dialog lays out on its pages
  * (FE-95): `Model` (the composer's model and permission pills).
  *
@@ -350,6 +389,33 @@ export function conductorEditor({
             </span>
           ),
         },
+        // FE-258/D11: Claude and Antigravity conductors only; Codex keeps
+        // its own limit and OpenCode has no such variable.
+        ...(compactsAt(input.lead.agent)
+          ? [
+              {
+                label: "Compact at",
+                description: COMPACT_WINDOW_DESCRIPTION,
+                keywords: COMPACT_WINDOW_KEYWORDS,
+                control: (
+                  <ConductorCompactSelect
+                    agent={input.lead.agent}
+                    value={input.compactWindow}
+                    onChange={(compactWindow) => {
+                      const { compactWindow: _old, ...rest } = input;
+                      setDraft({
+                        ...draft,
+                        input: compactWindow
+                          ? { ...rest, compactWindow }
+                          : rest,
+                      });
+                    }}
+                  />
+                ),
+                preview: <ConductorCompactEnv agent={input.lead.agent} />,
+              },
+            ]
+          : []),
         {
           label: "Permissions",
           description: "What it may do without asking.",

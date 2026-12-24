@@ -19,9 +19,11 @@ import { type ContextSource, sourceTotals } from "#/../shared/context-usage";
 import type { AgentFacts } from "#/../shared/terminal";
 import {
   antigravityLimits,
+  type ContextLimit,
   type ContextPart,
   cacheTtlRow,
   contextFigure,
+  contextLimit,
   contextParts,
   exact,
   SOURCE_HINT,
@@ -85,7 +87,7 @@ function contextText(figure: { used: number; share: number | null }): string {
 
 /** Why a Claude window is a guess: the CLI writes none down (FE-38/D2). */
 const WINDOW_NOTE =
-  "Claude does not record its window: it is taken from the model, 1M unless it is Haiku.";
+  "Claude does not record its window: it is taken from the model, 1M unless it is an older Haiku.";
 
 /** Why a Codex or OpenCode context has no share: no window was written. */
 const NO_WINDOW_NOTE =
@@ -295,9 +297,11 @@ function AntigravityLimits({ model }: { model: string | null }) {
  */
 function TurnCard({
   facts,
+  compactAt,
   onExpand,
 }: {
   facts: AgentFacts;
+  compactAt?: number;
   onExpand?: () => void;
 }) {
   const context = contextParts(facts);
@@ -322,17 +326,20 @@ function TurnCard({
           />
           {bar.length > 0 && (
             <div className="flex flex-col gap-2">
-              <div className="flex h-2 gap-0.5" aria-hidden="true">
-                {bar.map((part) => (
-                  <span
-                    key={part.key}
-                    className={cn(
-                      "h-full min-w-1 rounded-full",
-                      PART_TONE[part.key],
-                    )}
-                    style={{ flexGrow: part.tokens, flexBasis: 0 }}
-                  />
-                ))}
+              <div className="relative">
+                <div className="flex h-2 gap-0.5" aria-hidden="true">
+                  {bar.map((part) => (
+                    <span
+                      key={part.key}
+                      className={cn(
+                        "h-full min-w-1 rounded-full",
+                        PART_TONE[part.key],
+                      )}
+                      style={{ flexGrow: part.tokens, flexBasis: 0 }}
+                    />
+                  ))}
+                </div>
+                <CompactMark at={compactAt} window={window} />
               </div>
               <ul className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-xs">
                 {parts.map((part) => (
@@ -433,6 +440,108 @@ const EARLIER_NOTE =
  */
 const KEPT_NOTE =
   "Claude is not running now: these parts are as it counted them when a turn ended,";
+
+/**
+ * Where the conversation compacts (FE-258/D10): a tick on the context bar
+ * at that share of the window, its value in a tooltip. Nothing when it is
+ * not known, or past the window (a model with a smaller one compacts at its
+ * own limit).
+ */
+function CompactMark({
+  at,
+  window,
+}: {
+  at: number | undefined;
+  window: number | null;
+}) {
+  if (at === undefined || !window || at >= window) return null;
+  const label = `Compacts near ${tokenText(at)}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            data-testid="context-compact-mark"
+            className="focus-visible:ring-ring/30 absolute top-1/2 grid h-4 w-2 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-sm outline-none focus-visible:ring-2"
+            style={{ left: `${(at / window) * 100}%` }}
+          />
+        }
+      >
+        <span
+          className="bg-foreground/70 ring-popover h-3.5 w-0.5 rounded-full ring-1"
+          aria-hidden="true"
+        />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * Under the bar, when the chat runs in less than the model holds: the limit
+ * at the start, the model's own window at the end.
+ */
+function LimitLine({ limit }: { limit: ContextLimit | null }) {
+  if (!limit) return null;
+  return (
+    <p
+      data-testid="context-limit-line"
+      className="text-muted-foreground flex flex-wrap justify-between gap-x-3 text-xs"
+    >
+      <span>
+        {limit.label}{" "}
+        <span className="text-foreground tabular-nums">
+          {tokenText(limit.window)}
+        </span>
+      </span>
+      <span>
+        Model maximum{" "}
+        <span className="text-foreground tabular-nums">
+          {tokenText(limit.maximum)}
+        </span>
+      </span>
+    </p>
+  );
+}
+
+/** The window's rows: one, or the limit and the model's own beside it. */
+function WindowRows({
+  window,
+  limit,
+  note,
+}: {
+  window: number | null;
+  limit: ContextLimit | null;
+  note?: string;
+}) {
+  if (window === null) return null;
+  if (!limit)
+    return (
+      <ContextRow
+        icon={DashboardSpeed02Icon}
+        label="Window"
+        value={exact(window)}
+        note={note}
+      />
+    );
+  return (
+    <>
+      <ContextRow
+        icon={DashboardSpeed02Icon}
+        label={limit.label}
+        value={exact(limit.window)}
+        note={limit.hint}
+      />
+      <ContextRow
+        icon={AiChipIcon}
+        label="Model maximum"
+        value={exact(limit.maximum)}
+      />
+    </>
+  );
+}
 
 /** The share and the count, the context card's first line. */
 function ContextHeader({
@@ -640,10 +749,14 @@ function breakdownMetrics(facts: AgentFacts, snapshot: UsageSnapshot) {
 function BreakdownCard({
   facts,
   snapshot,
+  compactAt,
+  limit,
   onExpand,
 }: {
   facts: AgentFacts;
   snapshot: UsageSnapshot;
+  compactAt?: number;
+  limit: ContextLimit | null;
   onExpand?: () => void;
 }) {
   const { rows, deferred, turn, later, used, window, share, free } =
@@ -658,18 +771,22 @@ function BreakdownCard({
             share={share}
             onExpand={onExpand}
           />
-          <div className="flex h-2 gap-0.5" aria-hidden="true">
-            {rows.map((row) => (
-              <span
-                key={row.key}
-                className={cn(
-                  "h-full min-w-1 rounded-full",
-                  USAGE_TONE[row.tone],
-                )}
-                style={{ flexGrow: row.tokens, flexBasis: 0 }}
-              />
-            ))}
+          <div className="relative">
+            <div className="flex h-2 gap-0.5" aria-hidden="true">
+              {rows.map((row) => (
+                <span
+                  key={row.key}
+                  className={cn(
+                    "h-full min-w-1 rounded-full",
+                    USAGE_TONE[row.tone],
+                  )}
+                  style={{ flexGrow: row.tokens, flexBasis: 0 }}
+                />
+              ))}
+            </div>
+            <CompactMark at={compactAt} window={window} />
           </div>
+          <LimitLine limit={limit} />
         </>
       }
     >
@@ -747,13 +864,7 @@ function BreakdownCard({
             value={exact(free)}
           />
         )}
-        {window !== null && (
-          <ContextRow
-            icon={DashboardSpeed02Icon}
-            label="Window"
-            value={exact(window)}
-          />
-        )}
+        <WindowRows window={window} limit={limit} />
         {turn?.cached != null && (
           <ContextRow
             icon={FlashIcon}
@@ -827,19 +938,29 @@ function ContextCard({
   facts,
   snapshot,
   loading,
+  compactAt,
+  limit,
   onExpand,
 }: {
   facts: AgentFacts;
   snapshot: UsageSnapshot | null;
   loading: boolean;
+  compactAt?: number;
+  limit: ContextLimit | null;
   onExpand?: () => void;
 }) {
   if (snapshot)
     return (
-      <BreakdownCard facts={facts} snapshot={snapshot} onExpand={onExpand} />
+      <BreakdownCard
+        facts={facts}
+        snapshot={snapshot}
+        compactAt={compactAt}
+        limit={limit}
+        onExpand={onExpand}
+      />
     );
   if (loading) return <LoadingCard facts={facts} onExpand={onExpand} />;
-  return <TurnCard facts={facts} onExpand={onExpand} />;
+  return <TurnCard facts={facts} compactAt={compactAt} onExpand={onExpand} />;
 }
 
 /**
@@ -1070,6 +1191,7 @@ function ContextSummaryGrid({
   cached,
   fresh,
   windowNote,
+  limit = null,
 }: {
   facts: AgentFacts;
   used: number;
@@ -1078,6 +1200,7 @@ function ContextSummaryGrid({
   cached: number | null;
   fresh: number | null;
   windowNote?: string;
+  limit?: ContextLimit | null;
 }) {
   return (
     <dl className="bg-muted/30 border-border grid grid-cols-2 gap-x-8 gap-y-0.5 rounded-lg border px-3.5 py-2 sm:grid-cols-3">
@@ -1089,14 +1212,7 @@ function ContextSummaryGrid({
           value={exact(free)}
         />
       )}
-      {window !== null && (
-        <ContextRow
-          icon={DashboardSpeed02Icon}
-          label="Window"
-          value={exact(window)}
-          note={windowNote}
-        />
-      )}
+      <WindowRows window={window} limit={limit} note={windowNote} />
       {cached !== null && (
         <ContextRow icon={FlashIcon} label="Cached" value={exact(cached)} />
       )}
@@ -1237,11 +1353,13 @@ function UsageDialogRow({
 function BreakdownDialogView({
   facts,
   snapshot,
+  limit,
   costNote,
   footer,
 }: {
   facts: AgentFacts;
   snapshot: UsageSnapshot;
+  limit: ContextLimit | null;
   costNote: string | null;
   footer: ReactNode;
 }) {
@@ -1316,6 +1434,7 @@ function BreakdownDialogView({
             );
           })}
         </div>
+        <LimitLine limit={limit} />
       </DialogHeader>
       <ScrollArea
         className="flex min-h-0 flex-1 flex-col"
@@ -1340,6 +1459,7 @@ function BreakdownDialogView({
             window={window}
             cached={turn?.cached ?? null}
             fresh={turn?.fresh ?? null}
+            limit={limit}
           />
           <section
             aria-label="What fills the window"
@@ -1671,6 +1791,7 @@ function ContextDialog({
   facts,
   snapshot,
   loading,
+  limit,
   costNote,
   footer,
 }: {
@@ -1679,6 +1800,7 @@ function ContextDialog({
   facts: AgentFacts;
   snapshot: UsageSnapshot | null;
   loading: boolean;
+  limit: ContextLimit | null;
   costNote: string | null;
   footer: ReactNode;
 }) {
@@ -1693,6 +1815,7 @@ function ContextDialog({
             <BreakdownDialogView
               facts={facts}
               snapshot={snapshot}
+              limit={limit}
               costNote={costNote}
               footer={footer}
             />
@@ -1711,6 +1834,8 @@ function ContextDialog({
 
 export function ContextButton({
   facts,
+  compactAt,
+  conductor = false,
   costNote = null,
   project = null,
   conversation = null,
@@ -1719,6 +1844,13 @@ export function ContextButton({
   onDialogOpenChange,
 }: {
   facts: AgentFacts | null | undefined;
+  /**
+   * Where the running conductor process compacts, in tokens, as it started
+   * with (FE-258/D10): a mark on the bar. Absent draws none.
+   */
+  compactAt?: number;
+  /** A conductor's own chat, whose limit is Lanework's. */
+  conductor?: boolean;
   /**
    * The conversation whose running Claude CLI is asked what fills the
    * window when the popover opens (FE-224); without both, the turn's view.
@@ -1765,6 +1897,7 @@ export function ContextButton({
   if (!facts?.model) return null;
   // The same figure the popover's card heads with (FE-224).
   const share = contextFigure(facts, snapshot)?.share ?? null;
+  const limit = contextLimit(facts, snapshot, { compactAt, conductor });
   const warm = costNote !== null || (share !== null && share >= 0.8);
   const handleExpand = () => {
     setPopoverOpen(false);
@@ -1820,6 +1953,8 @@ export function ContextButton({
             facts={facts}
             snapshot={snapshot}
             loading={loading}
+            compactAt={compactAt}
+            limit={limit}
             onExpand={handleExpand}
           />
           {footer}
@@ -1831,6 +1966,7 @@ export function ContextButton({
         facts={facts}
         snapshot={snapshot}
         loading={loading}
+        limit={limit}
         costNote={costNote}
         footer={footer}
       />
