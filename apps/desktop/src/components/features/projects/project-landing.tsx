@@ -5,12 +5,11 @@ import {
   RefreshIcon,
   Search01Icon,
   Settings01Icon,
-  Sorting05Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "#/../shared/projects";
 import { listedProjects } from "#/components/shared/auth/local-mode.utils";
 import { ProjectListSkeleton } from "#/components/shared/board/skeletons";
@@ -29,14 +28,7 @@ import {
   sortProjects,
   useProjectRunningAgents,
 } from "#/components/shared/projects/project-list";
-import { Button } from "#/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "#/components/ui/dropdown-menu";
+import { Button, buttonVariants } from "#/components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -54,7 +46,7 @@ import { readProjectRoots } from "#/hooks/use-project-folders";
 import { useBoard } from "#/stores/board";
 import { useLastConversation } from "#/stores/last-conversation";
 import { useOpenProject } from "#/stores/last-route";
-import { type ProjectSort, usePreferences } from "#/stores/preferences";
+import { usePreferences } from "#/stores/preferences";
 import { useSession } from "#/stores/session";
 
 /**
@@ -94,15 +86,29 @@ const FIRST_STEPS = [
   },
 ] as const;
 
-/** The first-run screen's small links under the steps. */
+/** The small links under a screen with no sidebar: Settings, Try again. */
 const QUIET_ACTION =
   "text-muted-foreground hover:text-foreground focus-visible:ring-accent-brand flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2";
+
+function SettingsLink() {
+  return (
+    <Link to="/settings" className={QUIET_ACTION}>
+      <HugeiconsIcon
+        icon={Settings01Icon}
+        className="size-3.5"
+        strokeWidth={1.6}
+        aria-hidden="true"
+      />
+      Settings
+    </Link>
+  );
+}
 
 /**
  * A new install's first screen: the only thing to do is make a project.
  *
  * The shell hides its rail, search and switcher here (`AppShell`'s
- * `firstRun`), so this continues the welcome flow's look: the logo, one
+ * bare window), so this continues the welcome flow's look: the logo, one
  * headline, one action. The steps under it say what a project is for, in
  * place of a description nobody can act on.
  */
@@ -162,15 +168,7 @@ function FirstProject({
         ))}
       </ol>
       <div className="flex items-center gap-4">
-        <Link to="/settings" className={QUIET_ACTION}>
-          <HugeiconsIcon
-            icon={Settings01Icon}
-            className="size-3.5"
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-          Settings
-        </Link>
+        <SettingsLink />
         <button type="button" onClick={onRetry} className={QUIET_ACTION}>
           <HugeiconsIcon
             icon={RefreshIcon}
@@ -229,11 +227,14 @@ function Landing() {
         {!ready ? (
           <ProjectListSkeleton />
         ) : error ? (
-          <ErrorState
-            title="Could not load your projects"
-            message={error}
-            onRetry={() => void hydrate()}
-          />
+          <div className="flex flex-col items-center gap-2">
+            <ErrorState
+              title="Could not load your projects"
+              message={error}
+              onRetry={() => void hydrate()}
+            />
+            <SettingsLink />
+          </div>
         ) : target ? (
           <p
             role="status"
@@ -271,8 +272,12 @@ function Landing() {
 
 /**
  * The project picker shown when the user has projects but no remembered active
- * project to redirect into. Shares row, grouping, and sort logic with the
- * sidebar switcher.
+ * project to redirect into.
+ *
+ * Only the search field is on the page; the projects are in the popover under
+ * it, so the page never changes height when it opens. The popover shares row,
+ * grouping and sort logic with the sidebar switcher, and follows its saved
+ * sort.
  */
 function ProjectPicker({
   onCreate,
@@ -282,10 +287,14 @@ function ProjectPicker({
   onRefresh: () => void;
 }) {
   const [query, setQuery] = useState("");
+  // Not derived from the query: the field alone opens it too (a click, the
+  // down arrow), and arriving on the screen leaves it shut.
+  const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const searchRow = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const resultsList = useRef<HTMLDivElement>(null);
+  const focusFirstOnOpen = useRef(false);
+  const resultsId = useId();
   const allProjects = useBoard((state) => state.projects);
   const active = useBoard((state) => state.active);
   const projects = useMemo(
@@ -293,7 +302,6 @@ function ProjectPicker({
     [allProjects, active?.id],
   );
   const sort = usePreferences((state) => state.projectSort);
-  const setSort = usePreferences((state) => state.setProjectSort);
   const grouping = usePreferences((state) => state.groupProjects);
   const collapsed = usePreferences((state) => state.collapsedNamespaces);
   const setCollapsed = usePreferences((state) => state.setNamespaceCollapsed);
@@ -306,9 +314,29 @@ function ProjectPicker({
     {},
   );
 
+  // The field has the focus on arrival, with the list still shut.
   useEffect(() => {
     search.current?.focus();
   }, []);
+
+  // The down arrow on a shut list opens it, then lands on its first row. The
+  // popup mounts a frame after `open` flips, so the row is waited for.
+  useEffect(() => {
+    if (!open || !focusFirstOnOpen.current) return;
+    let frame = 0;
+    let tries = 0;
+    const step = () => {
+      const row = resultsList.current?.querySelector<HTMLButtonElement>(
+        "[role=option], [data-namespace]",
+      );
+      if (row) {
+        focusFirstOnOpen.current = false;
+        row.focus();
+      } else if (++tries < 10) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   useEffect(() => {
     refreshAll(projects);
@@ -334,30 +362,26 @@ function ProjectPicker({
 
   const hasAgents = (project: Project) => runningIn(project).length > 0;
   const sortedProjects = sortProjects(projects, sort, hasAgents);
-  const needle = foldText(query.trim());
-  const hasQuery = needle !== "";
+  const hasQuery = foldText(query.trim()) !== "";
   const shownProjects = hasQuery
     ? filterProjects(sortedProjects, query)
     : sortedProjects;
   const pinned = new Set(pins);
-  const allEntries = buildProjectEntries(sortedProjects, {
+  const entries = buildProjectEntries(shownProjects, {
     pinned,
     grouping,
     sort,
     hasAgents,
   });
-  const filteredEntries = hasQuery
-    ? buildProjectEntries(shownProjects, {
-        pinned,
-        grouping,
-        sort,
-        hasAgents,
-      })
-    : [];
   const firstMatch =
-    filteredEntries[0]?.kind === "project"
-      ? filteredEntries[0].project
-      : filteredEntries[0]?.projects[0];
+    entries[0]?.kind === "project"
+      ? entries[0].project
+      : entries[0]?.projects[0];
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
 
   const renderRow = (project: Project, label: string) => {
     const key = keyOfProject(project);
@@ -396,48 +420,6 @@ function ProjectPicker({
             Choose a project
           </h1>
           <div className="flex items-center gap-1">
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="Sort projects"
-                        >
-                          <HugeiconsIcon
-                            icon={Sorting05Icon}
-                            className="size-3.5"
-                            strokeWidth={1.8}
-                            aria-hidden="true"
-                          />
-                        </Button>
-                      }
-                    />
-                  }
-                />
-                <TooltipContent side="top">Sort projects</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end">
-                <DropdownMenuRadioGroup
-                  value={sort}
-                  onValueChange={(value) => setSort(value as ProjectSort)}
-                >
-                  <DropdownMenuRadioItem value="default" closeOnClick>
-                    Default
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="name" closeOnClick>
-                    Name
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="activate" closeOnClick>
-                    Activate
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -459,6 +441,29 @@ function ProjectPicker({
               />
               <TooltipContent side="top">Refresh list</TooltipContent>
             </Tooltip>
+            {/* Settings lived in the sidebar, which this screen has none of. */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Link
+                    to="/settings"
+                    aria-label="Settings"
+                    className={buttonVariants({
+                      variant: "ghost",
+                      size: "icon-sm",
+                    })}
+                  >
+                    <HugeiconsIcon
+                      icon={Settings01Icon}
+                      className="size-3.5"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                  </Link>
+                }
+              />
+              <TooltipContent side="top">Settings</TooltipContent>
+            </Tooltip>
             <Button type="button" size="sm" onClick={onCreate}>
               <HugeiconsIcon
                 icon={Add01Icon}
@@ -470,145 +475,128 @@ function ProjectPicker({
             </Button>
           </div>
         </div>
-        <div className="border-border/70 bg-card flex flex-col overflow-hidden rounded-xl border">
-          <Popover
-            open={hasQuery}
-            onOpenChange={(next) => {
-              if (!next) setQuery("");
-            }}
+        <Popover
+          open={open}
+          onOpenChange={(next, details) => {
+            if (next) return setOpen(true);
+            // A press on the field is the field's own (it opens the list):
+            // closing here would shut it and the click reopen it.
+            const target = details?.event?.target;
+            if (target instanceof Node && searchRow.current?.contains(target))
+              return;
+            close();
+          }}
+        >
+          <div
+            ref={searchRow}
+            className="border-input bg-card focus-within:border-ring focus-within:ring-ring/30 flex h-10 shrink-0 items-center gap-2.5 rounded-lg border px-3 transition-colors focus-within:ring-2"
           >
-            <div
-              ref={searchRow}
-              className="border-border/60 flex h-9 shrink-0 items-center gap-2 border-b px-3"
-            >
-              <HugeiconsIcon
-                icon={Search01Icon}
-                className="text-muted-foreground size-3.5 shrink-0"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              <input
-                ref={search}
-                type="text"
-                role="combobox"
-                aria-expanded={hasQuery}
-                aria-controls="project-landing-search-results"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && hasQuery) {
-                    event.preventDefault();
-                    setQuery("");
-                  } else if (event.key === "Enter" && hasQuery && firstMatch) {
-                    event.preventDefault();
-                    openProject(firstMatch.slug);
-                  } else if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    const container = hasQuery
-                      ? resultsList.current
-                      : list.current;
-                    container
+            <HugeiconsIcon
+              icon={Search01Icon}
+              className="text-muted-foreground size-4 shrink-0"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <input
+              ref={search}
+              type="text"
+              role="combobox"
+              aria-expanded={open}
+              aria-haspopup="listbox"
+              aria-autocomplete="list"
+              aria-controls={open ? resultsId : undefined}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setOpen(true);
+              }}
+              onClick={() => setOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && (open || query)) {
+                  event.preventDefault();
+                  close();
+                } else if (event.key === "Enter" && open && firstMatch) {
+                  event.preventDefault();
+                  openProject(firstMatch.slug);
+                } else if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  if (open) {
+                    resultsList.current
                       ?.querySelector<HTMLButtonElement>(
                         "[role=option], [data-namespace]",
                       )
                       ?.focus();
+                  } else {
+                    focusFirstOnOpen.current = true;
+                    setOpen(true);
                   }
-                }}
-                placeholder="Search projects"
-                aria-label="Search projects"
-                autoComplete="off"
-                spellCheck={false}
-                className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
-              />
-            </div>
-            <PopoverContent
-              anchor={searchRow}
-              variant="menu"
-              side="bottom"
-              align="start"
-              sideOffset={4}
-              initialFocus={false}
-              finalFocus={search}
-              className="w-(--anchor-width) max-w-(--anchor-width) min-w-(--anchor-width)"
-            >
-              <RailHover className="max-h-[min(20rem,45vh)] overflow-y-auto p-1.5">
-                <div
-                  id="project-landing-search-results"
-                  ref={resultsList}
-                  role="listbox"
-                  aria-label="Matching projects"
-                  className="flex flex-col gap-px"
-                  onKeyDown={(event) =>
-                    handleProjectListKeyDown(
-                      event,
-                      resultsList.current,
-                      search.current,
-                    )
-                  }
-                >
-                  {shownProjects.length === 0 ? (
-                    <Empty className="px-2 py-6">
-                      <EmptyHeader>
-                        <EmptyTitle>No matches</EmptyTitle>
-                        <EmptyDescription className="max-w-full truncate">
-                          No project matches “{query.trim()}”.
-                        </EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  ) : (
-                    filteredEntries.map((entry) => {
-                      if (entry.kind === "project")
-                        return renderRow(entry.project, entry.project.name);
-                      return (
-                        <ProjectGroupSection
-                          key={`ns:${entry.namespace}`}
-                          namespace={entry.namespace}
-                          projects={entry.projects}
-                          expanded
-                          searching
-                          runningIn={runningIn}
-                          onToggle={(next) =>
-                            setCollapsed(entry.namespace, next)
-                          }
-                          renderProject={renderRow}
-                        />
-                      );
-                    })
-                  )}
-                </div>
-              </RailHover>
-            </PopoverContent>
-          </Popover>
-          <RailHover className="max-h-[min(24rem,50vh)] overflow-y-auto p-1.5">
-            <div
-              ref={list}
-              role="listbox"
-              aria-label="Projects"
-              className="flex flex-col gap-px"
-              onKeyDown={(event) =>
-                handleProjectListKeyDown(event, list.current, search.current)
-              }
-            >
-              {allEntries.map((entry) => {
-                if (entry.kind === "project")
-                  return renderRow(entry.project, entry.project.name);
-                const expanded = !collapsed.includes(entry.namespace);
-                return (
-                  <ProjectGroupSection
-                    key={`ns:${entry.namespace}`}
-                    namespace={entry.namespace}
-                    projects={entry.projects}
-                    expanded={expanded}
-                    searching={false}
-                    runningIn={runningIn}
-                    onToggle={(next) => setCollapsed(entry.namespace, next)}
-                    renderProject={renderRow}
-                  />
-                );
-              })}
-            </div>
-          </RailHover>
-        </div>
+                }
+              }}
+              placeholder="Search projects"
+              aria-label="Search projects"
+              autoComplete="off"
+              spellCheck={false}
+              className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[length:calc(13px*var(--lw-font-scale,1))] outline-none"
+            />
+          </div>
+          <PopoverContent
+            anchor={searchRow}
+            variant="menu"
+            side="bottom"
+            align="start"
+            sideOffset={4}
+            initialFocus={false}
+            finalFocus={search}
+            className="w-(--anchor-width) max-w-(--anchor-width) min-w-(--anchor-width)"
+          >
+            <RailHover className="max-h-[min(24rem,50vh)] overflow-y-auto p-1.5">
+              <div
+                id={resultsId}
+                ref={resultsList}
+                role="listbox"
+                aria-label="Projects"
+                className="flex flex-col gap-px"
+                onKeyDown={(event) =>
+                  handleProjectListKeyDown(
+                    event,
+                    resultsList.current,
+                    search.current,
+                  )
+                }
+              >
+                {shownProjects.length === 0 ? (
+                  <Empty className="px-2 py-6">
+                    <EmptyHeader>
+                      <EmptyTitle>No matches</EmptyTitle>
+                      <EmptyDescription className="max-w-full truncate">
+                        No project matches “{query.trim()}”.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                ) : (
+                  entries.map((entry) => {
+                    if (entry.kind === "project")
+                      return renderRow(entry.project, entry.project.name);
+                    return (
+                      <ProjectGroupSection
+                        key={`ns:${entry.namespace}`}
+                        namespace={entry.namespace}
+                        projects={entry.projects}
+                        expanded={
+                          hasQuery || !collapsed.includes(entry.namespace)
+                        }
+                        searching={hasQuery}
+                        runningIn={runningIn}
+                        onToggle={(next) => setCollapsed(entry.namespace, next)}
+                        renderProject={renderRow}
+                      />
+                    );
+                  })
+                )}
+              </div>
+            </RailHover>
+          </PopoverContent>
+        </Popover>
       </div>
     </TooltipProvider>
   );

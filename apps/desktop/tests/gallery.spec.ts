@@ -9,6 +9,7 @@ import {
   type StubCard,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -385,7 +386,7 @@ test("ui gallery", async () => {
         }),
     });
     try {
-      await page.getByRole("button", { name: /^Switch project/ }).waitFor();
+      await waitForApp(page);
       await page
         .getByRole("link", { name: /^Lanework/ })
         .first()
@@ -489,7 +490,7 @@ test("ui gallery", async () => {
         }),
     });
     try {
-      await page.getByRole("button", { name: /^Switch project/ }).waitFor();
+      await waitForApp(page);
       await page
         .getByRole("link", { name: /^Lanework/ })
         .first()
@@ -532,7 +533,7 @@ test("ui gallery", async () => {
   {
     const { page, close } = await open({ planeProjects: [] });
     try {
-      await page.getByRole("button", { name: /^Switch project/ }).waitFor();
+      await waitForApp(page);
       await page.waitForTimeout(900);
       await capture(page, "no projects");
     } finally {
@@ -544,7 +545,7 @@ test("ui gallery", async () => {
   {
     const { page, close } = await open({});
     try {
-      await page.getByRole("button", { name: /^Switch project/ }).waitFor();
+      await waitForApp(page);
       await page.waitForTimeout(900);
       await capture(page, "choose a project");
     } finally {
@@ -558,7 +559,7 @@ test("ui gallery", async () => {
       seed: (p) => p.setProjectResponse(503),
     });
     try {
-      await page.getByRole("button", { name: /^Switch project/ }).waitFor();
+      await waitForApp(page);
       await page.waitForTimeout(1200);
       await capture(page, "projects unreachable");
     } finally {
@@ -576,7 +577,7 @@ test("ui gallery", async () => {
     })) as unknown as typeof projects;
     const { page, close } = await open({ planeProjects: older });
     try {
-      await page.getByRole("button", { name: /^Switch project/ }).waitFor();
+      await waitForApp(page);
       await page
         .getByRole("link", { name: /^Lanework/ })
         .first()

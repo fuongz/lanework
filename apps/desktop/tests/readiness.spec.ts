@@ -30,6 +30,7 @@ import {
   removeProfile,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -284,9 +285,7 @@ test.describe("in the app", () => {
       env: launchEnv({ profile, home, apiUrl: plane.origin }),
     });
     const page: Page = await app.firstWindow();
-    await page
-      .getByRole("button", { name: /^Switch project/ })
-      .waitFor({ state: "visible", timeout: 15_000 });
+    await waitForApp(page);
     return {
       page,
       plane,

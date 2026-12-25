@@ -69,11 +69,8 @@ import { ProjectReorderList } from "./project-reorder-list";
  * Choosing a project is navigation, not a page: it belongs in the same place
  * every time, at the top of the rail, rather than behind a button that only
  * appears when a board is already open.
- *
- * @param compact The mini rail's form: the project's tile alone, its list
- *   opening to the side instead of below.
  */
-export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
+export function ProjectSwitcher() {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
@@ -278,63 +275,41 @@ export function ProjectSwitcher({ compact = false }: { compact?: boolean }) {
       >
         <PopoverTrigger
           render={
-            compact ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={`Switch project — currently ${active?.name ?? "none"}`}
-                      className="hover:bg-foreground/[0.05] grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 focus-visible:-outline-offset-2"
-                    >
-                      <ProjectTile
-                        project={active}
-                        className="size-6 text-[length:calc(11px*var(--lw-font-scale,1))]"
-                      />
-                    </button>
-                  }
-                />
-                <TooltipContent side="right">
-                  {active?.name ?? "Choose a project"}
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              <button
-                type="button"
-                // Named for what it does, with the current project inside the
-                // name. A button whose accessible name is only "Lanework" tells
-                // a screen-reader user what they are looking at and nothing
-                // about what pressing it would do.
-                aria-label={`Switch project — currently ${active?.name ?? "none"}`}
-                className="hover:bg-foreground/[0.05] flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors duration-150 focus-visible:-outline-offset-2"
-              >
-                <ProjectTile
-                  project={active}
-                  className="size-4 shrink-0 rounded-[4px] text-[length:calc(8.5px*var(--lw-font-scale,1))]"
-                />
-                {/* The name without its namespace ("owner/"): the rail is
+            <button
+              type="button"
+              // Named for what it does, with the current project inside the
+              // name. A button whose accessible name is only "Lanework" tells
+              // a screen-reader user what they are looking at and nothing
+              // about what pressing it would do.
+              aria-label={`Switch project — currently ${active?.name ?? "none"}`}
+              className="hover:bg-foreground/[0.05] flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors duration-150 focus-visible:-outline-offset-2"
+            >
+              <ProjectTile
+                project={active}
+                className="size-4 shrink-0 rounded-[4px] text-[length:calc(8.5px*var(--lw-font-scale,1))]"
+              />
+              {/* The name without its namespace ("owner/"): the rail is
                     narrow, and the part after the slash is what tells
                     projects apart. */}
-                <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold">
-                  {active
-                    ? active.name.slice(active.name.lastIndexOf("/") + 1) ||
-                      active.name
-                    : "Choose a project"}
-                </span>
-                <HugeiconsIcon
-                  icon={ArrowDown01Icon}
-                  className="text-muted-foreground size-3.5 shrink-0"
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-              </button>
-            )
+              <span className="truncate text-[length:calc(13px*var(--lw-font-scale,1))] font-semibold">
+                {active
+                  ? active.name.slice(active.name.lastIndexOf("/") + 1) ||
+                    active.name
+                  : "Choose a project"}
+              </span>
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                className="text-muted-foreground size-3.5 shrink-0"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            </button>
           }
         />
         <PopoverContent
           variant="menu"
           align="start"
-          side={compact ? "right" : "bottom"}
+          side="bottom"
           initialFocus={reordering ? undefined : search}
           // A set width: as wide as its rows, it would narrow with every
           // letter typed.

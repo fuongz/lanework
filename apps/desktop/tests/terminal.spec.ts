@@ -42,6 +42,7 @@ import {
   showSessions,
 } from "./agent-fixtures";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   type StubCard,
@@ -174,8 +175,7 @@ function boot(
 }
 
 async function switchTo(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Switch project/ }).click();
-  await page.getByRole("option", { name }).first().click();
+  await chooseProject(page, name);
   await expect(
     page.getByRole("button", { name: `Switch project — currently ${name}` }),
   ).toBeVisible();
@@ -3045,7 +3045,7 @@ test("FE-34: a group with no recommendation can only be reviewed in session — 
   }
 });
 
-test("folded, page headers clear the window controls and the rail shows each agent as an icon, without its sub-agents", async () => {
+test("hidden, page headers clear the window controls and nothing touches its edge", async () => {
   const plane = await startStubPlane({ projects });
   plane.setBoard("ws-alpha", board);
   plane.setBoard("ws-beta", board);
@@ -3091,32 +3091,14 @@ test("folded, page headers clear the window controls and the rail shows each age
         .locator("nav")
         .getByRole("button", { name: claudeRowName("Flaky login test") }),
     ).toBeVisible();
-    // Folded, the way ⌘B does it.
+    // Hidden, the way ⌘B does it.
     await app.evaluate(({ Menu }) => {
       Menu.getApplicationMenu()?.getMenuItemById("sidebar-toggle")?.click();
     });
     const rail = page.getByTestId("sidebar");
     await expect
       .poll(async () => (await rail.boundingBox())?.width ?? 0)
-      .toBeLessThan(57);
-
-    const agents = rail.getByRole("navigation", { name: "Agents" });
-    const claude = agents.getByRole("button", {
-      name: claudeRowName("Flaky login test"),
-    });
-    await expect(claude).toBeVisible();
-    // Codex's reads "Open “…”" too now (FE-98).
-    await expect(
-      agents.getByRole("button", {
-        name: claudeRowName("Settings page cleanup"),
-      }),
-    ).toBeVisible();
-    const box = await claude.boundingBox();
-    expect((box?.x ?? 99) + (box?.width ?? 0)).toBeLessThanOrEqual(56);
-    // No sub-agent rows: those are the open rail's.
-    await expect(
-      rail.getByRole("button", { name: /a sub-agent of/ }),
-    ).toHaveCount(0);
+      .toBeLessThan(1);
 
     // The sidebar button, back and forward sit beside the window controls,
     // over the top left of the page's card: every page's header starts right
@@ -3143,11 +3125,13 @@ test("folded, page headers clear the window controls and the rail shows each age
           })
           .toBe(true);
       const box = await target.boundingBox();
-      expect(box?.x ?? 0).toBeGreaterThanOrEqual(56);
+      // Inside the card, which fills the window: the rail is gone.
+      expect(box?.x ?? 0).toBeGreaterThanOrEqual(6);
     };
     await below(page.getByRole("heading", { level: 1 }).first());
-    // Changes and History are the two views of Commits now, its one link.
-    await rail.getByRole("link", { name: "Commits", exact: true }).click();
+    // Changes and History are the two views of Commits now. The rail is
+    // inert while hidden, so go by address.
+    await page.goto("app://lanework/w/alpha/changes");
     await below(page.getByRole("heading", { level: 1, name: "Changes" }));
     await page
       .getByRole("group", { name: "Commits" })
@@ -3155,14 +3139,14 @@ test("folded, page headers clear the window controls and the rail shows each age
       .click();
     await below(page.getByPlaceholder(/Search commits/));
     // Pull requests are a tab of Inbox now (FE-203).
-    await rail.getByRole("link", { name: "Inbox", exact: true }).click();
+    await page.goto("app://lanework/w/alpha/inbox");
     await page
       .getByRole("group", { name: "Show" })
       .getByRole("button", { name: "Pull requests" })
       .click();
     await below(page.getByRole("heading", { level: 2 }).first());
     await page.screenshot({
-      path: "../../.agents/artifacts/test-results/mini-agents.png",
+      path: "../../.agents/artifacts/test-results/hidden-headers.png",
       clip: { x: 0, y: 0, width: 420, height: 760 },
     });
   } finally {

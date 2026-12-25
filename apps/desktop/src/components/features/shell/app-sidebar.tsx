@@ -15,7 +15,6 @@ import type { Project } from "#/../shared/projects";
 import { ConductorsNav } from "#/components/features/conductors/conductors-nav";
 import { NotificationBell } from "#/components/features/inbox/notification-center";
 import { CommitDialog } from "#/components/features/repo/commit-dialog";
-import { GitRailLink } from "#/components/shared/navigation/git-rail-link";
 import { RAIL_ROW, RailHover } from "#/components/shared/navigation/rail-hover";
 import { FindOnThisMacButton } from "#/components/shared/projects/relink-dialog";
 import { SourceFoldersDialog } from "#/components/shared/projects/source-folders-dialog";
@@ -45,10 +44,10 @@ import { useCommandPalette } from "#/stores/command-palette";
 import { useGitHubIssues } from "#/stores/github-issues";
 import { usePulls } from "#/stores/pulls";
 import { useRoutines } from "#/stores/routines";
-import { isLocalProject, useSession } from "#/stores/session";
+import { isLocalProject } from "#/stores/session";
 import { useWorktree } from "#/stores/worktree";
 import { AgentSessionsNav } from "./agent-sessions-nav";
-import { MiniRail } from "./mini-rail";
+import { GitRailLink } from "./git-rail-link";
 import { ProjectSwitcher } from "./project-switcher";
 import { SyncBanner } from "./sync-banner";
 import { useUnseenPulls } from "./use-unseen-pulls";
@@ -123,20 +122,8 @@ function RefreshMenu({
   );
 }
 
-/**
- * The rail: the project, its repository, its agents, and Settings.
- *
- * @param mini The rail folded to its icons.
- * @param onExpand Opens it again, from its sidebar button or from Agents,
- *   whose list only reads open.
- */
-export function AppSidebar({
-  mini = false,
-  onExpand,
-}: {
-  mini?: boolean;
-  onExpand?: () => void;
-} = {}) {
+/** The rail: the project, its repository, its agents, and Settings. */
+export function AppSidebar() {
   // Read from the URL, not the store. The rail has to draw correctly on the
   // first paint of a deep link, before anything has been fetched, and the URL
   // is the only thing already true at that moment.
@@ -144,7 +131,6 @@ export function AppSidebar({
   const slug = params.slug;
   const _view = useBoard((state) => state.view);
   const open = useCommandPalette((state) => state.open);
-  const session = useSession((state) => state.session);
   // NOTE: Two selectors returning numbers, not one returning `{ additions,
   // deletions }`: a fresh object on every read is a new value to zustand, and
   // the rail would re-render on every store change.
@@ -274,25 +260,6 @@ export function AppSidebar({
     return () => window.removeEventListener("keydown", onKey);
   }, [navigate, slug]);
 
-  // The orb's seed, not a label (see `AccountOrb`). Empty when the control
-  // plane never said who owns this machine: then there is no mark to draw,
-  // rather than a mark standing for nobody.
-  const accountSeed =
-    session?.principal.kind === "machine"
-      ? (session.principal.userId ?? "")
-      : "";
-
-  // Swapping between the open rail and the icons fades the new one in, so the
-  // swap reads as part of the glide; the first paint, at launch, does not
-  // fade. Worked out while rendering, not in an effect: a flag set after the
-  // swap would draw the new rail fully once, then start its fade from
-  // nothing. NOTE: State set during render, not a ref: React redraws at once,
-  // before committing, and a discarded render leaves nothing behind.
-  const [firstMini] = useState(mini);
-  const [swapped, setSwapped] = useState(false);
-  if (!swapped && mini !== firstMini) setSwapped(true);
-
-  // Mounted with either rail, so folding it does not drop an open dialog.
   const commitDialog = slug ? (
     <CommitDialog slug={slug} open={committing} onOpenChange={setCommitting} />
   ) : null;
@@ -306,84 +273,8 @@ export function AppSidebar({
       />
     ) : null;
 
-  if (mini)
-    return (
-      <>
-        <MiniRail
-          slug={slug}
-          accountSeed={accountSeed}
-          projectSwitcher={<ProjectSwitcher compact />}
-          assistant={
-            projectKey && slug ? (
-              <ConductorsNav
-                project={projectKey}
-                slug={slug}
-                hasFolder={hasFolder}
-                row={ROW}
-                active={ACTIVE.className}
-                mini
-                part="assistant"
-              />
-            ) : null
-          }
-          agents={
-            projectKey && slug ? (
-              <>
-                {noFolder && activeProject && (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <button
-                          type="button"
-                          aria-label="No folder on this Mac"
-                          onClick={() => setChoosingFolder(true)}
-                          className="text-muted-foreground hover:bg-rail-hover hover:text-foreground grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150"
-                        />
-                      }
-                    >
-                      <HugeiconsIcon
-                        icon={Folder02Icon}
-                        className="size-4"
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent side="right">
-                      No folder on this Mac
-                    </TooltipContent>
-                  </Tooltip>
-                )}
-                <ConductorsNav
-                  project={projectKey}
-                  slug={slug}
-                  hasFolder={hasFolder}
-                  row={ROW}
-                  active={ACTIVE.className}
-                  mini
-                />
-                <AgentSessionsNav
-                  project={projectKey}
-                  slug={slug}
-                  hasFolder={hasFolder}
-                  row={ROW}
-                  active={ACTIVE.className}
-                  mini
-                />
-              </>
-            ) : null
-          }
-          onExpand={() => onExpand?.()}
-          appear={swapped}
-        />
-        {commitDialog}
-        {folderDialog}
-      </>
-    );
-
   return (
-    <aside
-      className={`app-sidebar flex gap-1 min-h-0 flex-1 flex-col px-2.5 ${swapped ? "motion-safe:animate-in motion-safe:fade-in-0 duration-200" : ""}`}
-    >
+    <aside className="app-sidebar flex gap-1 min-h-0 flex-1 flex-col px-2.5">
       <div aria-hidden="true" className="app-sidebar-drag" />
       {/* Codex-style sidebar header: project title dropdown on the left,
           notification bell + search icon on the right (FE-251/D1, D3). */}

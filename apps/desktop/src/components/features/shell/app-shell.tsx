@@ -30,6 +30,7 @@ import {
 } from "#/components/shared/navigation/window-titlebar";
 import { ReportsDialog } from "#/components/shared/reports/reports-view";
 import { TerminalPanel } from "#/components/shared/terminal/embedded-terminal";
+import { Kbd } from "#/components/ui/kbd";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -75,8 +76,6 @@ const RAIL_DEFAULT_PX = 260;
  * room for a project's name beside them.
  */
 const RAIL_MIN_PX = 248;
-/** The rail folded to its icons: one 36px slot and its margins. */
-const RAIL_MINI_PX = 56;
 const RAIL_WIDTH_KEY = "lanework:rail-width";
 const RAIL_HIDDEN_KEY = "lanework:rail-hidden";
 /** How long the rail glides when its button, ⌘B or focus mode moves it. */
@@ -130,44 +129,24 @@ export function AppShell() {
     ["sidebar", "main"],
   );
   const focusMode = useLayout((state) => state.focusMode);
-  // A new install on its front door: no project yet, so nothing in the rail,
-  // the search or the switcher leads anywhere. The landing gets the window
-  // to itself until the first project exists.
+  // The front door, "/": no project is open, so nothing in the rail, the
+  // switcher or the card's pages leads anywhere. The window is bare (no rail,
+  // no sidebar button, no back and forward, no status bar) until a project
+  // opens, and the rail comes back as it was left.
   //
-  // NOTE: Only once the board has loaded. Before that every install looks
-  // empty, and a returning user would see the bare window flash first.
-  const atLanding = useRouterState({
-    select: (state) => state.location.pathname === "/",
+  // NOTE: From the URL alone, not once the board has loaded. "/" is never a
+  // project, so drawing the rail while the board is read would flash it on
+  // the picker; a returning person is on their way to a project, whose shell
+  // lays the rail out before its first paint.
+  //
+  // NOTE: The matched page's path, not `location`, which names the next page
+  // before that page is ready. The shell would change around the picker still
+  // on screen, and mounting it again there reads the project list again.
+  const bare = useRouterState({
+    select: (state) => state.matches.at(-1)?.pathname === "/",
   });
-  const noProjects = useBoard(
-    (state) => state.ready && !state.error && state.projects.length === 0,
-  );
-  const firstRun = atLanding && noProjects;
   const sidebarRef = usePanelRef();
   const railElement = useRef<HTMLDivElement | null>(null);
-  const localIndicatorObserver = useRef<ResizeObserver | null>(null);
-  const localIndicatorRef = useCallback((button: HTMLButtonElement | null) => {
-    localIndicatorObserver.current?.disconnect();
-    localIndicatorObserver.current = null;
-    const root = document.documentElement;
-    if (!button) {
-      root.style.removeProperty("--local-indicator-space");
-      return;
-    }
-    const update = () => {
-      const width = button.offsetWidth;
-      if (width > 0) {
-        root.style.setProperty("--local-indicator-space", `${width + 6}px`);
-      } else {
-        root.style.removeProperty("--local-indicator-space");
-      }
-    };
-    update();
-    const watch = new ResizeObserver(update);
-    watch.observe(button);
-    localIndicatorObserver.current = watch;
-  }, []);
-  // "Hidden" is the rail folded to the mini rail, never gone altogether.
   const [railHidden, setRailHidden] = useState(false);
   const railWidth = useRef(readRailWidth());
   const glideTimer = useRef<number | undefined>(undefined);
@@ -202,34 +181,33 @@ export function AppShell() {
   /**
    * Where a glide by the button, ⌘B or focus mode is headed, while it runs.
    *
-   * The folded flag (`data-rail-mini`) and the rail's content are
-   * choreographed around it, not around the rail's size:
-   * - folding, the flag goes on at once, so the title bar's rule fades and
-   *   its slot clears back and forward while the rail narrows;
-   * - opening, the open rail's content shows at once and slides in, while the
-   *   flag stays until the end, so the sidebar button never pops in
-   *   mid-glide.
+   * The hidden flag (`data-rail-hidden`, on the root) and the rail's content
+   * are choreographed around it, not around the rail's size:
+   * - hiding, the flag goes on at once, so a page's header starts clearing
+   *   the window's buttons while the rail narrows;
+   * - showing, the rail's content is live at once and slides in, while the
+   *   flag stays until the end.
    */
-  const glideTo = useRef<"mini" | "open" | null>(null);
+  const glideTo = useRef<"hidden" | "open" | null>(null);
   const glideEnd = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(glideEnd.current), []);
-  const setMiniFlag = useCallback((on: boolean) => {
-    if (on) document.documentElement.dataset.railMini = "true";
-    else delete document.documentElement.dataset.railMini;
+  const setHiddenFlag = useCallback((on: boolean) => {
+    if (on) document.documentElement.dataset.railHidden = "true";
+    else delete document.documentElement.dataset.railHidden;
   }, []);
-  const foldRail = useCallback(() => {
+  const hideRail = useCallback(() => {
     const panel = sidebarRef.current;
     if (!panel || panel.isCollapsed()) return;
     glide();
-    glideTo.current = "mini";
-    setMiniFlag(true);
+    glideTo.current = "hidden";
+    setHiddenFlag(true);
     window.clearTimeout(glideEnd.current);
     glideEnd.current = window.setTimeout(() => {
       glideTo.current = null;
       setRailHidden(true);
     }, RAIL_GLIDE_MS);
     panel.collapse();
-  }, [sidebarRef, glide, setMiniFlag]);
+  }, [sidebarRef, glide, setHiddenFlag]);
   const openRail = useCallback(() => {
     glide();
     glideTo.current = "open";
@@ -237,28 +215,37 @@ export function AppShell() {
     window.clearTimeout(glideEnd.current);
     glideEnd.current = window.setTimeout(() => {
       glideTo.current = null;
-      setMiniFlag(false);
+      setHiddenFlag(false);
     }, RAIL_GLIDE_MS);
     showRail();
-  }, [glide, showRail, setMiniFlag]);
-  /** The sidebar button and ⌘B: fold ↔ open. */
+  }, [glide, showRail, setHiddenFlag]);
+  /** The sidebar button and ⌘B: hide ↔ show. */
   const toggleRail = useCallback(() => {
     const panel = sidebarRef.current;
     if (!panel) return;
     const hiding = !panel.isCollapsed();
-    if (hiding) foldRail();
+    if (hiding) hideRail();
     else openRail();
     saveRailHidden(hiding);
-  }, [sidebarRef, foldRail, openRail]);
+  }, [sidebarRef, hideRail, openRail]);
 
-  // The rail as it was last left, before the first paint.
+  // The rail as it was last left, before the first paint, each time the
+  // shell comes back from the bare window.
   useLayoutEffect(() => {
     const panel = sidebarRef.current;
+    if (bare || !panel) return;
     const hidden = readRailHidden();
-    if (!panel || hidden === null) return;
+    if (hidden === null) return;
     if (hidden && !panel.isCollapsed()) panel.collapse();
     else if (!hidden && panel.isCollapsed()) showRail();
-  }, [sidebarRef, showRail]);
+    setHiddenFlag(hidden);
+    setRailHidden(hidden);
+  }, [bare, sidebarRef, showRail, setHiddenFlag]);
+  // The flag is the full shell's: not the bare window's, nor Settings'.
+  useEffect(() => {
+    if (bare) return;
+    return () => setHiddenFlag(false);
+  }, [bare, setHiddenFlag]);
   const terminalRef = usePanelRef();
   // Whether Claude Code and Codex are signed in to the cloud Lanework MCP,
   // asked again on a timer and on focus; the island speaks when they are not.
@@ -427,8 +414,8 @@ export function AppShell() {
   // clearance, so "All issues" flashes under the window controls. A
   // ResizeObserver runs after layout and before paint, so the frame that
   // shows the rail gone also shows the title clear of them.
-  // `firstRun` re-runs it: the rail mounts only once the first project exists.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: firstRun remounts the rail element.
+  // `bare` re-runs it: the rail mounts only once a project is open.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: bare remounts the rail element.
   useEffect(() => {
     const rail = railElement.current;
     if (!rail) return;
@@ -439,7 +426,7 @@ export function AppShell() {
     });
     watch.observe(rail);
     return () => watch.disconnect();
-  }, [firstRun]);
+  }, [bare]);
 
   // View › Toggle Sidebar (⌘B), the same as the button (FE-19/D5), and
   // Settings (⌘,).
@@ -463,19 +450,20 @@ export function AppShell() {
     if (!panel) return;
     if (focusMode) {
       railBeforeFocus.current = panel.isCollapsed() ? "hidden" : "shown";
-      foldRail();
+      hideRail();
     } else if (railBeforeFocus.current) {
       if (railBeforeFocus.current === "shown") openRail();
       railBeforeFocus.current = null;
     }
-  }, [focusMode, sidebarRef, foldRail, openRail]);
+  }, [focusMode, sidebarRef, hideRail, openRail]);
 
-  if (firstRun)
+  if (bare)
     return (
-      // The window's title bar for dragging and its controls, then the
-      // landing on the whole page: no rail, search, switcher, back and
-      // forward, or status bar. The islands stay, as an update or a sign-in
-      // notice still has to reach a new install.
+      // The window's title bar for dragging and its controls, then the page on
+      // the whole window: no rail, sidebar button, back and forward, or status
+      // bar. What a person may still need stays: the Local indicator beside
+      // the window controls (at the bottom off macOS), the command palette,
+      // the islands and the dialogs.
       <div className="bg-background relative flex h-screen flex-col overflow-clip">
         <WindowTitlebarHost
           className="app-titlebar"
@@ -484,12 +472,16 @@ export function AppShell() {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           <Outlet />
         </main>
-        <ClaudeAuthIsland />
-        <McpAuthIsland />
-        <UpdateIsland />
-        <HarnessIsland />
-        <NotifyIsland />
-        <IslandHost />
+        <LocalIndicator
+          tooltipSide="bottom"
+          className="window-local-indicator window-local-indicator-bare"
+        />
+        <LocalIndicator
+          tooltipSide="top"
+          className="bottom-local-indicator absolute right-2 bottom-1.5"
+        />
+        <CommandPalette />
+        <ShellIslands slug={slug} />
       </div>
     );
 
@@ -545,26 +537,38 @@ export function AppShell() {
           minSize={`${RAIL_MIN_PX}px`}
           maxSize="380px"
           collapsible
-          collapsedSize={`${RAIL_MINI_PX}px`}
           groupResizeBehavior="preserve-pixel-size"
+          // The panel's own box scrolls by default, and a box that scrolls
+          // takes the Tab key, hidden rail or not. The rail scrolls inside.
+          style={{ overflow: "hidden" }}
           onResize={(size) => {
             // A glide by the button, ⌘B or focus mode sets these itself, on
             // its own schedule (`glideTo`). A drag, a launch or a window
             // resize follows the rail's size.
             if (glideTo.current) return;
-            const mini = size.inPixels < RAIL_MINI_PX + 1;
+            const hidden = size.inPixels < 1;
             // NOTE: Written on the root at once, not through a render: the
-            // title bar (app.css) follows it, and a re-render would land a
+            // page headers (app.css) follow it, and a re-render would land a
             // frame after the rail has already moved.
-            setMiniFlag(mini);
-            setRailHidden(mini);
+            setHiddenFlag(hidden);
+            setRailHidden(hidden);
           }}
         >
-          <AppSidebar mini={railHidden} onExpand={toggleRail} />
+          {/* Hidden, the rail is still mounted (its keys, its dialogs and its
+              listings go on) but takes no focus and reads as absent. */}
+          <div inert={railHidden} className="contents">
+            <AppSidebar />
+          </div>
         </ResizablePanel>
         <ResizableHandle
           aria-label="Resize sidebar"
-          className="bg-transparent"
+          // Hidden, the handle sits on the window's edge, half of its usual
+          // grab area off screen: all of it goes on the screen side.
+          className={cn(
+            "bg-transparent",
+            railHidden &&
+              "aria-[orientation=vertical]:after:left-0 aria-[orientation=vertical]:after:w-2",
+          )}
         />
         <ResizablePanel id="main" minSize="40%">
           {/* The terminal is a panel of the content column, under whatever
@@ -576,8 +580,8 @@ export function AppShell() {
               bar sits under it, outside, as the window's status bar.
               `overflow-hidden` clips the page and the terminal to the
               card's corners; each still scrolls on its own. */}
-          <div className="mt-1.5 mb-1.5 mr-1.5 flex min-h-0 flex-1 flex-col gap-1">
-            <div className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-edge">
+          <div className="window-card mb-1.5 flex min-h-0 flex-1 flex-col gap-1">
+            <div className="window-card-surface bg-background border-panel-edge flex min-h-0 flex-1 flex-col overflow-hidden border">
               <div className="min-h-0 flex-1">
                 <ResizablePanelGroup
                   id="lanework:terminal"
@@ -625,6 +629,36 @@ export function AppShell() {
               </div>
             </div>
             <div className="flex h-7 shrink-0 items-center justify-end gap-2 px-1">
+              {/* Off macOS the title bar draws no sidebar button, so a hidden
+                  rail's way back is here (app.css). */}
+              {railHidden && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        onClick={toggleRail}
+                        aria-label="Show sidebar"
+                        className="bottom-sidebar-toggle text-muted-foreground hover:bg-rail-hover hover:text-foreground mr-auto size-6 place-items-center rounded-md transition-colors duration-150"
+                      />
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={SidebarLeftIcon}
+                      className="size-4"
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    className="flex items-center gap-1.5"
+                  >
+                    <span>Show sidebar</span>
+                    <Kbd>⌘B</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+              )}
               {projectKey && <BarStrips project={projectKey} />}
               {slug && (
                 <Tooltip>
@@ -678,29 +712,46 @@ export function AppShell() {
       <nav aria-label="Window" className="sidebar-nav items-center gap-0.5">
         <HistoryButtons />
       </nav>
-      {/* The sidebar button, beside the window controls, open or folded;
-        back and forward follow it. Folded, app.css hides the mini rail's own
-        slot (FE-57/D5a) on macOS so there is one button. Drawn on macOS only,
-        as the group is. */}
-      <button
-        type="button"
-        onClick={toggleRail}
-        aria-label={railHidden ? "Show sidebar" : "Hide sidebar"}
-        title={`${railHidden ? "Show" : "Hide"} sidebar (⌘B)`}
-        className="window-sidebar-toggle text-muted-foreground hover:bg-rail-hover hover:text-foreground size-6 place-items-center rounded-md transition-colors duration-150"
-      >
-        <HugeiconsIcon
-          icon={SidebarLeftIcon}
-          className="size-4"
-          strokeWidth={1.6}
-          aria-hidden="true"
-        />
-      </button>
-      <LocalIndicator
-        buttonRef={localIndicatorRef}
-        tooltipSide="bottom"
-        className="window-local-indicator"
-      />
+      {/* The sidebar button, beside the window controls, open or hidden;
+        back and forward follow it. Drawn on macOS only, as the group is. */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={toggleRail}
+              aria-label={railHidden ? "Show sidebar" : "Hide sidebar"}
+              className="window-sidebar-toggle text-muted-foreground hover:bg-rail-hover hover:text-foreground size-6 place-items-center rounded-md transition-colors duration-150"
+            />
+          }
+        >
+          <HugeiconsIcon
+            icon={SidebarLeftIcon}
+            className="size-4"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="flex items-center gap-1.5">
+          <span>{railHidden ? "Show sidebar" : "Hide sidebar"}</span>
+          <Kbd>⌘B</Kbd>
+        </TooltipContent>
+      </Tooltip>
+      <LocalIndicator tooltipSide="bottom" className="window-local-indicator" />
+      <ShellIslands slug={slug} />
+    </div>
+  );
+}
+
+/**
+ * What floats over the window, whether it is bare or not.
+ *
+ * NOTE: After the nav in the full shell, so the islands' `no-drag` is laid
+ * down after the title bar's drag strip, or the strip eats their clicks.
+ */
+function ShellIslands({ slug }: { slug: string | undefined }) {
+  return (
+    <>
       {/* The island, fixed at the top centre over the title bar's edge and
           the page, and what it may say: dictation, board notices, an agent
           waiting on the person (FE-97), the Lanework MCP sign-in, `notify()`
@@ -727,7 +778,7 @@ export function AppShell() {
       <HeldSendsPrompt />
       {/* FE-183: asks once at launch to reopen the agent tabs open at quit. */}
       <ReopenTabsPrompt />
-    </div>
+    </>
   );
 }
 

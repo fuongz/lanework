@@ -77,7 +77,7 @@ export function SourceHeader({
   children?: ReactNode;
 }) {
   return (
-    // `list-header`: the row the folded rail's window buttons are cleared
+    // `list-header`: the row the hidden rail's window buttons are cleared
     // from (app.css, "clear the window's buttons").
     <div
       data-slot="list-header"

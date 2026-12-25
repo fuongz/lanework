@@ -744,7 +744,7 @@ html[data-window-inactive] .text-shimmer {
     flex-shrink: 0;
     app-region: drag;
   }
-  /* The folded rail's inset for the card's top-left row is below, unlayered:
+  /* The hidden rail's inset for the card's top-left row is below, unlayered:
      see "clear the window's buttons". */
   /* The window controls live in the window's title bar above the rail, so
      the rail itself is no drag region; its controls say so anyway, for a
@@ -764,11 +764,6 @@ html[data-window-inactive] .text-shimmer {
   }
   [data-rail-gliding] .app-sidebar {
     min-width: var(--rail-w);
-  }
-  /* …but the mini rail is its own narrow column: pinned at the full width
-     its icons would sit off-centre for the whole glide. */
-  [data-rail-gliding] .app-sidebar[data-mini] {
-    min-width: 0;
   }
   @media (prefers-reduced-motion: reduce) {
     [data-rail-gliding] > [data-panel] {
@@ -874,21 +869,30 @@ html[data-window-inactive] .text-shimmer {
     transform: translateX(calc(-100% - 4px));
     app-region: no-drag;
   }
-  html[data-vibrancy="true"][data-rail-mini="true"] .window-local-indicator {
-    left: calc(var(--sidebar-nav-left) + var(--sidebar-nav-width) + 6px);
+  /* It goes with the sidebar. Hidden here, not unmounted, so its dialog stays
+     open when the sidebar closes under it. */
+  html[data-vibrancy="true"][data-rail-hidden="true"]
+  .window-local-indicator:not(.window-local-indicator-bare) {
+    display: none;
+  }
+  /* The bare window ("/") has no sidebar button nor back and forward: the
+     indicator takes the button's place beside the window controls. Later
+     than the rule that places it, which has the same weight. */
+  html[data-vibrancy="true"] .window-local-indicator-bare {
+    left: var(--window-nav-left);
     transform: none;
   }
-  /* Folded, the sidebar button stays in the title bar, so the mini rail's
-     own (the way back on other platforms) is not drawn.
-     NOTE: `!important` because this is the base layer and the slot's `grid`
-     utility outranks it. */
-  html[data-vibrancy="true"] .mini-rail-sidebar-toggle {
-    /* biome-ignore lint/complexity/noImportantStyles: the slot's `grid` utility outranks the base layer. */
-    display: none !important;
+  /* The way back to a hidden rail where the title bar has no button: the
+     status bar's. Its display lives here for the reason of the group's. */
+  .bottom-sidebar-toggle {
+    display: grid;
   }
-  /* The sidebar button stays beside the window controls, open or folded.
+  html[data-vibrancy="true"] .bottom-sidebar-toggle {
+    display: none;
+  }
+  /* The sidebar button stays beside the window controls, open or hidden.
      Back and forward align to the right edge of the sidebar-width region
-     when open, and sit right after the rail toggle when collapsed (FE-251/D5).
+     when open, and sit right after the rail toggle when hidden (FE-251/D5).
      50px is their group: two 24px buttons and a 2px gap. */
   html[data-vibrancy="true"] {
     --window-nav-left: var(--sidebar-toggle-left, 94px);
@@ -907,30 +911,48 @@ html[data-window-inactive] .text-shimmer {
     app-region: no-drag;
   }
   /* The shell's bar clears both the rail (when open) and the back/forward
-     buttons plus any Local indicator (when collapsed), with a 12px gap. */
+     buttons (when collapsed), with a 12px gap. */
   html[data-vibrancy="true"] .app-titlebar .window-titlebar-slot {
     left: calc(
       max(
         var(--rail-width, 240px),
-        calc(
-          var(--sidebar-nav-left) +
-          var(--sidebar-nav-width) +
-          var(--local-indicator-space, 0px)
-        )
+        calc(var(--sidebar-nav-left) + var(--sidebar-nav-width))
       ) +
       12px
     );
   }
 }
 
-/* Clear the window's buttons. When the rail is folded to 56px on macOS, the
-   fixed sidebar toggle, back/forward buttons, and optional Local indicator
-   sit over the top-left of the content card, so the row there starts after
-   them, with a 12px gap: a page's header, a chat's, or a list column's
-   (`SourceHeader`, or the first row of a column marked `data-list-head`). Not
-   a header in a column beside a list (`data-list-column`), where the buttons
-   are not over it, unless that list is collapsed (`data-collapsed`, dragged
-   shut or by focus mode) and the column starts at the card's edge again.
+/* The content card: a rounded card with 6px of ground around it beside the
+   rail, and the window's whole width once the rail is gone. With no margin at
+   the top its 44px header row is centred on the window's buttons (22px), so a
+   title and the buttons share a line. Worked out from the rail's drawn width
+   (kept by a ResizeObserver), so it follows a glide or a drag in the frame
+   the rail moves. The left margin takes back the resize handle's 1px, which
+   would show the ground as a line down the window's edge. */
+.window-card {
+  --card-gap: min(6px, var(--rail-width, 240px));
+  --card-edge: min(1px, var(--rail-width, 240px));
+  margin-top: var(--card-gap);
+  margin-right: var(--card-gap);
+  margin-left: calc(var(--card-edge) - 1px);
+}
+.window-card-surface {
+  border-width: var(--card-edge) var(--card-edge) 1px;
+  border-radius: min(var(--radius), var(--rail-width, 240px));
+}
+
+/* Clear the window's buttons. When the rail is hidden on macOS, the fixed
+   sidebar toggle and back/forward buttons sit over the top-left of the content
+   card, so the row there starts after them, with a 12px gap: a page's header,
+   a chat's, or a list column's (`SourceHeader`, or the first row of a column
+   marked `data-list-head`). Not a header in a column beside a list
+   (`data-list-column`), where the buttons are not over it, unless that list is
+   collapsed (`data-collapsed`, dragged shut or by focus mode) and the column
+   starts at the card's edge again.
+
+   The rail's width is taken off while it glides: the card starts there, and
+   at the window's edge once the rail is gone.
 
    NOTE: Unlayered, like the reduced-motion rule above: those headers set their
    inset with a utility (`px-5`, `ps-4.5`), and `@layer utilities` beats any
@@ -939,7 +961,7 @@ html[data-window-inactive] .text-shimmer {
 [data-list-column] {
   container: list-column / inline-size;
 }
-html[data-vibrancy="true"][data-rail-mini="true"]
+html[data-vibrancy="true"][data-rail-hidden="true"]
   :is(
     [data-slot="page-header"],
     [data-slot="conversation-header"],
@@ -948,24 +970,27 @@ html[data-vibrancy="true"][data-rail-mini="true"]
   ):not([data-list-column]:not([data-collapsed]) ~ * *) {
   padding-inline-start: calc(
     var(--sidebar-nav-left) +
-    var(--sidebar-nav-width) +
-    var(--local-indicator-space, 0px) -
-    56px +
+    var(--sidebar-nav-width) -
+    var(--rail-width, 0px) +
     12px
   );
 }
+/* A page's 48px header is 4px shorter there: the height that centres it on the
+   buttons. Every column's, so titles side by side stay on one line. */
+html[data-vibrancy="true"][data-rail-hidden="true"] [data-slot="page-header"] {
+  height: 2.75rem;
+}
 /* A list column too narrow for its row beside the buttons (INF-19): the row
    keeps its own inset and starts below them instead, its top padding the gap.
-   The 24px buttons end at `--sidebar-toggle-top` + 24px in the window, and
-   the card starts 7px down (app-shell's `mt-1.5` and its 1px border).
-   NOTE: 332px is the widest row measured with the inset: Inbox's Pulls /
-   Issues tabs need 331px, Routines' title and actions 323px, the Git tabs
-   312px, and Issues 313px with its search no narrower than its placeholder.
-   A wider row added to a list column raises it. */
-@container list-column (width < 332px) {
+   The 24px buttons end at `--sidebar-toggle-top` + 24px in the window, where
+   the card starts at the top.
+   NOTE: 460px holds the widest row with the inset, nothing cut: Routines'
+   title and its three actions, at about 452px. A wider row added to a list
+   column raises it. */
+@container list-column (width < 460px) {
   /* `[data-list-column]` and the `:not()` again so this outranks the rule
      above, whose `:not()` counts as two attributes. */
-  html[data-vibrancy="true"][data-rail-mini="true"]
+  html[data-vibrancy="true"][data-rail-hidden="true"]
     [data-list-column]
     :is(
       [data-slot="page-header"],
@@ -973,7 +998,7 @@ html[data-vibrancy="true"][data-rail-mini="true"]
       [data-list-head] > :first-child
     ):not([data-list-column]:not([data-collapsed]) ~ * *) {
     padding-inline-start: revert-layer;
-    margin-top: calc(var(--sidebar-toggle-top, 10px) + 24px - 7px);
+    margin-top: calc(var(--sidebar-toggle-top, 10px) + 24px);
   }
 }
 

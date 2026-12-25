@@ -20,10 +20,12 @@ import {
 } from "@playwright/test";
 import type { Project } from "../shared/projects";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -210,9 +212,7 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
     ));
     // Let the app land on the route it restores before navigating away, or
     // the two navigations race and ours is aborted.
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    await waitForApp(page);
 
     await page.goto("app://lanework/settings/account");
     await expect(page.getByText("Machine name")).toBeVisible();
@@ -252,9 +252,7 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
       page.getByRole("button", { name: "Sync Cloud project to cloud" }),
     ).toHaveCount(0);
     await page.getByRole("link", { name: "Back to app" }).click();
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    await waitForApp(page);
     await expect(
       page.getByRole("button", { name: "Sign in to sync" }),
     ).toHaveCount(0);
@@ -317,12 +315,14 @@ test("the Local button stays with the banner hidden and switches to project sett
     ({ app, page } = await launch(
       launchEnv({ profile, home, apiUrl: plane.origin }),
     ));
+    // Signing in lands on Choose a project: none is open, so no sidebar and
+    // no Local yet.
     await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
+      page.getByRole("combobox", { name: "Search projects" }),
     ).toBeVisible();
-    // Signing in lands on Choose a project: none is open, so no Local yet.
+    await expect(page.getByTestId("sidebar")).toHaveCount(0);
     await expect(localButton()).toHaveCount(0);
-    await page.getByRole("option", { name: new RegExp(PROJECT) }).click();
+    await chooseProject(page, new RegExp(PROJECT));
     // Signed in with a local project open, Local opens project settings instead
     // of Sign in.
     await expect(localButton()).toBeVisible();
@@ -388,9 +388,12 @@ test("the lanework MCP entry is stdio in local mode and HTTP after sign-in", asy
     ));
     await expect(
       page
-        .getByRole("button", {
-          name: /^Switch project|Create your first project/,
-        })
+        .getByRole("combobox", { name: "Search projects" })
+        .or(
+          page.getByRole("button", {
+            name: /^Switch project|Create your first project/,
+          }),
+        )
         .first(),
     ).toBeVisible();
     await expect.poll(entry).toMatchObject({ type: "http" });

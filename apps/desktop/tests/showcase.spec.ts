@@ -11,6 +11,7 @@ import {
   removeProfile,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -967,9 +968,7 @@ test("showcase", async () => {
         icon: null,
       }));
     }, conversationChannels.linkPreview);
-    await page
-      .getByRole("button", { name: /^Switch project/ })
-      .waitFor({ timeout: 20_000 });
+    await waitForApp(page);
 
     // ── The local project: made as the New project dialog makes it ──────────
     const made = await page.evaluate(

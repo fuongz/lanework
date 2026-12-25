@@ -43,7 +43,7 @@ function ResizablePanelGroup({ className, ...props }: GroupProps) {
 function ResizablePanel({ className, onResize, ...props }: PanelProps) {
   // `data-collapsed` on a collapsible panel folded to nothing, which the
   // library does not mark: a column beside a collapsed list then sits at the
-  // card's left edge, under the folded rail's window buttons (app.css, "clear
+  // card's left edge, under the hidden rail's window buttons (app.css, "clear
   // the window's buttons"). Set only when the state flips, so a drag does not
   // re-render the panel on every frame.
   const [collapsed, setCollapsed] = useState(false);

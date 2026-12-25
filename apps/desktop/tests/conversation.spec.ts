@@ -29,6 +29,7 @@ import type { Project } from "../shared/projects";
 import type { DesktopTerminalApi } from "../shared/terminal";
 import { claudeRowName, showSessions } from "./agent-fixtures";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
@@ -489,8 +490,7 @@ function boot(
 }
 
 async function switchTo(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Switch project/ }).click();
-  await page.getByRole("option", { name }).first().click();
+  await chooseProject(page, name);
   await expect(
     page.getByRole("button", { name: `Switch project — currently ${name}` }),
   ).toBeVisible();

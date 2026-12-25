@@ -52,17 +52,15 @@ export function useAgentRail(
   project: string,
   slug: string,
   hasFolder: boolean,
-  /** Something on screen shows the listing: read it if it is not yet. */
-  wanted = false,
 ) {
   const all = useAgentSessions((state) => state.byProject[project] ?? NONE);
   /** The listing has been read: until then no row can be told apart. */
   const listed = useAgentSessions(
     (state) => state.byProject[project] !== undefined,
   );
-  useSessionListing(project, wanted);
+  useSessionListing(project);
   // The CLIs not asked for yet: the rail draws its groups' skeleton, not
-  // nothing. An unread listing does not: the folded group needs none.
+  // nothing.
   const asked = useTerminal((state) => state.agentsAsked);
   const loading = !asked;
   const load = useAgentSessions((state) => state.load);

@@ -162,7 +162,6 @@ export function ConductorsNav({
   hasFolder,
   row,
   active,
-  mini = false,
   part = "conductors",
 }: {
   project: string;
@@ -170,8 +169,6 @@ export function ConductorsNav({
   hasFolder: boolean;
   row: string;
   active: string;
-  /** The folded rail: one icon per conductor. */
-  mini?: boolean;
   /** The Assistant's own row, or the Conductors section without it. */
   part?: "conductors" | "assistant";
 }) {
@@ -318,7 +315,7 @@ export function ConductorsNav({
           : status;
   }
 
-  if (!hasFolder || (mini && (!list || conductors.length === 0))) return null;
+  if (!hasFolder) return null;
   // The Assistant's row: none until the listing has made it.
   if (assistantPart && list && conductors.length === 0) return null;
   if (assistantPart && !list)
@@ -326,7 +323,7 @@ export function ConductorsNav({
       <ListSkeleton
         label="Reading the Assistant"
         rows={1}
-        className={mini ? "px-0 py-0" : "px-0 pt-3 pb-0"}
+        className="px-0 pt-3 pb-0"
       />
     );
   // Still reading them: the section's shape, so the rail does not jump.
@@ -551,57 +548,6 @@ export function ConductorsNav({
       }}
     />
   );
-
-  if (mini)
-    return (
-      <>
-        {conductors.map((lead) => {
-          const status = statuses[lead.id] ?? {
-            state: "idle",
-            reason: "Idle",
-            conversation: null,
-          };
-          return (
-            <Tooltip key={lead.id}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={() => open(lead)}
-                    aria-label={`${lead.name}, ${status.reason.toLowerCase()}${assistantPart && waiting > 0 ? `, ${waitingLabel}` : ""}`}
-                    aria-current={isCurrent(lead, status) ? "page" : undefined}
-                    aria-busy={status.state === "working" || undefined}
-                    className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-[current]:bg-foreground/[0.08] aria-[current]:text-foreground relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150"
-                  />
-                }
-              >
-                <ConductorIcon
-                  lead={lead}
-                  state={status.state}
-                  className={assistantPart ? "size-[18px]" : "size-4"}
-                />
-                {assistantPart && waiting > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="bg-accent-brand text-accent-brand-foreground absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-1 text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-medium tabular-nums"
-                  >
-                    {waiting > 9 ? "9+" : waiting}
-                  </span>
-                )}
-              </TooltipTrigger>
-              <TooltipContent side="right" className="max-w-56">
-                {lead.name}: {status.reason}
-                {assistantPart && waiting > 0 && (
-                  <span className="opacity-60">{waitingLabel}</span>
-                )}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-        {dialogNode}
-        {stopDialog}
-      </>
-    );
 
   const Group = assistantPart ? "div" : "nav";
   const empty = conductors.length === 0;

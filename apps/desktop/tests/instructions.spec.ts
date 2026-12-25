@@ -25,6 +25,7 @@ import { findImports, type InstructionNode } from "../shared/instructions";
 import type { Project } from "../shared/projects";
 import { linkImports } from "../src/lib/instructions";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
@@ -388,8 +389,7 @@ const board = {
 };
 
 async function switchTo(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Switch project/ }).click();
-  await page.getByRole("option", { name }).first().click();
+  await chooseProject(page, name);
   await expect(
     page.getByRole("button", { name: `Switch project — currently ${name}` }),
   ).toBeVisible();

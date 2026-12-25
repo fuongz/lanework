@@ -6,7 +6,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Project } from "#/../shared/projects";
 import { isMovedProject } from "#/components/shared/auth/local-mode.utils";
 import localModeArt from "#/components/shared/auth/local-mode-art.jpg";
@@ -329,17 +329,15 @@ function LocalDialogFrame({
 /**
  * The "Local" indicator button in the title bar (macOS vibrancy) or bottom bar
  * (non-vibrancy), shown whenever nobody is signed in or the open project is
- * local (FE-265).
+ * local (FE-265). The title bar's goes with the sidebar (app.css).
  *
  * Clicking opens a dialog explaining local mode with `SignInButton` (when
  * signed out) or a link to the open local project's settings (when signed in).
  */
 export function LocalIndicator({
-  buttonRef,
   tooltipSide = "bottom",
   className,
 }: {
-  buttonRef?: Ref<HTMLButtonElement>;
   tooltipSide?: "top" | "bottom";
   className?: string;
 }) {
@@ -370,7 +368,6 @@ export function LocalIndicator({
         <TooltipTrigger
           render={
             <button
-              ref={buttonRef}
               type="button"
               onClick={() => setOpen(true)}
               className={cn(

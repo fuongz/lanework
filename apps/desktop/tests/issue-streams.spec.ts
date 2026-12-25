@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { Project } from "../shared/projects";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   type StubCard,
@@ -174,7 +175,7 @@ test("a card's streams render as a work breakdown, wave by wave", async () => {
     const page = await app.firstWindow();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.getByRole("option", { name: /Cloud project/ }).click();
+    await chooseProject(page, /Cloud project/);
     await expect(
       page.getByRole("button", {
         name: "Switch project — currently Cloud project",

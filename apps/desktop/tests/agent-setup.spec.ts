@@ -23,6 +23,7 @@ import {
   removeProfile,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -775,9 +776,7 @@ test.describe("in the app", () => {
       const page: Page = await app.firstWindow();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page
-        .getByRole("button", { name: /^Switch project/ })
-        .waitFor({ state: "visible", timeout: 15_000 });
+      await waitForApp(page);
       // The "Agent setup" section of Settings › Projects (MCP servers, Commands,
       // Hooks, Permissions, Plugins in one place) was removed from the app. Its
       // MCP servers live on Settings › MCP, scoped by the "Applying settings for"
