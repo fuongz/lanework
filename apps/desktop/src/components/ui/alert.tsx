@@ -1,35 +1,76 @@
-import { cva, type VariantProps } from "class-variance-authority";
+import {
+  Alert02Icon,
+  AlertCircleIcon,
+  CheckmarkCircle02Icon,
+  InformationCircleIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { cn } from "cn";
 import type * as React from "react";
 
-const alertVariants = cva(
-  "group/alert relative grid w-full gap-0.5 rounded-lg border px-2 py-1.5 text-left text-xs/relaxed has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-1.5 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-3.5",
-  {
-    variants: {
-      variant: {
-        default: "bg-card text-card-foreground",
-        destructive:
-          "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  },
-);
+export type AlertLevel = "danger" | "warning" | "info" | "success";
 
+/** Each level's own icon, so one meaning never wears two different glyphs. */
+export const ALERT_ICONS: Record<AlertLevel, IconSvgElement> = {
+  danger: AlertCircleIcon,
+  warning: Alert02Icon,
+  info: InformationCircleIcon,
+  success: CheckmarkCircle02Icon,
+};
+
+// The ground, edge and text come from `[data-alert]` in app.css (the
+// `--alert-*` tokens, light and dark). The grid keeps the icon centred on the
+// text block and lets an action sit at the right, or under the text when the
+// alert is narrow.
+const ALERT =
+  "@container/alert grid w-full grid-cols-[auto_minmax(0,1fr)_auto] rounded-xl border px-3 py-2.5 text-left text-xs/relaxed";
+
+/**
+ * The one alert template of the app: danger, warning, info, success.
+ *
+ * `icon` replaces the level's icon; `null` draws none. Put an `AlertTitle`
+ * and/or an `AlertDescription` inside (a title alone is fine), and an
+ * `AlertAction` for a button at the right.
+ */
 function Alert({
   className,
-  variant,
+  variant = "info",
+  icon,
+  children,
   ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
+}: Omit<React.ComponentProps<"div">, "title"> & {
+  variant?: AlertLevel;
+  icon?: React.ReactNode;
+}) {
+  const glyph =
+    icon === undefined ? (
+      <HugeiconsIcon
+        icon={ALERT_ICONS[variant]}
+        strokeWidth={1.8}
+        aria-hidden="true"
+        className="size-5"
+      />
+    ) : (
+      icon
+    );
   return (
     <div
       data-slot="alert"
+      data-alert={variant}
       role="alert"
-      className={cn(alertVariants({ variant }), className)}
+      className={cn(ALERT, className)}
       {...props}
-    />
+    >
+      {glyph !== null && glyph !== false && (
+        <span
+          data-slot="alert-icon"
+          className="col-start-1 row-span-4 row-start-1 mr-2.5 flex shrink-0 items-center self-center text-(--alert-icon)"
+        >
+          {glyph}
+        </span>
+      )}
+      {children}
+    </div>
   );
 }
 
@@ -38,7 +79,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="alert-title"
       className={cn(
-        "font-medium group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground",
+        "col-start-2 font-semibold text-(--alert-title) [overflow-wrap:anywhere] [&_a]:underline [&_a]:underline-offset-3",
         className,
       )}
       {...props}
@@ -54,7 +95,7 @@ function AlertDescription({
     <div
       data-slot="alert-description"
       className={cn(
-        "text-xs/relaxed text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
+        "col-start-2 text-pretty [overflow-wrap:anywhere] [&_a]:underline [&_a]:underline-offset-3 [&_p:not(:last-child)]:mb-4",
         className,
       )}
       {...props}
@@ -62,11 +103,15 @@ function AlertDescription({
   );
 }
 
+/** A button at the right of the alert; under the text when it is narrow. */
 function AlertAction({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-action"
-      className={cn("absolute top-1.5 right-2", className)}
+      className={cn(
+        "col-start-3 row-span-4 row-start-1 ml-3 flex shrink-0 items-center gap-1.5 self-center @max-[22rem]/alert:col-start-2 @max-[22rem]/alert:row-span-1 @max-[22rem]/alert:row-start-auto @max-[22rem]/alert:mt-2 @max-[22rem]/alert:ml-0 @max-[22rem]/alert:justify-self-start",
+        className,
+      )}
       {...props}
     />
   );

@@ -211,7 +211,7 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
           </p>
         </div>
         {error && (
-          <Alert variant="destructive">
+          <Alert variant="danger">
             <AlertTitle>Could not sync</AlertTitle>
             <AlertDescription className="break-words">{error}</AlertDescription>
           </Alert>

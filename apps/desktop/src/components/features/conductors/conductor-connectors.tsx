@@ -13,7 +13,6 @@
 // never on its own; main sends no change event for connectors.
 
 import {
-  Alert02Icon,
   ArrowRight01Icon,
   Calendar03Icon,
   Database01Icon,
@@ -468,8 +467,7 @@ export function ConductorConnectors({
                 </p>
               )}
               {inventory?.error && (
-                <Alert>
-                  <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+                <Alert variant="danger">
                   <AlertDescription>{inventory.error}</AlertDescription>
                 </Alert>
               )}

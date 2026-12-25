@@ -17,6 +17,7 @@ import {
   WindowTitlebar,
 } from "#/components/shared/navigation/window-titlebar";
 import { MergeControl } from "#/components/shared/pulls/merge-control";
+import { Alert, AlertDescription } from "#/components/ui/alert";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -358,15 +359,17 @@ export function PullDetail() {
                   partial diff that looks complete is how someone approves a
                   change they never saw. */}
               {detail.truncated && (
-                <p className="text-muted-foreground bg-foreground/[0.04] shrink-0 px-4 py-2 text-xs/relaxed">
-                  This pull request touches more files than this view loads.
-                  Open it on GitHub to see the rest.
-                </p>
+                <Alert variant="warning" className="m-2 w-auto shrink-0">
+                  <AlertDescription>
+                    This pull request touches more files than this view loads.
+                    Open it on GitHub to see the rest.
+                  </AlertDescription>
+                </Alert>
               )}
               {commitDiffError !== null && (
-                <p className="text-destructive bg-destructive/[0.08] shrink-0 px-4 py-2 text-xs/relaxed">
-                  {commitDiffError}
-                </p>
+                <Alert variant="danger" className="m-2 w-auto shrink-0">
+                  <AlertDescription>{commitDiffError}</AlertDescription>
+                </Alert>
               )}
               {/* NOTE: Keyed by what it shows. `CodeView` keeps per-item fold
                   state; another commit's files under the same identity

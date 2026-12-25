@@ -1,5 +1,4 @@
 import {
-  Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   File01Icon,
@@ -883,8 +882,7 @@ function SkillFileDialog({
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
           {file?.truncated && (
-            <Alert>
-              <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+            <Alert variant="warning">
               <AlertDescription>
                 This file is longer than one read takes; what is shown is its
                 start.
@@ -1094,8 +1092,7 @@ function AttachedView({ project }: { project: Project }) {
       title: "Unreadable files",
       hideTitle: true,
       content: (
-        <Alert>
-          <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+        <Alert variant="warning">
           <AlertTitle>Some config files could not be read</AlertTitle>
           <AlertDescription className="font-mono">
             {setup.unreadable.join(", ")}

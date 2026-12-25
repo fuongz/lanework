@@ -1,5 +1,4 @@
 import {
-  Alert02Icon,
   Calendar03Icon,
   File01Icon,
   Folder01Icon,
@@ -226,8 +225,7 @@ export function InstructionDetail() {
             </p>
           ))}
           {opened.truncated && (
-            <Alert>
-              <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+            <Alert variant="warning">
               <AlertDescription>
                 This file is longer than one read takes; what is shown is its
                 start.

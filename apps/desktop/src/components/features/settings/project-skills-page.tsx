@@ -1,5 +1,4 @@
 import {
-  Alert02Icon,
   FolderOpenIcon,
   MagicWand01Icon,
   Settings01Icon,
@@ -85,14 +84,12 @@ function SkillPane({ slug, skill }: { slug: string; skill: SetupDoc }) {
       </FileBrowserPath>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
         {skill.disabled && (
-          <Alert>
-            <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+          <Alert variant="info">
             <AlertDescription>{skill.disabled}</AlertDescription>
           </Alert>
         )}
         {file?.truncated && (
-          <Alert>
-            <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+          <Alert variant="warning">
             <AlertDescription>
               This file is longer than one read takes; what is shown is its
               start.

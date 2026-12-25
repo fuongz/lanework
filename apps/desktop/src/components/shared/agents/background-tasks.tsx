@@ -31,7 +31,7 @@ import { useBackgroundTasks } from "#/components/shared/agents/use-background-ta
 import { StopGlyph } from "#/components/shared/common/stop-glyph";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import { WorkingMark } from "#/components/shared/terminal/working-mark";
-import { Alert, AlertDescription } from "#/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "#/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -172,16 +172,18 @@ export function useStopBackgroundTask(
           </AlertDialogContent>
         </AlertDialog>
         {notice && (
-          <Alert className="mx-2 my-1 w-auto">
+          <Alert variant="info" className="mx-2 my-1 w-auto">
             <AlertDescription>{notice}</AlertDescription>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setNotice(null)}
-              aria-label="Dismiss notification"
-            >
-              Dismiss
-            </Button>
+            <AlertAction>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss notification"
+              >
+                Dismiss
+              </Button>
+            </AlertAction>
           </Alert>
         )}
       </>
@@ -506,7 +508,11 @@ export function BackgroundTasksButton({
 
   return (
     <>
-      {stopping.feedback}
+      {/* Under the header (which is `relative`), not in its row: the alert has
+          no width of its own to give a flex row, so it would draw at zero. */}
+      <div className="absolute inset-x-3 top-full z-20 ml-auto max-w-96">
+        {stopping.feedback}
+      </div>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={

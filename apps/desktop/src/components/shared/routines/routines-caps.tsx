@@ -1,4 +1,4 @@
-import { Alert02Icon, PauseIcon, PlayIcon } from "@hugeicons/core-free-icons";
+import { PauseIcon, PlayIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import { assistantRoutineKind } from "#/../shared/assistant";
@@ -8,6 +8,7 @@ import {
   ROUTINE_CAPS,
   type Routine,
 } from "#/../shared/routines";
+import { Alert, AlertAction, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Tooltip,
@@ -112,17 +113,21 @@ export function RoutinesCaps() {
   return (
     <div className="flex flex-col gap-2 px-2 pb-2">
       {(reason || near) && (
-        <div
+        <Alert
+          variant="warning"
           role="status"
-          className="bg-tone-amber/10 text-tone-amber flex items-start gap-2 rounded-lg px-3 py-2 text-xs/relaxed"
+          icon={
+            reason ? (
+              <HugeiconsIcon
+                icon={PauseIcon}
+                className="size-5"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            ) : undefined
+          }
         >
-          <HugeiconsIcon
-            icon={reason ? PauseIcon : Alert02Icon}
-            className="mt-0.5 size-3.5 shrink-0"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          <span className="flex min-w-0 flex-1 flex-col">
+          <AlertDescription className="flex flex-col">
             {reason && <span>{reason}</span>}
             {near && (
               <span>
@@ -132,50 +137,43 @@ export function RoutinesCaps() {
                 routines, near the most a project can have.
               </span>
             )}
-          </span>
+          </AlertDescription>
           {/* The quota pause lifts by itself; only the person's can be undone. */}
           {pause?.pausedAll && (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                void setPausedAll(false)
-                  .then((result) =>
-                    setError(result.error ? errorText(result.error) : null),
-                  )
-                  .finally(() => setBusy(false));
-              }}
-            >
-              <HugeiconsIcon
-                icon={PlayIcon}
-                strokeWidth={2}
-                data-icon="inline-start"
-              />
-              Resume all
-            </Button>
+            <AlertAction>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void setPausedAll(false)
+                    .then((result) =>
+                      setError(result.error ? errorText(result.error) : null),
+                    )
+                    .finally(() => setBusy(false));
+                }}
+              >
+                <HugeiconsIcon
+                  icon={PlayIcon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                />
+                Resume all
+              </Button>
+            </AlertAction>
           )}
-        </div>
+        </Alert>
       )}
       {full && (
-        <div
-          role="status"
-          className="bg-destructive/10 text-destructive flex items-start gap-2 rounded-lg px-3 py-2 text-xs/relaxed"
-        >
-          <HugeiconsIcon
-            icon={Alert02Icon}
-            className="mt-0.5 size-3.5 shrink-0"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          <span className="min-w-0 flex-1">
+        <Alert variant="warning" role="status">
+          <AlertDescription>
             <span className="font-semibold tabular-nums">
               {count} of {ROUTINE_CAPS.perProject}
             </span>{" "}
             routines, the most a project can have. Delete one to add another.
-          </span>
-        </div>
+          </AlertDescription>
+        </Alert>
       )}
       {error && (
         <p role="alert" className="text-destructive text-xs/relaxed">

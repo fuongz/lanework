@@ -296,6 +296,33 @@ html[data-window-inactive] .text-shimmer {
   --tone-teal: oklch(0.52 0.1 185);
   --tone-rose: oklch(0.54 0.2 20);
 
+  /* Alerts: one template per level (ui/alert). Ground top and bottom, edge,
+     icon, title, text. */
+  --alert-danger-top: oklch(0.975 0.01 22);
+  --alert-danger-bottom: oklch(0.94 0.03 22);
+  --alert-danger-edge: oklch(0.85 0.08 22);
+  --alert-danger-icon: oklch(0.52 0.17 22);
+  --alert-danger-title: oklch(0.27 0.09 22);
+  --alert-danger-text: oklch(0.38 0.09 22);
+  --alert-warning-top: oklch(0.975 0.015 70);
+  --alert-warning-bottom: oklch(0.94 0.04 70);
+  --alert-warning-edge: oklch(0.85 0.08 70);
+  --alert-warning-icon: oklch(0.52 0.11 70);
+  --alert-warning-title: oklch(0.27 0.06 70);
+  --alert-warning-text: oklch(0.38 0.08 70);
+  --alert-success-top: oklch(0.975 0.025 150);
+  --alert-success-bottom: oklch(0.94 0.045 150);
+  --alert-success-edge: oklch(0.85 0.08 150);
+  --alert-success-icon: oklch(0.52 0.14 150);
+  --alert-success-title: oklch(0.27 0.075 150);
+  --alert-success-text: oklch(0.38 0.09 150);
+  --alert-info-top: oklch(0.975 0.01 250);
+  --alert-info-bottom: oklch(0.94 0.025 250);
+  --alert-info-edge: oklch(0.85 0.075 250);
+  --alert-info-icon: oklch(0.52 0.145 250);
+  --alert-info-title: oklch(0.27 0.08 250);
+  --alert-info-text: oklch(0.38 0.09 250);
+
   /* File-type icon hues, for the `@pierre/trees` icon set the pull-request
      screen draws, in its file tree and, through the same sprite, in each
      diff's file header.
@@ -414,6 +441,32 @@ html[data-window-inactive] .text-shimmer {
   --tone-emerald: oklch(0.72 0.13 155);
   --tone-teal: oklch(0.72 0.1 185);
   --tone-rose: oklch(0.71 0.17 20);
+
+  /* Alerts, dark: deep tone ground, light text. */
+  --alert-danger-top: oklch(0.34 0.085 22);
+  --alert-danger-bottom: oklch(0.28 0.07 22);
+  --alert-danger-edge: oklch(0.46 0.1 22);
+  --alert-danger-icon: oklch(0.78 0.125 22);
+  --alert-danger-title: oklch(0.97 0.012 22);
+  --alert-danger-text: oklch(0.86 0.06 22);
+  --alert-warning-top: oklch(0.34 0.075 70);
+  --alert-warning-bottom: oklch(0.28 0.06 70);
+  --alert-warning-edge: oklch(0.46 0.1 70);
+  --alert-warning-icon: oklch(0.78 0.16 70);
+  --alert-warning-title: oklch(0.97 0.012 70);
+  --alert-warning-text: oklch(0.86 0.06 70);
+  --alert-success-top: oklch(0.34 0.085 150);
+  --alert-success-bottom: oklch(0.28 0.07 150);
+  --alert-success-edge: oklch(0.46 0.1 150);
+  --alert-success-icon: oklch(0.78 0.16 150);
+  --alert-success-title: oklch(0.97 0.012 150);
+  --alert-success-text: oklch(0.86 0.06 150);
+  --alert-info-top: oklch(0.34 0.085 250);
+  --alert-info-bottom: oklch(0.28 0.07 250);
+  --alert-info-edge: oklch(0.46 0.1 250);
+  --alert-info-icon: oklch(0.78 0.115 250);
+  --alert-info-title: oklch(0.97 0.012 250);
+  --alert-info-text: oklch(0.86 0.06 250);
 
   /* Measured against the 0.145 ground, not lightened from the light values. */
   --file-icon-gray: oklch(0.7 0 0); /* 7.41:1 */
@@ -1047,4 +1100,54 @@ html[data-vibrancy="true"][data-rail-mini="true"]
 }
 .lw-own-bubble :is(a, button)[data-bubble-ink="chip"]:hover {
   background-color: color-mix(in srgb, var(--lw-ink-shade) 25%, transparent);
+}
+
+@layer components {
+  /* One alert template. A surface sets `data-alert` to a level and takes the
+     ground, edge and text from the tokens above; icon and title read
+     `--alert-icon` and `--alert-title` from it. */
+  [data-alert] {
+    background-image: linear-gradient(
+      to bottom,
+      var(--alert-top),
+      var(--alert-bottom)
+    );
+    border-color: var(--alert-edge);
+    color: var(--alert-text);
+    /* An outline button inside takes the edge too: the app's neutral border
+       vanishes on a tinted ground. */
+    --border: var(--alert-edge);
+  }
+  [data-alert="danger"] {
+    --alert-top: var(--alert-danger-top);
+    --alert-bottom: var(--alert-danger-bottom);
+    --alert-edge: var(--alert-danger-edge);
+    --alert-icon: var(--alert-danger-icon);
+    --alert-title: var(--alert-danger-title);
+    --alert-text: var(--alert-danger-text);
+  }
+  [data-alert="warning"] {
+    --alert-top: var(--alert-warning-top);
+    --alert-bottom: var(--alert-warning-bottom);
+    --alert-edge: var(--alert-warning-edge);
+    --alert-icon: var(--alert-warning-icon);
+    --alert-title: var(--alert-warning-title);
+    --alert-text: var(--alert-warning-text);
+  }
+  [data-alert="success"] {
+    --alert-top: var(--alert-success-top);
+    --alert-bottom: var(--alert-success-bottom);
+    --alert-edge: var(--alert-success-edge);
+    --alert-icon: var(--alert-success-icon);
+    --alert-title: var(--alert-success-title);
+    --alert-text: var(--alert-success-text);
+  }
+  [data-alert="info"] {
+    --alert-top: var(--alert-info-top);
+    --alert-bottom: var(--alert-info-bottom);
+    --alert-edge: var(--alert-info-edge);
+    --alert-icon: var(--alert-info-icon);
+    --alert-title: var(--alert-info-title);
+    --alert-text: var(--alert-info-text);
+  }
 }

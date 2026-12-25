@@ -1,8 +1,4 @@
-import {
-  Alert02Icon,
-  McpServerIcon,
-  MoreHorizontalIcon,
-} from "@hugeicons/core-free-icons";
+import { McpServerIcon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import {
@@ -446,8 +442,7 @@ function notices(
       title: "Unreadable files",
       hideTitle: true,
       content: (
-        <Alert>
-          <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+        <Alert variant="warning">
           <AlertTitle>Some config files could not be read</AlertTitle>
           <AlertDescription className="font-mono">
             {setup.unreadable.join(", ")}

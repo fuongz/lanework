@@ -2254,8 +2254,7 @@ function ConversationPage({
                   {/* Only once every page is in: before that, its start is
                       only further up. */}
                   {conversation?.truncated && earlier === 0 && (
-                    <Alert>
-                      <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+                    <Alert variant="warning">
                       <AlertDescription>
                         This conversation is longer than one read takes: its
                         start is not shown.

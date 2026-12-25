@@ -206,7 +206,7 @@ export function LocalFolderPanel({
       )}
 
       {error && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertTitle>That did not work</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
@@ -371,7 +371,7 @@ export function LocalFolderPanel({
 function FolderFacts({ summary }: { summary: LocalFolderSummary }) {
   if (summary.looksUnrelated)
     return (
-      <Alert>
+      <Alert variant="warning">
         <AlertTitle>No Lanework project here</AlertTitle>
         <AlertDescription>
           This folder has no <code>.agents</code> directory, so it holds no
@@ -382,7 +382,7 @@ function FolderFacts({ summary }: { summary: LocalFolderSummary }) {
 
   if (summary.cards === 0)
     return (
-      <Alert>
+      <Alert variant="info">
         <AlertTitle>No review cards in this folder</AlertTitle>
         <AlertDescription>
           {summary.reviewRoot === null

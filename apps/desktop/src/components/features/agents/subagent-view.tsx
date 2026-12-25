@@ -323,8 +323,7 @@ function SubagentPage({
               before={
                 <>
                   {transcript.truncated && (
-                    <Alert>
-                      <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+                    <Alert variant="warning">
                       <AlertDescription>
                         Transcript cut: it is longer than one read takes, so the
                         middle of it is missing.

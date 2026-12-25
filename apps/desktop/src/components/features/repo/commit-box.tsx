@@ -11,6 +11,7 @@ import {
   commitPlan,
   commitScopeLabel,
 } from "#/components/shared/repo/commit-plan";
+import { Alert, AlertAction, AlertDescription } from "#/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -305,19 +306,16 @@ export function CommitBox({
           className="max-h-60 min-h-20 resize-none font-mono text-xs"
         />
         {actionError && (
-          <p
-            role="alert"
-            className="text-destructive bg-destructive/10 rounded-md px-2.5 py-1.5 text-xs/relaxed break-words whitespace-pre-wrap"
-          >
-            {actionError}{" "}
-            <button
-              type="button"
-              onClick={clearActionError}
-              className="underline underline-offset-2"
-            >
-              Dismiss
-            </button>
-          </p>
+          <Alert variant="danger">
+            <AlertDescription className="whitespace-pre-wrap">
+              {actionError}
+            </AlertDescription>
+            <AlertAction>
+              <Button variant="ghost" size="sm" onClick={clearActionError}>
+                Dismiss
+              </Button>
+            </AlertAction>
+          </Alert>
         )}
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground min-w-0 truncate text-[length:calc(11px*var(--lw-font-scale,1))]">

@@ -96,7 +96,7 @@ export function useAntigravitySections(): SettingsSectionSpec[] {
 
   const notice =
     state?.message && state.serve !== "not-installed" ? (
-      <Alert>
+      <Alert variant="info">
         <AlertDescription>{state.message}</AlertDescription>
       </Alert>
     ) : null;

@@ -171,7 +171,7 @@ export function ProjectsSection({ slug }: { slug: string }) {
                   title: "Copied",
                   hideTitle: true,
                   content: (
-                    <Alert>
+                    <Alert variant="success">
                       <AlertTitle>Copied to this machine</AlertTitle>
                       <AlertDescription>{exportNote}</AlertDescription>
                     </Alert>
@@ -185,7 +185,7 @@ export function ProjectsSection({ slug }: { slug: string }) {
                   title: "Problem",
                   hideTitle: true,
                   content: (
-                    <Alert variant="destructive">
+                    <Alert variant="danger">
                       <AlertTitle>That did not work</AlertTitle>
                       <AlertDescription>{failure}</AlertDescription>
                     </Alert>

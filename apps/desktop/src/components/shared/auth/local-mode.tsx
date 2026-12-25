@@ -305,7 +305,7 @@ function LocalDialogFrame({
           </DialogDescription>
         </DialogHeader>
         {error && (
-          <Alert variant="destructive">
+          <Alert variant="danger">
             <AlertTitle>Could not sign in</AlertTitle>
             <AlertDescription className="break-words">{error}</AlertDescription>
           </Alert>

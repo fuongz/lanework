@@ -1056,7 +1056,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             title: "Preview build",
             keywords: "preview dev build release mcp hooks",
             content: (
-              <Alert>
+              <Alert variant="info">
                 <AlertDescription>
                   The Lanework release app manages the agents’ Lanework MCP
                   entry, hooks and folder trust. This Preview build only reads

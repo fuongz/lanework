@@ -1,10 +1,8 @@
 import {
-  Alert02Icon,
   Calendar03Icon,
   File01Icon,
   Tag01Icon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { MEMORY_INDEX } from "#/../shared/memory";
@@ -149,8 +147,7 @@ export function MemoryDetail() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex w-full min-w-0 flex-col gap-4 px-6 py-5">
           {opened.truncated && (
-            <Alert>
-              <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+            <Alert variant="warning">
               <AlertDescription>
                 This memory is longer than one read takes; what is shown is its
                 start.

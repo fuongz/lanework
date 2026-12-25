@@ -9,6 +9,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useState } from "react";
 import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import { FindOnThisMacButton } from "#/components/shared/projects/relink-dialog";
+import { Alert, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Empty,
@@ -162,12 +163,11 @@ export function RepoEmpty({
         {openSettings}
       </div>
       {init.error && (
-        <p
-          role="alert"
-          className="text-destructive bg-destructive/10 rounded-md px-2.5 py-1.5 text-xs/relaxed break-words whitespace-pre-wrap"
-        >
-          {init.error}
-        </p>
+        <Alert variant="danger">
+          <AlertDescription className="whitespace-pre-wrap">
+            {init.error}
+          </AlertDescription>
+        </Alert>
       )}
     </RepoMessage>
   );
