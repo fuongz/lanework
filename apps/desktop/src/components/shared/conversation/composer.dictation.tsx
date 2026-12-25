@@ -18,7 +18,11 @@ import {
   type DictationEvent,
   HINT_MAX,
 } from "#/../shared/dictation";
-import { type DictationStatus, useLiveDictation } from "#/stores/dictation";
+import {
+  type DictationStatus,
+  useLiveDictation,
+  useMicrophoneDenied,
+} from "#/stores/dictation";
 import { usePreferences } from "#/stores/preferences";
 import { DictationWaveform } from "./dictation-waveform";
 
@@ -40,8 +44,6 @@ function askSupported(): Promise<boolean> {
 }
 
 const MESSAGES: Record<string, string> = {
-  "microphone-denied":
-    "Lanework can't use the microphone. Allow it in System Settings › Privacy & Security › Microphone.",
   unsupported: "This Mac can't transcribe that language.",
   assets: "The speech model could not be downloaded.",
 };
@@ -101,6 +103,9 @@ export function useDictation({
       switch (event.type) {
         case "preparing":
         case "listening":
+          // The microphone opened: a refusal shown before is no longer true.
+          if (event.type === "listening")
+            useMicrophoneDenied.setState({ denied: false });
           setStatus((current) =>
             current === "finishing" ? current : event.type,
           );
@@ -117,6 +122,11 @@ export function useDictation({
           break;
         case "error":
           reset();
+          // A refusal has its own ear above the composer, not a line here.
+          if (event.code === "microphone-denied") {
+            useMicrophoneDenied.setState({ denied: true });
+            break;
+          }
           latest.current.onError(
             MESSAGES[event.code] ?? (event.message || "Dictation failed."),
           );

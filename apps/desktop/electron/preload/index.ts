@@ -877,6 +877,8 @@ const dictation: DesktopDictationApi = {
   cancel: (session) => ipcRenderer.invoke(dictationChannels.cancel, session),
   onEvent: (listener) =>
     subscribe<DictationEvent>(dictationChannels.event, listener),
+  openMicrophoneSettings: () =>
+    ipcRenderer.invoke(dictationChannels.openMicrophoneSettings),
 };
 
 /** Whether a project's folder is ready for an agent. A slug, never a path. */

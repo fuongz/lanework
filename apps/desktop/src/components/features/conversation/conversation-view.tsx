@@ -96,6 +96,10 @@ import {
   type Mentionable,
   type Unqueued,
 } from "#/components/shared/conversation/composer";
+import {
+  MicrophoneRow,
+  useMicrophoneEar,
+} from "#/components/shared/conversation/composer.microphone-ear";
 import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
 import {
   FloatingFoot,
@@ -388,6 +392,7 @@ function ConversationPage({
   const agent = conversation?.agent ?? null;
   // FE-168: its CLI is older than Lanework needs.
   const outdated = useOutdated(conversation?.agent ?? null);
+  const microphoneDenied = useMicrophoneEar();
   useEffect(() => {
     if (!embedded && slug && id)
       useLastConversation.getState().remember(slug, id);
@@ -1838,6 +1843,13 @@ function ConversationPage({
         />
       ),
     });
+  // FE-276: macOS refused dictation the microphone.
+  if (microphoneDenied)
+    leadRows.push({
+      key: "microphone",
+      level: "warning",
+      node: <MicrophoneRow />,
+    });
   if (outdated && conversation?.agent)
     leadRows.push({
       key: "outdated",
@@ -2659,6 +2671,7 @@ function ConversationPage({
                   <Composer
                     ref={composer}
                     earAbove={leadRows.length > 0 || queue.length > 0}
+                    microphoneEarAbove
                     slug={slug}
                     draftKey={id}
                     corner={

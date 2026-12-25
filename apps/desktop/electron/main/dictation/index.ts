@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { release } from "node:os";
 import { join, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { BrowserWindow } from "electron";
+import { BrowserWindow, shell } from "electron";
 import {
   type DictationEvent,
   dictationChannels,
@@ -176,9 +176,40 @@ function start(locale: string, hints: string[]): number {
   return session;
 }
 
+/**
+ * System Settings at Privacy & Security, Microphone. A constant: nothing a
+ * renderer sends is ever opened.
+ *
+ * NOTE: `com.apple.settings.PrivacySecurity.extension` is the bundle id of
+ * the Settings extension that draws Privacy & Security on macOS 13 and later
+ * (the same `.extension` form `notifications/permission.ts` uses); the
+ * `Privacy_Microphone` anchor is in its binary and its search terms.
+ */
+const MICROPHONE_SETTINGS =
+  "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone";
+
+/**
+ * Open the microphone's page in System Settings.
+ *
+ * @returns False off macOS, or when opening failed.
+ */
+async function openMicrophoneSettings(): Promise<boolean> {
+  if (process.platform !== "darwin") return false;
+  try {
+    await shell.openExternal(MICROPHONE_SETTINGS);
+    return true;
+  } catch (error) {
+    console.error("Unable to open the microphone settings:", error);
+    return false;
+  }
+}
+
 /** Register dictation's IPC handlers. */
 export function registerDictation(devUrl: string | undefined): void {
   handle(dictationChannels.supported, devUrl, () => supported());
+  handle(dictationChannels.openMicrophoneSettings, devUrl, () =>
+    openMicrophoneSettings(),
+  );
   handle(dictationChannels.start, devUrl, ([locale, hints]) => {
     if (!supported()) throw new Error("Dictation is not available on this Mac");
     if (!BrowserWindow.getFocusedWindow())

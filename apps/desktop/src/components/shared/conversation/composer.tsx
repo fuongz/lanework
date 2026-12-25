@@ -91,6 +91,7 @@ import {
 import { known, looked, remember } from "./composer.known";
 import { LimitTab, useUsageLimit } from "./composer.limit";
 import { AttachMenu, ModelMenu, PermissionMenu } from "./composer.menus";
+import { MicrophoneEar, useMicrophoneEar } from "./composer.microphone-ear";
 import { QuotesTab } from "./composer.quotes";
 import { handoffAgent } from "./composer-limit.utils";
 
@@ -763,6 +764,11 @@ export const Composer = forwardRef<
     mentions?: Mentionable | null;
     /** A tab already sits right above this composer: ears join it. */
     earAbove?: boolean;
+    /**
+     * The page draws the microphone ear itself, in its own stack of
+     * notices: this composer leaves it out.
+     */
+    microphoneEarAbove?: boolean;
   }
 >(function Composer(
   {
@@ -792,6 +798,7 @@ export const Composer = forwardRef<
     onInstance,
     mentions = null,
     earAbove = false,
+    microphoneEarAbove = false,
   },
   ref,
 ) {
@@ -1026,6 +1033,7 @@ export const Composer = forwardRef<
     },
     onError: setError,
   });
+  const microphoneDenied = useMicrophoneEar();
   const dictating = dictation.status !== "idle";
   const dictatingRef = useRef(dictating);
   useLayoutEffect(() => {
@@ -1873,9 +1881,13 @@ export const Composer = forwardRef<
       ? offAgent
       : null;
 
+  const microphoneEar = microphoneDenied && !microphoneEarAbove;
+  const hasEar = ear !== null || microphoneEar;
+
   return (
     <>
       {ear && <HarnessOffEar agent={ear} joined={earAbove} />}
+      {microphoneEar && <MicrophoneEar joined={earAbove || ear !== null} />}
       {sendsOn && (
         <LimitTab
           agent={sendsOn}
@@ -1890,8 +1902,8 @@ export const Composer = forwardRef<
               if (snoozed) field.current?.focus();
             });
           }}
-          stacked={quotes.length > 0 || ear !== null}
-          className={ear ? "rounded-t-none" : undefined}
+          stacked={quotes.length > 0 || hasEar}
+          className={hasEar ? "rounded-t-none" : undefined}
           // NOTE: Hand off is the Model menu: another harness's model picked
           // there sends the next message in place.
           onHandOff={canHandoff ? () => setModelMenu(true) : undefined}

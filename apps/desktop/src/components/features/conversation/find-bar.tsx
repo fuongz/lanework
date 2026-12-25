@@ -127,13 +127,15 @@ export function FindBar({
           type="search"
           value={query}
           aria-label="Find in chat"
+          // Chromium's own ✕ would sit beside the bar's Close button.
+          className="[&::-webkit-search-cancel-button]:hidden"
           placeholder="Find in chat"
           maxLength={200}
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => onQueryChange(event.target.value)}
         />
-        <InputGroupAddon align="inline-end" className="gap-0.5 pr-1">
+        <InputGroupAddon align="inline-end" className="gap-0.5 pr-3">
           <span
             aria-live="polite"
             className={cn(
