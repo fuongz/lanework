@@ -664,8 +664,8 @@ export const Composer = forwardRef<
      * The conversation's id, or `new:<slug>` on the new-conversation page.
      */
     draftKey?: string;
-    /** Take the caret on mount — the new-conversation page has nothing else. */
-    autoFocus?: boolean;
+    /** Whether to take the caret, asked once on mount. */
+    autoFocus?: () => boolean;
     /** The top row's right corner: the conversation's context ring. */
     corner?: ReactNode;
     project: string;
@@ -898,7 +898,7 @@ export const Composer = forwardRef<
   // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only.
   useEffect(() => {
     // A restored draft: the caret at its end, where typing left off.
-    if (autoFocus) field.current?.select(latest.current.length);
+    if (autoFocus?.()) field.current?.select(latest.current.length);
   }, []);
 
   /** The text as last committed, for handlers and listeners. */
