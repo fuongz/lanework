@@ -372,7 +372,7 @@ function BriefFindings({ check }: { check: BriefCheck }) {
   );
 }
 
-/** A worker's error: two lines, and the rest behind a toggle (FE-91). */
+/** A worker's error: three lines, and the rest behind a toggle (FE-91). */
 function WorkerError({ id, error }: { id: string; error: string }) {
   const [open, setOpen] = useState(false);
   const long = error.length > ERROR_FOLD || error.includes("\n");
@@ -381,8 +381,8 @@ function WorkerError({ id, error }: { id: string; error: string }) {
       <p
         id={id}
         className={cn(
-          "text-destructive min-w-0 text-[length:calc(11px*var(--lw-font-scale,1))] break-words select-text",
-          open ? "whitespace-pre-wrap" : "line-clamp-2",
+          "text-destructive min-w-0 text-[length:calc(11px*var(--lw-font-scale,1))] break-words whitespace-pre-wrap select-text",
+          !open && "line-clamp-3",
         )}
       >
         {error}
