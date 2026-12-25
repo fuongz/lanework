@@ -1,6 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
 import {
   countChecklist,
   matchesSearch,
@@ -1493,4 +1494,35 @@ export async function removeProfile(...dirs: string[]): Promise<void> {
       maxRetries: 8,
       retryDelay: 120,
     }).catch(() => {});
+}
+
+/**
+ * Open a project from wherever the window is: through the landing's search
+ * field while none is open (it has no sidebar), through the sidebar's
+ * switcher otherwise.
+ */
+export async function chooseProject(
+  page: Page,
+  name: string | RegExp,
+): Promise<void> {
+  const field = page.getByRole("combobox", { name: "Search projects" });
+  const switcher = page.getByRole("button", { name: /^Switch project/ });
+  await expect(field.or(switcher)).toBeVisible();
+  if (await field.isVisible()) await field.click();
+  else await switcher.click();
+  await page.getByRole("option", { name }).first().click();
+}
+
+/**
+ * The window has finished its first load: a project is open, or it asks for
+ * one, or it says why it cannot.
+ */
+export async function waitForApp(page: Page): Promise<void> {
+  await expect(
+    page
+      .getByRole("combobox", { name: "Search projects" })
+      .or(page.getByRole("button", { name: /^Switch project/ }))
+      .or(page.getByText("Could not load your projects"))
+      .first(),
+  ).toBeVisible({ timeout: 15_000 });
 }

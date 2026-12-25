@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
+import { readStored, writeStored } from "#/lib/stored";
 import type {
   LaneworkMcpAgent,
   LaneworkMcpAuth,
@@ -11,7 +12,7 @@ import { harnessOfMcpAgent } from "../../shared/harness-enabled";
 import { useEnabledHarnesses } from "./harness-enabled";
 import { useSession } from "./session";
 
-const MCP_AGENTS = [
+export const MCP_AGENTS = [
   "claude-code",
   "codex",
   "opencode",
@@ -52,7 +53,7 @@ export function mcpEntry(
 }
 
 /** What a row shows: the CLI's answer, or that one is on its way. */
-export type McpAuthView = LaneworkMcpAuth | "checking" | "login";
+export type McpAuthView = LaneworkMcpAuth | "checking" | "installing" | "login";
 
 /**
  * Whether an answer needs the user.
@@ -61,6 +62,35 @@ export type McpAuthView = LaneworkMcpAuth | "checking" | "login";
  */
 export const needsAttention = (auth: LaneworkMcpAuth | undefined): boolean =>
   auth === "needs-login" || auth === "failed";
+
+/** Fingerprint of an agent's install state so dismissing survives until state changes. */
+export function installStateKey(
+  status: LaneworkMcpStatus | null,
+  agent: LaneworkMcpAgent,
+): string | null {
+  if (!status) return null;
+  const entry = mcpEntry(status, agent);
+  if (!entry) return null;
+  return `${status.want ?? ""}:${entry.installed}:${entry.ours}:${entry.mode ?? ""}:${entry.unreadable}`;
+}
+
+/**
+ * Enabled agents with no `lanework` MCP entry while signed in to the cloud.
+ *
+ * Leaves non-ours `lanework` entries, unreadable configs, and disabled
+ * harnesses alone (FE-264).
+ */
+export function unconnectedAgents(
+  status: LaneworkMcpStatus | null,
+  enabled?: Readonly<Record<HarnessAgent, boolean>>,
+): LaneworkMcpAgent[] {
+  if (status?.want !== "cloud") return [];
+  return MCP_AGENTS.filter((agent) => {
+    if (enabled && !(enabled[harnessOfMcpAgent(agent)] ?? true)) return false;
+    const entry = mcpEntry(status, agent);
+    return !!entry && !entry.installed && !entry.unreadable;
+  });
+}
 
 /**
  * Agents whose `lanework` entry is ours and points at the cloud.
@@ -101,14 +131,49 @@ interface McpAuthState {
    * The island stays off until the answer changes.
    */
   dismissed: Partial<Record<LaneworkMcpAgent, LaneworkMcpAuth>>;
+  /** Agents triggered to prompt for connecting to the cloud board (FE-264). */
+  installPrompted: Partial<Record<LaneworkMcpAgent, boolean>>;
+  /** State fingerprints dismissed for install prompts (FE-264). */
+  dismissedInstall: Partial<Record<LaneworkMcpAgent, string>>;
   loadStatus: () => Promise<void>;
   setStatus: (status: LaneworkMcpStatus) => void;
   check: (agent: LaneworkMcpAgent) => Promise<void>;
+  /** Add the `lanework` MCP entry and immediately start login (FE-264). */
+  connect: (
+    agent: LaneworkMcpAgent,
+  ) => Promise<LaneworkMcpAuth | "cancelled" | "install-failed">;
   /** "cancelled" when the user stopped it: no error to show. */
   login: (agent: LaneworkMcpAgent) => Promise<LaneworkMcpAuth | "cancelled">;
   /** Stop the login running; its `login` answers "cancelled". */
   cancelLogin: (agent: LaneworkMcpAgent) => void;
   dismiss: (agent: LaneworkMcpAgent) => void;
+  promptInstall: (agents: readonly LaneworkMcpAgent[]) => void;
+  dismissInstall: (agent: LaneworkMcpAgent) => void;
+}
+
+const DISMISSED_INSTALL_KEY = "lanework.mcp.dismissed-install";
+
+function readDismissedInstall(): Partial<Record<LaneworkMcpAgent, string>> {
+  const raw = readStored(DISMISSED_INSTALL_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Partial<Record<LaneworkMcpAgent, string>> = {};
+    for (const agent of MCP_AGENTS) {
+      const value = (parsed as Record<string, unknown>)[agent];
+      if (typeof value === "string") out[agent] = value;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeDismissedInstall(
+  next: Partial<Record<LaneworkMcpAgent, string>>,
+): void {
+  writeStored(DISMISSED_INSTALL_KEY, JSON.stringify(next));
 }
 
 const surface = () => window.desktop?.laneworkMcp;
@@ -128,6 +193,8 @@ export const useMcpAuth = create<McpAuthState>((set, get) => {
     settled: {},
     signedInAt: {},
     dismissed: {},
+    installPrompted: {},
+    dismissedInstall: readDismissedInstall(),
     loadStatus: async () => {
       const api = surface();
       if (!api) return;
@@ -143,18 +210,54 @@ export const useMcpAuth = create<McpAuthState>((set, get) => {
             keep.has(agent as LaneworkMcpAgent),
           ),
         ) as Partial<Record<LaneworkMcpAgent, T>>;
-      set((state) => ({
-        status,
-        view: only(state.view),
-        settled: only(state.settled),
-      }));
+      set((state) => {
+        const nextPrompted = { ...state.installPrompted };
+        let nextDismissedInstall = state.dismissedInstall;
+        let changedDismissed = false;
+        for (const agent of MCP_AGENTS) {
+          const entry = mcpEntry(status, agent);
+          if (entry?.installed) {
+            delete nextPrompted[agent];
+            if (agent in nextDismissedInstall) {
+              const { [agent]: _, ...rest } = nextDismissedInstall;
+              nextDismissedInstall = rest;
+              changedDismissed = true;
+            }
+          }
+        }
+        if (changedDismissed) writeDismissedInstall(nextDismissedInstall);
+        return {
+          status,
+          view: only(state.view),
+          settled: only(state.settled),
+          installPrompted: nextPrompted,
+          dismissedInstall: nextDismissedInstall,
+        };
+      });
     },
     check: async (agent) => {
       const api = surface();
       const now = get().view[agent];
-      if (!api || now === "checking" || now === "login") return;
+      if (!api || now === "checking" || now === "installing" || now === "login")
+        return;
       set((state) => ({ view: { ...state.view, [agent]: "checking" } }));
       answer(agent, await api.auth(agent).catch(() => "unknown" as const));
+    },
+    connect: async (agent) => {
+      const api = surface();
+      if (!api) return "install-failed";
+      set((state) => ({ view: { ...state.view, [agent]: "installing" } }));
+      try {
+        const nextStatus = await api.install(agent);
+        get().setStatus(nextStatus);
+      } catch {
+        set((state) => {
+          const { [agent]: _, ...rest } = state.view;
+          return { view: rest };
+        });
+        return "install-failed";
+      }
+      return get().login(agent);
     },
     login: async (agent) => {
       const api = surface();
@@ -181,6 +284,29 @@ export const useMcpAuth = create<McpAuthState>((set, get) => {
       const auth = get().settled[agent];
       if (auth)
         set((state) => ({ dismissed: { ...state.dismissed, [agent]: auth } }));
+    },
+    promptInstall: (agents) => {
+      if (agents.length === 0) return;
+      set((state) => {
+        let changed = false;
+        const next = { ...state.installPrompted };
+        for (const agent of agents) {
+          if (!next[agent]) {
+            next[agent] = true;
+            changed = true;
+          }
+        }
+        return changed ? { installPrompted: next } : state;
+      });
+    },
+    dismissInstall: (agent) => {
+      const key = installStateKey(get().status, agent);
+      if (!key) return;
+      set((state) => {
+        const next = { ...state.dismissedInstall, [agent]: key };
+        writeDismissedInstall(next);
+        return { dismissedInstall: next };
+      });
     },
   };
 });

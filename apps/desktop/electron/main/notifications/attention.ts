@@ -30,7 +30,13 @@ interface RunAttention {
   project: string;
   lead: string;
   /** Tasks waiting on the person, with the request that makes each one new. */
-  waiting: { task: string; title: string; request: string }[];
+  waiting: {
+    task: string;
+    title: string;
+    request: string;
+    /** What it needs, after its title. */
+    needs: string;
+  }[];
   report: RunReport | null;
 }
 
@@ -81,7 +87,7 @@ export function attentionItems(): AttentionItem[] {
       if (dismissed.has(key)) continue;
       items.push({
         key,
-        label: shorten(`${task.title} needs your input`),
+        label: shorten(`${task.title} ${task.needs}`),
         target,
       });
     }
@@ -186,17 +192,28 @@ function summarize(run: OrchestrationRun): RunAttention {
     project: run.project,
     lead: run.lead,
     waiting: live
-      ? run.tasks.flatMap((task) =>
-          task.needsInput
-            ? [
-                {
-                  task: task.id,
-                  title: task.title,
-                  request: task.needsInput.requestId,
-                },
-              ]
-            : [],
-        )
+      ? run.tasks.flatMap((task) => {
+          if (task.needsInput)
+            return [
+              {
+                task: task.id,
+                title: task.title,
+                request: task.needsInput.requestId,
+                needs: "needs your input",
+              },
+            ];
+          // BE-64: sent back too often, another round is the user's to allow.
+          if (task.returnAsk)
+            return [
+              {
+                task: task.id,
+                title: task.title,
+                request: `return-${task.returnAsk.at}`,
+                needs: "was sent back too often",
+              },
+            ];
+          return [];
+        })
       : [],
     report: run.report ?? null,
   };

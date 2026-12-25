@@ -177,6 +177,13 @@ export function StepGlyph({
   number?: number;
 }) {
   const status = shownStatus(task);
+  // Sent back too often: another round waits for you to allow it (BE-64).
+  if (task.returnAsk && !task.accepted)
+    return (
+      <Square size={size} shape="outline" tone={TONE_TEXT.amber}>
+        {LOCK}
+      </Square>
+    );
   // Review, the lead not done with it yet: a green ring and an ellipsis.
   // Done, accepted by the lead: a green fill with a tick.
   if (status === "completed")

@@ -1,11 +1,7 @@
 // The editor side of Repository › Files: tabs, the open file's header, and
 // the file itself. A text file is editable (`file-editor.tsx`, loaded on
 // demand); images, binaries and files too large stay read-only.
-import {
-  Alert02Icon,
-  FileViewIcon,
-  UndoIcon,
-} from "@hugeicons/core-free-icons";
+import { FileViewIcon, UndoIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
 import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
@@ -23,7 +19,12 @@ import {
 } from "#/components/shared/conversation/floating-foot";
 import { DocumentSkeleton } from "#/components/shared/loading/skeletons";
 import { RepoMessage } from "#/components/shared/repo/repo-empty";
-import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Tooltip,
@@ -195,18 +196,10 @@ function ConflictBanner({ path }: { path: string }) {
         : { title: "Not saved", description: conflict.message };
   return (
     <div className="border-border shrink-0 border-b p-2">
-      <Alert className="flex items-start gap-2">
-        <HugeiconsIcon
-          icon={Alert02Icon}
-          strokeWidth={1.8}
-          aria-hidden="true"
-          className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
-        />
-        <div className="min-w-0 flex-1">
-          <AlertTitle>{copy.title}</AlertTitle>
-          <AlertDescription>{copy.description}</AlertDescription>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5 self-center">
+      <Alert variant="warning">
+        <AlertTitle>{copy.title}</AlertTitle>
+        <AlertDescription>{copy.description}</AlertDescription>
+        <AlertAction>
           <Button
             variant="outline"
             size="sm"
@@ -223,7 +216,7 @@ function ConflictBanner({ path }: { path: string }) {
           >
             {saving ? "Saving…" : "Overwrite"}
           </Button>
-        </div>
+        </AlertAction>
       </Alert>
     </div>
   );

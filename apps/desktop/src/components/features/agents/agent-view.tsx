@@ -205,7 +205,7 @@ export function AgentView() {
       {/* The header is the window's title bar, as Codex has it: the bar
           drags the window and clears its controls, so the row keeps only its
           content, in its order. */}
-      <WindowTitlebar className="gap-2.5">
+      <WindowTitlebar className="relative gap-2.5">
         {working ? (
           <span role="img" aria-label="Working" className="flex shrink-0">
             <OrbitSpinner className="text-foreground size-[13px]" />

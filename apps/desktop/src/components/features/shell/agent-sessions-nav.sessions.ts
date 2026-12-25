@@ -1,19 +1,17 @@
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
-import {
-  type AgentSession,
-  isTerminalAgent,
-  type TerminalSession,
-} from "#/../shared/terminal";
+import type { AgentSession, TerminalSession } from "#/../shared/terminal";
+import { partitionProjectSessions } from "#/components/shared/agents/session-nav";
 import { useChatAgent } from "#/components/shared/conversation/chat-agent";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
-import { liveRun, useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
+import { useAgentsCheck } from "#/hooks/use-agents-check";
+import { useOrchestrationRuns } from "#/hooks/use-orchestration-runs";
 import { useSessionListing } from "#/hooks/use-session-listing";
 import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAgentTerminals } from "#/stores/agent-terminals";
 import { NO_CHATS, useChatEngines } from "#/stores/chat-engines";
 import { type NewChat, useNewChats } from "#/stores/new-chats";
-import { useTerminal } from "#/stores/terminal";
+import { listableAgents, useTerminal } from "#/stores/terminal";
 
 /** Stable empty lists: a selector that allocates one re-renders forever. */
 const NONE: AgentSession[] = [];
@@ -47,28 +45,30 @@ export interface PendingChat {
  * only through a Pull.
  *
  * `visible` is false when there is nothing here to do: no agent CLI on this
- * machine, or no folder and no conversation (FE-23/D9).
+ * machine, or no folder and no conversation (FE-23/D9). A CLI check that has
+ * not finished counts as neither: `unchecked`.
  */
 export function useAgentRail(
   project: string,
   slug: string,
   hasFolder: boolean,
-  /** Something on screen shows the listing: read it if it is not yet. */
-  wanted = false,
 ) {
   const all = useAgentSessions((state) => state.byProject[project] ?? NONE);
   /** The listing has been read: until then no row can be told apart. */
   const listed = useAgentSessions(
     (state) => state.byProject[project] !== undefined,
   );
-  useSessionListing(project, wanted);
+  useSessionListing(project);
   // The CLIs not asked for yet: the rail draws its groups' skeleton, not
-  // nothing. An unread listing does not: the folded group needs none.
+  // nothing.
   const asked = useTerminal((state) => state.agentsAsked);
   const loading = !asked;
   const load = useAgentSessions((state) => state.load);
   const agents = useTerminal((state) => state.agents);
-  const loadAgents = useTerminal((state) => state.loadAgents);
+  const answered = useTerminal((state) => state.agentsAnswered);
+  // Asked, with no answer yet: nothing is hidden as if no CLI were here.
+  const unchecked = asked && !answered;
+  const listable = useTerminal(listableAgents);
   const running = useAgentTerminals(
     (state) => state.sessions[project] ?? NO_TERMINALS,
   );
@@ -180,9 +180,7 @@ export function useAgentRail(
   // the pty host and a shell, which a project with no conversation has no
   // reason to pay for.
   const any = all.length > 0 || hasFolder;
-  useEffect(() => {
-    if (any) void loadAgents();
-  }, [any, loadAgents]);
+  useAgentsCheck(any);
 
   // A conductor's own conversation is its row under Conductors, not here
   // (FE-95/D13): Reset brings it back, and so does its conductor going away
@@ -193,57 +191,33 @@ export function useAgentRail(
   // conductor's details panel, not here: the rail is the user's own. Once
   // its conductor is gone it comes back, as an orphan does.
   const leads = useTeamLeads(project);
-  const sessions = useMemo(() => {
-    const known = leads ? new Set(leads.leads.map((lead) => lead.id)) : null;
-    const orphan = (conductor: string | null | undefined) =>
-      !conductor || (known !== null && !known.has(conductor));
-    return all.filter(
-      (session) =>
-        // An Antigravity row is one Lanework ran (BE-25): agy is no terminal
-        // CLI the + menu lists, so it is not asked of `agents`.
-        (isTerminalAgent(session.agent)
-          ? agents.includes(session.agent)
-          : true) &&
-        orphan(session.conductor) &&
-        // One its conductor let go lives in that conductor's panel (FE-210).
-        orphan(session.formerConductor) &&
-        orphan(session.launchedBy?.conductor) &&
-        // A chain's step is its chain's row in the conductor's chat (FE-180).
-        !session.chainStep,
-    );
-  }, [all, agents, leads]);
+  const {
+    sessions,
+    inRunning,
+    idle,
+    pinnedIdle: pinned,
+    rest,
+    runningFor,
+    chatFor,
+    runFor,
+    isRunning,
+  } = useMemo(
+    () =>
+      partitionProjectSessions({
+        all,
+        agents: listable,
+        running,
+        chats,
+        leads,
+        runs,
+      }),
+    [all, listable, running, chats, leads, runs],
+  );
 
   /** Thinking or working: a turn open in its transcript. */
   const isWorking = (session: AgentSession) =>
     live[agentKey(session)] ?? session.working;
   const now = Date.now();
-
-  /** The live terminal resuming `session`, if one is. */
-  const runningFor = (session: AgentSession) =>
-    running.find(
-      (entry) =>
-        entry.resume === session.id &&
-        entry.kind === session.agent &&
-        !entry.exit,
-    );
-  /** The chat's own engine is running `session`. */
-  const chatFor = (session: AgentSession) => chats.includes(session.id);
-  /** The orchestration run `session` leads, while it still holds workers. */
-  const runFor = (session: AgentSession) =>
-    runs.find(
-      (run) =>
-        liveRun(run) &&
-        run.lead === session.id &&
-        run.leadAgent === session.agent,
-    );
-  /**
-   * Running: a live terminal on it, the chat's engine, or a run it leads:
-   * its workers go on while the lead waits between turns.
-   */
-  const isRunning = (session: AgentSession) =>
-    Boolean(runningFor(session)) ||
-    chatFor(session) ||
-    Boolean(runFor(session));
 
   /**
    * Agents running a new conversation, started from +, whose transcript is
@@ -296,15 +270,10 @@ export function useAgentRail(
     });
   }
 
-  // A conversation is in one group: Running while its agent is, Agents once
-  // it is only a transcript again. Never both, so the rail marks one row as
-  // on screen.
-  const inRunning = sessions.filter(isRunning);
-  const idle = sessions.filter((session) => !isRunning(session));
   const hasRunning =
     pending.length > 0 || fresh.length > 0 || inRunning.length > 0;
   const visible =
-    (agents.length > 0 || sessions.length > 0) &&
+    (unchecked || agents.length > 0 || sessions.length > 0) &&
     (hasRunning || idle.length > 0 || hasFolder);
 
   const go = (next: TerminalSession | null) => {
@@ -335,16 +304,10 @@ export function useAgentRail(
     (onScreen?.resume === session.id && onScreen.kind === session.agent) ||
     (viewing === session.id && !viewingSub && !viewingTask);
 
-  // Pinned is its own group, newest pin on top, and always shown in full: the
-  // fold only hides Agents' rows (FE-25/D1).
-  const pinned = idle
-    .filter((session) => session.pinnedAt !== null)
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
-  const rest = idle.filter((session) => session.pinnedAt === null);
-
   return {
     visible,
     loading,
+    unchecked,
     listed,
     /** The CLIs on this machine: the ones a Pull can read (FE-112). */
     agents,

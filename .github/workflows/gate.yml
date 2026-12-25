@@ -10,8 +10,12 @@
 # none is cancelled. The Swift dictation helper, which only a Mac compiles, has
 # dictation.yml.
 #
-# CI runs no tests. Playwright and the node:test units run when a maintainer
-# asks for them (`bun run test`, `bun run test:unit`).
+# The gate runs the unit tests (`bun run test:unit`, INF-18/D5). Playwright
+# runs when a maintainer asks for it (`bun run test`).
+#
+# main is protected (INF-18): a change reaches it through a pull request, and
+# gate, secrets and audit must pass on it. plugin-sync.yml starts only from a
+# green push run of this workflow.
 name: gate
 
 on:
@@ -47,6 +51,9 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun run gate:public
+      # After gate:public, which builds first. Kept out of that script so a
+      # local `mise run gate` stays as quick as it was.
+      - run: bun run test:unit
 
   secrets:
     name: secrets

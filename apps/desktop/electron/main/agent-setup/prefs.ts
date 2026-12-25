@@ -6,13 +6,19 @@
 // `TOOLSET_DEFAULTS`, so changing a default reaches every install that never
 // chose.
 //
+// BE-62: only a missing file is "no choices". A file that cannot be read
+// (bad JSON, a permission) keeps what it has: reads fall back to the defaults
+// with a warning, but every change is refused with an error naming the file,
+// so a bad read never saves the defaults over the user's choices. Writes land
+// whole (temp file, rename) and one at a time.
+//
 // Electron-free, so a spec can drive it against a temp `LANEWORK_HOME`.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type {
   LaneworkMcpAgent,
   LaneworkMcpToolset,
 } from "../../../shared/auth";
+import { readJsonFile, UnreadableFileError, writeJsonFile } from "../json-file";
 import { appHomeDir } from "../paths";
 
 /**
@@ -69,11 +75,26 @@ const prefsPath = () => join(appHomeDir(), "agent-setup.json");
 const isToolset = (value: unknown): value is LaneworkMcpToolset =>
   value === "full" || value === "worker";
 
-/** The file's choices; a missing or broken file is no choices. */
+/**
+ * The file's choices; a missing file is no choices. For a change: it throws
+ * {@link UnreadableFileError} on a file that cannot be read.
+ */
+async function readPrefsForWrite(): Promise<Prefs> {
+  return parsePrefs((await readJsonFile(prefsPath())) ?? {});
+}
+
+/** The file's choices for a read: a file that cannot be read is no choices. */
 async function readPrefs(): Promise<Prefs> {
-  const raw: unknown = await readFile(prefsPath(), "utf8")
-    .then((text) => JSON.parse(text) as unknown)
-    .catch(() => ({}));
+  try {
+    return await readPrefsForWrite();
+  } catch (error) {
+    if (!(error instanceof UnreadableFileError)) throw error;
+    console.warn(`Using the default agent setup: ${error.message}`);
+    return {};
+  }
+}
+
+function parsePrefs(raw: unknown): Prefs {
   if (!raw || typeof raw !== "object") return {};
   const stored = (raw as { mcpToolset?: unknown }).mcpToolset;
   const mcpToolset: Prefs["mcpToolset"] = {};
@@ -103,13 +124,23 @@ async function readPrefs(): Promise<Prefs> {
   };
 }
 
-/** Write `prefs` to the file, owner-only. */
-async function writePrefs(prefs: Prefs): Promise<void> {
-  const path = prefsPath();
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  await writeFile(path, `${JSON.stringify(prefs, null, 2)}\n`, {
-    mode: 0o600,
-  });
+let changes: Promise<unknown> = Promise.resolve();
+
+/**
+ * Change the file's choices: read them, let `change` return the new ones,
+ * write them whole. One change at a time, so two never lose each other.
+ *
+ * @throws {UnreadableFileError} When the file cannot be read; it is not
+ *   written then.
+ */
+function updatePrefs(change: (prefs: Prefs) => Prefs): Promise<void> {
+  const next = changes
+    .catch(() => {})
+    .then(async () => {
+      await writeJsonFile(prefsPath(), change(await readPrefsForWrite()));
+    });
+  changes = next;
+  return next;
 }
 
 /** The toolset `agent`'s cloud entry is written with. */
@@ -145,11 +176,10 @@ export async function setToolsetPref(
     throw new Error(
       "OpenCode cannot sign in to the worker toolset yet. It keeps every tool.",
     );
-  const prefs = await readPrefs();
-  await writePrefs({
+  await updatePrefs((prefs) => ({
     ...prefs,
     mcpToolset: { ...prefs.mcpToolset, [agent]: toolset },
-  });
+  }));
 }
 
 /**
@@ -168,8 +198,10 @@ export async function setKitMcpPref(
   agent: LaneworkMcpAgent,
   on: boolean,
 ): Promise<void> {
-  const prefs = await readPrefs();
-  await writePrefs({ ...prefs, kitMcp: { ...prefs.kitMcp, [agent]: on } });
+  await updatePrefs((prefs) => ({
+    ...prefs,
+    kitMcp: { ...prefs.kitMcp, [agent]: on },
+  }));
 }
 
 /**
@@ -185,8 +217,7 @@ export async function chatManagementPref(): Promise<boolean> {
 
 /** Remember the Chat management switch (FE-153). */
 export async function setChatManagementPref(on: boolean): Promise<void> {
-  const prefs = await readPrefs();
-  await writePrefs({ ...prefs, chatManagement: on });
+  await updatePrefs((prefs) => ({ ...prefs, chatManagement: on }));
 }
 
 /** Which Lanework servers an Antigravity session gets; both on by default. */
@@ -200,9 +231,8 @@ export async function setAntigravityMcpPref(
   key: keyof AntigravityMcpPrefs,
   on: boolean,
 ): Promise<void> {
-  const prefs = await readPrefs();
-  await writePrefs({
+  await updatePrefs((prefs) => ({
     ...prefs,
     antigravityMcp: { ...prefs.antigravityMcp, [key]: on },
-  });
+  }));
 }

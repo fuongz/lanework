@@ -91,6 +91,7 @@ import {
 import { known, looked, remember } from "./composer.known";
 import { LimitTab, useUsageLimit } from "./composer.limit";
 import { AttachMenu, ModelMenu, PermissionMenu } from "./composer.menus";
+import { MicrophoneEar, useMicrophoneEar } from "./composer.microphone-ear";
 import { QuotesTab } from "./composer.quotes";
 import { handoffAgent } from "./composer-limit.utils";
 
@@ -649,8 +650,9 @@ function readBase64(file: File): Promise<string> {
 /**
  * The composer, where the next turn is written and sent.
  *
- * A turn sent while one runs is queued behind it. The composer carries
- * attachments, `/` and `@` suggestions, and the settings it is sent with.
+ * A turn sent while one runs steers it (or queues behind it with ⌘↩). The
+ * composer carries attachments, `/` and `@` suggestions, and the settings it is
+ * sent with.
  */
 export const Composer = forwardRef<
   ComposerHandle,
@@ -663,8 +665,8 @@ export const Composer = forwardRef<
      * The conversation's id, or `new:<slug>` on the new-conversation page.
      */
     draftKey?: string;
-    /** Take the caret on mount — the new-conversation page has nothing else. */
-    autoFocus?: boolean;
+    /** Whether to take the caret, asked once on mount. */
+    autoFocus?: () => boolean;
     /** The top row's right corner: the conversation's context ring. */
     corner?: ReactNode;
     project: string;
@@ -691,6 +693,12 @@ export const Composer = forwardRef<
     /** How many messages wait above: ↑ in an empty composer takes the last. */
     queued: number;
     onSend: (
+      text: string,
+      attachments: OutgoingAttachment[],
+      names: { name: string; image: boolean; size?: number }[],
+    ) => Promise<boolean>;
+    /** Queue after the running turn instead of steering it (FE-262). */
+    onQueue?: (
       text: string,
       attachments: OutgoingAttachment[],
       names: { name: string; image: boolean; size?: number }[],
@@ -756,6 +764,11 @@ export const Composer = forwardRef<
     mentions?: Mentionable | null;
     /** A tab already sits right above this composer: ears join it. */
     earAbove?: boolean;
+    /**
+     * The page draws the microphone ear itself, in its own stack of
+     * notices: this composer leaves it out.
+     */
+    microphoneEarAbove?: boolean;
   }
 >(function Composer(
   {
@@ -772,6 +785,7 @@ export const Composer = forwardRef<
     suspended = false,
     queued,
     onSend,
+    onQueue,
     onStop,
     onEditLastQueued,
     onOrchestrate,
@@ -784,6 +798,7 @@ export const Composer = forwardRef<
     onInstance,
     mentions = null,
     earAbove = false,
+    microphoneEarAbove = false,
   },
   ref,
 ) {
@@ -890,7 +905,7 @@ export const Composer = forwardRef<
   // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only.
   useEffect(() => {
     // A restored draft: the caret at its end, where typing left off.
-    if (autoFocus) field.current?.select(latest.current.length);
+    if (autoFocus?.()) field.current?.select(latest.current.length);
   }, []);
 
   /** The text as last committed, for handlers and listeners. */
@@ -1018,6 +1033,7 @@ export const Composer = forwardRef<
     },
     onError: setError,
   });
+  const microphoneDenied = useMicrophoneEar();
   const dictating = dictation.status !== "idle";
   const dictatingRef = useRef(dictating);
   useLayoutEffect(() => {
@@ -1447,7 +1463,7 @@ export const Composer = forwardRef<
     );
   };
 
-  const send = async () => {
+  const send = async (delivery: "steer" | "queue" = "steer") => {
     if (empty || isSending()) return;
     // `/clear` alone is the page's, and asks first: the words go, nothing is
     // sent. With attachments it is a message, and goes as written.
@@ -1576,7 +1592,9 @@ export const Composer = forwardRef<
             })
           : request !== null && onOrchestrate
             ? await onOrchestrate(request, outgoing, names, teamLead)
-            : await onSend(`${quoted}${plain.trim()}`, outgoing, names);
+            : delivery === "queue" && onQueue
+              ? await onQueue(`${quoted}${plain.trim()}`, outgoing, names)
+              : await onSend(`${quoted}${plain.trim()}`, outgoing, names);
     } catch {
       setError("Could not send. Your message has been restored.");
     }
@@ -1676,11 +1694,13 @@ export const Composer = forwardRef<
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
+      !event.altKey &&
       !event.nativeEvent.isComposing
     ) {
+      const mod = event.metaKey || event.ctrlKey;
       event.preventDefault();
       // A held Enter sends once, not once per repeat.
-      if (!event.repeat) void send();
+      if (!event.repeat) void send(mod && working ? "queue" : "steer");
     }
   };
 
@@ -1861,9 +1881,13 @@ export const Composer = forwardRef<
       ? offAgent
       : null;
 
+  const microphoneEar = microphoneDenied && !microphoneEarAbove;
+  const hasEar = ear !== null || microphoneEar;
+
   return (
     <>
       {ear && <HarnessOffEar agent={ear} joined={earAbove} />}
+      {microphoneEar && <MicrophoneEar joined={earAbove || ear !== null} />}
       {sendsOn && (
         <LimitTab
           agent={sendsOn}
@@ -1878,8 +1902,8 @@ export const Composer = forwardRef<
               if (snoozed) field.current?.focus();
             });
           }}
-          stacked={quotes.length > 0 || ear !== null}
-          className={ear ? "rounded-t-none" : undefined}
+          stacked={quotes.length > 0 || hasEar}
+          className={hasEar ? "rounded-t-none" : undefined}
           // NOTE: Hand off is the Model menu: another harness's model picked
           // there sends the next message in place.
           onHandOff={canHandoff ? () => setModelMenu(true) : undefined}
@@ -1901,6 +1925,8 @@ export const Composer = forwardRef<
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target for files; the + menu's Upload file is the keyboard's way to attach. */}
       <div
         ref={root}
+        data-composer=""
+        data-composer-empty={empty ? "true" : "false"}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
@@ -2129,7 +2155,7 @@ export const Composer = forwardRef<
                               handingTo
                                 ? `Send in ${AGENT_LABELS[handingTo]}`
                                 : working
-                                  ? "Queue message"
+                                  ? "Steer"
                                   : "Send"
                             }
                             disabled={sending}
@@ -2145,12 +2171,24 @@ export const Composer = forwardRef<
                         />
                       </TooltipTrigger>
                       <TooltipContent className="gap-3">
-                        {handingTo
-                          ? `Send in ${AGENT_LABELS[handingTo]}`
-                          : working
-                            ? "Queue"
-                            : "Send"}
-                        <Kbd>↵</Kbd>
+                        {handingTo ? (
+                          <>
+                            {`Send in ${AGENT_LABELS[handingTo]}`}
+                            <Kbd>↵</Kbd>
+                          </>
+                        ) : working ? (
+                          <>
+                            <span>Steer</span>
+                            <Kbd>↵</Kbd>
+                            <span className="text-muted-foreground">Queue</span>
+                            <Kbd>⌘↩</Kbd>
+                          </>
+                        ) : (
+                          <>
+                            Send
+                            <Kbd>↵</Kbd>
+                          </>
+                        )}
                       </TooltipContent>
                     </Tooltip>
                   ) : (

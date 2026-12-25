@@ -2,7 +2,12 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { launchEnv, removeProfile, seedCredential } from "./auth-fixtures";
+import {
+  launchEnv,
+  removeProfile,
+  seedCredential,
+  waitForApp,
+} from "./auth-fixtures";
 import { electron } from "./electron";
 
 test("production SPA supports native IPC, navigation and persisted preferences", async () => {
@@ -24,31 +29,10 @@ test("production SPA supports native IPC, navigation and persisted preferences",
     page.on("console", (message) => {
       if (message.type() === "error") console.error(message.text());
     });
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    // Offline with nothing open: no sidebar, and the window says why.
+    await waitForApp(page);
     if (process.platform === "darwin") {
-      // ⚠️ Clearance is HORIZONTAL again: the project switcher sits in the
-      // title bar on the same line as the window buttons (`trafficLightPosition`
-      // x 20, three 14pt lights and their gaps, ~78pt), so it has to start to
-      // the right of them rather than below them. Same bug class, other axis.
-      await expect
-        .poll(async () => {
-          const bounds = await page
-            .getByRole("button", { name: /^Switch project/ })
-            .boundingBox();
-          return bounds?.x ?? 0;
-        })
-        .toBeGreaterThanOrEqual(80);
       await expect(page.locator("body")).toHaveCSS(
-        "background-color",
-        "rgba(0, 0, 0, 0)",
-      );
-      // ⚠️ The rail stays OPAQUE under vibrancy. `.settings-sidebar` was
-      // translucent once and its colour then depended on whatever the window
-      // happened to be composited over — fine in light, a washed mid-grey in
-      // dark. The app's own rail must not repeat it.
-      await expect(page.locator("aside.app-sidebar")).not.toHaveCSS(
         "background-color",
         "rgba(0, 0, 0, 0)",
       );
@@ -81,9 +65,7 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       );
 
     await page.getByRole("link", { name: "Back to app" }).click();
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    await waitForApp(page);
     expect(
       await page.evaluate(
         () => typeof (globalThis as { require?: unknown }).require,
@@ -99,6 +81,7 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "onThemeChange",
       "onViewCommand",
       "zoomFactor",
+      "setZoomFactor",
       "auth",
       "projects",
       "git",
@@ -110,6 +93,7 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "notificationHistory",
       "attention",
       "metrics",
+      "mobile",
       "storage",
       "reports",
       "routines",
@@ -128,10 +112,12 @@ test("production SPA supports native IPC, navigation and persisted preferences",
       "conductors",
       "fsSearch",
       "permissions",
+      "permissionPreview",
       "connectors",
       "autonomy",
       // FE-206 (17d131f): the project's Assistant.
       "assistant",
+      "broadcast",
     ]);
     expect(
       await page.evaluate(

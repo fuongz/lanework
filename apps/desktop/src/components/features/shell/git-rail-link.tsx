@@ -4,7 +4,7 @@ import { cn } from "#/lib/utils";
 import { useGitView } from "#/stores/git-view";
 
 /**
- * The rail's one Git entry, open or folded (FE-130/D4).
+ * The rail's one Git entry, (FE-130/D4).
  *
  * It opens the tab last used in this project (and History on the commit
  * last open there), and it is the current page on either tab: a plain Link

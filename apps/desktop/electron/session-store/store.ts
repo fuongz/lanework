@@ -17,6 +17,7 @@ import {
   isSessionAgent,
   type SessionLauncher,
 } from "../../shared/terminal";
+import { explainOpenError } from "../local-store/backup";
 import { SqlStore } from "../local-store/db";
 import { openDatabase } from "../local-store/driver";
 import { sessionStorePath } from "../main/paths";
@@ -77,6 +78,7 @@ interface SessionRow {
   created_at: string;
   updated_at: string;
   pinned_at: number | null;
+  unread_at: number | null;
   conductor_id: string | null;
   conductor_project: string | null;
   archived_at: string | null;
@@ -142,7 +144,7 @@ const UPSERT_SQL = `INSERT INTO agent_session (${CLI_COLUMNS.join(", ")})
 
 /** What the rail reads of a row; every one is in `agent_session_rail`. */
 const RAIL_COLUMNS =
-  "key, agent, cli_id, cli_title, name, updated_at, pinned_at, conductor_id, working, card_board, card_id, bg_running, bg_total, launched_by_conductor, launched_by_project, launched_user_access, former_conductor_id";
+  "key, agent, cli_id, cli_title, name, updated_at, pinned_at, unread_at, conductor_id, working, card_board, card_id, bg_running, bg_total, launched_by_conductor, launched_by_project, launched_user_access, former_conductor_id";
 
 type RailRow = Pick<
   SessionRow,
@@ -153,6 +155,7 @@ type RailRow = Pick<
   | "name"
   | "updated_at"
   | "pinned_at"
+  | "unread_at"
   | "conductor_id"
   | "working"
   | "card_board"
@@ -243,6 +246,7 @@ function toAgentSession(
     cliTitle: row.cli_title,
     updatedAt: row.updated_at,
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
+    unreadAt: row.unread_at === null ? null : Number(row.unread_at),
     conductor: row.conductor_id,
     ...(row.former_conductor_id
       ? { formerConductor: row.former_conductor_id }
@@ -278,6 +282,7 @@ function toStored(row: SessionRow, subagents: AgentSubagent[]): StoredSession {
     sourcePath: row.source_path,
     name: row.name,
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
+    unreadAt: row.unread_at === null ? null : Number(row.unread_at),
     conductor:
       row.conductor_id && row.conductor_project
         ? { id: row.conductor_id, project: row.conductor_project }
@@ -320,6 +325,9 @@ interface RoutineRow {
   conductor: string | null;
   allow_writes: number;
   allow_commands: string | null;
+  failures: number;
+  skip_notified: number;
+  moved_to: string | null;
 }
 
 interface RoutineRunRow {
@@ -364,6 +372,9 @@ function toRoutine(row: RoutineRow): Routine {
     ...(row.conductor ? { conductor: row.conductor } : {}),
     ...(row.allow_writes ? { allowWrites: true } : {}),
     ...allowCommandsOf(row.allow_commands),
+    ...(row.failures ? { failures: Number(row.failures) } : {}),
+    ...(row.skip_notified ? { skipNotified: true } : {}),
+    ...(row.moved_to ? { movedTo: row.moved_to } : {}),
   };
 }
 
@@ -833,6 +844,26 @@ export class SessionStore extends SqlStore {
   }
 
   /**
+   * Mark a conversation unread or read.
+   *
+   * Marking one already unread keeps the time it was first marked, so
+   * oldest-first ordering stays stable.
+   *
+   * @param at Epoch ms; default now.
+   * @returns False when there is no such row.
+   */
+  setUnread(key: string, unread: boolean, at = Date.now()): boolean {
+    return (
+      this.run(
+        unread
+          ? "UPDATE agent_session SET unread_at = COALESCE(unread_at, ?) WHERE key = ?"
+          : "UPDATE agent_session SET unread_at = NULL WHERE key = ?",
+        ...(unread ? [at, key] : [key]),
+      ) > 0
+    );
+  }
+
+  /**
    * Make `key` a conductor's own conversation in a project, or let it go.
    *
    * One per conductor per project (FE-95): the one it had there before is
@@ -976,7 +1007,7 @@ export class SessionStore extends SqlStore {
     return (
       this.run(
         archived
-          ? "UPDATE agent_session SET archived_at = COALESCE(archived_at, ?), pinned_at = NULL WHERE key = ?"
+          ? "UPDATE agent_session SET archived_at = COALESCE(archived_at, ?), pinned_at = NULL, unread_at = NULL WHERE key = ?"
           : "UPDATE agent_session SET archived_at = NULL WHERE key = ?",
         ...(archived ? [at, key] : [key]),
       ) > 0
@@ -1010,8 +1041,8 @@ export class SessionStore extends SqlStore {
         `INSERT INTO routine (id, project, name, prompt, agent, settings,
            workspace, schedule, timezone, grace_minutes, timeout_minutes,
            enabled, next_run_at, created_at, updated_at, conductor,
-           allow_writes, allow_commands)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           allow_writes, allow_commands, failures, skip_notified, moved_to)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            project = excluded.project, name = excluded.name,
            prompt = excluded.prompt, agent = excluded.agent,
@@ -1022,7 +1053,10 @@ export class SessionStore extends SqlStore {
            enabled = excluded.enabled, next_run_at = excluded.next_run_at,
            updated_at = excluded.updated_at, conductor = excluded.conductor,
            allow_writes = excluded.allow_writes,
-           allow_commands = excluded.allow_commands`,
+           allow_commands = excluded.allow_commands,
+           failures = excluded.failures,
+           skip_notified = excluded.skip_notified,
+           moved_to = excluded.moved_to`,
         routine.id,
         routine.project,
         routine.name,
@@ -1043,6 +1077,9 @@ export class SessionStore extends SqlStore {
         routine.allowCommands?.length
           ? JSON.stringify(routine.allowCommands)
           : null,
+        routine.failures ?? 0,
+        routine.skipNotified ? 1 : 0,
+        routine.movedTo ?? null,
       );
     });
   }
@@ -1270,7 +1307,7 @@ export function openSessionStore(options: OpenOptions = {}): SessionStore {
     migrate(db);
   } catch (error) {
     db.close();
-    throw error;
+    throw explainOpenError(path, error);
   }
   return new SessionStore(db, path);
 }

@@ -317,6 +317,22 @@ test("+ offers an agent only when the user's shell can find its CLI", async () =
     env: { PATH: "/usr/bin:/bin", HOME: bin },
   });
   expect(await broken()).toEqual([]);
+
+  // A shell slower than the limit, once: the check did not finish, which is
+  // not "nothing installed", and is not cached.
+  const slow = join(bin, "slow-shell");
+  await writeFile(
+    slow,
+    '#!/bin/sh\n[ -f "$HOME/ran" ] || { : > "$HOME/ran"; sleep 30; }\nexec /bin/sh "$@"\n',
+    { mode: 0o755 },
+  );
+  const late = createAgentProbe({
+    shell: { file: slow, args: [] },
+    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: bin },
+    timeoutMs: 2_000,
+  });
+  await expect(late()).rejects.toThrow("did not finish");
+  expect(await late()).toEqual(["claude"]);
 });
 
 test("a shell that exits keeps its tab, and says so to whoever comes back", async () => {

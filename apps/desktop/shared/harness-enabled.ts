@@ -62,6 +62,21 @@ export function harnessOfMcpAgent(agent: LaneworkMcpAgent): HarnessAgent {
   return agent === "claude-code" ? "claude" : agent;
 }
 
+/** The MCP agent for a harness, or null when the harness has no MCP config. */
+export function mcpAgentOfHarness(
+  agent: HarnessAgent,
+): LaneworkMcpAgent | null {
+  switch (agent) {
+    case "claude":
+      return "claude-code";
+    case "codex":
+    case "opencode":
+      return agent;
+    default:
+      return null;
+  }
+}
+
 /** What starting something new with a disabled harness answers. */
 export function harnessDisabledMessage(agent: HarnessAgent): string {
   const name =

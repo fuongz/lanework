@@ -42,7 +42,6 @@ import { useAgentTerminals } from "#/stores/agent-terminals";
 import { useAwaiting } from "#/stores/awaiting";
 import { useLastConversation } from "#/stores/last-conversation";
 import { AgentSessionSearch } from "./agent-session-search";
-import { AgentSessionsMini } from "./agent-sessions-nav.mini";
 import {
   PullMenu,
   PullProblemDialog,
@@ -101,15 +100,9 @@ export function AgentSessionsNav({
   hasFolder,
   row,
   active,
-  mini = false,
 }: {
   project: string;
   slug: string;
-  /**
-   * The folded rail's form: one icon per agent (running, then pinned, then
-   * the most recent idle ones) and no sub-agents.
-   */
-  mini?: boolean;
   /** Whether this project has a folder here for a new agent to run in. */
   hasFolder: boolean;
   /** The rail's row classes, so these read as its rows. */
@@ -117,12 +110,10 @@ export function AgentSessionsNav({
   /** The rail's active-row classes. */
   active: string;
 }) {
-  // The folded rail has no fold of its own: its icons (pinned, then the
-  // most recent) are the listing, so showing it is what wants it read.
-  const rail = useAgentRail(project, slug, hasFolder, mini);
+  const rail = useAgentRail(project, slug, hasFolder);
   // Its conversations are still being read: the group's shape, so the rail
   // does not jump when they land.
-  if (rail.loading && hasFolder && !mini)
+  if (rail.loading && hasFolder)
     return (
       <nav aria-label="Sessions" className="flex flex-col gap-0.5">
         <div className="flex min-w-0 items-center pt-4 pr-1 pb-1">
@@ -138,23 +129,6 @@ export function AgentSessionsNav({
       </nav>
     );
   if (!rail.visible) return null;
-  if (mini)
-    return (
-      <AgentSessionsMini
-        pending={rail.pending}
-        fresh={rail.fresh}
-        inRunning={rail.inRunning}
-        pinned={rail.pinned}
-        recent={rail.rest.slice(0, FOLDED)}
-        terminalId={rail.terminalId}
-        now={rail.now}
-        isWorking={rail.isWorking}
-        isRunning={rail.isRunning}
-        isCurrent={rail.isCurrent}
-        openSession={rail.openSession}
-        go={rail.go}
-      />
-    );
   return (
     <AgentSessionsList
       project={project}
@@ -277,8 +251,10 @@ function AgentSessionsList({
     .join(", ");
   // A folder with nothing in Lanework yet: what a Pull would bring (FE-112).
   // Only once listed: unread is not empty, and "No sessions yet" would lie.
+  // Nor with the CLIs unchecked: its Pull would have none to name.
   const empty =
     listed &&
+    !rail.unchecked &&
     hasFolder &&
     sessions.length === 0 &&
     pending.length === 0 &&

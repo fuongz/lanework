@@ -1,7 +1,7 @@
 // Where the Stop hook finds this machine's credential: the macOS Keychain item
 // the hook reads, filled with the credential the app already holds (FE-28/D1).
-// There is no second machine to enrol, and revoking this machine on `/setup`
-// revokes the hook with it.
+// There is no second machine to enrol, and revoking this machine on the
+// dashboard's Machines page revokes the hook with it.
 //
 // NOTE: The secret reaches `security` on stdin (`security -i`), never in argv,
 // where every process on the machine can read it from the process list.
@@ -17,7 +17,8 @@
 // headless Stop hook, where a Keychain prompt would block the agent's turn or
 // be dismissed unseen. The cost is that any process running as this user can
 // read the hook's copy the same way. It is the same machine credential the
-// app holds, revocable from `/setup`, and sign-out deletes this copy.
+// app holds, revocable from the dashboard's Machines page, and sign-out
+// deletes this copy.
 //
 // `LANEWORK_HOOK_SECRET_FILE` swaps the Keychain for a 0600 file. The hook
 // honours the same variable, and it is what lets the tests run without

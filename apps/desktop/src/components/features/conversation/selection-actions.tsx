@@ -80,6 +80,8 @@ export function SelectionActions({
   onMention: (text: string) => void;
 }) {
   const [picked, setPicked] = useState<Picked | null>(null);
+  const pickedRef = useRef<Picked | null>(null);
+  pickedRef.current = picked;
   const [question, setQuestion] = useState("");
   /** The field has the focus, and the native selection is gone from view. */
   const [typing, setTyping] = useState(false);
@@ -113,21 +115,24 @@ export function SelectionActions({
           : current,
       );
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPicked(null);
+      if (event.key === "Escape" && !event.isComposing && pickedRef.current) {
+        event.preventDefault();
+        setPicked(null);
+      }
     };
     document.addEventListener("mouseup", read);
     document.addEventListener("keyup", read);
     document.addEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onScroll);
-    window.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mouseup", read);
       document.removeEventListener("keyup", read);
       document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("keydown", onKey);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
-      window.removeEventListener("keydown", onKey);
     };
   }, [root]);
 

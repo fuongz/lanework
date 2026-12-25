@@ -24,10 +24,12 @@ import {
   seedClaudeEdits,
 } from "./agent-fixtures";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -288,9 +290,7 @@ async function open(
     env: { ...launchEnv({ profile, home, apiUrl: plane.origin }), ...env },
   });
   const page: Page = await app.firstWindow();
-  await page
-    .getByRole("button", { name: /^Switch project/ })
-    .waitFor({ state: "visible", timeout: 15_000 });
+  await waitForApp(page);
   return {
     page,
     cleanup: async () => {
@@ -463,8 +463,7 @@ test("switching projects never shows the last one's history, and a return is ins
   git(other, "commit", "-qam", "feat: only in beta");
   const { page, cleanup } = await open(alpha, other);
   const switchTo = async (name: string) => {
-    await page.getByRole("button", { name: /^Switch project/ }).click();
-    await page.getByRole("option", { name }).first().click();
+    await chooseProject(page, name);
     await expect(
       page.getByRole("button", { name: `Switch project — currently ${name}` }),
     ).toBeVisible();

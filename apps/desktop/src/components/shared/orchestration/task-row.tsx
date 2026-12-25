@@ -1,6 +1,11 @@
 import { ArrowDown01Icon, SquareLock02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
 
 /**
@@ -19,7 +24,7 @@ export function TaskRow({
   tip,
   badge,
   trailing,
-  actions,
+  onOpen,
   expandable = true,
   open,
   onToggle,
@@ -39,8 +44,8 @@ export function TaskRow({
   badge?: ReactNode;
   /** Right of the title: the model pill, the time. */
   trailing?: ReactNode;
-  /** Shown while the row is hovered or holds the focus: Open chat. */
-  actions?: ReactNode;
+  /** Opens the task (e.g. its conversation in the side panel); chevron still toggles. */
+  onOpen?: () => void;
   /** It has a body to open. Without one: no chevron, and it never opens. */
   expandable?: boolean;
   open: boolean;
@@ -73,42 +78,53 @@ export function TaskRow({
       )}
       <div
         className={cn(
-          "group/row flex min-h-10 min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 transition-colors duration-150",
+          "flex min-h-10 min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 transition-colors duration-150",
           open ? "bg-muted/70" : "hover:bg-muted/50",
         )}
       >
         <button
           type="button"
-          aria-expanded={expandable ? open : undefined}
+          aria-expanded={!onOpen && expandable ? open : undefined}
           aria-label={label}
-          disabled={!expandable}
-          onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none disabled:cursor-default"
+          disabled={!onOpen && !expandable}
+          onClick={onOpen ?? onToggle}
+          className="flex min-w-0 flex-1 items-start gap-3 py-1 text-left outline-none disabled:cursor-default"
         >
-          <span className="flex shrink-0">{mark}</span>
-          <span className="flex min-w-0 flex-1 items-center gap-2">
-            <span
-              className="text-foreground min-w-0 truncate text-[length:calc(13px*var(--lw-font-scale,1))] leading-snug font-normal"
-              title={tip}
-            >
-              {title}
-            </span>
-            {badge}
+          {/* On the title's line, so the thread still meets the mark when the
+              badges take a second one. */}
+          <span className="flex h-5 shrink-0 items-center">{mark}</span>
+          {/* The title asks for 160px (less when it is shorter) and grows into
+              what is left; badges that do not fit beside that go under it. */}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span className="text-foreground min-w-0 max-w-max grow basis-40 truncate text-[length:calc(13px*var(--lw-font-scale,1))] leading-5 font-normal" />
+                }
+              >
+                {title}
+              </TooltipTrigger>
+              <TooltipContent className="text-pretty whitespace-pre-line">
+                {tip}
+              </TooltipContent>
+            </Tooltip>
+            {badge && (
+              <span className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
+                {badge}
+              </span>
+            )}
           </span>
         </button>
-        {actions && (
-          // Opacity only, so it fades in without moving the row; it still
-          // takes its place, so nothing shifts when it shows.
-          <span className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 group-focus-within/row:opacity-100 group-hover/row:opacity-100 motion-reduce:transition-none">
-            {actions}
-          </span>
-        )}
         {trailing}
         {expandable ? (
           <button
             type="button"
-            tabIndex={-1}
-            aria-hidden="true"
+            tabIndex={onOpen ? undefined : -1}
+            aria-hidden={onOpen ? undefined : true}
+            aria-expanded={onOpen ? open : undefined}
+            aria-label={
+              onOpen ? `${open ? "Collapse" : "Expand"} ${title}` : undefined
+            }
             onClick={onToggle}
             className="text-muted-foreground/70 hover:text-foreground grid size-5 shrink-0 place-items-center"
           >

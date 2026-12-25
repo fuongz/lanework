@@ -2,6 +2,12 @@ import { SecurityCheckIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import type { RoutineAgent } from "#/../shared/routines";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { ipcMessage } from "#/lib/ipc-error";
 
@@ -148,41 +154,42 @@ function TrustNotice({
 }) {
   if (state.trusted !== false || !slug) return null;
   return (
-    // Amber: an untrusted folder is a warning, runs may hang on it.
-    <div
+    // Warning: an untrusted folder, runs may hang on it.
+    <Alert
+      variant="warning"
       role="status"
-      className="border-tone-amber/30 bg-tone-amber/[0.06] flex items-start gap-3 rounded-xl border px-4 py-3"
+      icon={
+        <HugeiconsIcon
+          icon={SecurityCheckIcon}
+          className="size-5"
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      }
     >
-      <HugeiconsIcon
-        icon={SecurityCheckIcon}
-        className="text-tone-amber mt-0.5 size-4 shrink-0"
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-[length:calc(13px*var(--lw-font-scale,1))] font-medium">
-          {NAMES[agent]} doesn’t trust this project’s folder
-        </p>
-        <p className="text-muted-foreground text-xs/relaxed">
-          Runs start in Supervised mode without {LOADS[agent]}, so a run can
-          wait for a permission nobody answers until it times out. Trust the
-          folder to run with the permission you set.
-        </p>
-        {state.error && (
-          <p role="alert" className="text-destructive text-xs/relaxed">
-            {state.error}
-          </p>
-        )}
-      </div>
-      <Button
-        size="sm"
-        variant="outline"
-        className="self-center"
-        disabled={state.busy}
-        onClick={() => void state.trust()}
-      >
-        {state.busy ? "Trusting…" : "Trust folder"}
-      </Button>
-    </div>
+      <AlertTitle>
+        {NAMES[agent]} doesn’t trust this project’s folder
+      </AlertTitle>
+      <AlertDescription>
+        Runs start in Supervised mode without {LOADS[agent]}, so a run can wait
+        for a permission nobody answers until it times out. Trust the folder to
+        run with the permission you set.
+      </AlertDescription>
+      {state.error && (
+        <AlertDescription role="alert" className="mt-1 font-medium">
+          {state.error}
+        </AlertDescription>
+      )}
+      <AlertAction>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={state.busy}
+          onClick={() => void state.trust()}
+        >
+          {state.busy ? "Trusting…" : "Trust folder"}
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }

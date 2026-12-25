@@ -254,6 +254,24 @@ export const KEYBINDINGS: Keybinding[] = [
     where: "app-sidebar.tsx",
   },
   {
+    command: "Sessions: Next Session",
+    keys: ["⇧⌘]", "⌃⇥"],
+    when: "Project open",
+    where: "shared/agents/session-nav.ts",
+  },
+  {
+    command: "Sessions: Previous Session",
+    keys: ["⇧⌘[", "⌃⇧⇥"],
+    when: "Project open",
+    where: "shared/agents/session-nav.ts",
+  },
+  {
+    command: "Sessions: Jump to Next Unread",
+    keys: ["⇧⌘J"],
+    when: "Project open",
+    where: "shared/agents/session-nav.ts",
+  },
+  {
     command: "Issues: New Issue",
     keys: ["⌘N"],
     when: "Project open",
@@ -328,11 +346,59 @@ export const KEYBINDINGS: Keybinding[] = [
     where: "composer.tsx",
   },
   {
+    command: "Composer: Queue Message",
+    keys: ["⌘↩"],
+    when: "Composer focused, turn running",
+    where: "composer.tsx",
+  },
+  {
+    command: "Composer: Steer Queued Message",
+    keys: ["⇧⌘↩"],
+    when: "Turn running, messages queued",
+    where: "conversation-view.tsx",
+  },
+  {
     command: "Composer: Accept Suggestion",
     standard: true,
     keys: ["↩", "⇥"],
     when: "Suggestions open",
     where: "composer.tsx",
+  },
+  {
+    command: "Chat: Stop Turn",
+    keys: ["Esc"],
+    when: "Turn running, composer empty or unfocused",
+    where: "conversation-view.tsx",
+  },
+  {
+    command: "Chat: Previous Prompt",
+    keys: ["⌘↑"],
+    when: "Composer empty or unfocused",
+    where: "conversation-view.tsx",
+  },
+  {
+    command: "Chat: Next Prompt",
+    keys: ["⌘↓"],
+    when: "Composer empty or unfocused",
+    where: "conversation-view.tsx",
+  },
+  {
+    command: "Chat: Find in Chat",
+    keys: ["⌘F"],
+    when: "Conversation open",
+    where: "conversation-view.tsx",
+  },
+  {
+    command: "Chat: Next Match",
+    keys: ["⌘G", "↩"],
+    when: "Find in chat open",
+    where: "find-bar.tsx",
+  },
+  {
+    command: "Chat: Previous Match",
+    keys: ["⇧⌘G", "⇧↩"],
+    when: "Find in chat open",
+    where: "find-bar.tsx",
   },
 
   {

@@ -1,0 +1,19 @@
+{
+  "session_id": "f261d0a8-f4f1-400a-834e-2bf6fb5d9074",
+  "transcript_path": "__TRANSCRIPT__",
+  "cwd": "__CWD__",
+  "prompt_id": "2fcb3ce6-07c8-4342-a6ce-36a582b7b033",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-opus-5-6",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "FINAL REPORT fake",
+  "background_tasks": [],
+  "session_crons": []
+}

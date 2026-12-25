@@ -116,9 +116,11 @@ import {
   seedCodexGoals,
   seedForkSubagent,
   seedSubagents,
+  showSessions,
   tick,
 } from "./agent-fixtures";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
@@ -1052,6 +1054,9 @@ test("FE-38: a Claude conversation's numbers are its newest cost-state's — and
     costUSD: 0.7312,
     stale: false,
     tokens: { input: 141_000, output: 4020, cached: 130_000 },
+    // Since 990de511 (BE-26). No answer here splits its cache write into
+    // 5m and 1h, so there is no TTL to read.
+    cacheTtl: null,
     // `cached` and `fresh` split it since fed8568 (the context popover).
     context: { tokens: 142_320, window: null, cached: 140_000, fresh: 2320 },
     lines: { added: 120, removed: 8 },
@@ -2009,6 +2014,7 @@ async function startAgent(page: Page, agent: "Claude" | "Codex") {
   await expect(
     page.getByRole("region", { name: `${agent} — New ${agent} session` }),
   ).toBeVisible();
+  await openSessions(page);
   await expect(
     page
       .getByRole("navigation", { name: "Sessions" })
@@ -2016,9 +2022,21 @@ async function startAgent(page: Page, agent: "Claude" | "Codex") {
   ).toHaveAttribute("aria-current", "page");
 }
 
+/**
+ * `showSessions`, once the group has something to fold: empty, it reads as
+ * open whatever it will do when its first row arrives (f3b756e2).
+ */
+async function openSessions(page: Page) {
+  await expect(
+    page
+      .getByRole("navigation", { name: "Sessions" })
+      .getByRole("button", { name: /^(Show|Hide) sessions/ }),
+  ).toBeEnabled();
+  await showSessions(page);
+}
+
 async function openProject(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Switch project/ }).click();
-  await page.getByRole("option", { name }).first().click();
+  await chooseProject(page, name);
   await expect(
     page.getByRole("button", { name: `Switch project — currently ${name}` }),
   ).toBeVisible();
@@ -3180,9 +3198,10 @@ test("FE-53/FE-54: the terminal bar shows the usage of the agent on screen — C
     await openProject(page, "Alpha");
     const strip = page.getByTestId("claude-quota");
     const codex = page.getByTestId("codex-quota");
-    // No agent on screen: no strip at all (FE-54/D1b).
+    // No agent on screen: no strip at all (FE-54/D1b). The bar it would sit
+    // in is drawn: Reports is its other tenant.
     await expect(
-      page.getByRole("button", { name: "Terminal", exact: true }),
+      page.getByRole("button", { name: "Reports", exact: true }),
     ).toBeVisible();
     await expect(strip).toHaveCount(0);
     await expect(codex).toHaveCount(0);
@@ -3234,7 +3253,11 @@ test("FE-53/FE-54: the terminal bar shows the usage of the agent on screen — C
     );
     // The panel open, the strip stays where it was: one, in the bar under
     // the page's card, not in the panel's header (FE-144).
-    await page.getByRole("button", { name: "Terminal", exact: true }).click();
+    // Opened by View › New Terminal (⌃⇧`): the folded bar's "Terminal" button
+    // went with 69b6ea4d.
+    await app.evaluate(({ Menu }) => {
+      Menu.getApplicationMenu()?.getMenuItemById("terminal-new")?.click();
+    });
     const panel = page.getByRole("region", { name: "Terminal" });
     await expect(panel).toBeVisible();
     await expect(panel.getByTestId("claude-quota")).toHaveCount(0);
@@ -3924,6 +3947,7 @@ test.describe("FE-112: the rail lists Lanework's own sessions; a Pull reads a CL
       await page.keyboard.press("Escape");
 
       await pullFrom(page, "Pull from Claude Code");
+      await openSessions(page);
       await expect(
         group.getByRole("button", { name: claudeRowName("Flaky login test") }),
       ).toBeVisible();
@@ -4022,6 +4046,7 @@ done
       let page = await app.firstWindow();
       await openProject(page, "Alpha");
       await pullFrom(page, "Pull all");
+      await openSessions(page);
       const claude = () =>
         sessionsGroup(page).getByRole("button", {
           name: claudeRowName("Login fix"),
@@ -4095,6 +4120,7 @@ done
       expect(await exists(legacy)).toBe(false);
 
       await pullFrom(page, "Pull all");
+      await openSessions(page);
       const claude = sessionsGroup(page).getByRole("button", {
         name: claudeRowName("Kept from before"),
       });
@@ -4130,6 +4156,7 @@ done
         name: claudeRowName("Flaky login test"),
       });
       await pullFrom(page, "Pull from Claude Code");
+      await openSessions(page);
       await expect(claude).toBeVisible();
       // Pinned first: the pin goes with the row.
       await claude.click({ button: "right" });

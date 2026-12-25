@@ -1292,6 +1292,8 @@ export interface SendRequest {
   text: string;
   attachments: OutgoingAttachment[];
   settings: ComposerSettings;
+  /** While a turn runs, `"steer"` (default) steers it; `"queue"` waits for it to end. */
+  delivery?: "steer" | "queue";
 }
 
 /**
@@ -2557,6 +2559,8 @@ export const conversationChannels = {
   takeQueued: "conversation:take-queued",
   /** Drop one queued message. */
   removeQueued: "conversation:remove-queued",
+  /** Steer one queued message into the running turn now. */
+  steerQueued: "conversation:steer-queued",
   /** Let a paused queue go on. */
   resumeQueue: "conversation:resume-queue",
   answerPermission: "conversation:answer-permission",
@@ -2740,6 +2744,11 @@ export interface DesktopConversationApi {
     id: string,
   ) => Promise<{ text: string; attachments: OutgoingAttachment[] } | null>;
   removeQueued: (
+    project: string,
+    conversation: string,
+    id: string,
+  ) => Promise<boolean>;
+  steerQueued: (
     project: string,
     conversation: string,
     id: string,

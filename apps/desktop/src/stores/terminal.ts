@@ -3,6 +3,7 @@ import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
 import { desktopSurface } from "#/server/desktop";
 import {
+  TERMINAL_AGENTS,
   TERMINAL_LIMITS,
   type TerminalAgent,
   type TerminalKind,
@@ -24,6 +25,66 @@ const bump = (project: string) =>
 const HEIGHT_KEY = "lanework:terminal-height";
 const DEFAULT_TERMINAL_HEIGHT = 40;
 
+/** The sessionStorage key of each shell's opened location (panel vs pane). */
+const LOCATIONS_KEY = "lanework:terminal-locations";
+
+type StoredLocations = Record<
+  string,
+  { project: string; location: TerminalLocation }
+>;
+
+const memoryLocations = new Map<string, StoredLocations>();
+
+function readLocations(): {
+  locations: Record<string, TerminalLocation | undefined>;
+  projects: Record<string, string | undefined>;
+} {
+  let parsed: StoredLocations | undefined = memoryLocations.get(LOCATIONS_KEY);
+  if (!parsed) {
+    try {
+      const raw = globalThis.sessionStorage.getItem(LOCATIONS_KEY);
+      if (raw) parsed = JSON.parse(raw) as StoredLocations;
+    } catch {
+      // Storage unavailable (locked profile, test page); memory fallback is empty.
+    }
+  }
+  const locations: Record<string, TerminalLocation | undefined> = {};
+  const projects: Record<string, string | undefined> = {};
+  if (!parsed || typeof parsed !== "object") return { locations, projects };
+  for (const [id, entry] of Object.entries(parsed)) {
+    if (
+      entry &&
+      typeof entry.project === "string" &&
+      (entry.location === "panel" || entry.location === "pane")
+    ) {
+      locations[id] = entry.location;
+      projects[id] = entry.project;
+    }
+  }
+  return { locations, projects };
+}
+
+function writeLocations(
+  locations: Record<string, TerminalLocation | undefined>,
+  projects: Record<string, string | undefined>,
+): void {
+  const payload: StoredLocations = {};
+  for (const [id, location] of Object.entries(locations)) {
+    const project = projects[id];
+    if (location && project) payload[id] = { project, location };
+  }
+  try {
+    if (Object.keys(payload).length === 0) {
+      globalThis.sessionStorage.removeItem(LOCATIONS_KEY);
+    } else {
+      globalThis.sessionStorage.setItem(LOCATIONS_KEY, JSON.stringify(payload));
+    }
+    memoryLocations.delete(LOCATIONS_KEY);
+  } catch {
+    memoryLocations.set(LOCATIONS_KEY, payload);
+  }
+}
+
 /**
  * The height the panel opens at: the last one somebody dragged it to.
  *
@@ -39,19 +100,37 @@ function readHeight(): number {
   return DEFAULT_TERMINAL_HEIGHT;
 }
 
+export type TerminalLocation = "panel" | "pane";
+
+/**
+ * The CLIs whose conversations the rail lists: all of them while a check has
+ * yet to finish, so none is hidden on a guess.
+ */
+export const listableAgents = (
+  state: Pick<TerminalState, "agents" | "agentsAsked" | "agentsAnswered">,
+): readonly TerminalAgent[] =>
+  state.agentsAsked && !state.agentsAnswered ? TERMINAL_AGENTS : state.agents;
+
 /**
  * Whether the panel is on screen, rather than the bar that stands in for it.
  *
  * @param project Null is never shown.
  */
 export function terminalShown(
-  state: Pick<TerminalState, "open" | "sessions" | "spawning">,
+  state: Pick<
+    TerminalState,
+    "open" | "sessions" | "locations" | "spawningPanel"
+  >,
   project: string | null,
 ): boolean {
   if (!project || !state.open[project]) return false;
-  // No empty panel: a project with no terminal shows the bar. The panel comes
-  // up with the first terminal, which opening it starts.
-  return (state.sessions[project]?.length ?? 0) > 0 || state.spawning;
+  // No empty panel: a project with no bottom-panel terminal shows nothing.
+  // Side-pane shells never open the bottom panel by themselves.
+  const hasPanel =
+    state.sessions[project]?.some(
+      (session) => state.locations[session.id] !== "pane",
+    ) ?? false;
+  return hasPanel || state.spawningPanel;
 }
 
 interface TerminalState {
@@ -70,23 +149,40 @@ interface TerminalState {
   setHeight: (height: number) => void;
   /** Each project's terminals, as the host last listed them. */
   sessions: Record<string, TerminalSession[]>;
+  /** Where each shell was opened (kept across same-window reloads). */
+  locations: Record<string, TerminalLocation | undefined>;
+  /** Project owning each recorded location, for pruning stale ids on refresh. */
+  locationProjects: Record<string, string | undefined>;
   /** The tab each project shows. */
   active: Record<string, string | undefined>;
   error: string | null;
   /** A spawn in flight, so the + button cannot start two. */
   spawning: boolean;
+  /** A bottom-panel spawn in flight, so the panel opens immediately. */
+  spawningPanel: boolean;
   /** The agent CLIs this machine has, as last asked: what + offers. */
   agents: TerminalAgent[];
   /** The CLIs were asked for once, answered or not: the rail stops waiting. */
   agentsAsked: boolean;
+  /**
+   * A check finished. Until then an empty `agents` means "not known", never
+   * "none installed".
+   */
+  agentsAnswered: boolean;
   loadAgents: () => Promise<void>;
   setOpen: (project: string, open: boolean) => void;
+  setLocation: (
+    project: string,
+    id: string,
+    location: TerminalLocation,
+  ) => void;
   refresh: (project: string) => Promise<void>;
   spawn: (
     project: string,
     kind?: TerminalKind,
     resume?: string,
-  ) => Promise<void>;
+    location?: TerminalLocation,
+  ) => Promise<TerminalSession | undefined>;
   close: (project: string, id: string) => Promise<void>;
   select: (project: string, id: string) => void;
   /** Move a tab dropped on another into that tab's place (drag, at drop). */
@@ -153,52 +249,79 @@ export const useTerminal = create<TerminalState>()((set, get) => {
   const start = async (
     project: string,
     begin: () => Promise<TerminalSession>,
-  ) => {
-    if (get().spawning) return;
+    location: TerminalLocation = "panel",
+  ): Promise<TerminalSession | undefined> => {
+    if (get().spawning) return undefined;
     const count = get().sessions[project]?.length ?? 0;
     if (count >= TERMINAL_LIMITS.perProject) {
       set({
         error: `A project can have at most ${TERMINAL_LIMITS.perProject} terminals. Close one first.`,
       });
-      return;
+      return undefined;
     }
-    set({ spawning: true, error: null });
+    set({
+      spawning: true,
+      spawningPanel: location === "panel",
+      error: null,
+    });
     try {
       const session = await begin();
       bump(project);
-      set((state) => ({
-        sessions: {
-          ...state.sessions,
-          [project]: [
-            ...(state.sessions[project] ?? []).filter(
-              (entry) => entry.id !== session.id,
-            ),
-            session,
-          ],
-        },
-        active: { ...state.active, [project]: session.id },
-      }));
+      set((state) => {
+        const locations = { ...state.locations, [session.id]: location };
+        const locationProjects = {
+          ...state.locationProjects,
+          [session.id]: project,
+        };
+        writeLocations(locations, locationProjects);
+        return {
+          sessions: {
+            ...state.sessions,
+            [project]: [
+              ...(state.sessions[project] ?? []).filter(
+                (entry) => entry.id !== session.id,
+              ),
+              session,
+            ],
+          },
+          locations,
+          locationProjects,
+          active:
+            location === "panel"
+              ? { ...state.active, [project]: session.id }
+              : state.active,
+        };
+      });
+      return session;
     } catch (error) {
       set({ error: ipcMessage(error, "Could not start a terminal.") });
+      return undefined;
     } finally {
-      set({ spawning: false });
+      set({ spawning: false, spawningPanel: false });
     }
   };
+
+  const initialLocations = readLocations();
 
   return {
     open: {},
     height: readHeight(),
     sessions: {},
+    locations: initialLocations.locations,
+    locationProjects: initialLocations.projects,
     active: {},
     error: null,
     spawning: false,
+    spawningPanel: false,
     agents: [],
     agentsAsked: false,
+    agentsAnswered: false,
 
     loadAgents: async () => {
       try {
         const agents = await desktopSurface("terminal").agents();
         if (agents.join() !== get().agents.join()) set({ agents });
+        if (!get().agentsAnswered) set({ agentsAnswered: true });
       } catch {
         // Not asked, or not answered: + keeps offering what it did.
       } finally {
@@ -211,6 +334,14 @@ export const useTerminal = create<TerminalState>()((set, get) => {
         open: { ...state.open, [project]: open },
         error: open ? state.error : null,
       })),
+
+    setLocation: (project, id, location) =>
+      set((state) => {
+        const locations = { ...state.locations, [id]: location };
+        const locationProjects = { ...state.locationProjects, [id]: project };
+        writeLocations(locations, locationProjects);
+        return { locations, locationProjects };
+      }),
 
     setHeight: (height) => {
       if (!Number.isFinite(height) || height < 1 || height > 85) return;
@@ -232,8 +363,26 @@ export const useTerminal = create<TerminalState>()((set, get) => {
         set((state) => {
           const current = state.active[project];
           const keep = listed.some((session) => session.id === current);
+          const listedIds = new Set(listed.map((session) => session.id));
+          let locations = state.locations;
+          let locationProjects = state.locationProjects;
+          let pruned = false;
+          for (const [id, owner] of Object.entries(state.locationProjects)) {
+            if (owner === project && !listedIds.has(id)) {
+              if (!pruned) {
+                locations = { ...locations };
+                locationProjects = { ...locationProjects };
+                pruned = true;
+              }
+              delete locations[id];
+              delete locationProjects[id];
+            }
+          }
+          if (pruned) writeLocations(locations, locationProjects);
           return {
             sessions: { ...state.sessions, [project]: listed },
+            locations,
+            locationProjects,
             active: {
               ...state.active,
               [project]: keep ? current : listed.at(-1)?.id,
@@ -247,11 +396,14 @@ export const useTerminal = create<TerminalState>()((set, get) => {
       }
     },
 
-    spawn: (project, kind = "shell", resume) =>
-      start(project, () =>
-        // A first guess at the size; the view's attach sets the real one
-        // before anything is drawn.
-        desktopSurface("terminal").spawn(project, 80, 24, kind, resume),
+    spawn: (project, kind = "shell", resume, location = "panel") =>
+      start(
+        project,
+        () =>
+          // A first guess at the size; the view's attach sets the real one
+          // before anything is drawn.
+          desktopSurface("terminal").spawn(project, 80, 24, kind, resume),
+        location,
       ),
 
     close: async (project, id) => {
@@ -260,17 +412,25 @@ export const useTerminal = create<TerminalState>()((set, get) => {
         const list = state.sessions[project] ?? [];
         const at = list.findIndex((session) => session.id === id);
         const rest = list.filter((session) => session.id !== id);
+        const { [id]: _, ...locations } = state.locations;
+        const { [id]: _p, ...locationProjects } = state.locationProjects;
+        writeLocations(locations, locationProjects);
         const active =
           state.active[project] === id
             ? (rest[Math.min(at, rest.length - 1)]?.id ?? undefined)
             : state.active[project];
+        const hasPanel = rest.some(
+          (session) => locations[session.id] !== "pane",
+        );
         return {
           sessions: { ...state.sessions, [project]: rest },
+          locations,
+          locationProjects,
           active: { ...state.active, [project]: active },
-          // The last one closed: back to the bar, not an empty panel.
+          // The last bottom-panel shell closed: fold the panel away.
           open: {
             ...state.open,
-            [project]: rest.length > 0 && !!state.open[project],
+            [project]: hasPanel && !!state.open[project],
           },
         };
       });

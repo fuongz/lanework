@@ -44,6 +44,7 @@ export const dictationChannels = {
   stop: "dictation:stop",
   cancel: "dictation:cancel",
   event: "dictation:event",
+  openMicrophoneSettings: "dictation:open-microphone-settings",
 } as const;
 
 export interface DesktopDictationApi {
@@ -62,6 +63,14 @@ export interface DesktopDictationApi {
   /** Close the microphone and drop the words. */
   cancel: (session: number) => Promise<void>;
   onEvent: (listener: (event: DictationEvent) => void) => () => void;
+  /**
+   * Open System Settings at Privacy & Security, Microphone, for a person
+   * whose refusal made dictation stop. Takes nothing: main opens one fixed
+   * address.
+   *
+   * @returns False where there is no such page, or opening it failed.
+   */
+  openMicrophoneSettings: () => Promise<boolean>;
 }
 
 /**

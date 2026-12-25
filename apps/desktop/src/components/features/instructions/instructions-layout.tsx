@@ -1,13 +1,14 @@
-import { Link, Outlet } from "@tanstack/react-router";
+import { Folder01Icon } from "@hugeicons/core-free-icons";
+import { Outlet } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { InstructionsMessage } from "#/components/shared/instructions/instructions-message";
 import { SplitSkeleton } from "#/components/shared/loading/skeletons";
+import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import {
   ProjectBar,
   ProjectPicker,
   useSettingsProject,
 } from "#/components/shared/settings/project-picker";
-import { buttonVariants } from "#/components/ui/button";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -83,12 +84,13 @@ export function InstructionsLayout() {
           title="No folder linked"
           description="Link this project to a folder on this machine to see what its agents are told."
         >
-          <Link
-            to="/settings/projects"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+          <EmptyActionLink
+            to="/settings/projects/$slug"
+            params={{ slug }}
+            icon={Folder01Icon}
           >
             Open Projects
-          </Link>
+          </EmptyActionLink>
         </InstructionsMessage>
       </Framed>
     );

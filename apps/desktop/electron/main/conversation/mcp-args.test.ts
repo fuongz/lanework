@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { DEFAULT_SETTINGS } from "../../../shared/conversation";
+import { CONTROL_ACTIONS } from "../../../shared/orchestration";
 import { engineArgs } from "./engine-args";
 import {
   CONDUCTOR_ALLOWED_TOOLS,
@@ -30,6 +31,8 @@ const SAFE = [
   "chain_get",
   "chain_continue",
   "chain_stop",
+  "run_get",
+  "run_list",
 ];
 
 /** The value after `flag`, or null when the flag is absent. */
@@ -81,7 +84,13 @@ describe("the control tools a conductor runs without asking", () => {
     );
     assert.equal(
       flagValue(plain, "--allowedTools"),
-      ["thread_read", "conversations_list", "conversation_message"]
+      [
+        "thread_read",
+        "conversations_list",
+        "conversation_message",
+        "run_get",
+        "run_list",
+      ]
         .map((tool) => `mcp__${CONTROL_SERVER}__${tool}`)
         .join(","),
     );
@@ -133,5 +142,42 @@ describe("the control tools a conductor runs without asking", () => {
       plain?.includes('conversation_message={approval_mode="approve"}'),
     );
     assert.equal(plain?.includes("sessions_start"), false);
+  });
+
+  // BE-72: any Claude or Codex conversation may lead a run.
+  test("a lead reads its run without asking; every run tool that changes it still asks", () => {
+    // Every run action but the two reads, run_wait included.
+    const changing = CONTROL_ACTIONS.filter(
+      (action) => action !== "get" && action !== "list",
+    ).map((action) => `run_${action}`);
+    assert.ok(changing.length > 0);
+    for (const conductor of [true, false]) {
+      const [, codex] = codexControlArgs("/shim", conductor);
+      const claude = engineArgs(
+        session,
+        DEFAULT_SETTINGS,
+        false,
+        true,
+        null,
+        null,
+        false,
+        "/shim",
+        null,
+        conductor,
+      );
+      const allowed = flagValue(claude, "--allowedTools")?.split(",") ?? [];
+      for (const tool of ["run_get", "run_list"]) {
+        assert.ok(allowed.includes(`mcp__${CONTROL_SERVER}__${tool}`), tool);
+        assert.ok(codex?.includes(`${tool}={approval_mode="approve"}`), tool);
+      }
+      for (const tool of changing) {
+        assert.equal(
+          allowed.some((rule) => rule.endsWith(`__${tool}`)),
+          false,
+          tool,
+        );
+        assert.equal(codex?.includes(`${tool}=`), false, tool);
+      }
+    }
   });
 });

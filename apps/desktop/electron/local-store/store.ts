@@ -20,6 +20,7 @@ import {
   DEFAULT_COLUMNS,
   TAG_MAX,
 } from "../main/projects/review-defaults";
+import { explainOpenError } from "./backup";
 import {
   CHECKLIST_TEXT_MAX,
   checkCategory,
@@ -1015,7 +1016,9 @@ export class LocalStore extends SqlStore {
   // ── Checkpoints ───────────────────────────────────────────────────────────
 
   /**
-   * Add a checkpoint, keeping the newest `CHECKPOINTS_KEPT`.
+   * Add a checkpoint, keeping the newest `CHECKPOINTS_KEPT` and the newest
+   * one with a `nextStep` (BE-59). The insert and the prune are one UPDATE of
+   * the card row, inside one transaction.
    *
    * @throws {@link LocalStoreError} `conflict` on a card in a `done` or
    *   `archive` lane; `invalid` on a checkpoint it refuses.
@@ -1120,7 +1123,7 @@ export function openLocalStore(options: OpenOptions = {}): LocalStore {
     migrate(db);
   } catch (error) {
     db.close();
-    throw error;
+    throw explainOpenError(path, error);
   }
   return new LocalStore(db, path);
 }

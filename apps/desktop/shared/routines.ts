@@ -6,6 +6,7 @@
 import {
   ANTIGRAVITY_MODEL_PREFIX,
   type ComposerSettings,
+  type ConversationAgent,
   checkSettings,
 } from "./conversation";
 import { LEAD_REF_PATTERN } from "./orchestration";
@@ -115,6 +116,19 @@ export interface RoutineInput {
 }
 
 export interface Routine extends RoutineInput {
+  /**
+   * Runs that failed or timed out in a row (BE-68); a success, or turning
+   * it on, resets it. Absent: 0.
+   */
+  failures?: number;
+  /** Its first skip outside the window was told (BE-68). Absent: no. */
+  skipNotified?: boolean;
+  /**
+   * Where a one-off picked up after the window closed was moved to, ISO
+   * (BE-68/D4). Kept across Off/On and an edit that leaves its time as it
+   * was. Absent: not moved.
+   */
+  movedTo?: string | null;
   id: string;
   /** The project's slug. */
   project: string;
@@ -263,6 +277,208 @@ export const ROUTINE_RUN_WINDOW = {
   weekdays: [1, 2, 3, 4, 5],
 } as const;
 
+const QUARTER_MS = 15 * 60_000;
+
+/**
+ * Whether `at` is inside {@link ROUTINE_RUN_WINDOW} (Mon to Fri, 08:00 up to
+ * 19:00) read in `timezone` (FE-234/D2a).
+ *
+ * @throws When the zone is not one the runtime knows.
+ */
+export function inRunWindow(at: Date, timezone: string): boolean {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "short",
+    hour: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
+  const hour = Number(parts.find((part) => part.type === "hour")?.value);
+  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
+    weekday,
+  );
+  return (
+    (ROUTINE_RUN_WINDOW.weekdays as readonly number[]).includes(day) &&
+    hour >= ROUTINE_RUN_WINDOW.startHour &&
+    hour < ROUTINE_RUN_WINDOW.endHour
+  );
+}
+
+/**
+ * `at` when it is inside the run window, else when the window next opens
+ * (BE-68/D4); null when none is found within a week.
+ *
+ * NOTE: Stepped on quarter hours: every zone's offset is a multiple of 15
+ * minutes, so the opening is hit exactly.
+ *
+ * @throws When the zone is not one the runtime knows.
+ */
+export function windowStart(at: Date, timezone: string): Date | null {
+  if (inRunWindow(at, timezone)) return at;
+  let time = Math.ceil(at.getTime() / QUARTER_MS) * QUARTER_MS;
+  for (let step = 0; step <= 8 * 96; step += 1, time += QUARTER_MS)
+    if (inRunWindow(new Date(time), timezone)) return new Date(time);
+  return null;
+}
+
+/** A usage window a quota pause is read from (BE-68/D1). */
+export type RoutineQuotaWindow = "five-hour" | "weekly";
+
+/** An agent whose routines are paused near a usage limit (BE-68/D1). */
+export interface RoutineQuotaPause {
+  agent: RoutineAgent;
+  window: RoutineQuotaWindow;
+  usedPercent: number;
+  /** The window's reset, ISO, or null when unknown. */
+  resumesAt: string | null;
+}
+
+/** The windows a quota pause reads, by their minutes. */
+export const ROUTINE_QUOTA_WINDOWS: Record<RoutineQuotaWindow, number> = {
+  "five-hour": 300,
+  weekly: 10080,
+};
+
+/** Agents with a usage reading to pause on; the others never pause on quota. */
+export const ROUTINE_QUOTA_AGENTS: readonly RoutineAgent[] = [
+  "claude",
+  "codex",
+];
+
+const QUOTA_AGENT_NAMES: Record<RoutineAgent, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
+
+/** "Claude's 5-hour window is near its limit". */
+export function quotaPauseText(
+  pause: Pick<RoutineQuotaPause, "agent" | "window">,
+): string {
+  const window = pause.window === "weekly" ? "weekly" : "5-hour";
+  return `${QUOTA_AGENT_NAMES[pause.agent]}'s ${window} window is near its limit`;
+}
+
+/**
+ * The pause `agent`'s usage `windows` call for: a live 5-hour or weekly
+ * window at `limit` percent or more, the one that resets last when both are;
+ * else null.
+ */
+export function quotaPauseOf(
+  agent: RoutineAgent,
+  windows: readonly {
+    windowMinutes: number | null;
+    usedPercent: number;
+    resetsAt: number | null;
+  }[],
+  now: number,
+  limit: number,
+): RoutineQuotaPause | null {
+  let found: RoutineQuotaPause | null = null;
+  let until = 0;
+  for (const window of ["five-hour", "weekly"] as const) {
+    const reading = windows.find(
+      (entry) => entry.windowMinutes === ROUTINE_QUOTA_WINDOWS[window],
+    );
+    // A reading whose window reset since says nothing of this one.
+    if (!reading || reading.usedPercent < limit) continue;
+    if (reading.resetsAt !== null && reading.resetsAt <= now) continue;
+    const reset = reading.resetsAt ?? Number.POSITIVE_INFINITY;
+    if (found && reset < until) continue;
+    until = reset;
+    found = {
+      agent,
+      window,
+      usedPercent: Math.round(reading.usedPercent),
+      resumesAt:
+        reading.resetsAt === null
+          ? null
+          : new Date(reading.resetsAt).toISOString(),
+    };
+  }
+  return found;
+}
+
+/**
+ * The agent a run of `routine` actually runs on (BE-68/D1): a conductor's
+ * routine runs in that conductor's chat, on the chat's agent, whatever the
+ * routine saved; null while it has no chat (its run fails for that).
+ *
+ * @param sessions The project's listed conversations.
+ */
+export function routineRunAgent(
+  routine: Pick<Routine, "agent" | "conductor">,
+  sessions: readonly {
+    conductor?: string | null;
+    agent: ConversationAgent;
+  }[],
+): ConversationAgent | null {
+  if (typeof routine.conductor !== "string") return routine.agent;
+  return (
+    sessions.find((session) => session.conductor === routine.conductor)
+      ?.agent ?? null
+  );
+}
+
+/** Why a routine running on `agent` may not start now, or null. */
+export function routinePausedReason(
+  agent: ConversationAgent | null,
+  pausedAll: boolean,
+  quota: readonly RoutineQuotaPause[],
+): "paused_all" | "quota_paused" | null {
+  if (pausedAll) return "paused_all";
+  return quota.some((pause) => pause.agent === agent) ? "quota_paused" : null;
+}
+
+/** Failures in a row that turn a routine off (BE-68/D9). */
+export const ROUTINE_FAILURE_LIMIT = 3;
+
+/** What is said of a routine turned off for failing (BE-68/D11). */
+export const ROUTINE_FAILURE_PAUSE_TEXT = `Paused after ${ROUTINE_FAILURE_LIMIT} failures in a row`;
+
+/** Whether `routine` was turned off for failing, and not turned on since. */
+export function pausedForFailures(
+  routine: Pick<Routine, "enabled" | "failures">,
+): boolean {
+  return !routine.enabled && (routine.failures ?? 0) >= ROUTINE_FAILURE_LIMIT;
+}
+
+/**
+ * What a run ending as `status` does to its routine (BE-68/D9, D11): the new
+ * count, whether to turn it off, and what to notify: the run's own end, the
+ * pause, or nothing. A failed manual Test of a routine that is off leaves the
+ * count alone, so one the user turned off is never said to be paused for
+ * failing.
+ */
+export function afterRoutineRun(
+  routine: Pick<Routine, "enabled" | "failures">,
+  status: RoutineRunStatus,
+): { failures: number; pause: boolean; notice: "end" | "paused" | "none" } {
+  const before = routine.failures ?? 0;
+  if (status === "succeeded")
+    return { failures: 0, pause: false, notice: "end" };
+  if (status === "nothing_to_report")
+    return { failures: 0, pause: false, notice: "none" };
+  if (status !== "failed" && status !== "timed_out")
+    return { failures: before, pause: false, notice: "none" };
+  const failures = routine.enabled ? before + 1 : before;
+  if (failures >= ROUTINE_FAILURE_LIMIT && routine.enabled)
+    return { failures, pause: true, notice: "paused" };
+  return {
+    failures,
+    pause: false,
+    notice: before >= ROUTINE_FAILURE_LIMIT ? "none" : "end",
+  };
+}
+
+/** Whether a skip for `reason` is the one to tell: the first (BE-68/D7). */
+export function tellsSkip(
+  routine: Pick<Routine, "skipNotified">,
+  reason: RoutineSkipReason,
+): boolean {
+  return reason === "outside_hours" && !routine.skipNotified;
+}
+
 /** An unattended approval nobody answers fails the run after this. */
 export const ROUTINE_APPROVAL_EXPIRY_MINUTES = 30;
 
@@ -307,7 +523,7 @@ export function routineErrorCode(message: string): RoutineErrorCode | null {
  * - `missed`: a missed slot older than the one caught up, or past grace.
  * - `hourly_cap`: {@link ROUTINE_CAPS} `runsPerHour` already reached.
  * - `outside_hours`: outside {@link ROUTINE_RUN_WINDOW}.
- * - `quota_paused`: routines are paused near the weekly limit.
+ * - `quota_paused`: its agent's routines are paused near a usage limit.
  * - `paused_all`: the person switched Pause all on.
  */
 export const ROUTINE_SKIP_REASONS = [
@@ -323,19 +539,15 @@ export type RoutineSkipReason = (typeof ROUTINE_SKIP_REASONS)[number];
  * Whether routines may run now, app-wide (FE-234/D5a).
  *
  * Pause all never touches a routine's own `enabled`, so Resume brings each
- * back as it was. The quota pause starts when Claude's weekly window reaches
- * `NEAR_LIMIT_PERCENT` (90) and lifts by itself at `resumesAt`.
+ * back as it was. A quota pause starts when an agent's 5-hour or weekly window
+ * reaches `NEAR_LIMIT_PERCENT` (90), holds that agent's routines only, and
+ * lifts by itself at `resumesAt` (BE-68/D1).
  */
 export interface RoutinesPauseState {
   /** The person's Pause all switch. */
   pausedAll: boolean;
-  /** Null when not paused for quota. */
-  quota: {
-    /** Claude's weekly usedPercent when the pause began. */
-    usedPercent: number;
-    /** The weekly window's reset, ISO, or null when unknown. */
-    resumesAt: string | null;
-  } | null;
+  /** The agents paused for quota; empty when none. */
+  quota: RoutineQuotaPause[];
   /** Runs started in the last 60 minutes, out of `ROUTINE_CAPS.runsPerHour`. */
   runsLastHour: number;
 }

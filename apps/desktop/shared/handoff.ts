@@ -58,6 +58,11 @@ export interface HandoffStatus {
   pushWipUntracked: boolean;
   /** The newest checkpoint the hook recorded on this machine, if any. */
   last: { taskId: string; at: string } | null;
+  /**
+   * The newest checkpoint that did not land (BE-59/D4), while no later one
+   * has: the card, when, and why. Null once a checkpoint lands after it.
+   */
+  lastFailure: { taskId: string; at: string; reason: string } | null;
   claude: AgentHookStatus;
   codex: CodexHookStatus;
   /** OpenCode's hook: a plugin file in its config folder (FE-104). */

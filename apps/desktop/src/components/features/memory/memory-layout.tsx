@@ -1,15 +1,16 @@
 import { Folder01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link, Outlet } from "@tanstack/react-router";
+import { Outlet } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { SplitSkeleton } from "#/components/shared/loading/skeletons";
 import { MemoryMessage } from "#/components/shared/memory/memory-message";
+import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import {
   ProjectBar,
   ProjectPicker,
   useSettingsProject,
 } from "#/components/shared/settings/project-picker";
-import { Button, buttonVariants } from "#/components/ui/button";
+import { Button } from "#/components/ui/button";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -81,12 +82,13 @@ export function MemoryLayout() {
           title="No folder linked"
           description="Link this project to a folder on this machine to see what Claude remembers about it."
         >
-          <Link
-            to="/settings/projects"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+          <EmptyActionLink
+            to="/settings/projects/$slug"
+            params={{ slug }}
+            icon={Folder01Icon}
           >
             Open Projects
-          </Link>
+          </EmptyActionLink>
         </MemoryMessage>
       </Framed>
     );

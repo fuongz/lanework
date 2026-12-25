@@ -64,12 +64,18 @@ echo "Installed $dest ($version)"
 '''
 
 [tasks."release:bump"]
-description = "Next release version: package.json + commit + tag vX.Y.Z (no push). mise run release:bump patch"
+description = "Next release version: package.json + commit on release/vX.Y.Z (no tag, no push). mise run release:bump patch"
 # INF-10, docs/releasing.md. Dev builds (app:package, app:install)
 # never touch package.json; only this does.
 dir = "apps/desktop"
 usage = 'arg "<part>" help="patch, minor or major"'
 run = "node scripts/release-bump.mjs ${usage_part?}"
+
+[tasks."release:tag"]
+description = "After the release PR merged: tag that commit on origin/main (no push). mise run release:tag"
+# INF-18, docs/releasing.md. Never tags the local bump commit.
+dir = "apps/desktop"
+run = "node scripts/release-tag.mjs"
 
 [tasks.typecheck]
 description = "Typecheck every package"

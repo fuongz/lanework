@@ -1,16 +1,16 @@
 import {
-  Alert02Icon,
   FolderOpenIcon,
   MagicWand01Icon,
+  Settings01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import type { SetupDoc, SetupFile } from "#/../shared/agent-setup";
 import type { Project } from "#/../shared/projects";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { EditorTabs } from "#/components/shared/editor/editor-tabs";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
+import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import {
   FileBrowserLayout,
   FileBrowserPath,
@@ -20,7 +20,7 @@ import { treePath } from "#/components/shared/settings/file-browser.utils";
 import { SettingsHeader } from "#/components/shared/settings/settings-header";
 import { useAgentSetup } from "#/components/shared/settings/use-agent-setup";
 import { Alert, AlertDescription } from "#/components/ui/alert";
-import { Button, buttonVariants } from "#/components/ui/button";
+import { Button } from "#/components/ui/button";
 import {
   Empty,
   EmptyContent,
@@ -84,14 +84,12 @@ function SkillPane({ slug, skill }: { slug: string; skill: SetupDoc }) {
       </FileBrowserPath>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
         {skill.disabled && (
-          <Alert>
-            <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+          <Alert variant="info">
             <AlertDescription>{skill.disabled}</AlertDescription>
           </Alert>
         )}
         {file?.truncated && (
-          <Alert>
-            <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+          <Alert variant="warning">
             <AlertDescription>
               This file is longer than one read takes; what is shown is its
               start.
@@ -194,13 +192,13 @@ function Skills({ project, scope }: { project: Project; scope: ReactNode }) {
         title="This project has no folder on this machine"
         description="Link a folder to see its skills."
       >
-        <Link
+        <EmptyActionLink
           to="/settings/projects/$slug"
           params={{ slug: project.slug }}
-          className={buttonVariants({ variant: "secondary", size: "sm" })}
+          icon={Settings01Icon}
         >
           Open project settings
-        </Link>
+        </EmptyActionLink>
       </Placeholder>
     );
   else if (setup && skills.length === 0)

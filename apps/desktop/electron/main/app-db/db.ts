@@ -20,7 +20,9 @@
 import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { app } from "electron";
+import { explainOpenError } from "../../local-store/backup";
 import { openDatabase, type SqlDatabase } from "../../local-store/driver";
+import { reportDatabaseError } from "../database-error";
 import { migrate } from "./migrations";
 
 /** The file's path, in this run's `userData`. */
@@ -54,7 +56,9 @@ export function appDb(): SqlDatabase {
     migrate(db);
   } catch (error) {
     db.close();
-    throw error;
+    const explained = explainOpenError(path, error);
+    reportDatabaseError(explained);
+    throw explained;
   }
   opened = db;
   return db;

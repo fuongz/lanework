@@ -2,12 +2,14 @@
 // colour, the same in the lead's run panel and in the rail.
 import type {
   ChoiceUsage,
+  FactId,
   OrchestrationRun,
   OrchestrationTask,
+  StatedStatus,
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
-import { SETTLED_STATUSES } from "#/../shared/orchestration";
+import { checkRunsFailed, SETTLED_STATUSES } from "#/../shared/orchestration";
 
 export const TASK_LABELS: Record<TaskStatus, string> = {
   queued: "Queued",
@@ -54,6 +56,7 @@ export type TaskToneName = "neutral" | "amber" | "sky" | "emerald" | "rose";
 
 export function taskToneName(task: OrchestrationTask): TaskToneName {
   const status = shownStatus(task);
+  if (task.returnAsk && !task.accepted) return "amber";
   if (status === "completed") return "emerald";
   if (status === "failed" || status === "cancelling") return "rose";
   if (status === "blocked") return "amber";
@@ -83,9 +86,128 @@ export const taskTone = (task: OrchestrationTask): string =>
 export const taskBadge = (task: OrchestrationTask): string =>
   task.needsInput && task.status === "running"
     ? "Waiting"
-    : task.status === "queued" && task.scopeApproval?.length
+    : (task.status === "queued" && task.scopeApproval?.length) ||
+        (task.returnAsk && !task.accepted)
       ? "Needs you"
       : taskLabel(task);
+
+/** A fact about a task's result, as a small badge with its explanation. */
+export interface ResultBadge {
+  label: string;
+  tip: string;
+  tone: TaskToneName;
+}
+
+const STATED_BADGES: Record<StatedStatus, ResultBadge | null> = {
+  // The mark says it already.
+  done: null,
+  done_with_concerns: {
+    label: "Concerns",
+    tip: "The worker says it is done, with concerns: open its chat to read them",
+    tone: "amber",
+  },
+  needs_context: {
+    label: "Needs context",
+    tip: "The worker needs an answer from the lead to go on",
+    tone: "amber",
+  },
+  blocked: {
+    label: "Says blocked",
+    tip: "The worker says it cannot go on",
+    tone: "amber",
+  },
+  not_stated: {
+    label: "Not stated",
+    tip: "The worker did not say whether the task is done, so it does not count as done",
+    tone: "neutral",
+  },
+};
+
+/** What a task's worker says of it (BE-64); null when it is plainly done. */
+export function statedBadge(task: OrchestrationTask): ResultBadge | null {
+  return task.reportStatus ? STATED_BADGES[task.reportStatus] : null;
+}
+
+/** What a task's files show (FE-191); null when every fact passed. */
+export function factsBadge(task: OrchestrationTask): ResultBadge | null {
+  const states = task.facts?.facts.map((fact) => fact.state) ?? [];
+  if (states.includes("failed"))
+    return {
+      label: "Files failed",
+      tip: "Its files do not hold what they should: open the row to see what was found",
+      tone: "rose",
+    };
+  if (states.includes("unsure"))
+    return {
+      label: "Look at files",
+      tip: "Something in its files may be a mistake: open the row to see what was found",
+      tone: "amber",
+    };
+  return null;
+}
+
+/** What a task's check commands came to (FE-191); null when none ran. */
+export function commandsBadge(task: OrchestrationTask): ResultBadge | null {
+  const runs = task.checkRuns?.runs ?? [];
+  if (!runs.length) return null;
+  if (runs.some((run) => run.state === "waiting" || run.state === "running"))
+    return {
+      label: "Running checks",
+      tip: "Lanework runs the commands you approved in the worker's checkout",
+      tone: "sky",
+    };
+  return checkRunsFailed(task.checkRuns)
+    ? {
+        label: "Checks failed",
+        tip: "A command you approved did not pass: open the row to see which",
+        tone: "rose",
+      }
+    : {
+        label: "Checks passed",
+        tip: "Every command you approved exited with 0",
+        tone: "emerald",
+      };
+}
+
+/** Each fact of a task's files, as it reads when it passed or did not. */
+export const FACT_LABELS: Record<FactId, string> = {
+  exists: "Files it creates exist",
+  scope: "Only files in its scope changed",
+  intact: "No file emptied or cut below half",
+};
+
+/** Where a task's brief check stands (BE-64); null when it has none. */
+export function checkBadge(task: OrchestrationTask): ResultBadge | null {
+  const check = task.briefCheck;
+  if (!check) return null;
+  const gaps = check.missing.length + check.extra.length;
+  switch (check.state) {
+    case "checking":
+      return {
+        label: "Checking",
+        tip: "Its diff is being compared with its task",
+        tone: "sky",
+      };
+    case "matches":
+      return {
+        label: "Matches brief",
+        tip: "A model compared the diff with the task and found nothing missing or extra",
+        tone: "emerald",
+      };
+    case "gaps":
+      return {
+        label: gaps === 1 ? "1 gap" : `${gaps} gaps`,
+        tip: "A model compared the diff with the task: open the row to see what it found",
+        tone: "amber",
+      };
+    default:
+      return {
+        label: check.state === "skipped" ? "Not checked" : "Check failed",
+        tip: `Its diff was not compared with its task${check.note ? `: ${check.note}` : ""}`,
+        tone: "neutral",
+      };
+  }
+}
 
 /** A task's segment of the run's progress bar (FE-137), as its colour. */
 export const taskBar = (task: OrchestrationTask): string => {

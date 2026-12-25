@@ -5,6 +5,7 @@ import {
   commitPlan,
   commitScopeLabel,
 } from "#/components/shared/repo/commit-plan";
+import { Alert, AlertAction, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Command,
@@ -366,19 +367,16 @@ export function CommitDialog({
         </div>
 
         {actionError && (
-          <p
-            role="alert"
-            className="text-destructive bg-destructive/10 rounded-md px-2.5 py-1.5 text-xs/relaxed break-words whitespace-pre-wrap"
-          >
-            {actionError}{" "}
-            <button
-              type="button"
-              onClick={clearActionError}
-              className="underline underline-offset-2"
-            >
-              Dismiss
-            </button>
-          </p>
+          <Alert variant="danger">
+            <AlertDescription className="whitespace-pre-wrap">
+              {actionError}
+            </AlertDescription>
+            <AlertAction>
+              <Button variant="ghost" size="sm" onClick={clearActionError}>
+                Dismiss
+              </Button>
+            </AlertAction>
+          </Alert>
         )}
 
         <div className="flex flex-col gap-1.5">

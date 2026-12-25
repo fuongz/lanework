@@ -13,7 +13,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   Fragment,
-  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -50,6 +49,10 @@ import {
   AssistantUpdates,
 } from "#/components/features/assistant/assistant-panels";
 import { AssistantStrip } from "#/components/features/assistant/assistant-strip";
+import {
+  ConversationFind,
+  type ConversationFindHandle,
+} from "#/components/features/conversation/find-bar";
 import { PermissionStack } from "#/components/features/conversation/permission-stack";
 import {
   type TurnHandlers,
@@ -93,6 +96,10 @@ import {
   type Mentionable,
   type Unqueued,
 } from "#/components/shared/conversation/composer";
+import {
+  MicrophoneRow,
+  useMicrophoneEar,
+} from "#/components/shared/conversation/composer.microphone-ear";
 import { FileOpenerProvider } from "#/components/shared/conversation/file-opener";
 import {
   FloatingFoot,
@@ -170,6 +177,7 @@ import {
   useConversationSends,
 } from "#/stores/conversation-sends";
 import { useEnabledHarnesses } from "#/stores/harness-enabled";
+import { islandConsumedEscape } from "#/stores/island";
 import { useLastConversation } from "#/stores/last-conversation";
 import { useNewChats } from "#/stores/new-chats";
 import { isModelOffered, usePreferences } from "#/stores/preferences";
@@ -203,6 +211,7 @@ import { HandoffLine, useHandoffLinks } from "./conversation-view.handoff";
 import { ManagedNotice, WorkerNotice } from "./conversation-view.managed";
 import { useMcpPanel } from "./conversation-view.mcp";
 import { OutdatedNotice, useOutdated } from "./conversation-view.outdated";
+import { usePacedTurns } from "./conversation-view.paced";
 import { WorkingLine } from "./conversation-view.working-line";
 import {
   ContextCostNotice,
@@ -211,6 +220,7 @@ import {
 } from "./conversation-view.wrap";
 import { freshContextEstimate } from "./conversation-view.wrap.utils";
 import { JobCapsules } from "./job-capsules";
+import { type NoticeItem, NoticeStack } from "./notice-stack";
 import { SelectionActions } from "./selection-actions";
 import { SessionsRollup } from "./sessions-rollup";
 import { TocRail } from "./toc-rail";
@@ -357,6 +367,7 @@ function ConversationPage({
     earlier,
     loadingEarlier,
     loadEarlier: loadEarlierPage,
+    loadAllEarlier,
   } = useConversation(project, id);
   // NOTE: A thread is named by its head everywhere (main names its events,
   // its rail row and its limits so); a link to a later session of it (an
@@ -381,6 +392,7 @@ function ConversationPage({
   const agent = conversation?.agent ?? null;
   // FE-168: its CLI is older than Lanework needs.
   const outdated = useOutdated(conversation?.agent ?? null);
+  const microphoneDenied = useMicrophoneEar();
   useEffect(() => {
     if (!embedded && slug && id)
       useLastConversation.getState().remember(slug, id);
@@ -711,8 +723,29 @@ function ConversationPage({
   );
   const [unfolded, setUnfolded] = useState({ id, count: 0 });
   const revealed = unfolded.id === id ? unfolded.count : 0;
-  /** The first turn drawn: a compaction's divider, or the very first. */
-  const firstShown = compactions[compactions.length - 1 - revealed] ?? 0;
+  /** How far back the folds are open: a compaction's divider, or the start. */
+  const firstUnfolded = compactions[compactions.length - 1 - revealed] ?? 0;
+  /**
+   * The distance from the scroller's end when earlier turns were asked for:
+   * they go in above, and what was on screen stays where it was.
+   */
+  const keepFromEnd = useRef<number | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const keepPosition = useCallback(() => {
+    const node = scroller.current;
+    keepFromEnd.current = node ? node.scrollHeight - node.scrollTop : null;
+  }, []);
+  /** The first turn drawn: later than the folds while one is drawn back to. */
+  const {
+    start: firstShown,
+    drawBackTo,
+    release: drawWholePages,
+  } = usePacedTurns({
+    id,
+    turns: shown,
+    firstShown: firstUnfolded,
+    beforeBatch: keepPosition,
+  });
   const visible = useMemo(
     () => (firstShown > 0 ? shown.slice(firstShown) : shown),
     [shown, firstShown],
@@ -863,7 +896,6 @@ function ConversationPage({
     );
 
   // ─── Scrolling ────────────────────────────────────────────────────────────
-  const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   /** The room the foot takes after the last turn. */
   const footSpace = useRef<HTMLDivElement>(null);
@@ -873,6 +905,10 @@ function ConversationPage({
   const [showDown, setShowDown] = useState(false);
   const anchors = useRef(new Map<string, HTMLElement>());
   const [current, setCurrent] = useState<string | null>(null);
+  const currentRef = useRef(current);
+  useLayoutEffect(() => {
+    currentRef.current = current;
+  });
   // Every turn the page holds, folded ones too: a compaction folds what came
   // before it, and the TOC still lists it, marked; a jump unfolds it first.
   const entries = useMemo(() => {
@@ -918,20 +954,23 @@ function ConversationPage({
   /** When the reader last touched the scroller: wheel, key, touch, pointer. */
   const touched = useRef(0);
 
-  /**
-   * The distance from the scroller's end when earlier turns were asked for:
-   * they go in above, and what was on screen stays where it was.
-   */
-  const keepFromEnd = useRef<number | null>(null);
   const canLoadEarlier = firstShown > 0 || earlier > 0;
   const loadEarlier = () => {
     if (loadingEarlier) return;
-    const node = scroller.current;
-    keepFromEnd.current = node ? node.scrollHeight - node.scrollTop : null;
+    // Turns a jump left undrawn: drawn in batches, each keeping the place.
+    const unfoldedTurn = shown[firstUnfolded];
+    const drawnTurn = shown[firstShown];
+    if (firstShown > firstUnfolded && unfoldedTurn && drawnTurn) {
+      drawBackTo(unfoldedTurn.id, drawnTurn.id);
+      return;
+    }
+    keepPosition();
     if (firstShown > 0) {
       setUnfolded({ id, count: revealed + 1 });
       return;
     }
+    // A page asked for is drawn whole, even one a failed read left held.
+    drawWholePages();
     setUnfolded({ id, count: Number.POSITIVE_INFINITY });
     loadEarlierPage();
   };
@@ -1107,6 +1146,56 @@ function ConversationPage({
     };
   }, [toBottom, stopGlide, locate]);
 
+  const findRef = useRef<ConversationFindHandle | null>(null);
+  /** Find moves the view: the end must not pull it back. */
+  const leaveEnd = useCallback(() => {
+    stopGlide();
+    atBottom.current = false;
+  }, [stopGlide]);
+  /**
+   * Opens the folds back to a turn that is not drawn and draws up to it, in
+   * batches. False when there is nothing to wait for.
+   */
+  const unfoldTo = useCallback(
+    (turnId: string) => {
+      const index = shown.findIndex((turn) => turn.id === turnId);
+      const from = shown[firstShown]?.id;
+      if (index < 0 || index >= firstShown || !from) return false;
+      let count = revealed;
+      while ((compactions[compactions.length - 1 - count] ?? 0) > index)
+        count++;
+      if (count !== revealed) setUnfolded({ id, count });
+      drawBackTo(turnId, from);
+      return true;
+    },
+    [shown, firstShown, compactions, revealed, id, drawBackTo],
+  );
+  const revealFindTurn = useCallback(
+    (turnId: string) => {
+      if (shown.some((turn) => turn.id === turnId)) {
+        unfoldTo(turnId);
+        return;
+      }
+      const from = shown[firstShown]?.id;
+      if (earlier > 0 && !loadingEarlier && from) {
+        // Held where it is until the turn is read, then drawn back to it.
+        drawBackTo(turnId, from);
+        setUnfolded({ id, count: Number.POSITIVE_INFINITY });
+        void loadAllEarlier();
+      }
+    },
+    [
+      shown,
+      firstShown,
+      unfoldTo,
+      drawBackTo,
+      id,
+      earlier,
+      loadingEarlier,
+      loadAllEarlier,
+    ],
+  );
+
   /**
    * A folded prompt the TOC jumped to: scrolled to once it is drawn.
    *
@@ -1122,18 +1211,12 @@ function ConversationPage({
         node.scrollIntoView({ block: "start", behavior: "smooth" });
         return;
       }
-      // Folded away: unfold as many compactions as reach back to it.
-      const index = shown.findIndex((turn) => turn.id === turnId);
-      if (index < 0) return;
-      let count = revealed;
-      while ((compactions[compactions.length - 1 - count] ?? 0) > index)
-        count++;
-      setUnfolded({ id, count });
-      pendingJump.current = turnId;
+      // Folded away, or not drawn yet: scrolled to once it is.
+      if (unfoldTo(turnId)) pendingJump.current = turnId;
     },
-    [shown, compactions, revealed, id, stopGlide],
+    [unfoldTo, stopGlide],
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` changes once the unfolded turns are drawn, and `unfolded` on every jump.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` changes as the turns are drawn, and `unfolded` on every unfold.
   useEffect(() => {
     const turnId = pendingJump.current;
     if (!turnId) return;
@@ -1192,15 +1275,10 @@ function ConversationPage({
       return;
     }
     if (turnId !== null) {
-      // Folded away: unfold as many compactions as reach back to it.
-      const index = shown.findIndex((turn) => turn.id === turnId);
-      let count = revealed;
-      while ((compactions[compactions.length - 1 - count] ?? 0) > index)
-        count++;
-      if (count === revealed) return;
-      keepFromEnd.current = box.scrollHeight - box.scrollTop;
+      // Folded away, or not drawn yet: looked for again once it is.
+      if (!unfoldTo(turnId)) return;
+      keepPosition();
       pendingQuote.current = { lines, before, read };
-      setUnfolded({ id, count });
       return;
     }
     if (earlier > 0 && !read && !loadingEarlier) {
@@ -1301,6 +1379,7 @@ function ConversationPage({
     typed: string,
     attachments: OutgoingAttachment[],
     names: { name: string; image: boolean; size?: number }[],
+    delivery?: "steer" | "queue",
   ): Promise<boolean> => {
     const surface = window.desktop?.conversation;
     if (!project || !surface || !settings) return false;
@@ -1380,6 +1459,7 @@ function ConversationPage({
         text,
         attachments,
         settings,
+        ...(delivery ? { delivery } : {}),
       });
       setEngine(next);
       // Held back: counted once the engine lets it go.
@@ -1630,6 +1710,28 @@ function ConversationPage({
       );
   };
 
+  const queueSend = (
+    typed: string,
+    attachments: OutgoingAttachment[],
+    names: { name: string; image: boolean; size?: number }[],
+  ) => send(typed, attachments, names, "queue");
+
+  const steerQueued = (key: string) => {
+    const surface = window.desktop?.conversation;
+    if (!project || !surface) return;
+    void surface
+      .steerQueued(project, id, key)
+      .catch((caught: unknown) =>
+        setActionError(ipcMessage(caught, "Could not steer.")),
+      );
+  };
+  const steerQueuedRef = useRef(steerQueued);
+  const queueRef = useRef(queue);
+  useLayoutEffect(() => {
+    steerQueuedRef.current = steerQueued;
+    queueRef.current = queue;
+  });
+
   const _session: AgentSession = listed ?? {
     id,
     agent: agent ?? "claude",
@@ -1728,10 +1830,11 @@ function ConversationPage({
       : 0;
 
   // Notices stacked in the composer's ear above any queued messages.
-  const leadRows: { key: string; node: ReactNode }[] = [];
+  const leadRows: NoticeItem[] = [];
   if (untrusted && trustAgent)
     leadRows.push({
       key: "trust",
+      level: "warning",
       node: (
         <TrustNotice
           agent={trustAgent}
@@ -1740,9 +1843,17 @@ function ConversationPage({
         />
       ),
     });
+  // FE-276: macOS refused dictation the microphone.
+  if (microphoneDenied)
+    leadRows.push({
+      key: "microphone",
+      level: "warning",
+      node: <MicrophoneRow />,
+    });
   if (outdated && conversation?.agent)
     leadRows.push({
       key: "outdated",
+      level: "warning",
       node: <OutdatedNotice agent={conversation.agent} />,
     });
   // BE-31: a conductor on OpenCode cannot lead a run, so a proposal it wrote
@@ -1754,25 +1865,34 @@ function ConversationPage({
     last?.role === "assistant" &&
     !last.open &&
     new RegExp(PROPOSAL_TAG.source).test(turnText(last))
-  )
+  ) {
+    const proposalNote =
+      "A conductor on OpenCode can't lead a run, so this proposal has no card. Ask it to start sessions instead, or switch the conductor to Claude, Codex or Antigravity.";
     leadRows.push({
       key: "proposal",
+      level: "danger",
       node: (
-        <div role="status" className="flex min-h-6 items-center gap-2">
+        <div role="status" className="flex h-6 items-center gap-2">
           <HugeiconsIcon
             icon={Alert02Icon}
-            className="text-tone-amber size-3.5 shrink-0"
+            className="text-tone-rose size-3.5 shrink-0"
             strokeWidth={1.8}
             aria-hidden="true"
           />
-          <span className="min-w-0 flex-1">
-            A conductor on OpenCode can't lead a run, so this proposal has no
-            card. Ask it to start sessions instead, or switch the conductor to
-            Claude, Codex or Antigravity.
-          </span>
+          <Tooltip>
+            <TooltipTrigger
+              render={<span className="min-w-0 flex-1 truncate" />}
+            >
+              {proposalNote}
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-pretty">
+              {proposalNote}
+            </TooltipContent>
+          </Tooltip>
         </div>
       ),
     });
+  }
   if (
     conversation &&
     turns.length > 0 &&
@@ -1787,6 +1907,7 @@ function ConversationPage({
   )
     leadRows.push({
       key: "cost",
+      level: "info",
       node: (
         <ContextCostNotice
           tokens={contextTokens}
@@ -1799,9 +1920,148 @@ function ConversationPage({
       ),
     });
 
+  const pageRef = useRef<HTMLElement>(null);
+  const stopRef = useRef(stop);
+  const jumpRef = useRef(jump);
+  const runningRef = useRef(running);
+  useLayoutEffect(() => {
+    stopRef.current = stop;
+    jumpRef.current = jump;
+    runningRef.current = running;
+  });
+
+  // FE-261: Esc stops a running turn when the composer is empty or focus is
+  // outside an editable field; Mod+Up / Mod+Down jump between prompts.
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.isContentEditable) return true;
+      const tag = target.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    };
+    const canActInField = (target: EventTarget | null): boolean => {
+      if (!isEditable(target)) return true;
+      if (!(target instanceof Element)) return false;
+      const box = target.closest("[data-composer]");
+      if (!box || !pageRef.current?.contains(box)) return false;
+      return box.getAttribute("data-composer-empty") === "true";
+    };
+    const OPEN_POPUP_SELECTOR =
+      '[data-slot="select-content"][data-open], [data-slot="popover-content"][data-open], [data-slot="dropdown-menu-content"][data-open], [role="listbox"][data-open], [role="menu"][data-open], [role="dialog"][data-open], [role="alertdialog"][data-open]';
+    const inScope = (target: EventTarget | null): boolean => {
+      const el = target instanceof Element ? target : null;
+      if (el?.closest(".xterm")) return false;
+      if (
+        el?.closest(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return false;
+      if (document.querySelector(OPEN_POPUP_SELECTOR)) return false;
+      if (embedded) {
+        return Boolean(el && pageRef.current?.contains(el));
+      }
+      if (el?.closest('[data-testid="side-pane"]')) return false;
+      return true;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing) return;
+      const target = event.target ?? document.activeElement;
+      if (!inScope(target)) return;
+
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        !event.altKey &&
+        event.key === "Enter" &&
+        runningRef.current
+      ) {
+        const firstQueued = queueRef.current[0];
+        if (!firstQueued) return;
+        event.preventDefault();
+        steerQueuedRef.current(firstQueued.id);
+        return;
+      }
+
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        event.preventDefault();
+        findRef.current?.open();
+        return;
+      }
+
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "g" &&
+        findRef.current?.isOpen()
+      ) {
+        event.preventDefault();
+        findRef.current.step(event.shiftKey ? -1 : 1);
+        return;
+      }
+
+      if (
+        event.key === "Escape" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        if (findRef.current?.isOpen()) {
+          event.preventDefault();
+          findRef.current.close();
+          return;
+        }
+        if (islandConsumedEscape.has(event)) return;
+        if (!runningRef.current || !canActInField(target)) return;
+        event.preventDefault();
+        stopRef.current();
+        return;
+      }
+
+      if (
+        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        if (!canActInField(target)) return;
+        const list = entriesRef.current;
+        if (list.length === 0) return;
+        const cur = currentRef.current;
+        const idx = cur ? list.findIndex((entry) => entry.id === cur) : -1;
+        const nextIdx =
+          event.key === "ArrowUp"
+            ? idx > 0
+              ? idx - 1
+              : idx === 0
+                ? 0
+                : list.length - 1
+            : idx >= 0 && idx < list.length - 1
+              ? idx + 1
+              : idx === list.length - 1
+                ? list.length - 1
+                : 0;
+        const entry = list[nextIdx];
+        if (!entry) return;
+        event.preventDefault();
+        jumpRef.current(entry.id);
+        setCurrent(entry.id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [embedded]);
+
   return (
     <TooltipProvider delay={200}>
       <section
+        ref={pageRef}
         aria-label={titleKnown ? `${label} — ${title}` : label}
         // The positioning box of the Sessions panel: docked, it runs the
         // section's full height, header included (FE-128). Floating, it
@@ -2006,8 +2266,7 @@ function ConversationPage({
                   {/* Only once every page is in: before that, its start is
                       only further up. */}
                   {conversation?.truncated && earlier === 0 && (
-                    <Alert>
-                      <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+                    <Alert variant="warning">
                       <AlertDescription>
                         This conversation is longer than one read takes: its
                         start is not shown.
@@ -2228,6 +2487,18 @@ function ConversationPage({
 
               <TocRail entries={entries} current={current} onJump={jump} />
 
+              <ConversationFind
+                ref={findRef}
+                project={project}
+                conversationId={id}
+                turns={shown}
+                earlier={earlier}
+                scrollerRef={scroller}
+                contentRef={content}
+                onRevealTurn={revealFindTurn}
+                onScrollToMatch={leaveEnd}
+              />
+
               {showDown && (
                 <button
                   type="button"
@@ -2376,26 +2647,17 @@ function ConversationPage({
               {project && settings && !readOnly && (
                 <div className={asking.length ? "hidden" : "flex flex-col"}>
                   <MessageQueue
+                    bareLead={leadRows.length > 1}
                     lead={
-                      leadRows.length > 0
-                        ? leadRows.map((row, index) =>
-                            index === 0 ? (
-                              <Fragment key={row.key}>{row.node}</Fragment>
-                            ) : (
-                              <div
-                                key={row.key}
-                                className="border-border/60 border-t"
-                              >
-                                {row.node}
-                              </div>
-                            ),
-                          )
-                        : undefined
+                      leadRows.length > 0 ? (
+                        <NoticeStack notices={leadRows} />
+                      ) : undefined
                     }
                     queue={queue}
                     paused={paused}
                     onEdit={editQueued}
                     onRemove={removeQueued}
+                    onSteer={working ? steerQueued : undefined}
                     onResume={resumeQueue}
                     onClear={clearQueue}
                   />
@@ -2409,6 +2671,7 @@ function ConversationPage({
                   <Composer
                     ref={composer}
                     earAbove={leadRows.length > 0 || queue.length > 0}
+                    microphoneEarAbove
                     slug={slug}
                     draftKey={id}
                     corner={
@@ -2445,6 +2708,7 @@ function ConversationPage({
                     suspended={asking.length > 0}
                     queued={queue.length}
                     onSend={send}
+                    onQueue={queueSend}
                     // OpenCode never leads (FE-105/D5): `/orchestrate` goes as typed.
                     onOrchestrate={canLead(agent) ? orchestrate : undefined}
                     onClear={clearing.onClear}
@@ -2575,8 +2839,8 @@ function ConversationPage({
 }
 
 /**
- * The untrusted-folder notice, the top row of the tab on the composer. Its
- * words go in `title` too, since the row is one truncated line.
+ * The untrusted-folder notice, the top row of the tab on the composer. The
+ * whole row opens the trust dialog; its full text is in a tooltip.
  */
 function TrustNotice({
   agent,
@@ -2592,24 +2856,32 @@ function TrustNotice({
       ? "This chat runs without the project’s .claude settings, because Claude Code doesn’t trust this folder."
       : "This chat runs without the project’s .codex config and AGENTS.md, because Codex doesn’t trust this folder.";
   return (
-    <div role="status" className="flex h-6 items-center gap-2">
-      <HugeiconsIcon
-        icon={SecurityCheckIcon}
-        className="size-3.5 shrink-0"
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1 truncate" title={text}>
-        {text}
-      </span>
-      <button
-        type="button"
-        disabled={trusting !== null}
-        onClick={onTrust}
-        className="hover:bg-foreground/[0.06] hover:text-foreground flex h-6 shrink-0 items-center rounded-md px-1.5 transition-colors disabled:pointer-events-none disabled:opacity-50"
-      >
-        {trusting === agent ? "Trusting…" : "Trust this folder"}
-      </button>
+    <div role="status" className="w-full">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              disabled={trusting !== null}
+              onClick={onTrust}
+              className="hover:text-foreground focus-visible:outline-ring flex h-6 w-full items-center gap-2 rounded-sm text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 disabled:pointer-events-none disabled:opacity-50"
+            />
+          }
+        >
+          <HugeiconsIcon
+            icon={SecurityCheckIcon}
+            className="text-tone-amber size-3.5 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate">{text}</span>
+          {trusting === agent && <span className="shrink-0">Trusting…</span>}
+        </TooltipTrigger>
+        {/* Below: above, it covers the notices the stack spreads (FE-269). */}
+        <TooltipContent side="bottom" className="text-pretty">
+          {text}
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }

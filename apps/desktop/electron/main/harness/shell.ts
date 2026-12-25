@@ -26,6 +26,8 @@ interface ShellResult {
   stderr: string;
   /** Null when it was killed at the timeout, or never started. */
   code: number | null;
+  /** False when the shell could not be started at all. */
+  started: boolean;
 }
 
 /** How much of each stream is kept. A chatty `brew upgrade` needs its end. */
@@ -75,7 +77,7 @@ export function runInLoginShell(
       exited();
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abort);
-      resolve({ stdout, stderr, code });
+      resolve({ stdout, stderr, code, started: child.pid !== undefined });
     };
     const timer = setTimeout(() => {
       kill();

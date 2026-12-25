@@ -247,6 +247,12 @@ export function SessionsEmpty({
           disabled={pull.busy}
           onClick={() => pull.start(agents)}
         >
+          <HugeiconsIcon
+            icon={BubbleChatDownload01Icon}
+            strokeWidth={1.8}
+            data-icon="inline-start"
+            aria-hidden="true"
+          />
           {pull.here ? "Pulling…" : "Pull sessions"}
         </Button>
       </EmptyContent>

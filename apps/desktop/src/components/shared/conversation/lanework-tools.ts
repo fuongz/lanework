@@ -32,16 +32,28 @@ export type Json = Record<string, unknown>;
 
 export const TOOL = /^mcp__(lanework|lanework_control)__([a-z_]+)$/;
 
+/**
+ * An MCP result as an object. The transcript joins a result's text blocks
+ * with a newline, and the server writes its JSON answer as one line, so when
+ * the whole text is not JSON (`get_review` adds a `<checkpoint>` label block,
+ * BE-39) the first line is the answer.
+ */
 export function parse(text: string | null): Json | null {
   if (!text) return null;
-  try {
-    const value: unknown = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Json)
-      : null;
-  } catch {
-    return null;
-  }
+  const read = (candidate: string): Json | null => {
+    try {
+      const value: unknown = JSON.parse(candidate);
+      return value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Json)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const whole = read(text);
+  if (whole) return whole;
+  const first = text.slice(0, Math.max(0, text.indexOf("\n")));
+  return first ? read(first) : null;
 }
 
 export const str = (value: unknown): string =>

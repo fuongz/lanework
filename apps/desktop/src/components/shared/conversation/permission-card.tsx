@@ -293,7 +293,7 @@ function ToolPermissionCard({
           onCancel={() => setAlways(false)}
         />
       )}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           aria-expanded={open}
@@ -311,54 +311,57 @@ function ToolPermissionCard({
           />
           Input
         </button>
-        <span className="ml-auto" />
-        {/* Not to be pressed here: hidden, the tray below says why. */}
-        {ruleable && blocked === null && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className={PERMISSION_PILL}
-            aria-expanded={always}
-            disabled={busy}
-            onClick={() => setAlways(!always)}
-          >
-            Always allow…
-          </Button>
-        )}
-        <Button
-          size="sm"
-          // Muted: the quiet answer beside Allow.
-          variant="secondary"
-          className={PERMISSION_PILL}
-          disabled={busy}
-          onClick={() => answer({ behavior: "deny" })}
-        >
-          Deny
-        </Button>
-        {request.suggestMode && (
-          <Button
-            size="sm"
-            variant="outline"
-            className={PERMISSION_PILL}
-            disabled={busy}
-            onClick={() =>
-              answer({
-                behavior: "allow",
-                mode: request.suggestMode ?? undefined,
-              })
-            }
-          >
-            Allow and switch to {PERMISSION_COPY[request.suggestMode].label}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          className={PERMISSION_PILL}
-          disabled={busy}
-          onClick={() => answer({ behavior: "allow" })}
-        >
-          Allow
-        </Button>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          {/* Not to be pressed here: hidden, the tray below says why. */}
+          {ruleable && blocked === null && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={PERMISSION_PILL}
+              aria-expanded={always}
+              disabled={busy}
+              onClick={() => setAlways(!always)}
+            >
+              Always allow…
+            </Button>
+          )}
+          {request.suggestMode && (
+            <Button
+              size="sm"
+              variant="outline"
+              className={PERMISSION_PILL}
+              disabled={busy}
+              onClick={() =>
+                answer({
+                  behavior: "allow",
+                  mode: request.suggestMode ?? undefined,
+                })
+              }
+            >
+              Allow and switch to {PERMISSION_COPY[request.suggestMode].label}
+            </Button>
+          )}
+          <span className="flex shrink-0 items-center gap-1.5">
+            <Button
+              size="sm"
+              // Muted: the quiet answer beside Allow.
+              variant="secondary"
+              className={PERMISSION_PILL}
+              disabled={busy}
+              onClick={() => answer({ behavior: "deny" })}
+            >
+              Deny
+            </Button>
+            <Button
+              size="sm"
+              className={PERMISSION_PILL}
+              disabled={busy}
+              onClick={() => answer({ behavior: "allow" })}
+            >
+              Allow
+            </Button>
+          </span>
+        </div>
       </div>
     </section>
   );

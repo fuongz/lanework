@@ -433,13 +433,14 @@ function SidePaneContent({
 }
 
 /**
- * Opens an existing un-tabbed terminal session or spawns a new shell in the
- * right side pane, opening the pane and focusing the tab.
+ * Opens an existing side-pane or unlocated terminal session or spawns a new
+ * shell in the right side pane, opening the pane and focusing the tab.
  */
 export function openSidePaneTerminal(
   slug: string,
   project: string,
   replaceKey?: string,
+  onReady?: () => void,
 ) {
   const terminal = useTerminal.getState();
   const existing = terminal.sessions[project] ?? [];
@@ -452,17 +453,21 @@ export function openSidePaneTerminal(
       )
       .map((tab) => tab.sessionId),
   );
-  const available = existing.find((session) => !openIds.has(session.id));
+  const available = existing.find(
+    (session) =>
+      !openIds.has(session.id) && terminal.locations[session.id] !== "panel",
+  );
   if (available) {
-    terminal.setOpen(project, true);
+    terminal.setLocation(project, available.id, "pane");
     useSidePane.getState().openTerminal(slug, available.id, replaceKey);
+    onReady?.();
     return;
   }
-  void terminal.spawn(project, "shell").then(() => {
-    const spawned =
-      useTerminal.getState().active[project] ??
-      useTerminal.getState().sessions[project]?.at(-1)?.id;
-    if (spawned) useSidePane.getState().openTerminal(slug, spawned, replaceKey);
+  void terminal.spawn(project, "shell", undefined, "pane").then((spawned) => {
+    if (!spawned) return;
+    const pane = useSidePane.getState();
+    pane.openTerminal(slug, spawned.id, replaceKey);
+    if (pane.slug === slug) onReady?.();
   });
 }
 
@@ -619,12 +624,13 @@ export function SidePane() {
   if (open && (shown.tabs !== tabs || shown.activeId !== activeId))
     setShown({ tabs, activeId });
   useFileTabs();
+  // Filtered here, not in what is kept: a new array there would never equal
+  // the store's, and the check above would set state on every render.
+  const own = shown.tabs.filter((tab) => tab.slug === slug);
   const activeTab =
-    shown.tabs.find((tab) => tab.key === shown.activeId) ??
-    shown.tabs[0] ??
-    null;
+    own.find((tab) => tab.key === shown.activeId) ?? own[0] ?? null;
   if (!activeTab) {
     return slug ? <SidePaneLauncher slug={slug} /> : null;
   }
-  return <SidePaneContent tabs={shown.tabs} activeTab={activeTab} />;
+  return <SidePaneContent tabs={own} activeTab={activeTab} />;
 }

@@ -8,6 +8,8 @@
 // a folder it wrote down itself, so no channel here can be pointed at an
 // arbitrary directory on the machine.
 
+import type { WorktreeSetup, WorktreeSetupState } from "./worktree-setup";
+
 /** What happened to one file, in the working tree's own terms. */
 export type WorktreeFileStatus =
   | "added"
@@ -356,6 +358,8 @@ export const worktreeChannels = {
   repoTrust: "worktree:repo-trust",
   askAgain: "worktree:ask-again",
   restrict: "worktree:restrict",
+  worktreeSetup: "worktree:setup",
+  saveWorktreeSetup: "worktree:save-setup",
   identity: "worktree:identity",
   coAuthors: "worktree:co-authors",
 } as const;
@@ -587,6 +591,16 @@ export interface DesktopWorktreeApi {
   askAgain: (slug: string, folder?: number) => Promise<RepoTrust>;
   /** Answer "Don't run" without a prompt: Settings' Stop running. */
   restrict: (slug: string, folder?: number) => Promise<RepoTrust>;
+  /** How the project's run workers' checkouts are prepared (BE-63). */
+  worktreeSetup: (slug: string) => Promise<WorktreeSetupState>;
+  /**
+   * Save it, which is the user's yes to its command (BE-63/D5). One with no
+   * file and no command clears it.
+   */
+  saveWorktreeSetup: (
+    slug: string,
+    setup: WorktreeSetup,
+  ) => Promise<WorktreeSetupState>;
   /** The name and email a commit here would carry. Read-only. */
   identity: (slug: string) => Promise<GitIdentity>;
   /**

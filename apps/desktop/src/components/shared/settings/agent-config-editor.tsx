@@ -15,11 +15,7 @@ import {
   lineNumbers,
   placeholder as placeholderText,
 } from "@codemirror/view";
-import {
-  Alert02Icon,
-  FolderOpenIcon,
-  InformationCircleIcon,
-} from "@hugeicons/core-free-icons";
+import { FolderOpenIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { tags } from "@lezer/highlight";
 // NOTE: The ESM build, by path, as main imports it: the package's `main` is a
@@ -45,7 +41,7 @@ import {
   withCodexFeature,
 } from "#/../shared/agent-config-text";
 import { FileBrowserPath } from "#/components/shared/settings/file-browser";
-import { Alert, AlertDescription } from "#/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Select,
@@ -154,8 +150,7 @@ export function AgentConfigPane({
         <div className="border-border flex shrink-0 flex-col gap-3 border-b p-4">
           <p className="text-muted-foreground text-xs">{file.description}</p>
           {base?.laneworkHook && (
-            <Alert>
-              <HugeiconsIcon icon={InformationCircleIcon} strokeWidth={1.8} />
+            <Alert variant="info">
               <AlertDescription>
                 Lanework's checkpoint hook is in this file, and the app writes
                 it again each time it starts. To turn it off, use the switch in
@@ -228,17 +223,16 @@ export function ConfigFileNotes({
         </p>
       )}
       {conflict && (
-        <Alert variant="destructive">
-          <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
-          <AlertDescription className="flex items-center justify-between gap-3">
-            <span>
-              This file changed on disk after you opened it. Reload to see it —
-              your edits here will be lost.
-            </span>
+        <Alert variant="warning">
+          <AlertDescription>
+            This file changed on disk after you opened it. Reload to see it —
+            your edits here will be lost.
+          </AlertDescription>
+          <AlertAction>
             <Button variant="outline" size="sm" onClick={onReload}>
               Reload
             </Button>
-          </AlertDescription>
+          </AlertAction>
         </Alert>
       )}
       {error && (

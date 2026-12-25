@@ -44,6 +44,7 @@ import {
 } from "#/components/shared/orchestration/task-row";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
+import { Switch } from "#/components/ui/switch";
 import { Textarea } from "#/components/ui/textarea";
 import {
   Tooltip,
@@ -146,6 +147,66 @@ function TeamLeadTerms({
         </div>
       )}
     </dl>
+  );
+}
+
+/**
+ * Every check command the tasks name (FE-191), whole and never folded: what
+ * the user approves with the switch on is what they see here.
+ */
+function CheckCommands({
+  tasks,
+  on,
+  suggested,
+  className,
+}: {
+  tasks: readonly ProposedTask[];
+  on: boolean;
+  /** The lead asked for them to run: said here, never done for the user. */
+  suggested: boolean;
+  className: string;
+}) {
+  const named = tasks.flatMap((task, at) =>
+    task.checks?.length ? [{ task, number: at + 1, checks: task.checks }] : [],
+  );
+  if (!named.length) return null;
+  return (
+    <section
+      aria-label="Check commands"
+      className={cn(
+        "flex flex-col gap-1.5 border-t px-3 py-2 text-[length:calc(12px*var(--lw-font-scale,1))]",
+        className,
+      )}
+    >
+      <p className="text-muted-foreground">
+        {on
+          ? "Lanework runs these commands when a worker finishes"
+          : suggested
+            ? "The lead suggests running these: turn on the switch below"
+            : "Check commands, not run while the switch below is off"}
+      </p>
+      <ul className="flex min-w-0 flex-col gap-1.5">
+        {named.map(({ task, number, checks }) => (
+          <li key={task.id} className="flex min-w-0 flex-col gap-0.5">
+            <span className="min-w-0 break-words">
+              {number}. {task.title}
+            </span>
+            {checks.map((command, at) => (
+              <code
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and a command may be in it twice.
+                key={at}
+                className={cn(
+                  "min-w-0 font-mono break-all whitespace-pre-wrap",
+                  !on && "text-muted-foreground",
+                )}
+              >
+                {command}
+              </code>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -408,7 +469,7 @@ function TaskRow({
             side="bottom"
             fast={false}
             disabled={!editable}
-            className="border-border text-muted-foreground bg-background h-7 shrink-0 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))]"
+            className="border-border text-muted-foreground bg-background h-7 max-w-28 shrink-0 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))] @[440px]:max-w-none"
             settings={{
               ...DEFAULT_SETTINGS,
               model: task.model ?? DEFAULT_SETTINGS.model,
@@ -684,6 +745,9 @@ export function ProposalCard({
     edits?.maxWorkers ?? teamLead?.maxWorkers ?? DEFAULT_MAX_WORKERS,
     workersCap,
   );
+  const briefCheck = edits?.briefCheck ?? proposal.briefCheck === true;
+  // D3: shell commands an agent wrote run on the user's own click alone.
+  const autoChecks = edits?.autoChecks ?? false;
   const approved = Boolean(edits?.runId);
   const cancelled = Boolean(edits?.cancelled) && !approved;
   const planning = proposal.status === "planning";
@@ -792,6 +856,8 @@ export function ProposalCard({
       title: proposal.title,
       summary: proposal.summary,
       maxWorkers,
+      briefCheck,
+      autoChecks,
       tasks,
       error: null,
     };
@@ -849,7 +915,7 @@ export function ProposalCard({
       // The run panel's soft lift, so the card and the run it becomes match.
       // The muted shell shows only below the card: the footer sits on it as
       // an ear, the way a composer's agent strip sits on top of its field.
-      className="bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
+      className="@container bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
     >
       <div className="bg-card border-border -m-px overflow-hidden rounded-2xl border">
         <header className="flex min-w-0 items-start gap-3 px-4 pt-3.5 pb-2">
@@ -1090,6 +1156,15 @@ export function ProposalCard({
           </button>
         )}
 
+        {proposal.status === "ready" && !cancelled && (
+          <CheckCommands
+            tasks={tasks}
+            on={autoChecks}
+            suggested={proposal.suggestsChecks === true}
+            className={line}
+          />
+        )}
+
         {(error || (proposal.status === "invalid" && !cancelled)) && (
           <div
             role="alert"
@@ -1148,6 +1223,54 @@ export function ProposalCard({
               </Tooltip>
             )}
           </span>
+          <div className="flex items-center gap-1.5">
+            <Switch
+              id={`${base}-brief`}
+              size="sm"
+              checked={briefCheck}
+              disabled={!editable}
+              onCheckedChange={(on) => patch(proposal.id, { briefCheck: on })}
+            />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  // biome-ignore lint/a11y/noLabelWithoutControl: htmlFor names the switch beside it.
+                  <label htmlFor={`${base}-brief`} />
+                }
+              >
+                Check against the brief
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                When a worker finishes, a second model compares its diff with
+                its task and tells the lead what is missing or was not asked
+                for. One extra call each time; small diffs are skipped.
+              </TooltipContent>
+            </Tooltip>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Switch
+              id={`${base}-checks`}
+              size="sm"
+              checked={autoChecks}
+              disabled={!editable}
+              onCheckedChange={(on) => patch(proposal.id, { autoChecks: on })}
+            />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  // biome-ignore lint/a11y/noLabelWithoutControl: htmlFor names the switch beside it.
+                  <label htmlFor={`${base}-checks`} />
+                }
+              >
+                Run checks automatically
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                When a worker finishes, Lanework runs its task's commands,
+                listed above, in the worker's checkout and shows each result. A
+                failed one goes to the lead. Tasks added later run none.
+              </TooltipContent>
+            </Tooltip>
+          </div>
           <div className="flex items-center gap-1.5">
             <span id={`workers-${proposal.id}`}>Parallel workers</span>
             <div

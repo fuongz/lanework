@@ -78,10 +78,13 @@ function PillButton({
 export function MermaidView({
   svg,
   fill = false,
+  bare = false,
   onExpand,
 }: {
   svg: SVGSVGElement;
   fill?: boolean;
+  /** In the chat: straight on the page, with no box around it. */
+  bare?: boolean;
   /** Shows the Expand button; the dialog's own view passes none. */
   onExpand?: () => void;
 }) {
@@ -131,7 +134,11 @@ export function MermaidView({
       <div
         className={cn(
           "relative min-w-0",
-          fill ? "h-full" : "bg-foreground/[0.04] rounded-lg p-3",
+          fill
+            ? "h-full"
+            : bare
+              ? "py-1"
+              : "bg-foreground/[0.04] rounded-lg p-3",
         )}
       >
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls; this is a focusable pan/zoom surface with its own keys. */}

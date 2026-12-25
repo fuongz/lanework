@@ -275,6 +275,10 @@ const worktree: DesktopWorktreeApi = {
     ipcRenderer.invoke(worktreeChannels.askAgain, slug, folder),
   restrict: (slug, folder) =>
     ipcRenderer.invoke(worktreeChannels.restrict, slug, folder),
+  worktreeSetup: (slug) =>
+    ipcRenderer.invoke(worktreeChannels.worktreeSetup, slug),
+  saveWorktreeSetup: (slug, setup) =>
+    ipcRenderer.invoke(worktreeChannels.saveWorktreeSetup, slug, setup),
   identity: (slug) => read(worktreeChannels.identity, slug),
   coAuthors: (slug) => read(worktreeChannels.coAuthors, slug),
 };
@@ -490,6 +494,8 @@ const conversation: DesktopConversationApi = {
     ipcRenderer.invoke(conversationChannels.takeQueued, project, id, message),
   removeQueued: (project, id, message) =>
     ipcRenderer.invoke(conversationChannels.removeQueued, project, id, message),
+  steerQueued: (project, id, message) =>
+    ipcRenderer.invoke(conversationChannels.steerQueued, project, id, message),
   resumeQueue: (project, id) =>
     ipcRenderer.invoke(conversationChannels.resumeQueue, project, id),
   answerPermission: (project, id, request, answer) =>
@@ -728,6 +734,13 @@ const orchestration: DesktopOrchestrationApi = {
       runId,
       taskId,
     ),
+  approveReturn: (project, runId, taskId) =>
+    ipcRenderer.invoke(
+      orchestrationChannels.approveReturn,
+      project,
+      runId,
+      taskId,
+    ),
   // NOTE: Always four arguments: main checks the count, and a note left out
   // goes as null.
   adoptTask: (project, runId, taskId, note) =>
@@ -799,8 +812,14 @@ const leads: DesktopLeadsApi = {
   // A conductor's memory (FE-128).
   memory: (project, id) =>
     ipcRenderer.invoke(leadsChannels.memory, project, id),
-  saveMemoryNotes: (project, id, notes) =>
-    ipcRenderer.invoke(leadsChannels.saveMemoryNotes, project, id, notes),
+  saveMemoryNotes: (project, id, notes, guard) =>
+    ipcRenderer.invoke(
+      leadsChannels.saveMemoryNotes,
+      project,
+      id,
+      notes,
+      guard,
+    ),
   // The Assistant's profile of the user (FE-218).
   profile: () => ipcRenderer.invoke(leadsChannels.profile),
   saveProfile: (text) => ipcRenderer.invoke(leadsChannels.saveProfile, text),
@@ -858,6 +877,8 @@ const dictation: DesktopDictationApi = {
   cancel: (session) => ipcRenderer.invoke(dictationChannels.cancel, session),
   onEvent: (listener) =>
     subscribe<DictationEvent>(dictationChannels.event, listener),
+  openMicrophoneSettings: () =>
+    ipcRenderer.invoke(dictationChannels.openMicrophoneSettings),
 };
 
 /** Whether a project's folder is ready for an agent. A slug, never a path. */
@@ -1105,6 +1126,14 @@ function createTerminal(): DesktopTerminalApi {
         agent,
         id,
         pinned,
+      ),
+    unreadAgentSession: (project, agent, id, unread) =>
+      ipcRenderer.invoke(
+        terminalChannels.agentSessionUnread,
+        project,
+        agent,
+        id,
+        unread,
       ),
     releaseAgentSessionConductor: (project, agent, id) =>
       ipcRenderer.invoke(

@@ -857,8 +857,15 @@ function AgentItems({
 }) {
   useInstancesWatch();
   const list = useInstances((state) => state.list);
+  const answered = useTerminal((state) => state.agentsAnswered);
   if (agents.length === 0)
-    return <Item disabled>No coding agent on this machine</Item>;
+    return (
+      <Item disabled>
+        {answered
+          ? "No coding agent on this machine"
+          : "Coding agents not checked yet"}
+      </Item>
+    );
   return agents.flatMap((agent) => {
     const instances = instancesOf(list, agent);
     if (instances.length < 2)

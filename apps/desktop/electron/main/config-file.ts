@@ -14,6 +14,7 @@
 //
 // NOTE: Node only, no Electron: main calls it, and specs drive the callers
 // under plain Node against a fake home.
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -76,6 +77,34 @@ export async function replaceConfigFile(
     }
     await rename(temp, target);
     return true;
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Write `text` to `path` in one step, with exactly `mode` (BE-71).
+ *
+ * For a file only Lanework writes that another process may read at any time,
+ * such as the checkpoint hook's shim. A reader sees the old file or the new
+ * one, never an empty or half-written one.
+ *
+ * NOTE: Each call has its own temp name, so two writers in one process (the
+ * launch reconcile and `enable()`) never share a temp file; the last rename
+ * wins. A failed write removes its temp file.
+ */
+export async function writeFileAtomic(
+  path: string,
+  text: string,
+  mode: number,
+): Promise<void> {
+  const temp = `${path}.lanework-${process.pid}-${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, text, { encoding: "utf8", mode, flag: "wx" });
+    // `mode` above is masked by the umask; this is not.
+    await chmod(temp, mode);
+    await rename(temp, path);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

@@ -36,18 +36,30 @@ import {
   type BoardColumn,
   type BoardToolName,
   type BoardToolOutputs,
+  type Card,
   type CardAck,
   type CardDetail,
   type CardRef,
+  type CardRow,
   type ChecklistItem,
   type ChecklistItemInput,
   type ChecklistItemPatchRequest,
   type CheckpointRequest,
+  GET_REVIEW_SECTIONS,
+  type GetReviewPart,
+  type LatestCheckpoint,
+  LIST_MATCH_MAX,
   type Priority,
   type StreamInput,
   type ToolContract,
+  type UnprovenItem,
 } from "@lanework/contracts";
-import { normalizeStreams, streamWaves } from "../local-store/cards";
+import {
+  matchOf,
+  normalizeStreams,
+  queryTerms,
+  streamWaves,
+} from "../local-store/cards";
 import {
   type LocalProject,
   type LocalStore,
@@ -208,6 +220,115 @@ function cardAck(card: {
   };
 }
 
+/**
+ * A short text block that rides after a tool's JSON answer, as the cloud's
+ * `get_review` sends one after the card. Keyed by the answer object, so a
+ * tool still returns exactly the contract's shape and the server asks here.
+ */
+const NOTES = new WeakMap<object, string[]>();
+
+/** The extra text blocks a tool's answer carries, in order; usually none. */
+export function notesOf(answer: unknown): string[] {
+  return typeof answer === "object" && answer !== null
+    ? (NOTES.get(answer) ?? [])
+    : [];
+}
+
+const CHECKPOINT_NOTE =
+  "a record from another session; re-run its checks before relying on them";
+
+function formatAge(iso: string, now = Date.now()): string {
+  const ms = Math.max(0, now - Date.parse(iso));
+  const s = Math.floor(ms / 1000);
+  if (Number.isNaN(s) || s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
+  return `${Math.floor(s / (7 * 86400))} w ago`;
+}
+
+function escapeClosingTags(text: string): string {
+  return text.replace(/<\//g, "&lt;/");
+}
+
+/**
+ * Label a checkpoint with who wrote it, how long ago, and a reminder that it
+ * comes from another session, wrapped in `<checkpoint>` with closing tags
+ * escaped so untrusted checkpoint prose cannot close the wrapper early
+ * (BE-39). Copied from the cloud's `formatCheckpointLabel`
+ * (`apps/mcp/src/mcp/tools/get-review.ts`).
+ */
+export function formatCheckpointLabel(
+  checkpoint: { agent: string; host: string | null; createdAt: string },
+  now = Date.now(),
+): string {
+  const who = checkpoint.host
+    ? `${checkpoint.agent} (${checkpoint.host})`
+    : checkpoint.agent;
+  const age = formatAge(checkpoint.createdAt, now);
+  const body = escapeClosingTags(
+    `Written by ${who}, ${age} — ${CHECKPOINT_NOTE}.`,
+  );
+  return `<checkpoint>${body}</checkpoint>`;
+}
+
+/** `answer` with a labelled checkpoint after it, when there is one. */
+function labelled<T extends object>(
+  answer: T,
+  checkpoint: LatestCheckpoint | null | undefined,
+): T {
+  if (checkpoint) NOTES.set(answer, [formatCheckpointLabel(checkpoint)]);
+  return answer;
+}
+
+/** A card as one short row (`CardRow`, BE-38): enough to find and pick it. */
+function rowOf(card: Card, match: string | undefined): CardRow {
+  return {
+    // A task id names the card in every tool; the uuid only when it has none.
+    ...(card.taskId === null ? { id: card.id } : {}),
+    taskId: card.taskId,
+    title: card.title,
+    columnKey: card.columnKey,
+    categoryKey: card.categoryKey,
+    tags: card.tags,
+    priority: card.priority,
+    checklistProgress: card.checklistProgress,
+    // OFFLINE: no presence and no send-back history, so never stale and no
+    // outstanding request for changes.
+    stale: card.stale ?? null,
+    updatedAt: card.updatedAt ?? null,
+    archivedAt: card.archivedAt ?? null,
+    changesRequested: card.changesRequested ?? null,
+    ...(match === undefined ? {} : { match }),
+  };
+}
+
+/**
+ * The instruction that rides with `retro` in `set_status`'s answer. Copied
+ * from the cloud's `RETRO_ASK` (`packages/db/src/board/retro.ts`, BE-41).
+ *
+ * NOTE: OFFLINE there is no move history to read signals from, so `retro` is
+ * never sent and this text is not either; it stays so the day a signal can be
+ * told, the ask is the cloud's.
+ */
+export const RETRO_ASK =
+  "Propose at most 3 durable lessons from these signals. For each, prefer a " +
+  "test or lint rule when one could catch it; otherwise one line in the " +
+  "repo's AGENTS.md; nothing when the code already says it. If the lesson " +
+  "was written down before and the mistake came back, propose a check " +
+  "instead of more prose. Ask the user with a picker before writing any, " +
+  "and write only what they pick.";
+
+/**
+ * The verify items still unticked, in order (BE-41). Decisions are excluded:
+ * they are approved, not proven. Copied from the cloud's `unprovenOf`.
+ */
+function unprovenOf(checklist: ChecklistItem[]): UnprovenItem[] {
+  return checklist
+    .filter((box) => box.section === "verify" && !box.checkedAt)
+    .map(({ key, text }) => ({ key, text }));
+}
+
 // ── The tools ───────────────────────────────────────────────────────────────
 
 const RUNS: { [Name in BoardToolName]: Run<Name> } = {
@@ -299,7 +420,8 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
     const board = boardOf(store, args.board_id);
     const order = columnOrder(board);
     const taskId = str(args.task_id)?.toUpperCase();
-    const cards = store
+    const terms = queryTerms(str(args.query));
+    const listed = store
       .listWorkItems(board.id, {
         column: str(args.column),
         category: str(args.category),
@@ -315,9 +437,29 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
           a.rank.localeCompare(b.rank) ||
           a.id.localeCompare(b.id),
       );
+    // BE-38: with `query`, every word must be in the title, body or a
+    // checklist item; each hit carries where it matched.
+    const matches = new Map<string, string | undefined>();
+    const cards = terms.length
+      ? listed.filter((card) => {
+          const checklist =
+            store.getWorkItem(card.id, { project: board.id })?.checklist ?? [];
+          const hit = matchOf(card, checklist, terms, LIST_MATCH_MAX);
+          if (hit) matches.set(card.id, hit.match);
+          return hit !== null;
+        })
+      : listed;
     const limit = typeof args.limit === "number" ? args.limit : 50;
+    const page = cards.slice(0, limit);
     return {
-      items: cards.slice(0, limit),
+      // BE-38: a short row by default; the full card only with `include_body`.
+      items:
+        args.include_body === true
+          ? page.map((card) => {
+              const match = matches.get(card.id);
+              return match === undefined ? card : { ...card, match };
+            })
+          : page.map((card) => rowOf(card, matches.get(card.id))),
       // OFFLINE: the store's change counter, as `board_summary`.
       head: store.dataVersion(),
       columns: board.config.columns.map((column) => ({
@@ -329,13 +471,54 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
   },
   get_review(args, { store }) {
     const board = boardOf(store, args.board_id);
+    // BE-38: `sections` and/or `items` answer a part; neither, the card.
+    // Checked before anything is read: a typo in a section name is the
+    // caller's to fix, and silence would read as "that part is empty".
+    const sections = (args.sections as string[] | undefined) ?? [];
+    const wanted = (args.items as string[] | undefined) ?? [];
+    const unknown = sections.filter(
+      (name) => !(GET_REVIEW_SECTIONS as readonly string[]).includes(name),
+    );
+    if (unknown.length)
+      fail(
+        "invalid",
+        `unknown section ${unknown.join(", ")}. Sections are ${GET_REVIEW_SECTIONS.join(", ")}.`,
+      );
     const item = cardOf(store, board, args.card);
     const { latest } = store.listCheckpoints(item.id, {
       project: board.id,
     });
     // The run plan once, beside the card, not inside it as well.
     const { dispatch, ...card } = item;
-    return { item: card, checkpoint: latest, dispatch };
+    if (sections.length === 0 && wanted.length === 0)
+      return labelled({ item: card, checkpoint: latest, dispatch }, latest);
+    // A part not asked for is ABSENT, never null (null says "asked, none").
+    const asked = new Set(sections);
+    const part: GetReviewPart = {
+      card: {
+        id: item.id,
+        taskId: item.taskId,
+        columnKey: item.columnKey,
+        revision: item.revision,
+      },
+    };
+    if (asked.has("body")) part.body = item.body ?? "";
+    if (asked.has("decisions"))
+      part.decisions = item.checklist.filter(
+        (box) => box.section === "decisions",
+      );
+    if (asked.has("verify"))
+      part.verify = item.checklist.filter((box) => box.section === "verify");
+    if (asked.has("checkpoint")) part.checkpoint = latest;
+    if (asked.has("dispatch")) part.dispatch = dispatch;
+    if (wanted.length > 0) {
+      const byKey = new Map(item.checklist.map((box) => [box.key, box]));
+      const unique = [...new Set(wanted)];
+      part.items = unique.flatMap((key) => byKey.get(key) ?? []);
+      const missing = unique.filter((key) => !byKey.has(key));
+      if (missing.length > 0) part.missing = missing;
+    }
+    return labelled(part, part.checkpoint);
   },
   create_review(args, { store }) {
     const board = boardOf(store, args.board_id);
@@ -485,13 +668,24 @@ const RUNS: { [Name in BoardToolName]: Run<Name> } = {
   },
   set_status(args, { store }) {
     const board = boardOf(store, args.board_id);
+    const before = cardOf(store, board, args.card);
     const item = store.setStatus(String(args.card), String(args.status), {
       project: board.id,
     });
+    // BE-41: a move INTO a review lane from another one is a hand-off (a
+    // reorder inside review is not). It names the verify items still
+    // unticked, and never blocks. Absent, not `[]`, when all are ticked.
+    const intoReview =
+      columnOrder(board).get(item.columnKey)?.role === "review" &&
+      before.columnKey !== item.columnKey;
+    const unproven = intoReview ? unprovenOf(item.checklist) : [];
     // OFFLINE: no `retro`. The cloud reads send-backs, a person's notes and
     // verify items that failed before passing from the card's history; the
-    // store keeps none, and an empty retro is never sent.
-    return { card: cardAck(item) };
+    // store keeps none, and an empty retro is never sent (see `RETRO_ASK`).
+    return {
+      card: cardAck(item),
+      ...(unproven.length > 0 ? { unproven } : {}),
+    };
   },
   delete_review(args, { store }) {
     const board = boardOf(store, args.board_id);

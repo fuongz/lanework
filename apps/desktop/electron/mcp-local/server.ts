@@ -35,7 +35,7 @@ import {
   toolEntry,
 } from "../mcp-shared/json-rpc";
 import { checkShape, InvalidParams } from "./schema";
-import { TOOLS, type ToolContext } from "./tools";
+import { notesOf, TOOLS, type ToolContext } from "./tools";
 
 export {
   handleLine,
@@ -153,12 +153,26 @@ export class LocalMcpSession extends McpRpcSession {
     try {
       const result: unknown = tool.run(checkShape(tool, params.arguments), ctx);
       if (result instanceof Promise)
-        return result.then((value) => text(value), failed);
-      return text(result);
+        return result.then((value) => answer(value), failed);
+      return answer(result);
     } catch (error) {
       return failed(error);
     }
   }
+}
+
+/** A tool's JSON answer, then any text blocks it asks to carry after it. */
+function answer(value: unknown) {
+  const reply = text(value);
+  const notes = notesOf(value);
+  if (notes.length === 0) return reply;
+  return {
+    ...reply,
+    content: [
+      ...reply.content,
+      ...notes.map((note) => ({ type: "text", text: note })),
+    ],
+  };
 }
 
 interface RunOptions extends OpenOptions {

@@ -83,6 +83,19 @@ interface AgentSessionsState {
    */
   open: Record<string, boolean>;
   setOpen: (session: AgentSession, open: boolean) => void;
+  /**
+   * Conversations marked unread (or finished unseen while not on screen),
+   * mapped by `agent:id` to the epoch ms they became unread (FE-260/D1).
+   */
+  unread: Record<string, number>;
+  setUnread: (
+    session: { agent: HarnessAgent; id: string },
+    unread: boolean,
+    project?: string,
+  ) => void;
+  /** The `agent:id` of the session currently on screen, if any. */
+  activeKey: string | null;
+  setActiveKey: (key: string | null) => void;
   /** The card each is on, by `agent:id`, as `live` is to `working`. */
   cards: Record<string, AgentCard | null>;
   load: (project: string) => Promise<void>;
@@ -460,11 +473,83 @@ export function pullReads(pull: AgentPull | null, project: string): boolean {
   );
 }
 
+/**
+ * Keep `unread` aligned with a freshly loaded or mutated project listing:
+ * remove keys dropped from `previous` (deleted/archived/forgotten) and
+ * hydrate `unreadAt` timestamps from `next`.
+ */
+function syncUnreadFromProject(
+  current: Record<string, number>,
+  previous: readonly AgentSession[] | undefined,
+  next: readonly AgentSession[],
+): Record<string, number> {
+  const nextKeys = new Set(next.map((entry) => agentKey(entry)));
+  let changed = false;
+  const out: Record<string, number> = { ...current };
+  if (previous) {
+    for (const entry of previous) {
+      const key = agentKey(entry);
+      if (!nextKeys.has(key) && key in out) {
+        delete out[key];
+        changed = true;
+      }
+    }
+  }
+  for (const entry of next) {
+    const key = agentKey(entry);
+    if (entry.unreadAt != null) {
+      if (out[key] !== entry.unreadAt) {
+        out[key] = entry.unreadAt;
+        changed = true;
+      }
+    } else if (key in out) {
+      delete out[key];
+      changed = true;
+    }
+  }
+  return changed ? out : current;
+}
+
+/**
+ * Persist an unread/read mark to main while bumping `latest` for `project`
+ * so an older in-flight listing cannot overwrite the optimistic mark,
+ * applying the returned listing when still current and reloading on failure.
+ */
+function persistUnread(
+  project: string,
+  session: { agent: HarnessAgent; id: string },
+  unread: boolean,
+): void {
+  const surface = window.desktop?.terminal;
+  if (!surface) return;
+  const mine = (latest.get(project) ?? 0) + 1;
+  latest.set(project, mine);
+  void surface
+    .unreadAgentSession(project, session.agent, session.id, unread)
+    .then((listed) => {
+      if (latest.get(project) !== mine) return;
+      latest.set(project, mine + 1);
+      useAgentSessions.setState((state) => ({
+        byProject: { ...state.byProject, [project]: listed },
+        unread: syncUnreadFromProject(
+          state.unread,
+          state.byProject[project],
+          listed,
+        ),
+      }));
+    })
+    .catch(() => {
+      void useAgentSessions.getState().load(project);
+    });
+}
+
 export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
   byProject: {},
   live: {},
   cards: {},
   open: {},
+  unread: {},
+  activeKey: null,
   codexQuota: null,
   claudeUsage: null,
   opencodeUsage: null,
@@ -497,6 +582,91 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
   setOpen: (session, open) =>
     set((state) => ({ open: { ...state.open, [agentKey(session)]: open } })),
 
+  setUnread: (session, unread, project) => {
+    const key = agentKey(session);
+    const state = get();
+    const targetProject =
+      project ??
+      Object.entries(state.byProject).find(([, list]) =>
+        list.some((entry) => agentKey(entry) === key),
+      )?.[0];
+    set((current) => {
+      if (Boolean(current.unread[key]) === unread) return current;
+      const at = unread ? (current.unread[key] ?? Date.now()) : null;
+      const nextUnread = (() => {
+        if (!unread) {
+          const { [key]: _, ...rest } = current.unread;
+          return rest;
+        }
+        return { ...current.unread, [key]: at as number };
+      })();
+      const listed = targetProject
+        ? current.byProject[targetProject]
+        : undefined;
+      return {
+        unread: nextUnread,
+        ...(targetProject && listed
+          ? {
+              byProject: {
+                ...current.byProject,
+                [targetProject]: listed.map((entry) =>
+                  agentKey(entry) === key ? { ...entry, unreadAt: at } : entry,
+                ),
+              },
+            }
+          : {}),
+      };
+    });
+    if (targetProject) {
+      persistUnread(targetProject, session, unread);
+    }
+  },
+
+  setActiveKey: (key) => {
+    let cleared: {
+      project: string;
+      agent: HarnessAgent;
+      id: string;
+    } | null = null;
+    set((state) => {
+      if (state.activeKey === key) return state;
+      if (!key || !state.unread[key]) return { activeKey: key };
+      const { [key]: _, ...rest } = state.unread;
+      for (const [project, list] of Object.entries(state.byProject)) {
+        const hit = list.find((entry) => agentKey(entry) === key);
+        if (hit) {
+          cleared = { project, agent: hit.agent, id: hit.id };
+          break;
+        }
+      }
+      return {
+        activeKey: key,
+        unread: rest,
+        ...(cleared
+          ? {
+              byProject: {
+                ...state.byProject,
+                [cleared.project]: state.byProject[cleared.project].map(
+                  (entry) =>
+                    agentKey(entry) === key
+                      ? { ...entry, unreadAt: null }
+                      : entry,
+                ),
+              },
+            }
+          : {}),
+      };
+    });
+    if (cleared) {
+      const { project, agent, id } = cleared as {
+        project: string;
+        agent: HarnessAgent;
+        id: string;
+      };
+      persistUnread(project, { agent, id }, false);
+    }
+  },
+
   rename: async (project, session, name) => {
     const surface = window.desktop?.terminal;
     if (!surface) return;
@@ -509,6 +679,11 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
     latest.set(project, (latest.get(project) ?? 0) + 1);
     set((state) => ({
       byProject: { ...state.byProject, [project]: listed },
+      unread: syncUnreadFromProject(
+        state.unread,
+        state.byProject[project],
+        listed,
+      ),
     }));
   },
 
@@ -546,6 +721,11 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
       latest.set(project, mine + 1);
       set((state) => ({
         byProject: { ...state.byProject, [project]: listed },
+        unread: syncUnreadFromProject(
+          state.unread,
+          state.byProject[project],
+          listed,
+        ),
       }));
     } catch (error) {
       // Not saved: the list as main has it puts the row back.
@@ -565,6 +745,11 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
     latest.set(project, (latest.get(project) ?? 0) + 1);
     set((state) => ({
       byProject: { ...state.byProject, [project]: listed },
+      unread: syncUnreadFromProject(
+        state.unread,
+        state.byProject[project],
+        listed,
+      ),
     }));
   },
 
@@ -583,6 +768,11 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
     latest.set(project, (latest.get(project) ?? 0) + 1);
     set((state) => ({
       byProject: { ...state.byProject, [project]: listed },
+      unread: syncUnreadFromProject(
+        state.unread,
+        state.byProject[project],
+        listed,
+      ),
     }));
   },
 
@@ -598,6 +788,11 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
     latest.set(project, (latest.get(project) ?? 0) + 1);
     set((state) => ({
       byProject: { ...state.byProject, [project]: listed },
+      unread: syncUnreadFromProject(
+        state.unread,
+        state.byProject[project],
+        listed,
+      ),
     }));
   },
 
@@ -612,13 +807,15 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
     set((state) => {
       const listed = state.byProject[project];
       if (!listed) return {};
+      const nextList = listed.filter(
+        (entry) => agentKey(entry) !== agentKey(session),
+      );
       return {
         byProject: {
           ...state.byProject,
-          [project]: listed.filter(
-            (entry) => agentKey(entry) !== agentKey(session),
-          ),
+          [project]: nextList,
         },
+        unread: syncUnreadFromProject(state.unread, listed, nextList),
       };
     });
     try {
@@ -632,6 +829,11 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
       latest.set(project, mine + 1);
       set((state) => ({
         byProject: { ...state.byProject, [project]: listed },
+        unread: syncUnreadFromProject(
+          state.unread,
+          state.byProject[project],
+          listed,
+        ),
       }));
     } catch (error) {
       // Not forgotten: the list as main has it puts the row back.
@@ -729,15 +931,37 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
         return;
       }
       const key = agentKey(activity);
-      set((state) =>
-        state.live[key] === activity.working &&
-        sameCard(state.cards[key], activity.card)
-          ? state
-          : {
-              live: { ...state.live, [key]: activity.working },
-              cards: { ...state.cards, [key]: activity.card },
-            },
-      );
+      let markedUnread = false;
+      set((state) => {
+        const wasWorking =
+          state.live[key] ??
+          state.byProject[activity.project]?.find(
+            (entry) => agentKey(entry) === key,
+          )?.working ??
+          false;
+        const finishedUnseen =
+          wasWorking && !activity.working && state.activeKey !== key;
+        const liveSame =
+          state.live[key] === activity.working &&
+          sameCard(state.cards[key], activity.card);
+        if (liveSame && (!finishedUnseen || state.unread[key])) return state;
+        if (finishedUnseen && !state.unread[key]) markedUnread = true;
+        return {
+          live: { ...state.live, [key]: activity.working },
+          cards: { ...state.cards, [key]: activity.card },
+          ...(finishedUnseen
+            ? {
+                unread: {
+                  ...state.unread,
+                  [key]: state.unread[key] ?? Date.now(),
+                },
+              }
+            : {}),
+        };
+      });
+      if (markedUnread) {
+        persistUnread(activity.project, activity, true);
+      }
       // A conversation Lanework started is not listed yet: main has it now,
       // so list again, but not on every write of it.
       // NOTE: Only one Lanework started (FE-112). Main lists one started
@@ -826,6 +1050,7 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
             entry.title === listed[index]?.title &&
             entry.updatedAt === listed[index]?.updatedAt &&
             entry.pinnedAt === listed[index]?.pinnedAt &&
+            entry.unreadAt === listed[index]?.unreadAt &&
             entry.conductor === listed[index]?.conductor &&
             entry.formerConductor === listed[index]?.formerConductor &&
             entry.launchedBy?.conductor ===
@@ -855,7 +1080,14 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
         const cardsStale = listed.some(
           (entry) => agentKey(entry) in state.cards,
         );
-        if (unchanged && !liveStale && !cardsStale) return state;
+        const nextUnread = syncUnreadFromProject(
+          state.unread,
+          previous,
+          listed,
+        );
+        const unreadChanged = nextUnread !== state.unread;
+        if (unchanged && !liveStale && !cardsStale && !unreadChanged)
+          return state;
         const live = { ...state.live };
         const cards = { ...state.cards };
         for (const key of stale) delete live[key];
@@ -864,6 +1096,7 @@ export const useAgentSessions = create<AgentSessionsState>()((set, get) => ({
           byProject: unchanged
             ? state.byProject
             : { ...state.byProject, [project]: listed },
+          unread: nextUnread,
           live: liveStale ? live : state.live,
           cards: cardsStale ? cards : state.cards,
         };

@@ -106,15 +106,8 @@ export function ProjectLayout() {
       <div className="flex min-h-0 flex-1 flex-col">
         <Empty className="py-16">
           <EmptyHeader>
-            <EmptyMedia
-              variant="icon"
-              className="size-10 rounded-full bg-foreground/[0.06]"
-            >
-              <HugeiconsIcon
-                icon={InformationCircleIcon}
-                className="size-5"
-                strokeWidth={1.8}
-              />
+            <EmptyMedia variant="icon">
+              <HugeiconsIcon icon={InformationCircleIcon} strokeWidth={1.8} />
             </EmptyMedia>
             {/* Not a destructive state. Nothing failed: this service is older
                 than the field a board is addressed by, and the project is

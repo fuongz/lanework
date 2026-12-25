@@ -1471,6 +1471,7 @@ async function outgoingOf(request: SendRequest): Promise<Outgoing> {
     attachments: request.attachments,
     content: await contentOf(request.text, request.attachments),
     settings: request.settings,
+    ...(request.delivery ? { delivery: request.delivery } : {}),
   };
 }
 
@@ -6163,6 +6164,19 @@ export function registerConversation(
           await userNewestOf(project, conversation),
           message,
         ) !== null
+      );
+    },
+  );
+
+  handle(
+    conversationChannels.steerQueued,
+    devUrl,
+    async (args): Promise<boolean> => {
+      const { project, conversation, message } = queuedOf(args);
+      return engines.steerQueued(
+        project,
+        await userNewestOf(project, conversation),
+        message,
       );
     },
   );

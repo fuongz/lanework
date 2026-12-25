@@ -20,6 +20,9 @@
 //   (FE-234) are the desktop's own, served to the project's Assistant only.
 // - memory_append and memory_write take an optional `about: "you"`: the
 //   project's Assistant keeps its profile of the user with them (FE-218).
+// - memory_write's `notesUpdatedAt` (BE-62) is the contract's since
+//   `@lanework/contracts` 0.13.0, required there; only the Assistant's
+//   profile wording ("With \"you\"", ABOUT_YOU) is the app's own.
 //
 // NOTE: Literals only: every description sits in the agent's cached prompt
 // prefix. `scripts/mcp-parity.mjs` checks the server against this list, so
@@ -89,7 +92,7 @@ const ABOUT_YOU: ToolParam = {
   type: "string",
   enum: ["you"],
   description:
-    'The project\'s Assistant only: "you" for what it remembers about the user (every project), left out for its notes on this project',
+    'The project\'s Assistant only: "you" for what it remembers about the user (every project), left out for its notes on this project. With "you", notesUpdatedAt is the profile.profileUpdatedAt memory_read gave you',
 };
 
 /**
@@ -143,10 +146,26 @@ const OVERLAY: Record<
   },
   conductors_create: { properties: { agent: LEAD_AGENT } },
   run_delegate: { properties: { agent: AGENT, instance: INSTANCE } },
+  // BE-64: the worker's status, its diff, and the cap on returned rounds.
+  run_get: {
+    properties: {
+      diff: {
+        type: "boolean",
+        description:
+          "Also return what the worker changed, once it stopped: read it before run_review of a code change",
+      },
+    },
+    describe:
+      "reportStatus is what the worker says of its task; not_stated is never done. briefCheck, when the run asks for it, lists what the diff misses or adds against the task. facts is what its files show: failed needs a fix, unsure a look. checkRuns is each approved check command with its real exit status and last output.",
+  },
+  run_message: {
+    describe:
+      "Finished work may be sent back 3 times per task; the next one is held until the user allows it, and the answer then holds askedUser.",
+  },
   run_retry: {
     properties: { agent: AGENT, instance: INSTANCE },
     describe:
-      "instance (optional) moves it to another account of its agent the same way.",
+      "instance (optional) moves it to another account of its agent the same way. It counts as sending the work back, as run_message does.",
   },
   run_list: {
     describe:
@@ -180,6 +199,10 @@ const OVERLAY: Record<
       "The project's Assistant may name any conductor conversation by its to id, or a conductor's id for its newest one.",
   },
   // FE-218: the project's Assistant keeps a profile of the user.
+  memory_read: {
+    describe:
+      "The answer carries notesUpdatedAt, the version memory_write needs. The project's Assistant also gets profile: {text, profileUpdatedAt}, what it remembers about the user.",
+  },
   memory_append: {
     properties: { about: ABOUT_YOU },
     describe:
@@ -188,7 +211,7 @@ const OVERLAY: Record<
   memory_write: {
     properties: { about: ABOUT_YOU },
     describe:
-      "The project's Assistant only: with about \"you\", rewrite the whole of what it remembers about the user instead, as short ## sections in the user's language.",
+      "Call memory_read first and pass its notesUpdatedAt: a write without it, or after your notes changed, is refused. The project's Assistant only: with about \"you\", rewrite the whole of what it remembers about the user instead, as short ## sections in the user's language; the version is then memory_read's profile.profileUpdatedAt.",
   },
   models_list: {
     properties: {

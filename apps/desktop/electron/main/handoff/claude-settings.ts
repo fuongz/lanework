@@ -1,7 +1,7 @@
 // Reads and rewrites Claude Code's user settings to add or remove our
-// checkpoint hook, and nothing else. For Claude Code that is three entries
-// running one command: `Stop`, `PreCompact` and `SessionStart` matching
-// `compact` (FE-117, `CLAUDE_HOOK_EVENTS`); for Codex, `Stop` only. Codex's `hooks.json` has the same shape,
+// checkpoint hook, and nothing else. For Claude Code that is four entries
+// running one command: `Stop`, `StopFailure` (BE-59), `PreCompact` and
+// `SessionStart` matching `compact` (FE-117, `CLAUDE_HOOK_EVENTS`); for Codex, `Stop` only. Codex's `hooks.json` has the same shape,
 // `{ hooks: { Stop: [{ hooks: [{ type, command }] }] } }`, so every rule here
 // serves it too (`codex.ts`).
 //
@@ -42,9 +42,13 @@ export type HookEventSpec = { event: string; matcher?: string };
  *   appended to the compaction instructions).
  * - `SessionStart`, matcher `compact`: only the session that a compaction
  *   restarts. The hook prints its one reminder there, nowhere else.
+ * - `StopFailure`, no matcher (BE-59/D3): a turn that ended on an API error
+ *   (quota, rate limit). `Stop` does not run then. The hook checkpoints what
+ *   the session had done and says which error ended it; it prints nothing.
  */
 export const CLAUDE_HOOK_EVENTS: readonly HookEventSpec[] = [
   { event: "Stop" },
+  { event: "StopFailure" },
   { event: "PreCompact" },
   { event: "SessionStart", matcher: "compact" },
 ];
@@ -124,6 +128,10 @@ export function buildShim(options: {
     ...(options.home
       ? [`export LANEWORK_HOME=${shellQuote(options.home)}`]
       : []),
+    // BE-59/D5: the app was moved or deleted. A hook that fails on every
+    // turn is worse than none: say nothing and leave the turn alone. The
+    // plugin's own hook, if installed, sees this too and takes over.
+    `[ -x ${shellQuote(options.execPath)} ] && [ -f ${shellQuote(options.hookPath)} ] || exit 0`,
     `exec ${shellQuote(options.execPath)} ${shellQuote(options.hookPath)} --api ${shellQuote(options.apiUrl)} "$@"`,
     "",
   ].join("\n");
@@ -236,6 +244,33 @@ export function withHook(
     ];
   }
   return { ...clean, hooks };
+}
+
+/**
+ * `settings` with our hook added to ONE event, nothing else touched.
+ *
+ * For the launch sync, which brings an older install up to a newly added event
+ * (BE-59/D3) once, without putting back one the user removed from another.
+ * Unchanged when that event already runs `command`.
+ */
+export function withHookEvent(
+  settings: Json,
+  command: string,
+  spec: HookEventSpec,
+): Json {
+  if (hasHookEvents(settings, command, [spec])) return settings;
+  const hooks: Json = isObject(settings.hooks) ? { ...settings.hooks } : {};
+  const groups = Array.isArray(hooks[spec.event])
+    ? (hooks[spec.event] as unknown[])
+    : [];
+  hooks[spec.event] = [
+    ...groups,
+    {
+      ...(spec.matcher ? { matcher: spec.matcher } : {}),
+      hooks: [{ type: "command", command, timeout: 10 }],
+    },
+  ];
+  return { ...settings, hooks };
 }
 
 /**

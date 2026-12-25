@@ -48,7 +48,8 @@ const DRAG_PX = 6;
  *   the host while you are away from it: switching projects changes which
  *   list is drawn, never the shells (FE-19/D4).
  * - Hiding the panel hides; it does not close anything. Only the × on a tab
- *   stops a shell. Hidden, it folds into `TerminalMinibar`.
+ *   stops a shell. Hidden, it folds away to nothing: View › Open Terminal
+ *   (⌘`) shows a terminal again, in the side pane (69b6ea4d).
  * - Never empty. The shell shows this only while the project has a terminal
  *   or one is starting (`terminalShown`), and closing the last tab folds it
  *   away, so there is no "no terminal" state to draw here.
@@ -67,9 +68,13 @@ export function TerminalPanel({
   /** Override the hide button (e.g. when embedded in the side pane). */
   onHide?: () => void;
 }) {
-  const sessions = useTerminal(
+  const allSessions = useTerminal(
     (state) => state.sessions[project] ?? NO_SESSIONS,
   );
+  const locations = useTerminal((state) => state.locations);
+  const sessions = sessionId
+    ? allSessions
+    : allSessions.filter((session) => locations[session.id] !== "pane");
   const activeId = useTerminal((state) => state.active[project]);
   const error = useTerminal((state) => state.error);
   const spawning = useTerminal((state) => state.spawning);

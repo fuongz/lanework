@@ -183,8 +183,9 @@ When no macOS runner takes a release, `release-retry.yml` runs it again, at most
 
 ### How updates reach users (INF-11)
 
-1. `mise run release:bump <patch|minor|major>` tags `vX.Y.Z`; pushing the tag
-   starts the release workflow ([versioning](releasing.md)).
+1. `mise run release:bump <patch|minor|major>` commits the version on a
+   branch; once its PR is merged, `mise run release:tag` tags the merged commit
+   and pushing that tag starts the release workflow ([versioning](releasing.md)).
 2. The workflow builds one signed, notarized and stapled app and packs it
    twice: the DMG people download, and `Lanework-X.Y.Z-arm64-mac.zip`, which
    Squirrel.Mac installs updates from. electron-builder writes

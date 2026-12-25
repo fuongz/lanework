@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import art from "#/components/features/shell/sync-banner-art.jpg";
 import { SignInButton } from "#/components/shared/auth/local-mode";
 import { isMovedProject } from "#/components/shared/auth/local-mode.utils";
+import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,
@@ -18,6 +19,7 @@ import { RadioGroup, RadioGroupItem } from "#/components/ui/radio-group";
 import { ipcMessage } from "#/lib/ipc-error";
 import { findDesktopSurface } from "#/server/desktop";
 import { useBoard } from "#/stores/board";
+import { MCP_AGENTS, useMcpAuth } from "#/stores/mcp-auth";
 import { isLocalProject, useSession } from "#/stores/session";
 import { useSyncBanner } from "#/stores/sync-banner";
 import type { Project, RepoChoice } from "../../../../shared/projects";
@@ -93,6 +95,12 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
     try {
       const result = await api.syncToCloud(target.id, repo ?? undefined);
       await useBoard.getState().hydrate();
+      if (useSession.getState().session?.principal.kind === "machine") {
+        void useMcpAuth
+          .getState()
+          .loadStatus()
+          .then(() => useMcpAuth.getState().promptInstall(MCP_AGENTS));
+      }
       const cloud = result.snapshot.projects.find(
         (entry) => entry.id === result.cloudId,
       );
@@ -202,6 +210,12 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
                   : "This board lives on this machine. Sync it to pick up your work on any other."}
           </p>
         </div>
+        {error && (
+          <Alert variant="danger">
+            <AlertTitle>Could not sync</AlertTitle>
+            <AlertDescription className="break-words">{error}</AlertDescription>
+          </Alert>
+        )}
         {waiting > 0 ? (
           <div className="flex flex-col gap-2">
             <p role="status" className="text-xs font-medium">
@@ -234,11 +248,6 @@ export function SyncBanner({ slug }: { slug: string | undefined }) {
           </Button>
         ) : (
           <SignInButton label="Sign in to sync" className="w-full" />
-        )}
-        {error && (
-          <p role="alert" className="text-destructive text-xs break-words">
-            {error}
-          </p>
         )}
         {notice && (
           <p role="status" className="text-muted-foreground text-xs">

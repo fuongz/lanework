@@ -1,4 +1,4 @@
-import { AlertCircleIcon } from "@hugeicons/core-free-icons";
+import { AlertCircleIcon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "#/components/ui/button";
 import {
@@ -18,7 +18,10 @@ import {
  * the instruction is the button's job.
  */
 function withoutRetryHint(message: string): string {
-  return message.replace(/[\s.]*(?:Please\s+)?try again\.?\s*$/i, ".");
+  return message.replace(
+    /[\s.,]*(?:\b(?:please|and|then)\s+)?try again\.?\s*$/i,
+    ".",
+  );
 }
 
 /**
@@ -60,6 +63,12 @@ export function ErrorState({
       {onRetry && (
         <EmptyContent>
           <Button variant="outline" size="sm" onClick={onRetry}>
+            <HugeiconsIcon
+              icon={RefreshIcon}
+              strokeWidth={1.8}
+              data-icon="inline-start"
+              aria-hidden="true"
+            />
             {retryLabel}
           </Button>
         </EmptyContent>

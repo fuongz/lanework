@@ -30,6 +30,8 @@ export interface Outgoing {
   attachments: OutgoingAttachment[];
   content: ContentBlock[];
   settings: ComposerSettings;
+  /** While a turn runs, `"queue"` holds it until the turn ends instead of steering. */
+  delivery?: "steer" | "queue";
   /** Why it did not go, while it waits. */
   error?: string | null;
   /**
@@ -144,6 +146,16 @@ export class Held {
     this.paused = true;
   }
 
+  /**
+   * Whether a fresh steer may jump ahead of held items: only when the queue
+   * is unpaused and every held item was queued on purpose (FE-262).
+   */
+  get canJumpQueued(): boolean {
+    return (
+      !this.paused && this.items.every((item) => item.delivery === "queue")
+    );
+  }
+
   /** The queue as the page shows it; empty when nothing is held. */
   state(): EngineQueue {
     return this.items.length
@@ -209,12 +221,47 @@ export class HeldQueue<Target> {
       await this.#host.deliver(out);
       return;
     }
+    if (
+      this.#host.busy &&
+      out.delivery !== "queue" &&
+      this.#host.held.canJumpQueued
+    ) {
+      const target = this.#host.steerTarget(out);
+      if (target !== undefined) {
+        try {
+          await this.#host.steer(out, target);
+          out.error = null;
+          return;
+        } catch (error) {
+          if (!this.#host.lostTurn?.(out, target, error)) {
+            this.#host.held.restore([out], (error as Error).message);
+            this.#host.emitState();
+            return;
+          }
+        }
+      }
+    }
     // A new message picks a paused queue back up (FE-67/D5).
     this.#host.held.paused = false;
     this.#host.held.items.push(out);
     // Pump before emitting: one that steers at once is never drawn as queued.
     this.pump();
     this.#host.emitState();
+  }
+
+  /** Steer a queued message into the running turn immediately. */
+  steer(id: string): boolean {
+    const at = this.#host.held.items.findIndex((item) => item.id === id);
+    if (at < 0) return false;
+    const [item] = this.#host.held.items.splice(at, 1);
+    if (!item) return false;
+    item.delivery = "steer";
+    item.error = null;
+    this.#host.held.items.unshift(item);
+    this.#host.held.paused = false;
+    this.pump();
+    this.#host.emitState();
+    return true;
   }
 
   /** Let a paused queue go on. */
@@ -255,6 +302,7 @@ export class HeldQueue<Target> {
         }
         continue;
       }
+      if (head.delivery === "queue") return;
       const target = host.steerTarget(head);
       if (target === undefined) return;
       host.held.items.shift();

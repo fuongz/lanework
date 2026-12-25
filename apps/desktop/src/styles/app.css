@@ -47,10 +47,12 @@
   display: none;
 }
 
-/* Unlayered to beat the global border reset as well as utility defaults. */
+/* NOTE: Unlayered to beat the global border reset, so it also beats any border
+   colour utility on the element. On a filled button set `--spinner-color`. */
 .startup-loading-spinner {
-  border-color: color-mix(in oklab, var(--foreground) 20%, transparent);
-  border-top-color: color-mix(in oklab, var(--foreground) 75%, transparent);
+  --spinner: var(--spinner-color, var(--foreground));
+  border-color: color-mix(in oklab, var(--spinner) 20%, transparent);
+  border-top-color: color-mix(in oklab, var(--spinner) 75%, transparent);
 }
 
 /* Keep a complete logo and a distinct static ring for reduced motion. */
@@ -59,7 +61,7 @@
     mask-image: none;
   }
   .startup-loading-spinner {
-    border-top-color: var(--color-foreground);
+    border-top-color: var(--spinner);
     opacity: 0.75;
   }
 }
@@ -294,6 +296,33 @@ html[data-window-inactive] .text-shimmer {
   --tone-teal: oklch(0.52 0.1 185);
   --tone-rose: oklch(0.54 0.2 20);
 
+  /* Alerts: one template per level (ui/alert). Ground top and bottom, edge,
+     icon, title, text. */
+  --alert-danger-top: oklch(0.975 0.01 22);
+  --alert-danger-bottom: oklch(0.94 0.03 22);
+  --alert-danger-edge: oklch(0.85 0.08 22);
+  --alert-danger-icon: oklch(0.52 0.17 22);
+  --alert-danger-title: oklch(0.27 0.09 22);
+  --alert-danger-text: oklch(0.38 0.09 22);
+  --alert-warning-top: oklch(0.975 0.015 70);
+  --alert-warning-bottom: oklch(0.94 0.04 70);
+  --alert-warning-edge: oklch(0.85 0.08 70);
+  --alert-warning-icon: oklch(0.52 0.11 70);
+  --alert-warning-title: oklch(0.27 0.06 70);
+  --alert-warning-text: oklch(0.38 0.08 70);
+  --alert-success-top: oklch(0.975 0.025 150);
+  --alert-success-bottom: oklch(0.94 0.045 150);
+  --alert-success-edge: oklch(0.85 0.08 150);
+  --alert-success-icon: oklch(0.52 0.14 150);
+  --alert-success-title: oklch(0.27 0.075 150);
+  --alert-success-text: oklch(0.38 0.09 150);
+  --alert-info-top: oklch(0.975 0.01 250);
+  --alert-info-bottom: oklch(0.94 0.025 250);
+  --alert-info-edge: oklch(0.85 0.075 250);
+  --alert-info-icon: oklch(0.52 0.145 250);
+  --alert-info-title: oklch(0.27 0.08 250);
+  --alert-info-text: oklch(0.38 0.09 250);
+
   /* File-type icon hues, for the `@pierre/trees` icon set the pull-request
      screen draws, in its file tree and, through the same sprite, in each
      diff's file header.
@@ -412,6 +441,32 @@ html[data-window-inactive] .text-shimmer {
   --tone-emerald: oklch(0.72 0.13 155);
   --tone-teal: oklch(0.72 0.1 185);
   --tone-rose: oklch(0.71 0.17 20);
+
+  /* Alerts, dark: deep tone ground, light text. */
+  --alert-danger-top: oklch(0.34 0.085 22);
+  --alert-danger-bottom: oklch(0.28 0.07 22);
+  --alert-danger-edge: oklch(0.46 0.1 22);
+  --alert-danger-icon: oklch(0.78 0.125 22);
+  --alert-danger-title: oklch(0.97 0.012 22);
+  --alert-danger-text: oklch(0.86 0.06 22);
+  --alert-warning-top: oklch(0.34 0.075 70);
+  --alert-warning-bottom: oklch(0.28 0.06 70);
+  --alert-warning-edge: oklch(0.46 0.1 70);
+  --alert-warning-icon: oklch(0.78 0.16 70);
+  --alert-warning-title: oklch(0.97 0.012 70);
+  --alert-warning-text: oklch(0.86 0.06 70);
+  --alert-success-top: oklch(0.34 0.085 150);
+  --alert-success-bottom: oklch(0.28 0.07 150);
+  --alert-success-edge: oklch(0.46 0.1 150);
+  --alert-success-icon: oklch(0.78 0.16 150);
+  --alert-success-title: oklch(0.97 0.012 150);
+  --alert-success-text: oklch(0.86 0.06 150);
+  --alert-info-top: oklch(0.34 0.085 250);
+  --alert-info-bottom: oklch(0.28 0.07 250);
+  --alert-info-edge: oklch(0.46 0.1 250);
+  --alert-info-icon: oklch(0.78 0.115 250);
+  --alert-info-title: oklch(0.97 0.012 250);
+  --alert-info-text: oklch(0.86 0.06 250);
 
   /* Measured against the 0.145 ground, not lightened from the light values. */
   --file-icon-gray: oklch(0.7 0 0); /* 7.41:1 */
@@ -689,19 +744,8 @@ html[data-window-inactive] .text-shimmer {
     flex-shrink: 0;
     app-region: drag;
   }
-  /* When the rail is folded to 56px on macOS, the fixed sidebar toggle and
-     back/forward buttons sit over the top-left of the content card; clear them
-     in the card's top header row. */
-  html[data-vibrancy="true"][data-rail-mini="true"] [data-slot="page-header"],
-  html[data-vibrancy="true"][data-rail-mini="true"]
-    [data-slot="conversation-header"] {
-    padding-left: calc(
-      var(--sidebar-nav-left) +
-      var(--sidebar-nav-width) -
-      56px +
-      12px
-    );
-  }
+  /* The hidden rail's inset for the card's top-left row is below, unlayered:
+     see "clear the window's buttons". */
   /* The window controls live in the window's title bar above the rail, so
      the rail itself is no drag region; its controls say so anyway, for a
      rail drawn inside one. */
@@ -720,11 +764,6 @@ html[data-window-inactive] .text-shimmer {
   }
   [data-rail-gliding] .app-sidebar {
     min-width: var(--rail-w);
-  }
-  /* …but the mini rail is its own narrow column: pinned at the full width
-     its icons would sit off-centre for the whole glide. */
-  [data-rail-gliding] .app-sidebar[data-mini] {
-    min-width: 0;
   }
   @media (prefers-reduced-motion: reduce) {
     [data-rail-gliding] > [data-panel] {
@@ -807,6 +846,12 @@ html[data-window-inactive] .text-shimmer {
   .window-local-indicator {
     display: none;
   }
+  .bottom-local-indicator {
+    display: inline-flex;
+  }
+  html[data-vibrancy="true"] .bottom-local-indicator {
+    display: none;
+  }
   html[data-vibrancy="true"] .window-sidebar-toggle {
     display: grid;
     position: fixed;
@@ -824,17 +869,30 @@ html[data-window-inactive] .text-shimmer {
     transform: translateX(calc(-100% - 4px));
     app-region: no-drag;
   }
-  /* Folded, the sidebar button stays in the title bar, so the mini rail's
-     own (the way back on other platforms) is not drawn.
-     NOTE: `!important` because this is the base layer and the slot's `grid`
-     utility outranks it. */
-  html[data-vibrancy="true"] .mini-rail-sidebar-toggle {
-    /* biome-ignore lint/complexity/noImportantStyles: the slot's `grid` utility outranks the base layer. */
-    display: none !important;
+  /* It goes with the sidebar. Hidden here, not unmounted, so its dialog stays
+     open when the sidebar closes under it. */
+  html[data-vibrancy="true"][data-rail-hidden="true"]
+  .window-local-indicator:not(.window-local-indicator-bare) {
+    display: none;
   }
-  /* The sidebar button stays beside the window controls, open or folded.
+  /* The bare window ("/") has no sidebar button nor back and forward: the
+     indicator takes the button's place beside the window controls. Later
+     than the rule that places it, which has the same weight. */
+  html[data-vibrancy="true"] .window-local-indicator-bare {
+    left: var(--window-nav-left);
+    transform: none;
+  }
+  /* The way back to a hidden rail where the title bar has no button: the
+     status bar's. Its display lives here for the reason of the group's. */
+  .bottom-sidebar-toggle {
+    display: grid;
+  }
+  html[data-vibrancy="true"] .bottom-sidebar-toggle {
+    display: none;
+  }
+  /* The sidebar button stays beside the window controls, open or hidden.
      Back and forward align to the right edge of the sidebar-width region
-     when open, and sit right after the rail toggle when collapsed (FE-251/D5).
+     when open, and sit right after the rail toggle when hidden (FE-251/D5).
      50px is their group: two 24px buttons and a 2px gap. */
   html[data-vibrancy="true"] {
     --window-nav-left: var(--sidebar-toggle-left, 94px);
@@ -862,6 +920,85 @@ html[data-window-inactive] .text-shimmer {
       ) +
       12px
     );
+  }
+}
+
+/* The content card: a rounded card with 6px of ground around it beside the
+   rail, and the window's whole width once the rail is gone. With no margin at
+   the top its 44px header row is centred on the window's buttons (22px), so a
+   title and the buttons share a line. Worked out from the rail's drawn width
+   (kept by a ResizeObserver), so it follows a glide or a drag in the frame
+   the rail moves. The left margin takes back the resize handle's 1px, which
+   would show the ground as a line down the window's edge. */
+.window-card {
+  --card-gap: min(6px, var(--rail-width, 240px));
+  --card-edge: min(1px, var(--rail-width, 240px));
+  margin-top: var(--card-gap);
+  margin-right: var(--card-gap);
+  margin-left: calc(var(--card-edge) - 1px);
+}
+.window-card-surface {
+  border-width: var(--card-edge) var(--card-edge) 1px;
+  border-radius: min(var(--radius), var(--rail-width, 240px));
+}
+
+/* Clear the window's buttons. When the rail is hidden on macOS, the fixed
+   sidebar toggle and back/forward buttons sit over the top-left of the content
+   card, so the row there starts after them, with a 12px gap: a page's header,
+   a chat's, or a list column's (`SourceHeader`, or the first row of a column
+   marked `data-list-head`). Not a header in a column beside a list
+   (`data-list-column`), where the buttons are not over it, unless that list is
+   collapsed (`data-collapsed`, dragged shut or by focus mode) and the column
+   starts at the card's edge again.
+
+   The rail's width is taken off while it glides: the card starts there, and
+   at the window's edge once the rail is gone.
+
+   NOTE: Unlayered, like the reduced-motion rule above: those headers set their
+   inset with a utility (`px-5`, `ps-4.5`), and `@layer utilities` beats any
+   rule in `@layer base` however specific, which left this one with no effect.
+   `padding-inline-start` because that is the property the utilities set. */
+[data-list-column] {
+  container: list-column / inline-size;
+}
+html[data-vibrancy="true"][data-rail-hidden="true"]
+  :is(
+    [data-slot="page-header"],
+    [data-slot="conversation-header"],
+    [data-slot="list-header"],
+    [data-list-head] > :first-child
+  ):not([data-list-column]:not([data-collapsed]) ~ * *) {
+  padding-inline-start: calc(
+    var(--sidebar-nav-left) +
+    var(--sidebar-nav-width) -
+    var(--rail-width, 0px) +
+    12px
+  );
+}
+/* A page's 48px header is 4px shorter there: the height that centres it on the
+   buttons. Every column's, so titles side by side stay on one line. */
+html[data-vibrancy="true"][data-rail-hidden="true"] [data-slot="page-header"] {
+  height: 2.75rem;
+}
+/* A list column too narrow for its row beside the buttons (INF-19): the row
+   keeps its own inset and starts below them instead, its top padding the gap.
+   The 24px buttons end at `--sidebar-toggle-top` + 24px in the window, where
+   the card starts at the top.
+   NOTE: 460px holds the widest row with the inset, nothing cut: Routines'
+   title and its three actions, at about 452px. A wider row added to a list
+   column raises it. */
+@container list-column (width < 460px) {
+  /* `[data-list-column]` and the `:not()` again so this outranks the rule
+     above, whose `:not()` counts as two attributes. */
+  html[data-vibrancy="true"][data-rail-hidden="true"]
+    [data-list-column]
+    :is(
+      [data-slot="page-header"],
+      [data-slot="list-header"],
+      [data-list-head] > :first-child
+    ):not([data-list-column]:not([data-collapsed]) ~ * *) {
+    padding-inline-start: revert-layer;
+    margin-top: calc(var(--sidebar-toggle-top, 10px) + 24px);
   }
 }
 
@@ -988,4 +1125,54 @@ html[data-window-inactive] .text-shimmer {
 }
 .lw-own-bubble :is(a, button)[data-bubble-ink="chip"]:hover {
   background-color: color-mix(in srgb, var(--lw-ink-shade) 25%, transparent);
+}
+
+@layer components {
+  /* One alert template. A surface sets `data-alert` to a level and takes the
+     ground, edge and text from the tokens above; icon and title read
+     `--alert-icon` and `--alert-title` from it. */
+  [data-alert] {
+    background-image: linear-gradient(
+      to bottom,
+      var(--alert-top),
+      var(--alert-bottom)
+    );
+    border-color: var(--alert-edge);
+    color: var(--alert-text);
+    /* An outline button inside takes the edge too: the app's neutral border
+       vanishes on a tinted ground. */
+    --border: var(--alert-edge);
+  }
+  [data-alert="danger"] {
+    --alert-top: var(--alert-danger-top);
+    --alert-bottom: var(--alert-danger-bottom);
+    --alert-edge: var(--alert-danger-edge);
+    --alert-icon: var(--alert-danger-icon);
+    --alert-title: var(--alert-danger-title);
+    --alert-text: var(--alert-danger-text);
+  }
+  [data-alert="warning"] {
+    --alert-top: var(--alert-warning-top);
+    --alert-bottom: var(--alert-warning-bottom);
+    --alert-edge: var(--alert-warning-edge);
+    --alert-icon: var(--alert-warning-icon);
+    --alert-title: var(--alert-warning-title);
+    --alert-text: var(--alert-warning-text);
+  }
+  [data-alert="success"] {
+    --alert-top: var(--alert-success-top);
+    --alert-bottom: var(--alert-success-bottom);
+    --alert-edge: var(--alert-success-edge);
+    --alert-icon: var(--alert-success-icon);
+    --alert-title: var(--alert-success-title);
+    --alert-text: var(--alert-success-text);
+  }
+  [data-alert="info"] {
+    --alert-top: var(--alert-info-top);
+    --alert-bottom: var(--alert-info-bottom);
+    --alert-edge: var(--alert-info-edge);
+    --alert-icon: var(--alert-info-icon);
+    --alert-title: var(--alert-info-title);
+    --alert-text: var(--alert-info-text);
+  }
 }

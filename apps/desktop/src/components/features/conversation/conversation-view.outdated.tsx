@@ -1,6 +1,11 @@
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { HARNESS_NAMES } from "#/components/shared/agents/harness-island.constants";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "#/components/ui/tooltip";
 import { useHarness } from "#/stores/harness";
 import { CLI_MINIMUMS, type HarnessAgent } from "../../../../shared/harness";
 
@@ -27,9 +32,14 @@ export function OutdatedNotice({ agent }: { agent: HarnessAgent }) {
         strokeWidth={1.8}
         aria-hidden="true"
       />
-      <span className="min-w-0 flex-1 truncate" title={text}>
-        {text}
-      </span>
+      <Tooltip>
+        <TooltipTrigger render={<span className="min-w-0 flex-1 truncate" />}>
+          {text}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="text-pretty">
+          {text}
+        </TooltipContent>
+      </Tooltip>
       {info.updateCommand && (
         <button
           type="button"

@@ -71,6 +71,7 @@ import { ProjectAvatarDialog } from "./project-avatar-dialog";
 import { ReadinessFixDialog } from "./readiness-fix-dialog";
 import { ReadinessLinkDialog } from "./readiness-link-dialog";
 import { ReadinessList } from "./readiness-list";
+import { WorkerSetupCard } from "./selected-project-section.worker-setup";
 
 /** One row of the section's card: what it is on the left, the action right. */
 export function Row({
@@ -633,6 +634,13 @@ export function SelectedProjectSection({
       />
 
       <TrustSection slug={project.slug} />
+
+      <div className="mt-9 flex flex-col gap-3">
+        <h3 className="text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">
+          Worker setup
+        </h3>
+        <WorkerSetupCard slug={project.slug} hasFolder={folders.length > 0} />
+      </div>
 
       <div className="mt-9 flex flex-col gap-3">
         <h3 className="text-destructive text-[length:calc(15px*var(--lw-font-scale,1))] font-medium">

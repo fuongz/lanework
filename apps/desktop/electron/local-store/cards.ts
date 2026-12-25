@@ -224,9 +224,171 @@ export function streamWaves(streams: Stream[]): string[][] {
 }
 
 function list(paths: string[]): string {
-  return paths.length > 0
-    ? paths.map((path) => `- \`${path}\``).join("\n")
-    : "- (none)";
+  return paths.map((path) => `- \`${path}\``).join("\n");
+}
+
+/** The most a brief spends on the decisions the user approved (BE-40). */
+export const MAX_DECISIONS_CHARS = 3000;
+
+/**
+ * The card body's "## Out of scope" section: its heading outside a code fence,
+ * up to the next `#` or `##` heading. Null when there is none or it is empty.
+ *
+ * NOTE: Copied from the cloud's `extractOutOfScope`
+ * (`packages/db/src/board/streams.ts`, BE-40); keep the two in step.
+ */
+function extractOutOfScope(body: string | null | undefined): string | null {
+  if (!body) return null;
+  const lines = body.split(/\r?\n/);
+  let inFence = false;
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (/^```/.test(line.trim())) inFence = !inFence;
+    if (inFence) continue;
+    if (/^##\s+out\s+of\s+scope\s*$/i.test(line.trim())) {
+      start = i + 1;
+      break;
+    }
+  }
+  if (start === -1) return null;
+
+  const collected: string[] = [];
+  inFence = false;
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (/^```/.test(line.trim())) inFence = !inFence;
+    if (!inFence && /^#{1,2}\s+/.test(line)) break;
+    collected.push(line);
+  }
+  const text = collected.join("\n").trim();
+  return text.length > 0 ? text : null;
+}
+
+/**
+ * The ticked decisions, with their notes, for a brief: binding, at most
+ * {@link MAX_DECISIONS_CHARS}, then a line naming what was left out. An
+ * unticked decision never appears. Copied from the cloud's
+ * `formatDecisionsSection` (BE-40).
+ */
+function formatDecisionsSection(checklist: ChecklistItem[]): string | null {
+  const approved = checklist.filter(
+    (item) => item.section === "decisions" && item.checked === true,
+  );
+  if (!approved.length) return null;
+
+  const header = [
+    "## Decisions the user approved",
+    "These decisions are binding. If your goal conflicts with any of them, stop and report instead of overriding them.",
+  ].join("\n");
+
+  const entries = approved.map(
+    (item) =>
+      `- ${item.key ? `${item.key}: ` : ""}${item.text}${item.note ? `\n  Note: ${item.note}` : ""}`,
+  );
+  const full = [header, ...entries].join("\n");
+  if (full.length <= MAX_DECISIONS_CHARS) return full;
+
+  const keys = approved.map((item) => item.key ?? "(unkeyed)");
+  const omittedLine = (omitted: string[]) =>
+    `Omitted (over 3,000-char limit): ${omitted.join(", ")}. Ask the lead to paste the parts that matter.`;
+
+  const accepted: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const omitted = keys.slice(i + 1);
+    const candidate = [
+      header,
+      ...accepted,
+      entries[i] as string,
+      ...(omitted.length ? [omittedLine(omitted)] : []),
+    ].join("\n");
+    if (candidate.length <= MAX_DECISIONS_CHARS)
+      accepted.push(entries[i] as string);
+    else break;
+  }
+
+  const remaining = keys.slice(accepted.length);
+  return [
+    header,
+    ...accepted,
+    ...(remaining.length ? [omittedLine(remaining)] : []),
+  ].join("\n");
+}
+
+/**
+ * The prompt a lead hands one sub-agent, copied from the cloud's `streamBrief`
+ * (`packages/db/src/board/streams.ts`, BE-19, BE-40): self-contained, since a
+ * sub-agent starts with none of the lead's context.
+ */
+function streamBrief(
+  card: { taskId: string | null; title: string; body: string | null },
+  stream: Stream,
+  checklist: ChecklistItem[],
+): string {
+  const id = card.taskId ? `${card.taskId} ` : "";
+  const verify = checklist.filter(
+    (item) => item.section === "verify" && item.stream === stream.key,
+  );
+  const decisionsSection = formatDecisionsSection(checklist);
+  const outOfScope = extractOutOfScope(card.body);
+  const readOnly = stream.role === "research";
+  const lines = [
+    `You are sub-agent for stream **${stream.key} (${stream.title})** of card **${id}"${card.title}"**.`,
+    "",
+    "## Goal",
+    stream.goal,
+  ];
+  if (decisionsSection) lines.push("", decisionsSection);
+  if (outOfScope) lines.push("", "## Out of scope", outOfScope);
+  lines.push(
+    "",
+    "## Where you work",
+    stream.isolation === "worktree"
+      ? "In your own git worktree, which the lead created for this stream. Do not touch any other checkout."
+      : "In the shared checkout the lead is using. Other streams may be working there too.",
+  );
+  if (readOnly) {
+    lines.push("", "Read only: change no files. Your output is your report.");
+  } else {
+    lines.push(
+      "",
+      "## You own",
+      "Write ONLY inside these paths (a path ending in `/` is a directory):",
+      list(stream.owns),
+      "",
+      "If another file must change, do not change it: say so in your report.",
+    );
+  }
+  if (stream.reads.length) lines.push("", "## Read first", list(stream.reads));
+  if (stream.dependsOn.length) {
+    lines.push(
+      "",
+      `Streams ${stream.dependsOn.join(", ")} finished before you started; their work is already in your checkout.`,
+    );
+  }
+  if (verify.length) {
+    lines.push(
+      "",
+      "## Done means",
+      ...verify.map(
+        (item) => `- ${item.key ? `${item.key}: ` : ""}${item.text}`,
+      ),
+    );
+  }
+  lines.push(
+    "",
+    "## Rules",
+    "- Do not commit, push, or rewrite git history; the lead merges.",
+    "- Do not tick checklist boxes; report what you verified and how.",
+    "- Do not call the Lanework MCP.",
+    stream.isolation === "worktree"
+      ? "- You may run typecheck, build and the tests of your stream inside your worktree; the lead runs the gate and e2e after merging."
+      : "- Do not run build, Playwright or the gate.",
+    "",
+    "## Report",
+    "Files changed, commands run with pass/fail, what was skipped or not checked, and anything the next stream must know.",
+  );
+  return lines.join("\n");
 }
 
 /**
@@ -235,53 +397,14 @@ function list(paths: string[]): string {
  * @returns Null for a card without streams.
  */
 function buildDispatch(
-  card: { taskId: string | null; title: string },
+  card: { taskId: string | null; title: string; body: string | null },
   streams: Stream[],
   checklist: ChecklistItem[],
 ): Dispatch | null {
   if (streams.length === 0) return null;
-  const name = card.taskId
-    ? `${card.taskId} "${card.title}"`
-    : `"${card.title}"`;
   const briefs: Record<string, string> = {};
-  for (const stream of streams) {
-    const verify = checklist
-      .filter((item) => item.section === "verify" && item.stream === stream.key)
-      .map((item) => `- ${item.key}: ${item.text}`);
-    briefs[stream.key] = [
-      `You are sub-agent for stream **${stream.key} (${stream.title})** of card **${name}**.`,
-      "",
-      "## Goal",
-      stream.goal,
-      "",
-      "## Where you work",
-      stream.isolation === "shared"
-        ? "In the shared checkout, read-only."
-        : "In your own git worktree, which the lead created for this stream. Do not touch any other checkout.",
-      "",
-      "## You own",
-      "Write ONLY inside these paths (a path ending in `/` is a directory):",
-      list(stream.owns),
-      "",
-      "If another file must change, do not change it: say so in your report.",
-      "",
-      "## Read first",
-      list(stream.reads),
-      "",
-      "## Done means",
-      verify.length > 0
-        ? verify.join("\n")
-        : "- (no verify items tagged to this stream)",
-      "",
-      "## Rules",
-      "- Do not commit, push, or rewrite git history; the lead merges.",
-      "- Do not tick checklist boxes; report what you verified and how.",
-      "- Do not call the Lanework MCP.",
-      "",
-      "## Report",
-      "Files changed, commands run with pass/fail, and anything the next stream must know.",
-    ].join("\n");
-  }
+  for (const stream of streams)
+    briefs[stream.key] = streamBrief(card, stream, checklist);
   return { waves: streamWaves(streams), briefs };
 }
 
@@ -442,9 +565,16 @@ export function normalizeCheckpoint(
   return content;
 }
 
-/** Keep the first {@link CHECKPOINTS_KEPT} of a newest-first list. */
+/**
+ * Keep the first {@link CHECKPOINTS_KEPT} of a newest-first list, plus the
+ * newest one with a `nextStep` (at most one more), as the cloud does (BE-59):
+ * five Stop checkpoints must not push out the agent's own next step.
+ */
 export function keepCheckpoints(list: Checkpoint[]): Checkpoint[] {
-  return list.slice(0, CHECKPOINTS_KEPT);
+  const recent = list.slice(0, CHECKPOINTS_KEPT);
+  if (recent.some((entry) => entry.nextStep)) return recent;
+  const withStep = list.slice(CHECKPOINTS_KEPT).find((entry) => entry.nextStep);
+  return withStep ? [...recent, withStep] : recent;
 }
 
 /**
@@ -468,6 +598,87 @@ export function latestCheckpoint(list: Checkpoint[]): LatestCheckpoint | null {
       createdAt: older.createdAt,
     },
   };
+}
+
+// ── Search (BE-38) ──────────────────────────────────────────────────────────
+
+/** At most this many words of a query count; the rest is noise. */
+const MAX_QUERY_TERMS = 5;
+
+/**
+ * The words of a `list_reviews` query, without empties. Copied from the
+ * cloud's `queryTerms` (`packages/db/src/board/list.ts`).
+ */
+export function queryTerms(query: string | undefined): string[] {
+  return (query ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, MAX_QUERY_TERMS);
+}
+
+/**
+ * Cut `text` to at most `max` characters around the first hit of `term`,
+ * whitespace collapsed to single spaces and `…` where it was cut. Copied from
+ * the cloud's `snippetAround`.
+ */
+export function snippetAround(
+  text: string,
+  term: string,
+  max: number,
+  prefix = "",
+): string | null {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const at = flat.toLowerCase().indexOf(term.toLowerCase());
+  if (at < 0) return null;
+  const room = Math.max(1, max - prefix.length);
+  if (flat.length <= room) return prefix + flat;
+  const span = Math.max(1, room - 2);
+  let start = Math.max(0, at - Math.floor((span - term.length) / 4));
+  if (start + span > flat.length) start = Math.max(0, flat.length - span);
+  const end = Math.min(flat.length, start + span);
+  const out = `${prefix}${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
+  return out.slice(0, max);
+}
+
+/**
+ * Where a card matches a query, as the cloud's `list_reviews` says it: every
+ * term must be somewhere in the title, body or a checklist item's text.
+ *
+ * @returns Null when a term is nowhere; else the snippet (title first, then
+ *   body, then a checklist item as `D1: …`), at most `max` characters, which
+ *   is undefined when no term sits where a snippet is cut.
+ */
+export function matchOf(
+  card: { title: string; body: string },
+  checklist: { key: string; text: string }[],
+  terms: string[],
+  max: number,
+): { match: string | undefined } | null {
+  const has = (text: string, term: string) =>
+    text.toLowerCase().includes(term.toLowerCase());
+  const everywhere = terms.every(
+    (term) =>
+      has(card.title, term) ||
+      has(card.body, term) ||
+      checklist.some((item) => has(item.text, term)),
+  );
+  if (!everywhere) return null;
+  for (const term of terms) {
+    const hit = snippetAround(card.title, term, max);
+    if (hit) return { match: hit };
+  }
+  if (card.body)
+    for (const term of terms) {
+      const hit = snippetAround(card.body, term, max);
+      if (hit) return { match: hit };
+    }
+  for (const item of checklist)
+    for (const term of terms) {
+      const hit = snippetAround(item.text, term, max, `${item.key}: `);
+      if (hit) return { match: hit };
+    }
+  return { match: undefined };
 }
 
 // ── Rows → protocol ─────────────────────────────────────────────────────────

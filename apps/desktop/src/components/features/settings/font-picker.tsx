@@ -1,6 +1,6 @@
 import { UnfoldMoreIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
 import {
   SelectContent,
@@ -39,8 +39,10 @@ const DEFAULT_LABEL: Record<FontRole, string> = {
 /**
  * The installed fonts, for every picker on the page.
  *
- * NOTE: Read on mount and again when a picker opens. The first read can be
- * refused for want of a user gesture, and opening a picker is one.
+ * NOTE: Read when a picker opens, never on mount. Chromium lists fonts in the
+ * main process, and a quit waits for a list still being read: visiting the
+ * page and quitting kept the app alive for many seconds on a busy Mac. Opening
+ * a picker is also the user gesture the read needs.
  */
 function useFontCatalog() {
   const [catalog, setCatalog] = useState<FontCatalog | null>(null);
@@ -54,31 +56,6 @@ function useFontCatalog() {
       () => setFailed(true),
     );
   };
-  // Only query on mount when a user gesture is active; otherwise `queryLocalFonts()`
-  // can hang in Chromium/Electron and leave the cached promise pending when the
-  // user later opens the picker (`onOpen`).
-  useEffect(() => {
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.userActivation?.isActive
-    ) {
-      return;
-    }
-    let active = true;
-    loadFontCatalog().then(
-      (fonts) => {
-        if (!active) return;
-        setCatalog(fonts);
-        setFailed(false);
-      },
-      () => {
-        if (active) setFailed(true);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
   const retry = () => {
     if (!catalog) load();
   };
@@ -153,6 +130,9 @@ export function FontPicker({
       <Select
         value={choice?.style ?? ""}
         onValueChange={(value) => pickStyle(value as string)}
+        onOpenChange={(open) => {
+          if (open) retry();
+        }}
       >
         <SelectTrigger
           aria-label={`${label} style`}

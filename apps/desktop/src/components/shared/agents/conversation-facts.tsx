@@ -34,6 +34,7 @@ import {
   usageRows,
 } from "#/components/shared/agents/conversation-facts.utils";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
+import { Alert, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,
@@ -1442,15 +1443,9 @@ function BreakdownDialogView({
       >
         <div className="flex flex-col gap-4 px-5 py-4 text-[length:calc(13px*var(--lw-font-scale,1))]">
           {costNote && (
-            <div className="bg-tone-amber/10 text-foreground/80 flex shrink-0 items-start gap-2 rounded-lg px-3 py-2 text-xs leading-relaxed">
-              <HugeiconsIcon
-                icon={InformationCircleIcon}
-                className="text-tone-amber mt-px size-3.5 shrink-0"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              <p className="min-w-0 text-pretty">{costNote}</p>
-            </div>
+            <Alert variant="info" className="shrink-0">
+              <AlertDescription>{costNote}</AlertDescription>
+            </Alert>
           )}
           <ContextSummaryGrid
             facts={facts}
@@ -1742,15 +1737,9 @@ function TurnDialogView({
       >
         <div className="flex flex-col gap-4 px-5 py-4 text-[length:calc(13px*var(--lw-font-scale,1))]">
           {costNote && (
-            <div className="bg-tone-amber/10 text-foreground/80 flex shrink-0 items-start gap-2 rounded-lg px-3 py-2 text-xs leading-relaxed">
-              <HugeiconsIcon
-                icon={InformationCircleIcon}
-                className="text-tone-amber mt-px size-3.5 shrink-0"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              <p className="min-w-0 text-pretty">{costNote}</p>
-            </div>
+            <Alert variant="info" className="shrink-0">
+              <AlertDescription>{costNote}</AlertDescription>
+            </Alert>
           )}
           {window === null && (
             <p className="text-muted-foreground text-xs text-pretty">
@@ -1938,16 +1927,9 @@ export function ContextButton({
           className="flex max-h-[min(70vh,var(--available-height))] w-80 flex-col gap-1 p-1.5"
         >
           {costNote && (
-            // The same tinted alert as the chat's notice, its icon first.
-            <div className="bg-tone-amber/10 text-foreground/80 mb-1 flex shrink-0 items-start gap-2 rounded-lg px-2.5 py-2 text-xs leading-relaxed">
-              <HugeiconsIcon
-                icon={InformationCircleIcon}
-                className="text-tone-amber mt-px size-3.5 shrink-0"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              <p className="min-w-0 text-pretty">{costNote}</p>
-            </div>
+            <Alert variant="info" className="mb-1 shrink-0">
+              <AlertDescription>{costNote}</AlertDescription>
+            </Alert>
           )}
           <ContextCard
             facts={facts}

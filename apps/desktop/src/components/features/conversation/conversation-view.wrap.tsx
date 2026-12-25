@@ -359,57 +359,81 @@ export function ContextCostNotice({
   onWrap: () => void;
   onDismiss: () => void;
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const short = contextCostShort(tokens, fresh);
   return (
-    <div role="status" className="flex h-6 min-w-0 items-center gap-2">
-      <HugeiconsIcon
-        icon={InformationCircleIcon}
-        className="text-tone-amber size-3.5 shrink-0"
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
+    <div role="status" className="flex h-6 min-w-0 items-center gap-1">
       <Tooltip>
         <TooltipTrigger
-          render={<span className="text-muted-foreground min-w-0 truncate" />}
+          render={
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmOpen(true)}
+              className="hover:text-foreground focus-visible:outline-ring flex h-6 min-w-0 flex-1 items-center gap-2 rounded-sm text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 disabled:pointer-events-none disabled:opacity-50"
+            />
+          }
         >
-          {short}
+          <HugeiconsIcon
+            icon={InformationCircleIcon}
+            className="text-tone-blue size-3.5 shrink-0"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate">{short}</span>
+          {busy && <span className="shrink-0">Wrapping up…</span>}
         </TooltipTrigger>
         <TooltipContent className="text-pretty">{note}</TooltipContent>
       </Tooltip>
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={busy}
-          onClick={onWrap}
-          className="text-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/[0.08] px-1.5"
-        >
-          {busy ? "Wrapping up…" : "Wrap up and start fresh"}
-        </Button>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Dismiss"
-                onClick={onDismiss}
-                className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.08] -me-0.5"
-              />
-            }
-          >
-            <HugeiconsIcon
-              icon={Cancel01Icon}
-              className="size-3"
-              strokeWidth={1.8}
-              aria-hidden="true"
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Dismiss"
+              onClick={onDismiss}
+              className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.08] -me-0.5 shrink-0"
             />
-          </TooltipTrigger>
-          <TooltipContent>Dismiss</TooltipContent>
-        </Tooltip>
-      </div>
+          }
+        >
+          <HugeiconsIcon
+            icon={Cancel01Icon}
+            className="size-3"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </TooltipTrigger>
+        <TooltipContent>Dismiss</TooltipContent>
+      </Tooltip>
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Wrap up and start fresh?</DialogTitle>
+            <DialogDescription>{note}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirmOpen(false);
+                onWrap();
+              }}
+            >
+              Wrap up
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

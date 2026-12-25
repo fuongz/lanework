@@ -27,8 +27,9 @@ import {
 } from "../shared/conversation";
 import type { Project } from "../shared/projects";
 import type { DesktopTerminalApi } from "../shared/terminal";
-import { claudeRowName } from "./agent-fixtures";
+import { claudeRowName, showSessions } from "./agent-fixtures";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
@@ -489,8 +490,7 @@ function boot(
 }
 
 async function switchTo(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Switch project/ }).click();
-  await page.getByRole("option", { name }).first().click();
+  await chooseProject(page, name);
   await expect(
     page.getByRole("button", { name: `Switch project — currently ${name}` }),
   ).toBeVisible();
@@ -512,6 +512,19 @@ async function pullClaude(page: Page) {
     await terminal.pullAgentSessions("ws-alpha", ["claude"]);
     window.dispatchEvent(new Event("focus"));
   });
+}
+
+/**
+ * Open the rail's Sessions group, folded since f3b756e2, once it has rows:
+ * empty, it reads as open whatever it will do when its first one arrives.
+ */
+async function openSessions(page: Page) {
+  await expect(
+    page
+      .getByRole("navigation", { name: "Sessions" })
+      .getByRole("button", { name: /^(Show|Hide) sessions/ }),
+  ).toBeEnabled();
+  await showSessions(page);
 }
 
 /**
@@ -571,6 +584,7 @@ test("V5: a Claude conversation opens as a chat, sends a prompt and switches to 
     await stubLinkPreviews(app);
     await switchTo(page, "Alpha");
     await pullClaude(page);
+    await openSessions(page);
 
     // ─── The chat, read from the transcript ─────────────────────────────────
     await page
@@ -632,16 +646,15 @@ test("V5: a Claude conversation opens as a chat, sends a prompt and switches to 
 
     const modelPill = chat.getByRole("button", { name: /^Model: / });
     await modelPill.click();
-    // Effort is a slider in the menu itself; the submenu is the model list.
-    const effort = page.getByRole("slider", { name: "Effort" });
-    await expect(effort).toBeVisible();
+    // Models and effort are columns of one popover since b8b5d950 (FE-256):
+    // no slider and no submenu.
+    const picker = page.getByRole("dialog");
+    const effort = picker.getByRole("button", { name: "Medium", exact: true });
+    await expect(effort).toHaveAttribute("aria-current", "true");
+    await expect(picker.getByLabel("Search models")).toBeVisible();
     await page.screenshot({ path: join(SHOTS, "model-menu.png") });
-    await page.getByRole("menuitem", { name: /^Model/ }).hover();
-    await expect(page.getByLabel("Search models")).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "model-submenu.png") });
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await expect(effort).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
 
     const permissionPill = chat.getByRole("button", { name: /^Permissions: / });
     await permissionPill.click();
@@ -795,6 +808,7 @@ async function openLong(
   const page = await app.firstWindow();
   await switchTo(page, "Alpha");
   await pullClaude(page);
+  await openSessions(page);
   const row = page.getByRole("button", {
     name: claudeRowName(LONG_TITLE),
     exact: true,
@@ -918,6 +932,54 @@ test("V6: a long conversation opens at its end and follows a new turn", async ()
       chat.getByText("The appended reply.", { exact: true }),
     ).toBeInViewport({ timeout: 10_000 });
     await expect(down).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});
+
+/**
+ * FE-263: the first find in a long chat drew every undrawn turn in one go and
+ * froze the window. Counted in turns per frame, not in milliseconds, so a slow
+ * machine does not fail it.
+ */
+test("FE-263: find reaches an early turn without drawing the whole chat at once", async () => {
+  test.setTimeout(60_000);
+  const PROMPTS = 300;
+  const { page, row, chat, close } = await openLong(PROMPTS);
+  try {
+    await row.click();
+    await expect(
+      chat.getByText(`Answer number ${PROMPTS}.`, { exact: true }),
+    ).toBeInViewport();
+    await page.keyboard.press("ControlOrMeta+f");
+    const find = chat.getByRole("searchbox", { name: "Find in chat" });
+    await expect(find).toBeFocused();
+
+    // The most turns added between two frames, from here on.
+    await page.evaluate(() => {
+      const count = () => document.querySelectorAll("[data-turn]").length;
+      const seen = window as unknown as { __mostDrawn: number };
+      seen.__mostDrawn = 0;
+      let last = count();
+      const look = () => {
+        const now = count();
+        seen.__mostDrawn = Math.max(seen.__mostDrawn, now - last);
+        last = now;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+
+    await find.fill("Answer number 1.");
+    await expect(
+      chat.getByText("Answer number 1.", { exact: true }),
+    ).toBeInViewport({ timeout: 10_000 });
+    const most = await page.evaluate(
+      () => (window as unknown as { __mostDrawn: number }).__mostDrawn,
+    );
+    // Something was drawn, and never more than a batch or so of it at once.
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(200);
   } finally {
     await close();
   }

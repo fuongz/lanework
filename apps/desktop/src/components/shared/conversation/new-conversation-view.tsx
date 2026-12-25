@@ -127,6 +127,18 @@ export function NewConversationPage({
   );
   const boardLoading = useBoard((state) => state.loading);
   const navigate = useNavigate();
+  // NOTE: The composer mounts only once its settings are read. Anything the
+  // person moved to since the page opened (a terminal) keeps the caret, or the
+  // rest of what they are typing would land here.
+  const [focusedAtOpen] = useState(() => document.activeElement);
+  const mayTakeCaret = () => {
+    const now = document.activeElement;
+    return (
+      now === focusedAtOpen ||
+      !(now instanceof HTMLElement) ||
+      !(now.isContentEditable || now.matches("input, textarea"))
+    );
+  };
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -516,7 +528,7 @@ export function NewConversationPage({
                 ref={composer}
                 slug={slug}
                 draftKey={effectiveDraftKey}
-                autoFocus
+                autoFocus={mayTakeCaret}
                 project={project}
                 settings={settings}
                 onSettings={(next) => {

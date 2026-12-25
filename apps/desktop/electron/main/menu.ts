@@ -146,11 +146,11 @@ export function installMenu(): void {
         { type: "separator" },
         {
           id: "terminal-toggle",
-          label: "Toggle Terminal",
+          label: "Open Terminal",
           accelerator: "CommandOrControl+`",
           click: toggle,
         },
-        ...alias("terminal-toggle-ctrl", "Toggle Terminal", "Ctrl+`", toggle),
+        ...alias("terminal-toggle-ctrl", "Open Terminal", "Ctrl+`", toggle),
         {
           id: "terminal-new",
           label: "New Terminal",

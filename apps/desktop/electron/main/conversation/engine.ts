@@ -1436,11 +1436,43 @@ export class Engine implements ConversationEngine {
       await this.deliver(out);
       return;
     }
+    if (
+      this.busy &&
+      out.delivery !== "queue" &&
+      this.held.canJumpQueued &&
+      this.posted &&
+      !this.stopping &&
+      sameSettings(this.applied, out.settings)
+    ) {
+      try {
+        this.post(out);
+        return;
+      } catch (error) {
+        this.held.restore([out], (error as Error).message);
+        this.emitState();
+        return;
+      }
+    }
     // A new message picks a paused queue back up (FE-67/D5).
     this.held.paused = false;
     this.held.items.push(out);
     this.pump();
     this.emitState();
+  }
+
+  /** Steer a queued message into the running turn immediately. */
+  steerQueued(id: string): boolean {
+    const at = this.held.items.findIndex((item) => item.id === id);
+    if (at < 0) return false;
+    const [item] = this.held.items.splice(at, 1);
+    if (!item) return false;
+    item.delivery = "steer";
+    item.error = null;
+    this.held.items.unshift(item);
+    this.held.paused = false;
+    this.pump();
+    this.emitState();
+    return true;
   }
 
   /**
@@ -1464,6 +1496,7 @@ export class Engine implements ConversationEngine {
         return;
       }
       if (
+        head.delivery === "queue" ||
         !this.posted ||
         this.stopping ||
         !sameSettings(this.applied, head.settings)
@@ -2216,6 +2249,12 @@ export function createEngines(input: EngineDeps) {
 
     resumeQueue(project: string, conversation: string): void {
       engines.get(keyOf(project, conversation))?.resume();
+    },
+
+    steerQueued(project: string, conversation: string, id: string): boolean {
+      return (
+        engines.get(keyOf(project, conversation))?.steerQueued?.(id) ?? false
+      );
     },
 
     /**

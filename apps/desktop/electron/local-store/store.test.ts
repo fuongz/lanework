@@ -93,7 +93,7 @@ describe("projects", () => {
     const store = open(join(home, "ws.sqlite"));
     const a = store.createProject({
       name: "My Board",
-      repo: "git@github.com:Fuongz/Lanework.git",
+      repo: "git@github.com:Lanework-Dev/Lanework.git",
     });
     assert.match(a.id, /^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     assert.equal(a.slug, "my-board");
@@ -360,7 +360,7 @@ describe("work items", () => {
     );
   });
 
-  test("checkpoints keep the newest 5, carry nextStep forward, clear on done", () => {
+  test("checkpoints keep the newest 5 and the newest nextStep, carry it forward, clear on done", () => {
     const card = store.createWorkItem(ws, {
       title: "Cp",
       categoryKey: "frontend",
@@ -373,14 +373,15 @@ describe("work items", () => {
     for (let index = 2; index <= 7; index += 1)
       store.addCheckpoint(card.id, { summary: `n${index}`, files: ["a.ts"] });
     const { checkpoints, latest } = store.listCheckpoints(card.id);
-    assert.equal(checkpoints.length, 5);
+    // The newest 5, plus the newest one with a next step (BE-59/V4).
+    assert.equal(checkpoints.length, 6);
     assert.deepEqual(
       checkpoints.map((entry) => entry.summary),
-      ["n7", "n6", "n5", "n4", "n3"],
+      ["n7", "n6", "n5", "n4", "n3", "first"],
     );
     assert.equal(latest?.summary, "n7");
-    // "first" fell off, so nothing older carries a next step.
-    assert.equal(latest?.nextStep, null);
+    assert.equal(latest?.nextStep, "do X");
+    assert.equal(latest?.nextStepFrom?.agent, "claude");
 
     store.addCheckpoint(card.id, { summary: "with step", nextStep: "do Y" });
     store.addCheckpoint(card.id, { summary: "after" });
@@ -402,6 +403,31 @@ describe("work items", () => {
       code(() => store.addCheckpoint(card.id, { summary: "late" })),
       "conflict",
     );
+  });
+
+  // BE-59/V4: six Stop checkpoints after one with a next step.
+  test("six Stop checkpoints do not push out the newest nextStep", () => {
+    const card = store.createWorkItem(ws, {
+      title: "Keep",
+      categoryKey: "frontend",
+    });
+    store.addCheckpoint(card.id, {
+      summary: "agent",
+      nextStep: "run the gate",
+    });
+    for (let index = 1; index <= 6; index += 1)
+      store.addCheckpoint(card.id, { summary: `stop ${index}` });
+    const { checkpoints, latest } = store.listCheckpoints(card.id);
+    assert.equal(checkpoints.length, 6);
+    assert.equal(latest?.summary, "stop 6");
+    assert.equal(latest?.nextStep, "run the gate");
+    // A newer step replaces it: still at most 6 rows.
+    store.addCheckpoint(card.id, { summary: "agent 2", nextStep: "ship" });
+    for (let index = 7; index <= 12; index += 1)
+      store.addCheckpoint(card.id, { summary: `stop ${index}` });
+    const after = store.listCheckpoints(card.id);
+    assert.equal(after.checkpoints.length, 6);
+    assert.equal(after.latest?.nextStep, "ship");
   });
 });
 

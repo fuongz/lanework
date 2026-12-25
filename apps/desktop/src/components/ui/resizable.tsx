@@ -4,6 +4,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
+import { useState } from "react";
 import {
   Group,
   type GroupProps,
@@ -39,10 +40,21 @@ function ResizablePanelGroup({ className, ...props }: GroupProps) {
   );
 }
 
-function ResizablePanel({ className, ...props }: PanelProps) {
+function ResizablePanel({ className, onResize, ...props }: PanelProps) {
+  // `data-collapsed` on a collapsible panel folded to nothing, which the
+  // library does not mark: a column beside a collapsed list then sits at the
+  // card's left edge, under the hidden rail's window buttons (app.css, "clear
+  // the window's buttons"). Set only when the state flips, so a drag does not
+  // re-render the panel on every frame.
+  const [collapsed, setCollapsed] = useState(false);
   return (
     <Panel
       data-slot="resizable-panel"
+      data-collapsed={props.collapsible && collapsed ? "" : undefined}
+      onResize={(size, id, previous) => {
+        if (props.collapsible) setCollapsed(size.inPixels === 0);
+        onResize?.(size, id, previous);
+      }}
       // `min-w-0` because every pane scrolls its own content: a panel whose
       // child cannot shrink below its intrinsic width pushes the separator
       // past the window's edge, out of reach.

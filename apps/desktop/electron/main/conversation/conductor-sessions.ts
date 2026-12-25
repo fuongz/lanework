@@ -130,6 +130,7 @@ import type { SessionLauncher } from "../../../shared/terminal";
 import { redact } from "../../hook/redact";
 import type { AssistantProfileStore } from "../assistant/profile";
 import { inPool } from "../in-pool";
+import { UnreadableFileError } from "../json-file";
 import type { EngineTarget } from "../orchestration/engine-tap";
 import { visibleText } from "../orchestration/prompts";
 import {
@@ -138,7 +139,7 @@ import {
   ChainRunner,
   type CheckRunner,
 } from "./conductor-chains";
-import type { ConductorMemoryStore } from "./conductor-memory";
+import { type ConductorMemoryStore, StaleNotesError } from "./conductor-memory";
 import { modelsListing } from "./models-list";
 import type { Outgoing } from "./queue";
 
@@ -558,6 +559,24 @@ function isJobs(value: unknown): value is Jobs {
 
 function refuse(message: string): never {
   throw new ControlInputError(message);
+}
+
+/**
+ * Run a memory call; a stale version, or a file that cannot be read, is a
+ * refusal (BE-62): the caller reads again or tells the user, and a retry with
+ * the same input would only fail the same way.
+ */
+async function refusing<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (
+      error instanceof StaleNotesError ||
+      error instanceof UnreadableFileError
+    )
+      refuse(error.message);
+    throw error;
+  }
 }
 
 /** The most a role's instructions file may hold (FE-179). */
@@ -984,13 +1003,20 @@ export class ConductorSessions {
         refuse(
           'Only the project\'s Assistant remembers the user: leave "about" out to keep it in your notes for this project.',
         );
-      const written =
+      const written = await refusing(() =>
         call.action === "memory.append"
-          ? await profile.append(call.input.text)
-          : await profile.write(call.input.notes, true);
+          ? profile.append(call.input.text)
+          : profile.write(
+              call.input.notes,
+              { expectedProfileUpdatedAt: call.input.notesUpdatedAt },
+              true,
+            ),
+      );
       return {
         notesLength: written.profileLength,
         updatedAt: written.updatedAt,
+        // The profile's own version: what its next write must carry.
+        notesUpdatedAt: written.updatedAt,
       };
     }
     // FE-222: notes the user turned off are neither kept nor read back; the
@@ -1004,11 +1030,7 @@ export class ConductorSessions {
           refuse(
             "The user turned off your notes on this project: nothing was kept. Keep what matters in this conversation.",
           );
-        const read = await this.deps.memory.read(
-          conductor.project,
-          conductor.id,
-        );
-        return { ...read, notes: "" };
+        return this.readMemory(conductor, true);
       }
     }
     switch (call.action) {
@@ -1025,18 +1047,23 @@ export class ConductorSessions {
       case "sessions.answer":
         return this.answer(conductor, call.input);
       case "memory.read":
-        return this.deps.memory.read(conductor.project, conductor.id);
+        return this.readMemory(conductor);
       case "memory.append":
-        return this.deps.memory.appendNotes(
-          conductor.project,
-          conductor.id,
-          call.input.text,
+        return refusing(() =>
+          this.deps.memory.appendNotes(
+            conductor.project,
+            conductor.id,
+            call.input.text,
+          ),
         );
       case "memory.write":
-        return this.deps.memory.writeNotes(
-          conductor.project,
-          conductor.id,
-          call.input.notes,
+        return refusing(() =>
+          this.deps.memory.writeNotes(
+            conductor.project,
+            conductor.id,
+            call.input.notes,
+            { expectedNotesUpdatedAt: call.input.notesUpdatedAt },
+          ),
         );
       case "chain.start":
         return this.chains.start(conductor, call.input);
@@ -1909,6 +1936,36 @@ export class ConductorSessions {
     return { sessions };
   }
 
+  /**
+   * `memory.read`'s answer: the memory, with its notes version, and for the
+   * project's Assistant the profile of the user too, read fresh (BE-62).
+   * `notesOff`: the user turned the notes off, so they read empty.
+   */
+  private async readMemory(
+    conductor: Conductor,
+    notesOff = false,
+  ): Promise<SessionResults["memory.read"]> {
+    const memory = await refusing(() =>
+      this.deps.memory.read(conductor.project, conductor.id),
+    );
+    const read = notesOff ? { ...memory, notes: "" } : memory;
+    const store = this.deps.profile;
+    if (!store) return read;
+    const lead = await this.deps
+      .leadOf?.(conductor.project, conductor.id)
+      .catch(() => null);
+    if (!lead?.assistant) return read;
+    const profile = await refusing(() => store.read());
+    return {
+      ...read,
+      profile: {
+        // The user turned it off: not read back, as it is not in the prompt.
+        text: profile.enabled ? profile.text : "",
+        profileUpdatedAt: profile.updatedAt ?? 0,
+      },
+    };
+  }
+
   private async read(
     conductor: Conductor,
     input: SessionInputs["sessions.read"],
@@ -2732,7 +2789,7 @@ export class ConductorSessions {
     if (waiting.length) parts.push(this.waitingPart(waiting, cli));
     return `<${SESSIONS_TAG}>
 Lanework adds this note: the user did not write it and does not see it. ${parts.join("\n")}
-Use the lanework_control MCP tools (sessions_*, memory_read, memory_append, memory_write); if they are listed by name only, load them first (Claude: ToolSearch). Run ${cli} with the matching action (sessions.read, memory.append, …) only when those tools are truly unavailable. To keep one new fact, prefer memory_append; use memory_write only to rewrite your notes in full.
+Use the lanework_control MCP tools (sessions_*, memory_read, memory_append, memory_write); if they are listed by name only, load them first (Claude: ToolSearch). Run ${cli} with the matching action (sessions.read, memory.append, …) only when those tools are truly unavailable. To keep one new fact, prefer memory_append; use memory_write only to rewrite your notes in full, and only after memory_read: pass the notesUpdatedAt it gave you (for about "you", its profile.profileUpdatedAt). A write whose version is old is refused: read again, merge, write again.
 </${SESSIONS_TAG}>`;
   }
 

@@ -23,7 +23,6 @@ import {
   type ConductorStatus,
   useConductorStatuses,
   useConductorStops,
-  useFinishedConductors,
 } from "#/components/shared/conductors/conductor-status";
 import { useTeamLeads } from "#/components/shared/conversation/composer";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
@@ -63,7 +62,7 @@ import { orderConductors } from "#/lib/conductors";
 import { ipcMessage } from "#/lib/ipc-error";
 import { readStored, writeStored } from "#/lib/stored";
 import { cn } from "#/lib/utils";
-import { useAgentSessions } from "#/stores/agent-sessions";
+import { agentKey, useAgentSessions } from "#/stores/agent-sessions";
 import { useAttentionCount } from "#/stores/assistant";
 import { useChatEngines } from "#/stores/chat-engines";
 import { useContextCost } from "#/stores/context-cost";
@@ -163,7 +162,6 @@ export function ConductorsNav({
   hasFolder,
   row,
   active,
-  mini = false,
   part = "conductors",
 }: {
   project: string;
@@ -171,8 +169,6 @@ export function ConductorsNav({
   hasFolder: boolean;
   row: string;
   active: string;
-  /** The folded rail: one icon per conductor. */
-  mini?: boolean;
   /** The Assistant's own row, or the Conductors section without it. */
   part?: "conductors" | "assistant";
 }) {
@@ -197,7 +193,9 @@ export function ConductorsNav({
     matchRoute({ to: "/w/$slug/assistant", params: { slug } }),
   );
   const live = useConductorStatuses(project, conductors);
-  const finished = useFinishedConductors((state) => state.keys);
+  const projectSessions = useAgentSessions((state) => state.byProject[project]);
+  const unread = useAgentSessions((state) => state.unread);
+  const setUnread = useAgentSessions((state) => state.setUnread);
   const releaseConductor = useAgentSessions((state) => state.releaseConductor);
   const openInTerminal = useOpenInTerminal(slug, project);
   const [dialog, setDialog] = useState<{
@@ -278,22 +276,35 @@ export function ConductorsNav({
   // still green dot until it is opened: otherwise the dot just goes out, and
   // work left running in the background is easy to forget.
   const seen = useRef<Record<string, ConductorState>>({});
+  const conductorSession = (id: string, status: ConductorStatus) =>
+    projectSessions?.find(
+      (entry) =>
+        (status.conversation !== null && entry.id === status.conversation) ||
+        entry.conductor === id,
+    );
   useEffect(() => {
-    const { mark, clear } = useFinishedConductors.getState();
     for (const lead of conductors) {
       const status = live[lead.id];
       if (!status) continue;
       const key = `${project}:${lead.id}`;
       const was = seen.current[key];
       seen.current[key] = status.state;
-      if (isCurrent(lead, status) || status.state !== "idle") clear(key);
-      else if (was === "working" || was === "running") mark(key);
+      const session = conductorSession(lead.id, status);
+      if (!session) continue;
+      const isUnread = Boolean(unread[agentKey(session)]);
+      if (isCurrent(lead, status) || status.state !== "idle") {
+        if (isUnread) setUnread(session, false, project);
+      } else if ((was === "working" || was === "running") && !isUnread) {
+        setUnread(session, true, project);
+      }
     }
   });
   const statuses: Record<string, ConductorStatus> = {};
-  for (const [id, status] of Object.entries(live))
+  for (const [id, status] of Object.entries(live)) {
+    const session = conductorSession(id, status);
+    const isUnread = session ? Boolean(unread[agentKey(session)]) : false;
     statuses[id] =
-      status.state === "idle" && finished.has(`${project}:${id}`)
+      status.state === "idle" && isUnread
         ? { ...status, state: "done", reason: "Finished, not opened yet" }
         : // Its engine still runs between turns (the row offers Stop): a
           // still green dot, as a session's (StatusPing `running`).
@@ -302,8 +313,9 @@ export function ConductorsNav({
             alive?.includes(status.conversation)
           ? { ...status, state: "running", reason: "Running, between turns" }
           : status;
+  }
 
-  if (!hasFolder || (mini && (!list || conductors.length === 0))) return null;
+  if (!hasFolder) return null;
   // The Assistant's row: none until the listing has made it.
   if (assistantPart && list && conductors.length === 0) return null;
   if (assistantPart && !list)
@@ -311,7 +323,7 @@ export function ConductorsNav({
       <ListSkeleton
         label="Reading the Assistant"
         rows={1}
-        className={mini ? "px-0 py-0" : "px-0 pt-3 pb-0"}
+        className="px-0 pt-3 pb-0"
       />
     );
   // Still reading them: the section's shape, so the rail does not jump.
@@ -536,57 +548,6 @@ export function ConductorsNav({
       }}
     />
   );
-
-  if (mini)
-    return (
-      <>
-        {conductors.map((lead) => {
-          const status = statuses[lead.id] ?? {
-            state: "idle",
-            reason: "Idle",
-            conversation: null,
-          };
-          return (
-            <Tooltip key={lead.id}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={() => open(lead)}
-                    aria-label={`${lead.name}, ${status.reason.toLowerCase()}${assistantPart && waiting > 0 ? `, ${waitingLabel}` : ""}`}
-                    aria-current={isCurrent(lead, status) ? "page" : undefined}
-                    aria-busy={status.state === "working" || undefined}
-                    className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] aria-[current]:bg-foreground/[0.08] aria-[current]:text-foreground relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150"
-                  />
-                }
-              >
-                <ConductorIcon
-                  lead={lead}
-                  state={status.state}
-                  className={assistantPart ? "size-[18px]" : "size-4"}
-                />
-                {assistantPart && waiting > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="bg-accent-brand text-accent-brand-foreground absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-1 text-[length:calc(9px*var(--lw-font-scale,1))] leading-none font-medium tabular-nums"
-                  >
-                    {waiting > 9 ? "9+" : waiting}
-                  </span>
-                )}
-              </TooltipTrigger>
-              <TooltipContent side="right" className="max-w-56">
-                {lead.name}: {status.reason}
-                {assistantPart && waiting > 0 && (
-                  <span className="opacity-60">{waitingLabel}</span>
-                )}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-        {dialogNode}
-        {stopDialog}
-      </>
-    );
 
   const Group = assistantPart ? "div" : "nav";
   const empty = conductors.length === 0;

@@ -20,10 +20,12 @@ import {
 } from "@playwright/test";
 import type { Project } from "../shared/projects";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -77,6 +79,11 @@ async function createProjectAndCard(page: Page) {
   );
 }
 
+/** The issues list leaves Backlog out until asked (FE-255). */
+async function showBacklog(page: Page) {
+  await page.getByRole("button", { name: "Show Backlog" }).click();
+}
+
 async function closeQuietly(app: ElectronApplication | null) {
   await app?.close().catch(() => undefined);
 }
@@ -114,6 +121,7 @@ test("Skip for now opens a local board that survives a restart", async () => {
     await expect(
       page.getByRole("heading", { name: "Sign in to continue" }),
     ).toBeHidden();
+    await showBacklog(page);
     await expect(page.getByText(CARD).first()).toBeVisible();
     await expect(access(join(home, "data.sqlite"))).resolves.toBeUndefined();
   } finally {
@@ -159,11 +167,16 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
       page.getByRole("button", { name: "Unsubscribe" }),
     ).toBeHidden();
 
-    // The rail offers the way in (D5): a badge beside Settings, opening it.
-    await page.getByRole("button", { name: "Local mode" }).click();
-    const rail = page.getByRole("region", { name: "Local mode" });
-    await expect(rail).toBeVisible();
-    await expect(rail.getByRole("button", { name: "Sign in" })).toBeVisible();
+    // The window says the board is local and opens sign-in, and the rail
+    // offers the way in (D5): the sync banner's button, which signs in first.
+    await expect(
+      page.getByRole("button", { name: "Local", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Sync this project to the cloud" })
+        .getByRole("button", { name: "Sign in to sync" }),
+    ).toBeVisible();
 
     // App-wide (D10): no machine, no account, a Sign in button instead.
     await page.goto("app://lanework/settings/account");
@@ -199,9 +212,7 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
     ));
     // Let the app land on the route it restores before navigating away, or
     // the two navigations race and ours is aborted.
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    await waitForApp(page);
 
     await page.goto("app://lanework/settings/account");
     await expect(page.getByText("Machine name")).toBeVisible();
@@ -241,12 +252,93 @@ test("cloud-only features are hidden in local mode and come back after sign-in",
       page.getByRole("button", { name: "Sync Cloud project to cloud" }),
     ).toHaveCount(0);
     await page.getByRole("link", { name: "Back to app" }).click();
+    await waitForApp(page);
     await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
+      page.getByRole("button", { name: "Sign in to sync" }),
+    ).toHaveCount(0);
+  } finally {
+    await closeQuietly(app);
+    await plane.close();
+    await removeProfile(profile, home);
+  }
+});
+
+// FE-265: signed out, the "Local" button stays, banner or not, so hiding the
+// sync banner does not leave the window with no way to sign in. Once signed
+// in, a local project still shows "Local" with a link to project settings.
+// The browser half of signing in is `auth.spec.ts`'s; here a credential on
+// disk stands for it.
+test("the Local button stays with the banner hidden and switches to project settings after sign-in", async () => {
+  const profile = await mkdtemp(join(tmpdir(), "lanew-local-signin-"));
+  const home = await mkdtemp(join(tmpdir(), "lanew-local-signin-home-"));
+  let app: ElectronApplication | null = null;
+  const plane = await startStubPlane({ projects: [] });
+  try {
+    let page: Page;
+    ({ app, page } = await launch(launchEnv({ profile, home })));
+    await skipSignIn(page);
+    await createProjectAndCard(page);
+
+    // Read from the current window: the app is launched twice here.
+    const localButton = () =>
+      page.getByRole("button", { name: "Local", exact: true });
+    const banner = page.getByRole("region", {
+      name: "Sync this project to the cloud",
+    });
+    // With the banner on screen too (D2a).
+    await expect(banner).toBeVisible();
+    await expect(localButton()).toBeVisible();
+
+    await banner.getByRole("button", { name: "Hide for this project" }).click();
+    await expect(banner).toBeHidden();
+    await expect(localButton()).toBeVisible();
+
+    // It opens what local mode means, with the button that starts sign-in.
+    await localButton().click();
+    const localModeDialog = page.getByRole("dialog", {
+      name: "You're in local mode",
+    });
+    await expect(
+      localModeDialog.getByText(
+        "Your projects are saved on this machine only.",
+      ),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Local mode" })).toHaveCount(
-      0,
-    );
+    await expect(
+      localModeDialog.getByRole("button", { name: "Sign in", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(localModeDialog).toBeHidden();
+
+    await app.close();
+    app = null;
+    await seedCredential(home, plane.origin);
+    ({ app, page } = await launch(
+      launchEnv({ profile, home, apiUrl: plane.origin }),
+    ));
+    // Signing in lands on Choose a project: none is open, so no sidebar and
+    // no Local yet.
+    await expect(
+      page.getByRole("combobox", { name: "Search projects" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("sidebar")).toHaveCount(0);
+    await expect(localButton()).toHaveCount(0);
+    await chooseProject(page, new RegExp(PROJECT));
+    // Signed in with a local project open, Local opens project settings instead
+    // of Sign in.
+    await expect(localButton()).toBeVisible();
+    await localButton().click();
+    const localProjectDialog = page.getByRole("dialog", {
+      name: "This project is local",
+    });
+    await expect(
+      localProjectDialog.getByText("It is saved on this machine only."),
+    ).toBeVisible();
+    await expect(
+      localProjectDialog.getByRole("link", { name: "Project settings" }),
+    ).toBeVisible();
+    await expect(
+      localProjectDialog.getByRole("button", { name: "Sign in", exact: true }),
+    ).toHaveCount(0);
   } finally {
     await closeQuietly(app);
     await plane.close();
@@ -296,9 +388,12 @@ test("the lanework MCP entry is stdio in local mode and HTTP after sign-in", asy
     ));
     await expect(
       page
-        .getByRole("button", {
-          name: /^Switch project|Create your first project/,
-        })
+        .getByRole("combobox", { name: "Search projects" })
+        .or(
+          page.getByRole("button", {
+            name: /^Switch project|Create your first project/,
+          }),
+        )
         .first(),
     ).toBeVisible();
     await expect.poll(entry).toMatchObject({ type: "http" });
@@ -375,6 +470,7 @@ test("a card created through the offline MCP appears on the open local board", a
     await skipSignIn(page);
     await createProjectAndCard(page);
     await page.getByRole("link", { name: /^Issues/ }).click();
+    await showBacklog(page);
     await expect(page.getByText(CARD).first()).toBeVisible();
 
     const [boards] = (await mcpCalls(home, [
@@ -393,8 +489,8 @@ test("a card created through the offline MCP appears on the open local board", a
           tags: ["mcp"],
         },
       },
-    ])) as [{ item: { taskId: string } }];
-    expect(created.item.taskId).toBe("FE-02");
+    ])) as [{ card: { taskId: string } }];
+    expect(created.card.taskId).toBe("FE-02");
 
     await expect(page.getByText("Opened by an agent").first()).toBeVisible();
   } finally {

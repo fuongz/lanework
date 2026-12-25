@@ -101,15 +101,8 @@ export function AssistantView() {
   return (
     <Empty className="py-16">
       <EmptyHeader>
-        <EmptyMedia
-          variant="icon"
-          className="bg-foreground/[0.06] size-10 rounded-full"
-        >
-          <HugeiconsIcon
-            icon={AiChat02Icon}
-            className="size-5"
-            strokeWidth={1.8}
-          />
+        <EmptyMedia variant="icon">
+          <HugeiconsIcon icon={AiChat02Icon} strokeWidth={1.8} />
         </EmptyMedia>
         <EmptyTitle>No Assistant yet</EmptyTitle>
         <EmptyDescription>
@@ -118,7 +111,13 @@ export function AssistantView() {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button size="lg" disabled={busy} onClick={() => void retry()}>
+        <Button size="sm" disabled={busy} onClick={() => void retry()}>
+          <HugeiconsIcon
+            icon={AiChat02Icon}
+            strokeWidth={1.8}
+            data-icon="inline-start"
+            aria-hidden="true"
+          />
           {busy ? "Setting up…" : "Set up Assistant"}
         </Button>
       </EmptyContent>

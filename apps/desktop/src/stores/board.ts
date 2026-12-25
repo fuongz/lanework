@@ -29,6 +29,14 @@ import {
  */
 const ticket = { projects: 0, board: 0, detail: 0 };
 
+/**
+ * Counts every step of choosing a project: chosen here, then written by main.
+ *
+ * A list read that overlaps one of them may answer with the selection from
+ * before it, which would leave the project on screen with no active one.
+ */
+let choices = 0;
+
 /** The project read in flight, so overlapping callers share one request. */
 let inflight: Promise<void> | null = null;
 
@@ -636,19 +644,25 @@ export const useBoard = create<BoardState>()((set, get) => ({
     // when the service is down.
     if (inflight !== null) return inflight;
     const mine = ++ticket.projects;
+    const choice = choices;
     inflight = (async () => {
       try {
         const answer = await desktopSurface("projects").load();
         if (mine !== ticket.projects) return;
         if (!answer.ok) set({ ready: true, error: answer.message });
         else
-          set({
+          set((state) => ({
             ready: true,
             listLoaded: true,
             projects: answer.snapshot.projects,
-            active: answer.snapshot.active,
+            active:
+              choice === choices
+                ? answer.snapshot.active
+                : (answer.snapshot.projects.find(
+                    (entry) => entry.slug === state.active?.slug,
+                  ) ?? null),
             error: null,
-          });
+          }));
       } catch (error) {
         if (mine !== ticket.projects) return;
         // NOTE: `projects` and `listLoaded` are left alone. A failed read
@@ -706,6 +720,7 @@ export const useBoard = create<BoardState>()((set, get) => ({
     // NOTE: A new ticket, so a read still in flight for the project being
     // left cannot land on this one.
     ++ticket.board;
+    ++choices;
     set({
       active: project,
       view: cached?.view ?? null,
@@ -718,6 +733,7 @@ export const useBoard = create<BoardState>()((set, get) => ({
     await desktopSurface("projects")
       .select(project.id ?? project.slug)
       .catch(() => undefined);
+    ++choices;
     if (get().active?.id !== project.id) return;
     // The board on screen is the cached one; the feed says what changed since.
     // Cached under another grouping or filter, its groups are the wrong ones:

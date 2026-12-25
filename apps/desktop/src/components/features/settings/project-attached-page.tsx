@@ -1,5 +1,4 @@
 import {
-  Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   File01Icon,
@@ -10,9 +9,9 @@ import {
   MoreHorizontalIcon,
   PuzzleIcon,
   Refresh01Icon,
+  Settings01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type McpServerAction,
@@ -34,6 +33,7 @@ import type { Project } from "#/../shared/projects";
 import { AgentMark } from "#/components/shared/agents/agent-mark";
 import { MarkdownBody } from "#/components/shared/common/markdown-body";
 import { ListSkeleton } from "#/components/shared/loading/skeletons";
+import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import {
   SettingsCard,
   SettingsPage,
@@ -56,7 +56,7 @@ import {
   AlertDialogTitle,
 } from "#/components/ui/alert-dialog";
 import { Badge } from "#/components/ui/badge";
-import { Button, buttonVariants } from "#/components/ui/button";
+import { Button } from "#/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -882,8 +882,7 @@ function SkillFileDialog({
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
           {file?.truncated && (
-            <Alert>
-              <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+            <Alert variant="warning">
               <AlertDescription>
                 This file is longer than one read takes; what is shown is its
                 start.
@@ -1093,8 +1092,7 @@ function AttachedView({ project }: { project: Project }) {
       title: "Unreadable files",
       hideTitle: true,
       content: (
-        <Alert>
-          <HugeiconsIcon icon={Alert02Icon} strokeWidth={1.8} />
+        <Alert variant="warning">
           <AlertTitle>Some config files could not be read</AlertTitle>
           <AlertDescription className="font-mono">
             {setup.unreadable.join(", ")}
@@ -1138,13 +1136,13 @@ function AttachedView({ project }: { project: Project }) {
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Link
+              <EmptyActionLink
                 to="/settings/projects/$slug"
                 params={{ slug: project.slug }}
-                className={buttonVariants({ variant: "secondary", size: "sm" })}
+                icon={Settings01Icon}
               >
                 Open project settings
-              </Link>
+              </EmptyActionLink>
             </EmptyContent>
           </Empty>
         </SettingsCard>

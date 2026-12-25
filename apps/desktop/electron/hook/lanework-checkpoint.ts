@@ -25,7 +25,8 @@
 //
 // On Claude Code it also runs on `PreCompact` (a checkpoint marked
 // pre-compact) and on `SessionStart` with source `compact` (one reminder to
-// the model to state its next step), FE-117: see `compaction.ts`.
+// the model to state its next step), FE-117: see `compaction.ts`. PreCompact
+// also prints one fixed text for the summary to keep (BE-65).
 //
 // OpenCode has no Stop hook: the app writes a plugin into its config folder
 // that runs this hook with `--agent opencode` on `session.idle`, handing it
@@ -52,6 +53,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -71,6 +73,7 @@ import {
   stripUserinfo,
   TOKEN_PREFIXES,
 } from "@lanework/contracts";
+import { DASH_MACHINES_URL } from "../../shared/dash";
 import { isSecretFile } from "../../shared/secret-files";
 import { READ_ENV, READ_FLAGS } from "../main/git/runner";
 import { readsAllowed } from "../main/git/trust-gate";
@@ -88,7 +91,9 @@ import {
   compactReminder,
   isRemindableTaskId,
   markCompaction,
+  noteCompactionBoard,
   noteCompactionCard,
+  PRECOMPACT_INSTRUCTION,
   sessionStartOutput,
   takeCompactionMarker,
 } from "./compaction";
@@ -99,10 +104,14 @@ import {
 } from "./credential";
 import {
   type LocalBoard,
+  localBoardById,
   localBoardFor,
+  localBoardName,
+  localBoardOnRepo,
+  movedBoardId,
   writeLocalCheckpoint,
 } from "./local-board";
-import { redact } from "./redact";
+import { redact, redactSecrets } from "./redact";
 
 // `main/agent-setup/read.ts` and the tests import it from here.
 export { redact };
@@ -269,6 +278,21 @@ function clip(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
+/**
+ * The END of `s`, at most `max` characters, with an ellipsis where it was cut.
+ *
+ * A turn's report comes last, so that is the part to keep (BE-59/D6). The cut
+ * moves forward to a line start when one is close, so it does not begin in the
+ * middle of a word.
+ */
+export function clipTail(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const from = s.length - (max - 1);
+  const nl = s.indexOf("\n", from);
+  const cut = nl !== -1 && nl - from < 200 ? nl + 1 : from;
+  return `…${s.slice(cut)}`;
+}
+
 function readJson<T>(file: string, fallback: T): T {
   try {
     return JSON.parse(readFileSync(file, "utf8")) as T;
@@ -312,11 +336,19 @@ type Block = {
 type Line = {
   type?: string;
   isSidechain?: boolean;
+  /** Claude Code's own "API Error: …" line after a failed turn. */
+  isApiErrorMessage?: boolean;
   message?: { content?: string | Block[] };
 };
 
 export type Digest = {
   taskId: string | null;
+  /**
+   * The board of the write that bound `taskId` (BE-70/D1): its `board_id`.
+   * Null when the card came from a typed task id, or the write named no
+   * usable board; the repo's remote decides then.
+   */
+  boardId: string | null;
   request: string | null;
   lastReply: string | null;
   /** `lastReply` is the previous turn's: this one had not replied yet. */
@@ -325,8 +357,8 @@ export type Digest = {
   commands: { command: string; ok: boolean | null }[];
 };
 
-/** Text a human typed, or null for injected context (reminders, commands). */
-function humanText(content: string | Block[] | undefined): string | null {
+/** The text blocks of a user line, system reminders removed. */
+function userText(content: string | Block[] | undefined): string {
   const raw =
     typeof content === "string"
       ? content
@@ -336,11 +368,58 @@ function humanText(content: string | Block[] | undefined): string | null {
             .map((b) => b.text)
             .join("\n")
         : "";
-  const text = raw
+  return raw
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
     .trim();
-  if (!text || text.startsWith("<")) return null;
-  return text;
+}
+
+/** A conductor's envelope opens a message the user sent it (FE-87). */
+const CONDUCTOR_OPEN = "<lanework_conductor";
+const USER_REQUEST_OPEN = "<user_request>\n";
+const USER_REQUEST_CLOSE = "\n</user_request>";
+/** A handoff's context block, then the person's own message. */
+const HANDOFF_OPEN = "<lanework-handoff";
+const HANDOFF_MESSAGE = "User message:";
+
+/**
+ * Whether a user line starts a turn, and the request it carries (BE-59/D2).
+ *
+ * - Typed text starts a turn and is the request.
+ * - A conductor's message is wrapped in `<lanework_conductor …>`; the request
+ *   is what the envelope's `<user_request>` holds (the last one, as the app
+ *   reads it), so each of its turns starts clean.
+ * - A handoff block carries the person's message after `User message:`.
+ * - Any other `<lanework_…>` block (`<lanework_sessions>` notes from the app,
+ *   a worker's report) is not typed text and is no request, but the
+ *   conductor answers it: it starts a turn and keeps the request of the one
+ *   before, so earlier replies stop piling up behind the new one.
+ *
+ * @returns Null for a line that starts no turn (tool results, the CLI's own
+ *   tags such as `<command-name>`).
+ */
+function turnOf(
+  content: string | Block[] | undefined,
+): { request: string | null } | null {
+  const text = userText(content);
+  if (!text) return null;
+  if (text.startsWith(CONDUCTOR_OPEN)) {
+    const start = text.lastIndexOf(USER_REQUEST_OPEN);
+    const end = text.lastIndexOf(USER_REQUEST_CLOSE);
+    if (start !== -1 && end > start) {
+      const request = text.slice(start + USER_REQUEST_OPEN.length, end).trim();
+      if (request) return { request };
+    }
+    return { request: null };
+  }
+  if (text.startsWith(HANDOFF_OPEN)) {
+    const at = text.lastIndexOf(HANDOFF_MESSAGE);
+    const request =
+      at === -1 ? "" : text.slice(at + HANDOFF_MESSAGE.length).trim();
+    return { request: request || null };
+  }
+  if (text.startsWith("<lanework_")) return { request: null };
+  if (text.startsWith("<")) return null;
+  return { request: text };
 }
 
 function resultText(content: unknown): string {
@@ -359,15 +438,51 @@ const TASK_ID = /\b[A-Z]{2,5}-\d{1,5}\b/g;
 const NOT_TASK_ID = /^(?:UTF|SHA|ISO|RFC|HTTP|TLS|CVE|MD|AES|RSA|ES|ECMA)-/;
 
 /**
+ * The Lanework tools that WRITE to a card (BE-59/D1). Only these bind a
+ * session to it: a conductor that reads a worker's card with `get_review`
+ * is not working it, and a refused write changed nothing.
+ */
+const CARD_WRITE_TOOLS = new Set([
+  "create_review",
+  "checkpoint",
+  "toggle_item",
+  "set_status",
+  "update_review",
+  "review_card",
+]);
+
+/** A board id as the hook will put it in a URL path: a uuid, a slug. */
+const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A write's `board_id` argument, or null when it is not a usable id. */
+export const boardIdOf = (value: unknown): string | null =>
+  typeof value === "string" && BOARD_ID.test(value) ? value : null;
+
+/** Whether a tool name (any agent's spelling) is a Lanework card write. */
+export const isCardWrite = (tool: string): boolean =>
+  CARD_WRITE_TOOLS.has(tool.replace(/^(?:mcp__)?lanework_{1,2}/, ""));
+
+/** A tool result the Lanework server refused: `isError`, or an error body. */
+function refused(b: Block): boolean {
+  if (b.is_error === true) return true;
+  return /^\s*\{\s*"error"\s*:/.test(resultText(b.content));
+}
+
+/**
  * Condense a Claude Code transcript into what the next agent needs.
  *
- * NOTE: The card is the one this session talked to the board about: the last
- * `card` a lanework tool was called with, or the task id `create_review`
- * returned (BE-17/D11). Only when there is none does a task id the user typed
- * count. A stray `UTF-8` then fails the server's lookup, which is a 404 and a
+ * NOTE: The card is the one this session WROTE to (BE-59/D1): the last `card`
+ * of a write the server accepted (`isCardWrite`), or the task id `create_review`
+ * returned (BE-17/D11). A read (`get_review`) and a refused write bind
+ * nothing. Only when there is none does a task id the user typed count, which
+ * is also how a card named at the session's start (`Work on BE-17.`) counts. A stray `UTF-8` then fails the server's lookup, which is a 404 and a
  * log line, not a baton on the wrong card.
  */
-export function digest(transcript: string, root: string): Digest {
+export function digest(
+  transcript: string,
+  root: string,
+  lastMessage: string | null = null,
+): Digest {
   const lines: Line[] = [];
   for (const raw of transcript.split("\n")) {
     if (!raw.trim()) continue;
@@ -379,6 +494,7 @@ export function digest(transcript: string, root: string): Digest {
   }
 
   let mcpTaskId: string | null = null;
+  let mcpBoardId: string | null = null;
   let typedTaskId: string | null = null;
   let request: string | null = null;
   let replies: string[] = [];
@@ -388,6 +504,8 @@ export function digest(transcript: string, root: string): Digest {
     { name: string; input: Record<string, unknown> }
   >();
   const failed = new Map<string, boolean>();
+  /** A card write's card and board, bound once its result says it was accepted. */
+  const writes = new Map<string, { card: string; board: string | null }>();
   const files: string[] = [];
   const commandIds: string[] = [];
 
@@ -395,16 +513,18 @@ export function digest(transcript: string, root: string): Digest {
     if (line.isSidechain) continue;
     const content = line.message?.content;
     if (line.type === "user") {
-      const typed = humanText(content);
-      if (typed) {
-        request = typed;
+      const turn = turnOf(content);
+      if (turn) {
         // NOTE: The previous turn's reply is kept until this turn writes one.
         // A worker that runs mid-turn (or a turn that ends in tool calls)
         // would otherwise report "no reply" and lose where the work stood.
         if (replies.length) previousReplies = replies;
         replies = [];
-        for (const m of typed.match(TASK_ID) ?? []) {
-          if (!NOT_TASK_ID.test(m)) typedTaskId = m;
+        if (turn.request) {
+          request = turn.request;
+          for (const m of turn.request.match(TASK_ID) ?? []) {
+            if (!NOT_TASK_ID.test(m)) typedTaskId = m;
+          }
         }
       }
       if (Array.isArray(content)) {
@@ -412,15 +532,24 @@ export function digest(transcript: string, root: string): Digest {
           if (b.type !== "tool_result" || !b.tool_use_id) continue;
           failed.set(b.tool_use_id, b.is_error === true);
           const use = uses.get(b.tool_use_id);
-          if (use?.name.startsWith("mcp__lanework__")) {
+          if (use?.name.startsWith("mcp__lanework__") && !refused(b)) {
             const minted = /"taskId":\s*"([^"]+)"/.exec(resultText(b.content));
             if (minted?.[1] && use.name.endsWith("create_review")) {
               mcpTaskId = minted[1];
+              mcpBoardId = boardIdOf(use.input.board_id);
+            }
+            const write = writes.get(b.tool_use_id);
+            if (write) {
+              mcpTaskId = write.card;
+              mcpBoardId = write.board;
             }
           }
         }
       }
     } else if (line.type === "assistant" && Array.isArray(content)) {
+      // The CLI's own "API Error: …" line is no reply of the agent's: a
+      // StopFailure checkpoint names the error itself.
+      if (line.isApiErrorMessage) continue;
       for (const b of content) {
         if (b.type === "text" && b.text?.trim()) replies.push(b.text.trim());
         if (b.type !== "tool_use" || !b.id || !b.name) continue;
@@ -428,9 +557,13 @@ export function digest(transcript: string, root: string): Digest {
         uses.set(b.id, { name: b.name, input });
         if (
           b.name.startsWith("mcp__lanework__") &&
+          isCardWrite(b.name) &&
           typeof input.card === "string"
         ) {
-          mcpTaskId = input.card;
+          writes.set(b.id, {
+            card: input.card,
+            board: boardIdOf(input.board_id),
+          });
         }
         if (["Edit", "Write", "NotebookEdit"].includes(b.name)) {
           const path = input.file_path ?? input.notebook_path;
@@ -459,8 +592,14 @@ export function digest(transcript: string, root: string): Digest {
     ok: failed.has(id) ? !failed.get(id) : null,
   }));
 
+  // The payload's own copy of the final message (Claude sends it on Stop):
+  // the transcript may not hold it yet when the worker reads it.
+  const final = lastMessage?.trim();
+  if (final && !replies.join("\n\n").endsWith(final)) replies.push(final);
+
   return {
     taskId: mcpTaskId ?? typedTaskId,
+    boardId: mcpTaskId ? mcpBoardId : null,
     request,
     lastReply:
       (replies.length ? replies : previousReplies).join("\n\n") || null,
@@ -477,6 +616,17 @@ const JS_STRING = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/
   .source;
 /** `card: "BE-17"` in code-mode JS, or `"card":"BE-17"` in JSON arguments. */
 const CARD_ARG = new RegExp(/["']?\bcard["']?\s*:\s*/.source + JS_STRING, "g");
+/** `board_id: "…"` beside it, in either spelling (BE-70). */
+const BOARD_ARG = new RegExp(
+  /["']?\bboard_id["']?\s*:\s*/.source + JS_STRING,
+  "g",
+);
+/** The last `board_id` a code-mode call names, or null. */
+function scriptBoard(blob: string): string | null {
+  let board: string | null = null;
+  for (const m of blob.matchAll(BOARD_ARG)) board = unquote(m[1] ?? "");
+  return boardIdOf(board);
+}
 const EXEC_CMD = new RegExp(
   /exec_command\(\s*\{\s*["']?cmd["']?\s*:\s*/.source + JS_STRING,
   "g",
@@ -540,6 +690,9 @@ type CodexItem = {
   tool?: unknown;
   arguments?: unknown;
   result?: unknown;
+  /** An McpToolCall that failed; the exact field is not documented. */
+  error?: unknown;
+  status?: unknown;
 };
 
 type CodexLine = {
@@ -578,6 +731,7 @@ export function digestCodex(
   lastMessage: string | null,
 ): Digest {
   let mcpTaskId: string | null = null;
+  let mcpBoardId: string | null = null;
   let typedTaskId: string | null = null;
   let request: string | null = null;
   let replies: string[] = [];
@@ -587,6 +741,7 @@ export function digestCodex(
   const commands: { command: string; ok: boolean | null }[] = [];
   // The code-mode fallback, used only when no structured item was seen.
   let scriptTaskId: string | null = null;
+  let scriptBoardId: string | null = null;
   const scriptFiles: string[] = [];
   const scriptCommands: { command: string; ok: boolean | null }[] = [];
   const calls = new Map<string, string>();
@@ -638,13 +793,28 @@ export function digestCodex(
         typeof item.server === "string" &&
         item.server.includes("lanework")
       ) {
-        const args = (item.arguments ?? {}) as { card?: unknown };
-        if (typeof args.card === "string") mcpTaskId = args.card;
-        if (item.tool === "create_review") {
+        const args = (item.arguments ?? {}) as {
+          card?: unknown;
+          board_id?: unknown;
+        };
+        const accepted = !item.error && item.status !== "failed";
+        if (
+          accepted &&
+          typeof args.card === "string" &&
+          typeof item.tool === "string" &&
+          isCardWrite(item.tool)
+        ) {
+          mcpTaskId = args.card;
+          mcpBoardId = boardIdOf(args.board_id);
+        }
+        if (accepted && item.tool === "create_review") {
           const minted = /\\?"taskId\\?"\s*:\s*\\?"([^"\\]+)/.exec(
             JSON.stringify(item.result ?? ""),
           );
-          if (minted?.[1]) mcpTaskId = minted[1];
+          if (minted?.[1]) {
+            mcpTaskId = minted[1];
+            mcpBoardId = boardIdOf(args.board_id);
+          }
         }
       }
       continue;
@@ -663,8 +833,10 @@ export function digestCodex(
       const blob = `${p.name ?? ""}\n${source}`;
       if (p.call_id) calls.set(p.call_id, blob);
       if (LANEWORK_CALL.test(blob))
-        for (const m of blob.matchAll(CARD_ARG))
+        for (const m of blob.matchAll(CARD_ARG)) {
           scriptTaskId = unquote(m[1] ?? "");
+          scriptBoardId = scriptBoard(blob);
+        }
       for (const m of blob.matchAll(PATCH_FILE)) touch(scriptFiles, m[1] ?? "");
       for (const m of blob.matchAll(EXEC_CMD))
         scriptCommands.push({
@@ -682,14 +854,19 @@ export function digestCodex(
           ? p.output
           : JSON.stringify(p.output ?? "");
       const minted = /\\?"taskId\\?"\s*:\s*\\?"([^"\\]+)/.exec(out);
-      if (minted?.[1]) scriptTaskId = minted[1];
+      if (minted?.[1]) {
+        scriptTaskId = minted[1];
+        scriptBoardId = scriptBoard(call);
+      }
     }
   }
 
   const fromStdin = lastMessage?.trim() || null;
   const turn = replies.length ? replies : previousReplies;
+  const boundTask = structured ? mcpTaskId : scriptTaskId;
   return {
-    taskId: (structured ? mcpTaskId : scriptTaskId) ?? typedTaskId,
+    taskId: boundTask ?? typedTaskId,
+    boardId: boundTask ? (structured ? mcpBoardId : scriptBoardId) : null,
     request,
     lastReply: fromStdin ?? (turn.join("\n\n") || null),
     replyIsPrevious:
@@ -940,6 +1117,7 @@ export function digestOpencode(
   root: string,
 ): Digest {
   let mcpTaskId: string | null = null;
+  let mcpBoardId: string | null = null;
   let typedTaskId: string | null = null;
   let request: string | null = null;
   let replies: string[] = [];
@@ -973,10 +1151,20 @@ export function digestOpencode(
     for (const tool of message.tools) {
       const { name, input } = tool;
       if (name.startsWith("lanework_")) {
-        if (typeof input.card === "string") mcpTaskId = input.card;
-        if (name.endsWith("create_review")) {
+        if (
+          tool.status !== "error" &&
+          isCardWrite(name) &&
+          typeof input.card === "string"
+        ) {
+          mcpTaskId = input.card;
+          mcpBoardId = boardIdOf(input.board_id);
+        }
+        if (tool.status !== "error" && name.endsWith("create_review")) {
           const minted = /\\?"taskId\\?"\s*:\s*\\?"([^"\\]+)/.exec(tool.output);
-          if (minted?.[1]) mcpTaskId = minted[1];
+          if (minted?.[1]) {
+            mcpTaskId = minted[1];
+            mcpBoardId = boardIdOf(input.board_id);
+          }
         }
       }
       if (OPENCODE_FILE_TOOLS.has(name)) {
@@ -1003,6 +1191,7 @@ export function digestOpencode(
 
   return {
     taskId: mcpTaskId ?? typedTaskId,
+    boardId: mcpTaskId ? mcpBoardId : null,
     request,
     lastReply:
       (replies.length ? replies : previousReplies).join("\n\n") || null,
@@ -1106,8 +1295,9 @@ async function boardFor(
  * Why the snapshot in `index` must not leave the machine, or null.
  *
  * It looks at every path that differs from `HEAD` and at every line the
- * snapshot adds: a secret-looking file name, or a line `redact()` would
- * change, keeps the whole snapshot home (FE-78/D9).
+ * snapshot adds: a secret-looking file name, or a line the credential rules
+ * (`redactSecrets()`, not `<private>`) would change, keeps the whole snapshot
+ * home (FE-78/D9).
  */
 function refusal(root: string, env: NodeJS.ProcessEnv): string | null {
   const changed = git(
@@ -1146,7 +1336,7 @@ function refusal(root: string, env: NodeJS.ProcessEnv): string | null {
   for (const line of patch.split("\n")) {
     if (line.startsWith("+++ ")) {
       current = line.slice(4).replace(/^b\//, "");
-    } else if (line.startsWith("+") && redact(line) !== line) {
+    } else if (line.startsWith("+") && redactSecrets(line) !== line) {
       return `an added line in ${current} looks like a secret`;
     }
   }
@@ -1235,8 +1425,14 @@ type HookInput = {
   cwd?: string;
   /** Codex only: the turn's final answer, no transcript needed. */
   last_assistant_message?: string | null;
-  /** `Stop`, `PreCompact` or `SessionStart`; OpenCode's plugin sends none. */
+  /**
+   * `Stop`, `StopFailure`, `PreCompact` or `SessionStart`; OpenCode's plugin
+   * sends none. On `StopFailure`, `last_assistant_message` is the CLI's own
+   * "API Error: …" text, not a reply.
+   */
   hook_event_name?: string;
+  /** StopFailure: what ended the turn, e.g. `rate_limit`. */
+  error?: string;
   /** PreCompact: `manual` (`/compact`) or `auto`. */
   trigger?: string;
   /** SessionStart: `startup`, `resume`, `clear`, `compact` or `fork`. */
@@ -1269,6 +1465,12 @@ type SessionState = {
   taskId: string;
 };
 
+/** The most of the last reply a checkpoint carries (summary cap is 6,000). */
+const REPLY_MAX = 5000;
+
+/** A turn that ended on an API error (StopFailure, BE-59/D3). */
+export type TurnFailure = { error: string; message: string | null };
+
 export function buildBody(
   d: Digest,
   extra: {
@@ -1277,19 +1479,26 @@ export function buildBody(
     git: Partial<CheckpointGit>;
     /** Set for a PreCompact checkpoint (FE-117). */
     compaction?: Compaction | null;
+    /** Set for a StopFailure checkpoint (BE-59/D3). */
+    failure?: TurnFailure | null;
   },
 ): CheckpointRequest {
   const heading = d.replyIsPrevious
     ? `${AGENT_NAME}'s last message, from the turn BEFORE the request below (it stopped before replying to that one):`
     : `${AGENT_NAME}'s last message before it stopped:`;
+  // NOTE: The END is kept (BE-59/D6): the final report comes last. The reply
+  // is redacted first, then cut from the front.
   const body = d.lastReply
-    ? `${heading}\n\n${clip(redact(d.lastReply), 5000)}`
+    ? `${heading}\n\n${clipTail(redact(d.lastReply), REPLY_MAX)}`
     : `${AGENT_NAME} stopped before writing any reply in this session.`;
   // NOTE: The marker goes in the summary, not a new field: the server's
   // checkpoint format stays as it is (FE-117/D1).
+  const failure = extra.failure
+    ? `[turn failed: ${clip(redact(extra.failure.error), 60)}] ${AGENT_NAME}'s turn ended on an API error, not a normal stop.${extra.failure.message ? ` The error: ${clip(redact(extra.failure.message), 300)}` : ""}\n\n`
+    : "";
   const summary = extra.compaction
     ? `[pre-compact, ${extra.compaction}] ${AGENT_NAME} was about to compact its context: this is where the work stood just before. Its next step is not known here; the agent is reminded to record one after the compaction.\n\n${body}`
-    : body;
+    : `${failure}${body}`;
   return {
     summary,
     request: d.request ? clip(redact(d.request), 2000) : null,
@@ -1319,10 +1528,19 @@ async function work(inputFile: string): Promise<void> {
   const remote = stripUserinfo(origin);
 
   const transcript = readFileSync(transcriptPath, "utf8");
+  // On StopFailure `last_assistant_message` is the error text, not a reply.
+  const failure: TurnFailure | null =
+    input.hook_event_name === "StopFailure"
+      ? {
+          error: input.error || "unknown",
+          message: input.last_assistant_message ?? null,
+        }
+      : null;
+  const final = failure ? null : (input.last_assistant_message ?? null);
   const d =
     AGENT === "codex"
-      ? digestCodex(transcript, root, input.last_assistant_message ?? null)
-      : digest(transcript, root);
+      ? digestCodex(transcript, root, final)
+      : digest(transcript, root, final);
   const compaction = compactionOf(input);
   // The SessionStart after this compaction reminds only for a card (FE-117/D4).
   if (compaction && input.session_id)
@@ -1332,21 +1550,48 @@ async function work(inputFile: string): Promise<void> {
     return;
   }
 
-  // A repo whose board is on this machine's local board writes there and
-  // needs no credential (FE-52/D9). Any trouble opening it falls back to the
-  // cloud.
-  let local: LocalBoard | null = null;
+  const bound = { ...d, taskId: d.taskId, boardId: liveBoardId(d.boardId) };
+  const local = openLocal(bound, remote);
   try {
-    local = localBoardFor(remote);
-  } catch (error) {
-    log(`local board unavailable: ${String(error)}`);
-  }
-  try {
-    await checkpointTo(local, { ...d, taskId: d.taskId }, input, root, remote, {
+    await checkpointTo(local, bound, input, root, remote, {
       compaction,
+      failure,
     });
   } finally {
     local?.store.close();
+  }
+}
+
+/**
+ * `boardId` as the checkpoint must use it: a local board moved to the cloud
+ * (FE-122) answers with its cloud id, since the local copy takes no writes and
+ * the cloud has never heard of the local id. Any other id as it is.
+ */
+function liveBoardId(boardId: string | null): string | null {
+  if (!boardId) return null;
+  try {
+    return boardIdOf(movedBoardId(boardId)) ?? boardId;
+  } catch (error) {
+    log(`local board unavailable: ${String(error)}`);
+    return boardId;
+  }
+}
+
+/**
+ * The local board this checkpoint goes to, or null for the cloud.
+ *
+ * A card bound by a write goes to that write's board (BE-70/D1): a live
+ * local board with its id, else the cloud board with it. Only a card with no
+ * board (a typed task id) lets the repo decide: its one local board, if any
+ * (FE-52/D9). Any trouble opening it falls back to the cloud. Close its
+ * `store` when done.
+ */
+function openLocal(d: Digest, remote: string): LocalBoard | null {
+  try {
+    return d.boardId ? localBoardById(d.boardId) : localBoardFor(remote);
+  } catch (error) {
+    log(`local board unavailable: ${String(error)}`);
+    return null;
   }
 }
 
@@ -1370,16 +1615,127 @@ async function workOpencode(input: HookInput): Promise<void> {
     log(`session ${input.session_id}: no card in the transcript; nothing sent`);
     return;
   }
-  let local: LocalBoard | null = null;
+  const bound = { ...d, taskId: d.taskId, boardId: liveBoardId(d.boardId) };
+  const local = openLocal(bound, remote);
   try {
-    local = localBoardFor(remote);
-  } catch (error) {
-    log(`local board unavailable: ${String(error)}`);
-  }
-  try {
-    await checkpointTo(local, { ...d, taskId: d.taskId }, input, root, remote);
+    await checkpointTo(local, bound, input, root, remote);
   } finally {
     local?.store.close();
+  }
+}
+
+// ── Unsent checkpoints (BE-59/D4) ───────────────────────────────────────────
+
+/** A checkpoint the API did not take, kept for the next run. */
+type Pending = {
+  at: number;
+  api: string;
+  remote: string;
+  /** The bound card's board (BE-70); absent when the remote decided. */
+  boardId?: string | null;
+  taskId: string;
+  body: CheckpointRequest;
+};
+
+/** How long an unsent checkpoint is worth sending: past that it is stale. */
+const PENDING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** The most unsent checkpoints one run sends. */
+const PENDING_BATCH = 20;
+const failureFile = () => join(STATE_DIR, "failure.json");
+const pendingFile = (session: string | null) =>
+  join(STATE_DIR, `pending-${sha256(session ?? "")}.json`);
+
+/**
+ * Whether a refusal is worth sending again: the network, a busy server or an
+ * expired request. Any other 4xx (a card that is gone, a revoked machine)
+ * would fail the same way next time.
+ */
+const retryable = (status: number): boolean =>
+  status >= 500 || status === 408 || status === 429;
+
+/**
+ * What Settings shows as "last failure" (BE-59/D4): the newest checkpoint that
+ * did not land, and why. It is hidden once a later checkpoint lands.
+ */
+function recordFailure(taskId: string, reason: string): void {
+  log(`checkpoint for ${taskId} not delivered: ${reason}`);
+  try {
+    writeJson(failureFile(), {
+      at: Date.now(),
+      taskId,
+      reason: clip(redact(reason), 200),
+    });
+  } catch {
+    // Said in hook.log above; nothing else to do.
+  }
+}
+
+/**
+ * Keep `body` for the next run: one per session, the newest wins, mode 0600.
+ * `body` is already redacted (`buildBody`).
+ */
+function savePending(session: string | null, pending: Pending): void {
+  mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
+  const file = pendingFile(session);
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(pending), { mode: 0o600 });
+  renameSync(tmp, file);
+}
+
+/**
+ * Send what an earlier run could not, once each (BE-59/D4), after a checkpoint that did land.
+ *
+ * Stops at the first answer that says the API is still down, and leaves the
+ * rest for the run after. A file that is stale, for another API, or refused for
+ * good is dropped.
+ */
+async function sendPending(secret: string): Promise<void> {
+  let names: string[];
+  try {
+    names = readdirSync(STATE_DIR).filter(
+      (n) => n.startsWith("pending-") && n.endsWith(".json"),
+    );
+  } catch {
+    return;
+  }
+  for (const name of names.sort().slice(0, PENDING_BATCH)) {
+    const file = join(STATE_DIR, name);
+    const pending = readJson<Pending | null>(file, null);
+    if (
+      !pending ||
+      pending.api !== API ||
+      Date.now() - pending.at > PENDING_TTL_MS
+    ) {
+      rmSync(file, { force: true });
+      continue;
+    }
+    try {
+      // The board it was meant for (BE-70/V3); the remote only for one
+      // saved without, or before BE-70.
+      const boardId =
+        liveBoardId(boardIdOf(pending.boardId)) ??
+        (await boardFor(pending.remote, secret));
+      if (!boardId) {
+        rmSync(file, { force: true });
+        continue;
+      }
+      const res = await http(paths.itemCheckpoints(boardId, pending.taskId), {
+        method: "POST",
+        secret,
+        body: JSON.stringify(pending.body),
+      });
+      if (res.ok) {
+        rmSync(file, { force: true });
+        log(`sent the checkpoint for ${pending.taskId} that was saved earlier`);
+      } else if (retryable(res.status)) {
+        return;
+      } else {
+        rmSync(file, { force: true });
+        log(`saved checkpoint for ${pending.taskId}: ${res.status}; dropped`);
+      }
+    } catch {
+      return;
+    }
   }
 }
 
@@ -1389,7 +1745,10 @@ async function checkpointTo(
   input: HookInput,
   root: string,
   remote: string,
-  options: { compaction?: Compaction | null } = {},
+  options: {
+    compaction?: Compaction | null;
+    failure?: TurnFailure | null;
+  } = {},
 ): Promise<void> {
   const secret = local ? null : readSecret();
   if (!local && !secret) {
@@ -1414,69 +1773,143 @@ async function checkpointTo(
   const head = tryGit(root, ["rev-parse", "HEAD"]);
   const status = tryGit(root, ["status", "--porcelain"]) ?? "";
   const diff = tryGit(root, ["diff", "HEAD"]) ?? "";
-  const code = sha256([d.taskId, head, status, sha256(diff)].join("\0"));
+  const code = sha256(
+    [d.boardId ?? "", d.taskId, head, status, sha256(diff)].join("\0"),
+  );
   const stateFile = join(
     STATE_DIR,
     `session-${sha256(input.session_id ?? "")}.json`,
   );
   const last = readJson<SessionState | null>(stateFile, null);
-  // NOTE: Never thinned before a compaction (FE-117/D1). A Stop a few seconds
-  // earlier usually left the same code, and the point is a baton on the card
-  // from right before the agent loses its details.
+  // NOTE: Never thinned before a compaction (FE-117/D1), nor after an API
+  // error (BE-59/D3). A Stop a few seconds earlier usually left the same code,
+  // and the point is a baton on the card from right before the agent loses its
+  // details, or the turn that quota ended.
   if (
     !options.compaction &&
+    !options.failure &&
     last &&
     last.code === code &&
     Date.now() - last.at < THIN_MS
   )
     return;
 
-  const boardId = local ? null : await boardFor(remote, secret as string);
-  if (!local && !boardId) return;
+  // NOTE: A lookup that cannot reach the API is not "no board": the
+  // checkpoint is kept and sent on the next run (BE-59/D4).
+  // BE-70/D1: a card bound by a write goes to that write's board; the remote
+  // decides only for one bound by a typed task id. `onRepo` says whether that
+  // board is this repo's: when it is not, or that cannot be told, the git
+  // part and the WIP snapshot stay home (BE-70/D2), since whoever resumes the
+  // card in the other repo could not use them.
+  let boardId: string | null = null;
+  let offline: string | null = null;
+  let onRepo = true;
+  if (local) {
+    onRepo = !d.boardId || localBoardOnRepo(local, remote);
+  } else if (d.boardId) {
+    boardId = d.boardId;
+    try {
+      onRepo = (await boardFor(remote, secret as string)) === d.boardId;
+    } catch {
+      onRepo = false;
+    }
+  } else {
+    try {
+      boardId = await boardFor(remote, secret as string);
+    } catch (error) {
+      offline = `board lookup: ${String(error)}`;
+    }
+    if (!boardId && !offline) return;
+  }
+  // BE-65: the SessionStart after this compaction names the board: the bound
+  // card's own (BE-70), so a card on another board is never reminded with
+  // this repo's. Taken from what is already at hand: no call just for it, so
+  // a cloud board has an id only, and none at all when the lookup was offline.
+  if (options.compaction && input.session_id) {
+    const board = local
+      ? { id: local.projectId, name: localBoardName(local) }
+      : boardId
+        ? { id: boardId }
+        : null;
+    if (board) noteCompactionBoard(STATE_DIR, input.session_id, board);
+  }
 
   // Push only when opted in (FE-28/D3), and only when the tree moved since
   // the last push that landed; otherwise the remote ref already holds it.
   const pushed = last?.pushedCode === code ? last.wip : null;
-  const wip: Wip = PUSH_WIP
-    ? (pushed ?? snapshot(root, d.taskId))
-    : { wipRef: null, wipSha: null };
+  const wip: Wip =
+    PUSH_WIP && !offline && onRepo
+      ? (pushed ?? snapshot(root, d.taskId))
+      : { wipRef: null, wipSha: null };
   const body = buildBody(d, {
     host: hostname(),
     session: input.session_id ?? null,
-    git: {
-      branch: tryGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
-      head,
-      wipRef: wip.wipRef,
-      wipSha: wip.wipSha,
-      diffStat:
-        clip(tryGit(root, ["diff", "HEAD", "--stat"]) ?? "", 3000) || null,
-    },
+    git: onRepo
+      ? {
+          branch: tryGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+          head,
+          wipRef: wip.wipRef,
+          wipSha: wip.wipSha,
+          diffStat:
+            clip(tryGit(root, ["diff", "HEAD", "--stat"]) ?? "", 3000) || null,
+        }
+      : {},
     compaction: options.compaction ?? null,
+    failure: options.failure ?? null,
   });
 
   if (local) {
     try {
       writeLocalCheckpoint(local, d.taskId, body, AGENT);
     } catch (error) {
-      log(`local checkpoint for ${d.taskId}: ${String(error)}`);
+      recordFailure(d.taskId, `local board: ${String(error)}`);
       return;
     }
   } else {
-    const res = await http(paths.itemCheckpoints(boardId as string, d.taskId), {
-      method: "POST",
-      secret: secret as string,
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      // The board found for this repo is gone, or no longer this machine's:
-      // look it up again next turn (FE-78/D5).
-      if ([403, 404, 409].includes(res.status))
+    const keep = () =>
+      savePending(input.session_id ?? null, {
+        at: Date.now(),
+        api: API,
+        remote,
+        boardId: d.boardId,
+        taskId: d.taskId,
+        body,
+      });
+    let res: Response | null = null;
+    if (!offline) {
+      try {
+        res = await http(paths.itemCheckpoints(boardId as string, d.taskId), {
+          method: "POST",
+          secret: secret as string,
+          body: JSON.stringify(body),
+        });
+      } catch (error) {
+        offline = String(error);
+      }
+    }
+    if (!res?.ok) {
+      if (res && !d.boardId && [403, 404, 409].includes(res.status)) {
+        // The board found for this repo is gone, or no longer this machine's:
+        // look it up again next turn (FE-78/D5). A bound card's board was
+        // not found through the remote, so there is nothing to forget.
         evictBoard(remote, secret as string);
-      log(
-        `checkpoint for ${d.taskId}: ${res.status} ${clip(await res.text(), 300)}`,
-      );
+      }
+      const reason = res
+        ? `${res.status} ${clip(await res.text(), 300)}`
+        : (offline ?? "no answer");
+      recordFailure(d.taskId, reason);
+      if (!res || retryable(res.status)) {
+        try {
+          keep();
+        } catch (error) {
+          log(`could not save the checkpoint for later: ${String(error)}`);
+        }
+      }
       return;
     }
+    // This one is newer than anything saved for the session: it wins.
+    rmSync(pendingFile(input.session_id ?? null), { force: true });
+    await sendPending(secret as string);
   }
   const state: SessionState = {
     at: Date.now(),
@@ -1489,6 +1922,8 @@ async function checkpointTo(
   // What the lead looks for in hook.log after a `/compact` (FE-117).
   if (options.compaction)
     log(`pre-compact checkpoint for ${d.taskId} (${options.compaction})`);
+  if (options.failure)
+    log(`stop-failure checkpoint for ${d.taskId} (${options.failure.error})`);
 }
 
 // ── Compaction (FE-117) ─────────────────────────────────────────────────────
@@ -1532,7 +1967,9 @@ function remindAfterCompaction(input: HookInput): void {
     log(`after compaction: ${clip(taskId, 40)} is not a task id; no reminder`);
     return;
   }
-  process.stdout.write(sessionStartOutput(compactReminder(taskId)));
+  process.stdout.write(
+    sessionStartOutput(compactReminder(taskId, marker.board)),
+  );
   log(`after compaction: reminded the agent to checkpoint ${taskId}`);
 }
 
@@ -1548,7 +1985,7 @@ async function setup(token: string | undefined): Promise<void> {
   if (!token?.startsWith(TOKEN_PREFIXES.registration)) {
     console.error(
       `usage: bun apps/desktop/electron/hook/lanework-checkpoint.ts setup <lw_reg_…>\n` +
-        `Mint the token at ${API}/setup ("Create registration token").`,
+        `Simpler: run \`lanework login\`, or sign in from the desktop app. A script can mint the token with POST ${API}/v1/tokens/registration while signed in.`,
     );
     process.exit(1);
   }
@@ -1579,7 +2016,7 @@ async function setup(token: string | undefined): Promise<void> {
     process.exit(1);
   }
   console.log(
-    `enrolled as machine ${machineId}; credential saved to ${credentialLocation(API)}. Revoke it at ${API}/setup.`,
+    `enrolled as machine ${machineId}; credential saved to ${credentialLocation(API)}. Revoke it at ${DASH_MACHINES_URL}.`,
   );
 }
 
@@ -1662,6 +2099,11 @@ async function main(): Promise<void> {
     // pace; the worker adds the card to it.
     if (input.hook_event_name === "PreCompact" && input.session_id)
       markCompaction(STATE_DIR, input.session_id);
+    // BE-65/D1: the same text for every Claude session with the hook, card or
+    // not; Claude Code appends a PreCompact hook's stdout to the compaction
+    // instructions. Not for Codex: nothing says what it does with it.
+    if (input.hook_event_name === "PreCompact" && AGENT === "claude-code")
+      process.stdout.write(`${PRECOMPACT_INSTRUCTION}\n`);
     mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
     const file = join(STATE_DIR, `input-${process.pid}-${Date.now()}.json`);
     writeFileSync(file, stdin, { mode: 0o600 });

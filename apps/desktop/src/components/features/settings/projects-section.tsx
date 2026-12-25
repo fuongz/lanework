@@ -2,9 +2,10 @@ import {
   CloudDownloadIcon,
   CloudUploadIcon,
   DashboardSquare02Icon,
+  Folder01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import type { Project } from "#/../shared/projects";
 import { ImportLocalDialog } from "#/components/features/projects/import-local-dialog";
@@ -13,6 +14,7 @@ import {
   useSyncToCloud,
 } from "#/components/shared/auth/local-mode";
 import { isMovedProject } from "#/components/shared/auth/local-mode.utils";
+import { EmptyActionLink } from "#/components/shared/navigation/empty-action-link";
 import { RenameProjectDialog } from "#/components/shared/projects/rename-project-dialog";
 import { SourceFoldersDialog } from "#/components/shared/projects/source-folders-dialog";
 import {
@@ -30,7 +32,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "#/components/ui/alert-dialog";
-import { Button, buttonVariants } from "#/components/ui/button";
+import { Button } from "#/components/ui/button";
 import {
   Empty,
   EmptyContent,
@@ -151,15 +153,12 @@ export function ProjectsSection({ slug }: { slug: string }) {
                         </EmptyDescription>
                       </EmptyHeader>
                       <EmptyContent>
-                        <Link
+                        <EmptyActionLink
                           to="/settings/projects"
-                          className={buttonVariants({
-                            variant: "outline",
-                            size: "sm",
-                          })}
+                          icon={Folder01Icon}
                         >
                           All projects
-                        </Link>
+                        </EmptyActionLink>
                       </EmptyContent>
                     </Empty>
                   ),
@@ -172,7 +171,7 @@ export function ProjectsSection({ slug }: { slug: string }) {
                   title: "Copied",
                   hideTitle: true,
                   content: (
-                    <Alert>
+                    <Alert variant="success">
                       <AlertTitle>Copied to this machine</AlertTitle>
                       <AlertDescription>{exportNote}</AlertDescription>
                     </Alert>
@@ -186,7 +185,7 @@ export function ProjectsSection({ slug }: { slug: string }) {
                   title: "Problem",
                   hideTitle: true,
                   content: (
-                    <Alert variant="destructive">
+                    <Alert variant="danger">
                       <AlertTitle>That did not work</AlertTitle>
                       <AlertDescription>{failure}</AlertDescription>
                     </Alert>
@@ -201,7 +200,7 @@ export function ProjectsSection({ slug }: { slug: string }) {
                   title: "Project",
                   hideTitle: true,
                   keywords:
-                    "project rename folders import danger remove all issues purge delete clear reset ready readiness sync cloud",
+                    "project rename folders import danger remove all issues purge delete clear reset ready readiness sync cloud worker setup worktree env dependencies install",
                   content: (
                     <SelectedProjectSection
                       // A fresh section per project, so a "Removed 12 issues" line

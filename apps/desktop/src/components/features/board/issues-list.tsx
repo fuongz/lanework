@@ -2,6 +2,7 @@ import {
   Add01Icon,
   CheckListIcon,
   FilterIcon,
+  ViewIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -526,6 +527,12 @@ export function IssuesList() {
               {onlyInBacklog && (
                 <EmptyContent>
                   <Button variant="outline" size="sm" onClick={showBacklog}>
+                    <HugeiconsIcon
+                      icon={ViewIcon}
+                      strokeWidth={1.8}
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
                     Show Backlog
                   </Button>
                 </EmptyContent>

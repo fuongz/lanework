@@ -434,6 +434,11 @@ async function approveProposal(
       teamLead?.maxWorkers ?? CARD_MAX_WORKERS,
       teamLead?.maxWorkers ?? WORKERS_MAX,
     ),
+    briefCheck: derived.briefCheck === true,
+    // NOTE: Only the switch on the proposal's card turns it on: the commands
+    // are shown there alone, and none may run that the user did not see
+    // (FE-191).
+    autoChecks: false,
     tasks: derived.tasks,
     error: null,
   });

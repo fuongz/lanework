@@ -1,7 +1,6 @@
 import {
   ArrowDown01Icon,
   ArrowRight01Icon,
-  ArrowUpRight01Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
   Delete02Icon,
@@ -12,7 +11,6 @@ import {
   Target02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactElement,
   type ReactNode,
@@ -25,6 +23,10 @@ import {
 } from "react";
 import { EFFORT_LABELS, modelName } from "#/../shared/conversation";
 import type {
+  BriefCheck,
+  CheckRun,
+  CheckRuns,
+  FactCheck,
   NeedsInput,
   OrchestrationRun,
   OrchestrationTask,
@@ -33,7 +35,11 @@ import type {
   TaskStatus,
   WorkerChoice,
 } from "#/../shared/orchestration";
-import { holdsSavedWork } from "#/../shared/orchestration";
+import {
+  checkRunsFailed,
+  holdsSavedWork,
+  RETURNS_MAX,
+} from "#/../shared/orchestration";
 import {
   committedTip,
   ParkedCommits,
@@ -90,10 +96,16 @@ import { ipcMessage } from "#/lib/ipc-error";
 import {
   canAdopt,
   canRetryOn,
+  checkBadge,
+  commandsBadge,
+  FACT_LABELS,
+  factsBadge,
+  type ResultBadge,
   resumeTimeText,
   retryChoices,
   runOverall,
   shownStatus,
+  statedBadge,
   TONE_TEXT,
   taskHint,
   taskLabel,
@@ -101,6 +113,7 @@ import {
 } from "#/lib/orchestration-status";
 import { relativeTime } from "#/lib/relative-time";
 import { cn } from "#/lib/utils";
+import { useSidePane } from "#/stores/side-pane";
 import { useProposalEdits } from "./orchestration-panel.store";
 import { RunReportSummary } from "./run-report-summary";
 
@@ -185,7 +198,7 @@ function needsInputText(needs: NeedsInput): string {
 
 /** What about a worker is worth saying aloud when it changes. */
 function signal(task: OrchestrationTask): string {
-  return `${task.status}:${task.needsInput?.requestId ?? ""}`;
+  return `${task.status}:${task.needsInput?.requestId ?? ""}:${task.returnAsk?.at ?? ""}`;
 }
 
 /**
@@ -206,6 +219,7 @@ function changes(
       lines.push(`${task.title} failed.`);
     else if (task.status === "blocked" && wasStatus !== "blocked")
       lines.push(`${task.title} is blocked.`);
+    else if (task.returnAsk) lines.push(`${task.title} is waiting for you.`);
     else if (task.needsInput && was !== signal(task))
       lines.push(`${task.title} is waiting for the lead.`);
   }
@@ -217,7 +231,148 @@ function changes(
   return lines.join(" ");
 }
 
-/** A worker's error: two lines, and the rest behind a toggle (FE-91). */
+/** A fact about a worker's result beside its title (BE-64). */
+function FactBadge({ badge }: { badge: ResultBadge }) {
+  return (
+    <Tip label={badge.tip}>
+      <span className="inline-flex">
+        <TaskBadge tone={TONE_TEXT[badge.tone]}>{badge.label}</TaskBadge>
+      </span>
+    </Tip>
+  );
+}
+
+const FACT_STATES = {
+  passed: { label: "Passed", tone: TONE_TEXT.emerald },
+  failed: { label: "Failed", tone: TONE_TEXT.rose },
+  unsure: { label: "Not certain", tone: TONE_TEXT.amber },
+} as const;
+
+/** What a finished worker's files show (FE-191): each fact, then why. */
+function FileFacts({ check }: { check: FactCheck }) {
+  return (
+    <ul className="flex min-w-0 flex-col gap-1 text-[length:calc(11px*var(--lw-font-scale,1))] select-text">
+      {check.facts.map((fact) => (
+        <li key={fact.id} className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0">{FACT_LABELS[fact.id]}</span>
+            <span className={cn("shrink-0", FACT_STATES[fact.state].tone)}>
+              {FACT_STATES[fact.state].label}
+            </span>
+          </span>
+          {fact.details.map((detail) => (
+            <span
+              key={detail}
+              className="text-muted-foreground min-w-0 break-words"
+            >
+              {detail}
+            </span>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** How a check command stands, in words, with its colour. */
+function commandState(run: CheckRun): { label: string; tone: string } {
+  switch (run.state) {
+    case "waiting":
+      return { label: "Waiting", tone: TONE_TEXT.neutral };
+    case "running":
+      return { label: "Running", tone: TONE_TEXT.sky };
+    case "passed":
+      return { label: "Passed", tone: TONE_TEXT.emerald };
+    case "timeout":
+      return { label: "Timed out", tone: TONE_TEXT.rose };
+    case "stopped":
+      return { label: "Stopped", tone: TONE_TEXT.neutral };
+    default:
+      return {
+        label: run.exit === null ? "Failed" : `Failed, exit ${run.exit}`,
+        tone: TONE_TEXT.rose,
+      };
+  }
+}
+
+/** Each check command the user approved, and what it came to (FE-191). */
+function CommandResults({ checks }: { checks: CheckRuns }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-[length:calc(11px*var(--lw-font-scale,1))] select-text">
+      <ul className="flex min-w-0 flex-col gap-1">
+        {checks.runs.map((run, at) => {
+          const { label, tone } = commandState(run);
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and a command may be in it twice.
+            <li key={at} className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex min-w-0 items-baseline gap-2">
+                <code className="min-w-0 font-mono break-all">
+                  {run.command}
+                </code>
+                <span className={cn("shrink-0", tone)}>{label}</span>
+              </span>
+              {run.output &&
+                (run.state === "failed" || run.state === "timeout") && (
+                  <pre className="text-muted-foreground max-h-40 overflow-y-auto font-mono break-words whitespace-pre-wrap">
+                    {run.output}
+                  </pre>
+                )}
+            </li>
+          );
+        })}
+      </ul>
+      {checks.changed.length > 0 && (
+        <p className="text-tone-amber break-words">
+          The checks changed files in its checkout: {checks.changed.join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** What the brief check found (BE-64), one short list per kind. */
+function BriefFindings({ check }: { check: BriefCheck }) {
+  const groups = [
+    { label: "Missing", items: check.missing },
+    { label: "Not asked for", items: check.extra },
+    {
+      label: "A diff cannot show",
+      items: check.unclear.map((what) => ({ what, where: "" })),
+    },
+  ].filter((group) => group.items.length > 0);
+  if (!groups.length) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 text-[length:calc(11px*var(--lw-font-scale,1))] select-text">
+      {groups.map((group) => (
+        <section key={group.label} className="flex min-w-0 flex-col gap-0.5">
+          <h4 className="font-medium">{group.label}</h4>
+          <ul className="flex min-w-0 flex-col gap-0.5">
+            {group.items.map((item) => (
+              <li
+                key={`${item.what}\n${item.where}`}
+                className="text-muted-foreground min-w-0 break-words"
+              >
+                {item.what}
+                {item.where && (
+                  <span className="text-muted-foreground/70 block">
+                    {item.where}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {check.partial && (
+        <p className="text-muted-foreground">
+          Only part of the diff could be read.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A worker's error: three lines, and the rest behind a toggle (FE-91). */
 function WorkerError({ id, error }: { id: string; error: string }) {
   const [open, setOpen] = useState(false);
   const long = error.length > ERROR_FOLD || error.includes("\n");
@@ -226,8 +381,8 @@ function WorkerError({ id, error }: { id: string; error: string }) {
       <p
         id={id}
         className={cn(
-          "text-destructive min-w-0 text-[length:calc(11px*var(--lw-font-scale,1))] break-words select-text",
-          open ? "whitespace-pre-wrap" : "line-clamp-2",
+          "text-destructive min-w-0 text-[length:calc(11px*var(--lw-font-scale,1))] break-words whitespace-pre-wrap select-text",
+          !open && "line-clamp-3",
         )}
       >
         {error}
@@ -531,6 +686,7 @@ function WorkerRow({
   onOpen,
   onCancel,
   onAllow,
+  onSendBack,
   retry,
   onAdopt,
   parked,
@@ -550,6 +706,8 @@ function WorkerRow({
   onOpen: (() => void) | null;
   onCancel: (() => void) | null;
   onAllow: (() => void) | null;
+  /** Let the lead send it back once more (BE-64); null when it may not. */
+  onSendBack: (() => void) | null;
   /** Continue on another model (BE-02/D2); null when it may not. */
   retry: {
     choices: WorkerChoice[];
@@ -562,7 +720,30 @@ function WorkerRow({
   /** The run's automatic resume at a limit's reset (BE-02/D3a). */
   autoResume: { on: boolean; onChange: (on: boolean) => void } | null;
 }) {
-  const attention = Boolean(task.needsInput || task.error || wider);
+  // Its lead sent it back too often: the next round is the user's to allow.
+  const ask = task.returnAsk && !task.accepted ? task.returnAsk : null;
+  const check = task.briefCheck ?? null;
+  const facts = task.accepted
+    ? []
+    : [
+        statedBadge(task),
+        factsBadge(task),
+        commandsBadge(task),
+        checkBadge(task),
+      ].filter((badge): badge is ResultBadge => badge !== null);
+  const jobs = task.backgroundJobs ?? 0;
+  const fileFacts = task.accepted ? null : (task.facts ?? null);
+  const commands = task.accepted ? null : (task.checkRuns ?? null);
+  const found = fileFacts?.facts.find((fact) => fact.state === "failed");
+  const attention = Boolean(
+    task.needsInput ||
+      task.error ||
+      wider ||
+      ask ||
+      found?.state === "failed" ||
+      checkRunsFailed(commands) ||
+      check?.state === "gaps",
+  );
   const [chosen, setChosen] = useState<boolean | null>(null);
   // Anything to show under the row? A finished read-only worker has
   // nothing, so it gets no chevron and never opens on an empty body.
@@ -577,6 +758,14 @@ function WorkerRow({
       retry ||
       onAdopt ||
       onCancel ||
+      ask ||
+      jobs ||
+      task.returns ||
+      fileFacts ||
+      commands ||
+      task.factReturn ||
+      check?.unclear.length ||
+      check?.state === "gaps" ||
       task.savedWork ||
       task.committedAgainstRules,
   );
@@ -591,10 +780,14 @@ function WorkerRow({
       tip={`${task.title} (${task.id})`}
       badge={
         (task.files.length === 0 ||
+          facts.length > 0 ||
           task.adoptedNote ||
           task.committedAgainstRules) && (
           <>
             {task.files.length === 0 && <ReadOnlyBadge />}
+            {facts.map((badge) => (
+              <FactBadge key={badge.label} badge={badge} />
+            ))}
             {/* FE-233: it stays, even once its parked commits are discarded. */}
             {task.committedAgainstRules && (
               <Tip label={committedTip(task.committedAgainstRules)}>
@@ -640,15 +833,19 @@ function WorkerRow({
       }
       trailing={
         <>
-          {/* Model and effort as one outlined pill, as the proposal card's. */}
+          {/* Model and effort as one outlined pill, as the proposal card's.
+              When the card is narrow, shrink to the agent mark only so the
+              title keeps room. */}
           <Tip
             label={`${modelName(task.model) ?? task.model}${task.effort ? `, ${EFFORT_LABELS[task.effort]} effort` : ""}${task.tier ? `, ${task.tier} tier` : ""}`}
           >
-            <span className="border-border bg-background text-muted-foreground hidden h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[length:calc(11.5px*var(--lw-font-scale,1))] sm:flex">
+            <span className="border-border bg-background text-muted-foreground flex size-7 shrink-0 items-center justify-center gap-1.5 rounded-full border text-[length:calc(11.5px*var(--lw-font-scale,1))] @[440px]:w-auto @[440px]:px-2.5">
               <AgentMark kind={task.agent} className="size-3.5 shrink-0" />
-              <span>{modelName(task.model) ?? task.model}</span>
+              <span className="hidden @[440px]:inline">
+                {modelName(task.model) ?? task.model}
+              </span>
               {(task.effort || task.tier) && (
-                <span className="text-muted-foreground/70">
+                <span className="text-muted-foreground/70 hidden @[440px]:inline">
                   {task.effort ? EFFORT_LABELS[task.effort] : task.tier}
                 </span>
               )}
@@ -661,24 +858,7 @@ function WorkerRow({
           )}
         </>
       }
-      actions={
-        onOpen ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onOpen}
-            className="hover:bg-background h-7 rounded-full px-2.5 text-[length:calc(12px*var(--lw-font-scale,1))]"
-          >
-            <HugeiconsIcon
-              icon={ArrowUpRight01Icon}
-              strokeWidth={2}
-              data-icon="inline-start"
-              aria-hidden="true"
-            />
-            Open chat
-          </Button>
-        ) : undefined
-      }
+      onOpen={onOpen ?? undefined}
       open={open}
       onToggle={() => setChosen(!open)}
       label={`${taskLabel(task)}: ${task.title}`}
@@ -729,6 +909,40 @@ function WorkerRow({
           </span>
         )}
         {task.error && <WorkerError id={`${id}-error`} error={task.error} />}
+        {jobs > 0 && (
+          <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))]">
+            {jobs === 1
+              ? "1 background job it started is still running"
+              : `${jobs} background jobs it started are still running`}
+          </p>
+        )}
+        {fileFacts && <FileFacts check={fileFacts} />}
+        {commands && <CommandResults checks={commands} />}
+        {task.factReturn && !task.accepted && (
+          <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] break-words">
+            Lanework sent this back once: {task.factReturn.reasons.join("; ")}
+          </p>
+        )}
+        {check && <BriefFindings check={check} />}
+        {ask ? (
+          <div className="flex min-w-0 flex-col gap-0.5 text-[length:calc(11px*var(--lw-font-scale,1))]">
+            <p className="text-tone-amber">
+              The lead sent this back {task.returns} times and wants to send it
+              back once more:
+            </p>
+            <p className="text-muted-foreground max-h-40 overflow-y-auto break-words whitespace-pre-wrap select-text">
+              {ask.text}
+            </p>
+          </div>
+        ) : (
+          Boolean(task.returns) && (
+            <p className="text-muted-foreground text-[length:calc(11px*var(--lw-font-scale,1))] tabular-nums">
+              {(task.returns ?? 0) <= RETURNS_MAX
+                ? `Sent back ${task.returns} of ${RETURNS_MAX}`
+                : `Sent back ${task.returns} times`}
+            </p>
+          )
+        )}
         {parked && (
           <ParkedCommits
             task={task}
@@ -764,8 +978,23 @@ function WorkerRow({
           </p>
         )}
         {/* Open chat is the row's hover action now. */}
-        {(onAllow || onCancel || retry || onAdopt) && (
+        {(onAllow || onSendBack || onCancel || retry || onAdopt) && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {onSendBack && (
+              <Tip label="Allow one more round: the worker starts on the lead's message">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Send ${task.title} back again`}
+                  disabled={busy !== null}
+                  onClick={onSendBack}
+                >
+                  {busy === `return:${task.id}`
+                    ? "Sending back…"
+                    : "Send back again"}
+                </Button>
+              </Tip>
+            )}
             {retry && (
               <RetryMenu
                 task={task}
@@ -878,7 +1107,6 @@ export function RunPanel({
   const [left, setLeft] = useState<RunLeftovers | null>(null);
   const [leftError, setLeftError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const navigate = useNavigate();
   const base = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusRequested = useProposalEdits(
@@ -954,7 +1182,9 @@ export function RunPanel({
   const running = run.tasks.filter((task) => task.status === "running").length;
   const waiting = run.tasks.filter((task) => task.needsInput).length;
   const yours = run.tasks.filter(
-    (task) => task.status === "queued" && task.scopeApproval?.length,
+    (task) =>
+      (task.status === "queued" && task.scopeApproval?.length) ||
+      (task.returnAsk && !task.accepted),
   ).length;
   const queued = run.tasks.filter((task) => task.status === "queued").length;
   const live = run.status === "active" || run.status === "paused";
@@ -1013,17 +1243,18 @@ export function RunPanel({
         onOpen={
           task.conversation
             ? () =>
-                void navigate({
-                  to: "/w/$slug/agents/chat/$conversation",
-                  params: {
-                    slug,
-                    conversation: task.conversation ?? "",
-                  },
+                useSidePane.getState().openConversation({
+                  slug,
+                  id: task.conversation ?? "",
+                  title: task.title,
                 })
             : null
         }
         onCancel={
-          live && surface && CANCELLABLE.includes(task.status)
+          live &&
+          surface &&
+          (CANCELLABLE.includes(task.status) || task.returnAsk) &&
+          !task.accepted
             ? () =>
                 void act(
                   `cancel:${task.id}`,
@@ -1082,6 +1313,16 @@ export function RunPanel({
               }
             : null
         }
+        onSendBack={
+          live && surface && task.returnAsk && !task.accepted
+            ? () =>
+                void act(
+                  `return:${task.id}`,
+                  () => surface.approveReturn(project, run.id, task.id),
+                  "Could not send the task back.",
+                )
+            : null
+        }
         onAllow={
           wider && surface
             ? () =>
@@ -1102,18 +1343,17 @@ export function RunPanel({
       // A soft lift off the chat, as the reference card has (FE-137).
       // The proposal card's shape: a white card on a muted shell that shows
       // only below it, as an ear for the footer.
-      className="bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
+      className="@container bg-muted/60 border-border overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.12)]"
     >
       <div className="bg-card border-border -m-px overflow-hidden rounded-2xl border">
         {/* Said aloud, never drawn: what went wrong since the last read. */}
         <p role="status" aria-live="polite" className="sr-only">
           {announcement}
         </p>
-        <header className="flex min-w-0 items-center gap-3 px-4 pt-3 pb-2">
-          {/* One row (FE-137): the run's mark, its title, what is going on
-              now, then status and clock. How many are done is left to the
-              rows and their marks. */}
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+        <header className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2 px-4 pt-3 pb-2 @[560px]:flex-nowrap">
+          {/* Narrow: line 1 = icon, title, status pill; line 2 = counts left,
+              clock + action right. Wide: one row. */}
+          <div className="order-1 flex min-w-0 flex-1 items-center gap-2 @[560px]:flex-initial">
             <HugeiconsIcon
               icon={Target02Icon}
               strokeWidth={2}
@@ -1132,41 +1372,48 @@ export function RunPanel({
                 <span className="sr-only">, {RUN_LABELS[run.status]}</span>
               </h2>
             </Tip>
-            {(done > accepted || running > 0 || waiting > 0 || yours > 0) && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-x-2.5 text-[length:calc(12px*var(--lw-font-scale,1))] tabular-nums">
-                {done > accepted && <span>{done - accepted} in review</span>}
-                {running > 0 && <span>{running} working</span>}
-                {waiting > 0 && (
-                  <span className="text-tone-amber">
-                    {waiting} waiting for the lead
-                  </span>
-                )}
-                {yours > 0 && (
-                  <span className="text-tone-amber">
-                    {yours} waiting for you
-                  </span>
-                )}
-              </span>
-            )}
           </div>
+          {(done > accepted || running > 0 || waiting > 0 || yours > 0) && (
+            <span className="text-muted-foreground order-3 flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[length:calc(12px*var(--lw-font-scale,1))] tabular-nums @[560px]:order-2 @[560px]:flex-initial @[560px]:shrink-0">
+              {done > accepted && <span>{done - accepted} in review</span>}
+              {running > 0 && <span>{running} working</span>}
+              {waiting > 0 && (
+                <span className="text-tone-amber">
+                  {waiting} waiting for the lead
+                </span>
+              )}
+              {yours > 0 && (
+                <span className="text-tone-amber">{yours} waiting for you</span>
+              )}
+            </span>
+          )}
           {/* Status and clock, then the one action the run allows now:
             Run while it is paused, Stop while it runs (FE-137). */}
           {/* The run's one status, from its tasks; why it paused or
               stopped on hover (FE-137). */}
-          {run.reason ? (
-            <Tip label={run.reason}>
-              <span className="flex">
-                <StatusPill tone={TONE_TEXT[overall.tone]} live={overall.live}>
-                  {overall.label}
-                </StatusPill>
-              </span>
-            </Tip>
-          ) : (
-            <StatusPill tone={TONE_TEXT[overall.tone]} live={overall.live}>
-              {overall.label}
-            </StatusPill>
-          )}
-          <ButtonGroup className="shrink-0">
+          <span className="order-2 shrink-0 @[560px]:order-3 @[560px]:ml-auto">
+            {run.reason ? (
+              <Tip label={run.reason}>
+                <span className="flex">
+                  <StatusPill
+                    tone={TONE_TEXT[overall.tone]}
+                    live={overall.live}
+                  >
+                    {overall.label}
+                  </StatusPill>
+                </span>
+              </Tip>
+            ) : (
+              <StatusPill tone={TONE_TEXT[overall.tone]} live={overall.live}>
+                {overall.label}
+              </StatusPill>
+            )}
+          </span>
+          <span
+            aria-hidden="true"
+            className="order-2 h-0 basis-full @[560px]:hidden"
+          />
+          <ButtonGroup className="order-4 ml-auto shrink-0 @[560px]:ml-0">
             {total && (
               <ButtonGroupText
                 aria-hidden="true"

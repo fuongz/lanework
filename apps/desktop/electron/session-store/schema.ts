@@ -1,3 +1,4 @@
+import { guardMigration } from "../local-store/backup";
 import type { SqlDatabase } from "../local-store/driver";
 import { userVersion } from "../local-store/schema";
 
@@ -302,6 +303,29 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX routine_run_started ON routine_run(started_at)
     WHERE started_at IS NOT NULL;
   `,
+  // 15: a routine's failures in a row, whether its first skip outside the
+  // run window was told, and where a one-off picked up after the window
+  // closed was moved to (BE-68). Additive: every routine starts at 0, not
+  // told and not moved.
+  `
+  ALTER TABLE routine ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE routine ADD COLUMN skip_notified INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE routine ADD COLUMN moved_to TEXT;
+  `,
+  // 16: unread mark per conversation (FE-260/D1), epoch ms when marked
+  // unread or NULL when read. Additive: existing sessions start read. Rebuild
+  // the rail index so `RAIL_COLUMNS` stays covered.
+  `
+  ALTER TABLE agent_session ADD COLUMN unread_at INTEGER;
+  DROP INDEX agent_session_rail;
+  CREATE INDEX agent_session_rail ON agent_session(
+    project, archived_at, pinned_at, updated_at DESC,
+    conductor_id, key, agent, cli_id, cli_title, name,
+    working, card_board, card_id, bg_running, bg_total,
+    launched_by_conductor, launched_by_project, launched_user_access,
+    former_conductor_id, unread_at
+  );
+  `,
 ];
 
 /** The version a fully migrated database reports. */
@@ -319,6 +343,9 @@ export const SCHEMA_VERSION = MIGRATIONS.length;
  */
 export function migrate(db: SqlDatabase): number {
   if (userVersion(db) === SCHEMA_VERSION) return SCHEMA_VERSION;
+  // BE-62: a check and a copy beside the file, only when a step will run.
+  const before = userVersion(db);
+  if (before > 0 && before < SCHEMA_VERSION) guardMigration(db, before);
   db.exec("BEGIN IMMEDIATE");
   try {
     const from = userVersion(db);

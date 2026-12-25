@@ -552,6 +552,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
       "needs-login": "Needs login",
       failed: "Could not connect",
       login: "Waiting for browser…",
+      installing: "Connecting…",
       "no-cli": "Not installed",
       unknown: "Could not check",
       checking: "Checking…",
@@ -1055,7 +1056,7 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
             title: "Preview build",
             keywords: "preview dev build release mcp hooks",
             content: (
-              <Alert>
+              <Alert variant="info">
                 <AlertDescription>
                   The Lanework release app manages the agents’ Lanework MCP
                   entry, hooks and folder trust. This Preview build only reads
@@ -1166,6 +1167,14 @@ export function HarnessSection({ cli }: { cli?: HarnessAgent } = {}) {
         {status.last
           ? `Last checkpoint: ${status.last.taskId}, ${relativeTime(status.last.at, now)}.`
           : "No checkpoint yet."}
+        {status.lastFailure && (
+          <span className="text-destructive">
+            {" "}
+            Not delivered: {status.lastFailure.taskId},{" "}
+            {relativeTime(status.lastFailure.at, now)}.{" "}
+            {status.lastFailure.reason}
+          </span>
+        )}
         {!local && !status.credential && (
           <span className="text-destructive">
             {" "}

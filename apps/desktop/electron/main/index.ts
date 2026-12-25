@@ -100,7 +100,12 @@ import { registerNotifications } from "./notifications";
 import { registerAttention } from "./notifications/attention";
 import { registerNotificationHistory } from "./notifications/history";
 import { startPullWatcher } from "./notifications/pull-watcher";
-import { orchestrationMain, setJev, startControlServer } from "./orchestration";
+import {
+  orchestrationMain,
+  setJev,
+  startControlServer,
+  worktreeSetups,
+} from "./orchestration";
 import type { SessionsControl } from "./orchestration/control-server";
 import {
   isRepoOverlayInput,
@@ -238,6 +243,14 @@ function registerOrchestration(
       ipcId(args[2], "taskId"),
     );
   });
+  handle(orchestrationChannels.approveReturn, devUrl, (args) => {
+    arity(args, 3);
+    return runs.approveReturn(
+      ipcSlug(args[0]),
+      ipcId(args[1], "runId"),
+      ipcId(args[2], "taskId"),
+    );
+  });
   // BE-02: adopt a task merged by hand, retry one on another model, and keep
   // the run's auto-resume choice.
   handle(orchestrationChannels.adoptTask, devUrl, (args) => {
@@ -350,16 +363,35 @@ function registerLeads(
     return conductorMemory.read(ipcSlug(args[0]), leadRef(args[1]));
   });
   handle(leadsChannels.saveMemoryNotes, devUrl, (args) => {
-    arity(args, 3);
+    arity(args, 4);
     const notes = args[2];
     if (typeof notes !== "string" || notes.length > MEMORY_NOTES_MAX)
       throw new Error(
         `notes must be a string of at most ${MEMORY_NOTES_MAX} characters`,
       );
+    // BE-62: the page passes the version it loaded, so its save never
+    // overwrites notes a conductor changed since; or "start over" on a
+    // memory file that cannot be read (copied aside first).
+    const guard = args[3] as {
+      expectedNotesUpdatedAt?: unknown;
+      startOver?: unknown;
+    } | null;
+    const checked =
+      guard?.startOver === true
+        ? ({ startOver: true } as const)
+        : typeof guard?.expectedNotesUpdatedAt === "number" &&
+            Number.isInteger(guard.expectedNotesUpdatedAt)
+          ? { expectedNotesUpdatedAt: guard.expectedNotesUpdatedAt }
+          : null;
+    if (!checked)
+      throw new Error(
+        "Saving notes needs the notesUpdatedAt you loaded, or startOver: reload the memory first.",
+      );
     return conductorMemory.writeNotes(
       ipcSlug(args[0]),
       leadRef(args[1]),
       notes,
+      checked,
     );
   });
   // The Assistant's profile of the user (FE-218): through the store its own
@@ -375,7 +407,8 @@ function registerLeads(
       throw new Error(
         `text must be a string of at most ${PROFILE_MAX} characters`,
       );
-    return assistantProfile.write(text);
+    // The user's own rewrite: a broken file is copied aside, then replaced.
+    return assistantProfile.write(text, { byUser: true });
   });
   handle(leadsChannels.setProfileEnabled, devUrl, (args) => {
     arity(args, 1);
@@ -757,10 +790,11 @@ app
       .catch((error: unknown) => {
         console.warn("Unable to start the kit socket", error);
       });
-    // A board synced to the cloud takes its conversations and conductors
-    // along (FE-142); boards synced before this get theirs now.
+    // A board synced to the cloud takes its conversations, conductors
+    // (FE-142) and worker setup (BE-63) along; boards synced before this get theirs now.
     onProjectMoved(async (from, to) => {
       moveProjectSessions(from, to);
+      worktreeSetups.move(from, to);
       await moveConductors(from, to);
     });
     void adoptMovedProjects();

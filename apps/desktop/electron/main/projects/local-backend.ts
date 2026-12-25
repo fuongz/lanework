@@ -39,6 +39,7 @@ import {
   MOVED_MESSAGE as STORE_MOVED_MESSAGE,
   type WorkItemListQuery,
 } from "../../local-store";
+import { reportDatabaseError } from "../database-error";
 import { groupSpecs, parseBoardConfig, parseCard } from "./client";
 
 // ── The store ────────────────────────────────────────────────────────────────
@@ -58,7 +59,12 @@ export function localStore(
 ): LocalStore | null {
   if (opened) return opened;
   if (!options.create && !existsSync(localStorePath())) return null;
-  opened = openLocalStore();
+  try {
+    opened = openLocalStore();
+  } catch (error) {
+    reportDatabaseError(error);
+    throw error;
+  }
   return opened;
 }
 

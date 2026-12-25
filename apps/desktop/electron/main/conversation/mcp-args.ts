@@ -59,6 +59,17 @@ export function controlRoleOf(
 }
 
 /**
+ * The run tools that only read (BE-72): a lead looking at its run waited on
+ * the user's Allow while its worker waited on the lead.
+ *
+ * NOTE: Each reads only the run its control token names, and changes none of
+ * its state. Any Claude or Codex conversation may lead a run
+ * (`/orchestrate`), so both lists below carry them; a process with no run
+ * token is refused. Every other run_* tool changes the run and still asks.
+ */
+const RUN_READ_TOOLS = ["run_get", "run_list"] as const;
+
+/**
  * The control tools a conductor's process calls without a permission
  * prompt, by their MCP names.
  *
@@ -90,6 +101,7 @@ export const CONDUCTOR_ALLOWED_TOOLS = [
   "chain_get",
   "chain_continue",
   "chain_stop",
+  ...RUN_READ_TOOLS,
 ] as const;
 
 /**
@@ -103,6 +115,7 @@ export const ANY_ALLOWED_TOOLS = [
   // pair's first message, so the tool itself needs no prompt.
   "conversations_list",
   "conversation_message",
+  ...RUN_READ_TOOLS,
 ] as const;
 
 /**

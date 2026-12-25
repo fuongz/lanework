@@ -59,6 +59,8 @@ export interface SessionMarks {
   name: string | null;
   /** Epoch ms it was pinned, or null. */
   pinnedAt: number | null;
+  /** Epoch ms it was marked unread, or null when read. */
+  unreadAt: number | null;
   /** The conductor whose own conversation it is, and in which project. */
   conductor: { id: string; project: string } | null;
   /** When it was archived in Lanework, ISO, or null. */

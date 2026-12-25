@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  chooseProject,
   launchEnv,
   removeProfile,
   seedCredential,
   startStubPlane,
+  waitForApp,
 } from "./auth-fixtures";
 import { electron } from "./electron";
 
@@ -34,9 +36,7 @@ test("unpacked macOS app opens and calls native IPC", async () => {
     const page = await application.firstWindow();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    await waitForApp(page);
     expect(await application.evaluate(({ app }) => app.isPackaged)).toBe(true);
     await page.screenshot({
       path: "../../.agents/artifacts/packaged-welcome.png",
@@ -96,8 +96,7 @@ test("the packaged app runs a real terminal from outside the asar", async () => 
   });
   try {
     const page = await application.firstWindow();
-    await page.getByRole("button", { name: /^Switch project/ }).click();
-    await page.getByRole("option", { name: "Alpha" }).first().click();
+    await chooseProject(page, "Alpha");
     await expect(
       page.getByRole("button", { name: "Switch project — currently Alpha" }),
     ).toBeVisible();

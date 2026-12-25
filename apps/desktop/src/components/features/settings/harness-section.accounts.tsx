@@ -1,8 +1,4 @@
-import {
-  InformationCircleIcon,
-  MoreHorizontalIcon,
-  PlusSignIcon,
-} from "@hugeicons/core-free-icons";
+import { MoreHorizontalIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { accountName } from "#/components/shared/accounts/instance-picker.utils";
@@ -695,12 +691,7 @@ function LimitBar({
  */
 function MultipleAccountsNote() {
   return (
-    <Alert role="note" data-testid="multiple-accounts-note">
-      <HugeiconsIcon
-        icon={InformationCircleIcon}
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
+    <Alert variant="warning" role="note" data-testid="multiple-accounts-note">
       <AlertDescription>
         We do not recommend running several accounts of one provider: it may
         break its terms.{" "}

@@ -2,7 +2,12 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { launchEnv, removeProfile, seedCredential } from "./auth-fixtures";
+import {
+  launchEnv,
+  removeProfile,
+  seedCredential,
+  waitForApp,
+} from "./auth-fixtures";
 import { electron } from "./electron";
 
 test("GitHub device login opens in the browser while other popups stay blocked", async () => {
@@ -15,9 +20,7 @@ test("GitHub device login opens in the browser while other popups stay blocked",
   });
   try {
     const page = await application.firstWindow();
-    await expect(
-      page.getByRole("button", { name: /^Switch project/ }),
-    ).toBeVisible();
+    await waitForApp(page);
     await application.evaluate(({ shell }) => {
       const opened: string[] = [];
       (globalThis as typeof globalThis & { opened: string[] }).opened = opened;

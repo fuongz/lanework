@@ -76,6 +76,7 @@ import {
 } from "../accounts/instances";
 import { readAntigravityConversation } from "../conversation/antigravity-log";
 import { sharedContextUsageStore } from "../conversation/context-usage-store";
+import { reportDatabaseError } from "../database-error";
 import { worktreeDirectory } from "../git/worktree-ipc";
 import { assertTrustedSender, broadcast, handle } from "../ipc";
 import type { KitChat, KitChatsMoved } from "../kit-socket";
@@ -124,6 +125,7 @@ import {
   nameSession,
   pinSession,
   releaseConductor,
+  unreadSession,
 } from "./agent-marks";
 import { notifyAgentCompleted } from "./agent-notifications";
 import { agentKey } from "./agent-sessions";
@@ -342,7 +344,13 @@ let storeClosed = false;
 export function sessionStore(): SessionStore {
   if (store) return store;
   if (storeClosed) throw new Error("Lanework is quitting.");
-  const opened = openSessionStore({ path: sessionStorePath() });
+  let opened: SessionStore;
+  try {
+    opened = openSessionStore({ path: sessionStorePath() });
+  } catch (error) {
+    reportDatabaseError(error);
+    throw error;
+  }
   importLegacyMarksOnce(opened, legacyMarksFile());
   store = opened;
   // Rows left counting a background task their transcript never ended.
@@ -1001,6 +1009,7 @@ function railRowOf(agent: HarnessAgent, id: string): AgentSession | null {
     cliTitle: row.cliTitle,
     updatedAt: row.updatedAt,
     pinnedAt: row.pinnedAt,
+    unreadAt: row.unreadAt,
     conductor: row.conductor?.id ?? null,
     ...(row.formerConductor ? { formerConductor: row.formerConductor.id } : {}),
     working: row.working,
@@ -2136,6 +2145,19 @@ export function registerTerminal(devUrl?: string): void {
         throw new Error("A project, a conversation and a pin are required");
       const { project, key: mark } = markable(args);
       pinSession(sessionStore(), mark, args[3]);
+      return agentSessionsOf(project);
+    },
+  );
+  handle(
+    terminalChannels.agentSessionUnread,
+    devUrl,
+    async (args): Promise<AgentSession[]> => {
+      if (args.length !== 4 || typeof args[3] !== "boolean")
+        throw new Error(
+          "A project, a conversation and an unread flag are required",
+        );
+      const { project, key: mark } = markable(args);
+      unreadSession(sessionStore(), mark, args[3]);
       return agentSessionsOf(project);
     },
   );
