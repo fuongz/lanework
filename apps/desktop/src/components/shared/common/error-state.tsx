@@ -18,7 +18,10 @@ import {
  * the instruction is the button's job.
  */
 function withoutRetryHint(message: string): string {
-  return message.replace(/[\s.]*(?:Please\s+)?try again\.?\s*$/i, ".");
+  return message.replace(
+    /[\s.,]*(?:\b(?:please|and|then)\s+)?try again\.?\s*$/i,
+    ".",
+  );
 }
 
 /**
